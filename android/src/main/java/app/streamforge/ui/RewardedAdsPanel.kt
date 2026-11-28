@@ -73,8 +73,8 @@ fun RewardedAdsPanel() {
             Modifier.padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Text("REWARDED ADS · TEST", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
-            Text("Try a rewarded video", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("REWARDED ADS · TEST", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Try a rewarded video", color = CastDooPalette.LightText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             Text("This uses Google's official test ad unit only. No real ad revenue or account reward is generated.", color = CastDooPalette.Muted, fontSize = 11.sp)
             Text(status, color = CastDooPalette.Muted, fontSize = 11.sp)
             Button(
