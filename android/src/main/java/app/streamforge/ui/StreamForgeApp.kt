@@ -18,6 +18,7 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -56,6 +57,8 @@ private var Accent by mutableStateOf(CastDooPalette.Accent)
 private var Muted by mutableStateOf(CastDooPalette.LightMuted)
 private var AppText by mutableStateOf(CastDooPalette.LightText)
 private val LiveRed = CastDooPalette.Danger
+private val CardShape = RoundedCornerShape(18.dp)
+private val CardBorder = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
 private val Good = CastDooPalette.Success
 
 private fun applyAppPalette(mode: String, accentHex: String) {
@@ -374,7 +377,7 @@ fun StreamForgeApp(
                         ProblemReporterPanel()
                         }
                         else -> {
-                            Text("PROGRAM PREVIEW", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Text("Preview", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             StudioPreviewSurface(
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
@@ -440,17 +443,17 @@ fun StreamForgeApp(
                                 isStreaming = isStreaming
                             )
 
-                            Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text("SOURCE & LIVE", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                            Text("Source & live", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                         Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp)) {
                                             Text("▣", Modifier.padding(15.dp), color = Accent, fontSize = 26.sp)
                                         }
                                     }
-                                    Text("SOURCE", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                    Text("Source", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                     if (android.os.Build.VERSION.SDK_INT >= 34) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             CaptureModeCard("APP", "Single app.", captureMode == "GAME", Modifier.weight(1f)) { captureMode = "GAME" }
@@ -471,17 +474,17 @@ fun StreamForgeApp(
                                                     }
                                                 }
                                             },
-                                            modifier = Modifier.weight(1.25f).height(52.dp),
+                                            modifier = Modifier.weight(1.25f).height(56.dp),
                                             enabled = isStreaming || (!isRecording && streamKey.isNotBlank() && (server.startsWith("rtmp://") || server.startsWith("rtmps://"))),
                                             colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) CastDooPalette.DangerSurface else Accent, contentColor = if (isStreaming) AppText else CastDooPalette.Ink),
-                                            shape = RoundedCornerShape(14.dp)
-                                        ) { Text(if (isStreaming) "■  END LIVE" else "●  GO LIVE", fontWeight = FontWeight.Black, fontSize = 13.sp) }
+                                            shape = RoundedCornerShape(28.dp)
+                                        ) { Text(if (isStreaming) "End live" else "Go live", fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
                                         OutlinedButton(
                                             onClick = { if (isRecording) onStopRecording() else showRecordingConfirm = true },
-                                            modifier = Modifier.weight(1f).height(52.dp),
-                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.weight(1f).height(56.dp),
+                                            shape = RoundedCornerShape(28.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isRecording) LiveRed else AppText)
-                                        ) { Text(if (isRecording) "■  STOP REC" else "◉  RECORD", fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                                        ) { Text(if (isRecording) "Stop" else "Record", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
                                     }
                                     if (isRecording) Text("Local MP4 recording is active · ${formatDuration(recordingElapsedSeconds)}", color = LiveRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     if (isStreaming) {
@@ -493,7 +496,7 @@ fun StreamForgeApp(
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (microphoneMuted) LiveRed else Good)
                                         ) {
-                                            Text(if (microphoneMuted) "MICROPHONE MUTED · TAP TO UNMUTE" else "MICROPHONE ON · TAP TO MUTE", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                            Text(if (microphoneMuted) "Microphone muted · tap to unmute" else "Microphone on · tap to mute", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                         }
                                     }
                                 }
@@ -565,6 +568,7 @@ fun StreamForgeApp(
                         }
                     }
                 }
+                HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
                 NavigationBar(
                     containerColor = CastDooPalette.LightBackground,
                     contentColor = Accent,
@@ -611,8 +615,9 @@ fun StreamForgeApp(
                     onClick = { showMiniAssistant = true },
                     modifier = Modifier.padding(end = 16.dp, bottom = 78.dp),
                     containerColor = Accent,
-                    contentColor = CastDooPalette.Ink
-                ) { Text("AI", fontWeight = FontWeight.Black, fontSize = 13.sp) }
+                    contentColor = CastDooPalette.Ink,
+                    shape = CircleShape
+                ) { Text("AI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
             }
             if (showMiniAssistant) {
                 Dialog(onDismissRequest = { showMiniAssistant = false }) {
@@ -823,7 +828,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
             modifier = Modifier.padding(end = 4.dp)
         ) {
             Surface(
-                color = if (isStreaming) CastDooPalette.DangerSurface else if (isRecording) CastDooPalette.WarningSurface else CastDooPalette.SuccessSurface,
+                color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Good,
                 shape = CircleShape,
                 modifier = Modifier.size(8.dp)
             ) {}
@@ -834,12 +839,8 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
                 fontWeight = FontWeight.Medium
             )
         }
-        TextButton(
-            onClick = onSettings,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            modifier = Modifier.heightIn(min = 48.dp)
-        ) {
-            Text("Settings", color = Accent, fontSize = 12.sp)
+        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Muted)
         }
     }
 }
@@ -851,7 +852,6 @@ private fun SectionHeading(kicker: String, title: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(Modifier.width(3.dp).height(23.dp).background(Accent, RoundedCornerShape(2.dp)))
         Text(title, color = AppText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -860,9 +860,9 @@ private fun SectionHeading(kicker: String, title: String) {
 private fun StatusLine(isStreaming: Boolean, status: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Surface(color = if (isStreaming) CastDooPalette.DangerSurface else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(50)) {
-            Text(if (isStreaming) "●  ON AIR" else "○  READY", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = if (isStreaming) LiveRed else Accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
+            Text(if (isStreaming) "On air" else "Ready", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = if (isStreaming) LiveRed else Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
-        Text(status, color = Muted, fontSize = 10.sp, maxLines = 1)
+        Text(status, color = Muted, fontSize = 11.sp, maxLines = 1)
     }
 }
 
@@ -878,11 +878,11 @@ private fun StudioAccordion(
 ) {
     Surface(
         color = Panel,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+        shape = CardShape,
+        border = CardBorder,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
                 Text(number, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(12.dp))
@@ -901,8 +901,8 @@ private fun StudioAccordion(
 private fun QuickTile(icon: String, title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         color = Panel,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+        shape = CardShape,
+        border = CardBorder,
         modifier = modifier.clickable(onClick = onClick)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -928,7 +928,7 @@ private fun SettingsPanel(
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
     SectionHeading("RELEASE CHANNEL", "Choose which CastDoo updates you receive")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Update feed", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -952,7 +952,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("APPEARANCE", "Theme & colour bank")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Interface theme", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -979,7 +979,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("OUTPUT", "Video & encoder settings")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             QualityPicker(quality, onQuality)
@@ -1000,7 +1000,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("IMAGE", "Colour grading")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Live output colour controls", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -1023,7 +1023,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("APP", "Recording & behaviour")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Slider(value = audioBitrateKbps, onValueChange = onAudioBitrate, valueRange = 64f..320f, steps = 11)
@@ -1220,7 +1220,7 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
             QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(13) }
         }
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("CASTDOO", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
                 Text("Direct-to-platform streaming · Android-native capture · Local MP4 recordings", color = Muted, fontSize = 10.sp)
@@ -1361,7 +1361,7 @@ private fun DestinationsPanel() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("CREATOR WORKSPACE", "Destinations")
         Text("Connect your YouTube channel directly from this phone. CastDoo does not receive or store your Google password or refresh token.", color = Muted, fontSize = 11.sp)
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1416,7 +1416,7 @@ private fun DestinationsPanel() {
                 }
             }
         }
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("DEVICE-ONLY PRIVACY", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Google Play services manages the device authorization grant and short-lived access-token cache. CastDoo stores only your channel name and channel ID locally; it does not save OAuth access or refresh tokens, and no CastDoo database is used for this connection.", color = Muted, fontSize = 10.sp)
