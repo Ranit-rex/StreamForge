@@ -32,10 +32,11 @@ import kotlin.math.sin
  * canvas to avoid spending frames on decorative movement.
  */
 @Composable
-fun Modifier.castDooScreenEntrance(): Modifier {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
+fun Modifier.castDooScreenEntrance(triggerKey: Any? = Unit): Modifier {
+    val progress = remember(triggerKey) { Animatable(0f) }
+    LaunchedEffect(triggerKey) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
     }
     return this.graphicsLayer {
         val value = progress.value
@@ -76,6 +77,24 @@ fun Modifier.castDooPopEntrance(delayMillis: Long = 0L): Modifier {
         alpha = value
         scaleX = 0.92f + 0.08f * value
         scaleY = 0.92f + 0.08f * value
+    }
+}
+
+/** Small status pulse for live/recording indicators. */
+@Composable
+fun Modifier.castDooStatusPulse(periodMillis: Int = 1_900): Modifier {
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            pulse.animateTo(1f, tween(periodMillis / 2, easing = FastOutSlowInEasing))
+            pulse.animateTo(0f, tween(periodMillis / 2, easing = FastOutSlowInEasing))
+        }
+    }
+    return this.graphicsLayer {
+        val value = pulse.value
+        scaleX = 1f + value * 0.22f
+        scaleY = 1f + value * 0.22f
+        alpha = 1f - value * 0.10f
     }
 }
 
