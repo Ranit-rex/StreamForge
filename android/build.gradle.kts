@@ -8,7 +8,7 @@ android {
  namespace = "app.streamforge"
  compileSdk = 35
  defaultConfig {
-  applicationId = "app.streamforge.mobile"
+  applicationId = "com.castdoo.app"
   minSdk = 26
   targetSdk = 35
   versionCode = streamforgeBuildNumber
