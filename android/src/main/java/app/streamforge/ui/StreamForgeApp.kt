@@ -195,7 +195,24 @@ fun StreamForgeApp(
         } else elapsedSeconds = 0L
     }
 
-    MaterialTheme(colorScheme = if (uiThemeMode == "light") lightColorScheme(primary = Accent, onPrimary = Color.White, secondary = Accent, background = Background, surface = Panel, onSurface = AppText) else darkColorScheme(primary = Accent, onPrimary = Color(0xFF1B100B), secondary = Accent, background = Background, surface = Panel, onSurface = AppText)) {
+    MaterialTheme(
+        colorScheme = if (uiThemeMode == "light") lightColorScheme(
+            primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
+            background = Background, surface = Panel, onSurface = AppText,
+            surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
+            outline = CastDooPalette.Rule, error = CastDooPalette.Danger
+        ) else darkColorScheme(
+            primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
+            background = Background, surface = Panel, onSurface = AppText,
+            surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
+            outline = CastDooPalette.Rule, error = CastDooPalette.Danger
+        ),
+        shapes = Shapes(
+            small = RoundedCornerShape(10.dp),
+            medium = RoundedCornerShape(14.dp),
+            large = RoundedCornerShape(18.dp)
+        )
+    ) {
         Surface(Modifier.fillMaxSize(), color = Background) {
             if (compactMode) {
                 Row(
@@ -449,7 +466,7 @@ fun StreamForgeApp(
                                             },
                                             modifier = Modifier.weight(1.25f).height(52.dp),
                                             enabled = isStreaming || (!isRecording && streamKey.isNotBlank() && (server.startsWith("rtmp://") || server.startsWith("rtmps://"))),
-                                            colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) Color(0xFF57271F) else Accent, contentColor = if (isStreaming) AppText else Color(0xFF1B100B)),
+                                            colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) Color(0xFF57271F) else Accent, contentColor = if (isStreaming) AppText else CastDooPalette.Ink),
                                             shape = RoundedCornerShape(14.dp)
                                         ) { Text(if (isStreaming) "■  END LIVE" else "●  GO LIVE", fontWeight = FontWeight.Black, fontSize = 13.sp) }
                                         OutlinedButton(
@@ -722,7 +739,7 @@ fun StudioPreviewSurface(
                     update = { StreamService.previewView = it },
                     modifier = Modifier.fillMaxSize()
                 )
-                Surface(color = Color(0xCC15191D), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
+                Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (StreamService.streaming.value) "● LIVE OUTPUT" else if (StreamService.recording.value) "● REC OUTPUT" else "● SOURCE PREVIEW", color = if (StreamService.streaming.value || StreamService.recording.value) LiveRed else Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
                 if (isStreaming) {
