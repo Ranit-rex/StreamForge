@@ -46,8 +46,8 @@ fun RecordingLibrary() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("RECORDING LIBRARY", color = Color.White, fontSize = 17.sp)
-                Text("Play, export or delete your local MP4 videos", color = CastDooPalette.Muted, fontSize = 11.sp)
+                Text("RECORDING LIBRARY", color = CastDooPalette.LightText, fontSize = 17.sp)
+                Text("Play, export or delete your local MP4 videos", color = CastDooPalette.Muted, fontSize = 12.sp)
             }
             TextButton(onClick = { refresh() }) { Text("Refresh") }
         }
@@ -64,10 +64,10 @@ fun RecordingLibrary() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(file.name, color = Color.White, fontSize = 12.sp)
+                    Text(file.name, color = CastDooPalette.LightText, fontSize = 12.sp)
                     Text(
                         "${String.format(Locale.US, "%.1f", file.length() / 1048576.0)} MB  ·  ${SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(file.lastModified()))}",
-                        color = CastDooPalette.Muted, fontSize = 10.sp
+                        color = CastDooPalette.Muted, fontSize = 12.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
