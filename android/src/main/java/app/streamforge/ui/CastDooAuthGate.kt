@@ -178,7 +178,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Box(
-                    Modifier.size(78.dp).background(Color(0xFF142C3C), RoundedCornerShape(24.dp)),
+                    Modifier.size(78.dp).background(CastDooPalette.SurfaceRaised, RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text("C", color = CastDooPalette.Accent, fontSize = 48.sp, fontWeight = FontWeight.Black)
