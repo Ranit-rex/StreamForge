@@ -44,7 +44,7 @@ import kotlinx.coroutines.delay
 
 private var Background by mutableStateOf(CastDooPalette.Ink)
 private var Panel by mutableStateOf(CastDooPalette.Surface)
-private var PanelRaised by mutableStateOf(CastDooPalette.Surface)
+private var PanelRaised by mutableStateOf(CastDooPalette.SurfaceRaised)
 private var Accent by mutableStateOf(CastDooPalette.Accent)
 private var Muted by mutableStateOf(CastDooPalette.Muted)
 private var AppText by mutableStateOf(CastDooPalette.Text)
