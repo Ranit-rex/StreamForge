@@ -559,7 +559,7 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                NavigationBar(containerColor = Color(0xFFF7F6F9), contentColor = Accent, tonalElevation = 0.dp, windowInsets = WindowInsets(0.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(64.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(Color(0xFFF7F6F9), RoundedCornerShape(999.dp))) {
+                NavigationBar(containerColor = CastDooPalette.LightSurface, contentColor = Accent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(CastDooPalette.LightSurface, RoundedCornerShape(999.dp))) {
                     val destinations = listOf(
                         Triple(0, "Studio", "◉"),
                         Triple(2, "Scenes", "▧"),
