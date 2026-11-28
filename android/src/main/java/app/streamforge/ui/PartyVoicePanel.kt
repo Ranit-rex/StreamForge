@@ -452,7 +452,7 @@ fun PartyVoicePanel() {
                 Text("Party", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Your people. One room.", color = VoiceMuted, fontSize = 11.sp)
             }
-            Surface(color = Color(0xFF26352F), shape = CircleShape) {
+            Surface(color = CastDooPalette.Surface, shape = CircleShape) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(6.dp).background(CastDooPalette.Success, CircleShape))
                     Text(if (joined != null) "IN PARTY" else "LOBBY", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -533,7 +533,7 @@ fun PartyVoicePanel() {
                                 Text(room.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
                                 Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) CastDooPalette.Success else VoiceMuted, fontSize = 10.sp, maxLines = 1)
                             }
-                            Surface(color = Color(0xFF26352F), shape = CircleShape) {
+                            Surface(color = CastDooPalette.Surface, shape = CircleShape) {
                                 Text("${room.count}/6", color = CastDooPalette.Success, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                             }
                         }
@@ -572,11 +572,11 @@ fun PartyVoicePanel() {
                             if (displayedTrack != null && !showRemoteScreen) {
                                 PartyScreenVideo(displayedTrack, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                             } else if (displayedTrack != null) {
-                                Surface(color = Color(0xFF101519), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Screen open in viewer", color = VoiceMuted, fontSize = 10.sp) }
                                 }
                             } else {
-                                Surface(color = Color(0xFF101519), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                                Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
                                     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                         PartyGlyph("screen", Modifier.size(34.dp), VoiceAccent)
                                         Text(voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -619,7 +619,7 @@ fun PartyVoicePanel() {
                                 ) {
                                     Column(Modifier.fillMaxSize().padding(5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Surface(color = if (active) CastDooPalette.SuccessSurface else Color(0xFF35302C), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(40.dp)) {
+                                            Surface(color = if (active) CastDooPalette.SuccessSurface else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(13.dp), modifier = Modifier.size(40.dp)) {
                                                 Box(contentAlignment = Alignment.Center) {
                                                     Text(member.name.take(1).uppercase(), color = if (active) CastDooPalette.Success else CastDooPalette.AccentAlt, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                                 }
