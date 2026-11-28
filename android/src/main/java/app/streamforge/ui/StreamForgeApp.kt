@@ -53,18 +53,18 @@ private val Good = CastDooPalette.Success
 
 private fun applyAppPalette(mode: String, accentHex: String) {
     val light = mode == "light"
-    Background = if (light) Color(0xFFF1F6F7) else CastDooPalette.Ink
-    Panel = if (light) Color(0xFFFAFCFC) else CastDooPalette.Surface
-    PanelRaised = if (light) Color(0xFFE5EEF0) else CastDooPalette.SurfaceRaised
-    Muted = if (light) Color(0xFF536A74) else CastDooPalette.Muted
-    AppText = if (light) Color(0xFF12242C) else CastDooPalette.Text
+    Background = if (light) CastDooPalette.LightBackground else CastDooPalette.Ink
+    Panel = if (light) CastDooPalette.LightSurface else CastDooPalette.Surface
+    PanelRaised = if (light) CastDooPalette.LightSurfaceRaised else CastDooPalette.SurfaceRaised
+    Muted = if (light) CastDooPalette.LightMuted else CastDooPalette.Muted
+    AppText = if (light) CastDooPalette.LightText else CastDooPalette.Text
     Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(CastDooPalette.Accent)
 }
 
 private fun saveProgramPreviewScreenshot(context: android.content.Context): Boolean {
     val bitmap = runCatching { StreamService.previewView?.bitmap }.getOrNull() ?: return false
     return runCatching {
-        val name = "StreamForge_Screenshot_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.jpg"
+        val name = "CastDoo_Screenshot_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.jpg"
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
             put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -133,7 +133,7 @@ fun StreamForgeApp(
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var showMiniAssistant by remember { mutableStateOf(false) }
     var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "dark") ?: "dark") }
-    var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#55D6FF") ?: "#55D6FF") }
+    var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#45C4E5") ?: "#45C4E5") }
     LaunchedEffect(uiThemeMode, uiAccent) { applyAppPalette(uiThemeMode, uiAccent) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     var colorBrightness by remember { mutableFloatStateOf(prefs.getFloat("color_brightness", 1f)) }
@@ -200,7 +200,7 @@ fun StreamForgeApp(
             primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
-            outline = CastDooPalette.Rule, error = CastDooPalette.Danger
+            outline = if (uiThemeMode == "light") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
         ) else darkColorScheme(
             primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
@@ -938,7 +938,7 @@ private fun SettingsPanel(
                 FilterChip(selected = uiThemeMode == "light", onClick = { onThemeMode("light") }, label = { Text("Light") })
             }
             Text("Accent colour", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            val colourBank = listOf("#55D6FF", "#21D5B8", "#3B9BB7", "#75BFCB", "#B5D8DD", "#8AC9A8", "#D9B26E", "#E07D7D", "#E5EDF6", "#6B8794", "#42606D", "#24424F")
+            val colourBank = listOf("#45C4E5", "#9A79F5", "#78C99C", "#E8B86A", "#EF777D", "#D4C3A1", "#A5A39E", "#E7E1D7", "#6D7885", "#8B9AAB", "#4C5967", "#F2F0EC")
             colourBank.chunked(6).forEach { rowColours ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     rowColours.forEach { hex ->
