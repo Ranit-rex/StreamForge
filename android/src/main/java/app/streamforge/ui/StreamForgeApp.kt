@@ -798,11 +798,11 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
             Image(
                 painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
                 contentDescription = "CastDoo logo",
-                modifier = Modifier.size(36.dp)
+                modifier = Modifier.size(50.dp)
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("CastDoo", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Creator studio", color = Muted, fontSize = 11.sp)
+                Text("Studio", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Creator workspace", color = Muted, fontSize = 11.sp)
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
