@@ -88,7 +88,7 @@ fun ChatIntegrationPanel() {
                         enabled = videoUrl.isNotBlank(),
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ChatAccent, contentColor = CastDooPalette.Ink)
+                        colors = ButtonDefaults.buttonColors(containerColor = ChatAccent, contentColor = CastDooPalette.LightSurface)
                     ) { Text("SAVE & CONNECT", fontWeight = FontWeight.Black) }
                     TextButton(onClick = {
                         YouTubeLiveChat.stop()
