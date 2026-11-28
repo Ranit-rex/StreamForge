@@ -248,7 +248,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooScreenEntrance().castDooAmbientMotion().statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooScreenEntrance().castDooAmbientMotion(baseColor = Background).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
@@ -937,7 +937,7 @@ private fun SettingsPanel(
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
     SectionHeading("RELEASE CHANNEL", "Choose which CastDoo updates you receive")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Update feed", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -961,7 +961,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("APPEARANCE", "Theme & colour bank")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Interface theme", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -988,7 +988,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("OUTPUT", "Video & encoder settings")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             QualityPicker(quality, onQuality)
@@ -1009,7 +1009,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("IMAGE", "Colour grading")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Live output colour controls", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -1032,7 +1032,7 @@ private fun SettingsPanel(
         }
     }
     SectionHeading("APP", "Recording & behaviour")
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Slider(value = audioBitrateKbps, onValueChange = onAudioBitrate, valueRange = 64f..320f, steps = 11)
@@ -1229,7 +1229,7 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
             QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(13) }
         }
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("CASTDOO", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
                 Text("Direct-to-platform streaming · Android-native capture · Local MP4 recordings", color = Muted, fontSize = 10.sp)
@@ -1370,7 +1370,7 @@ private fun DestinationsPanel() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("CREATOR WORKSPACE", "Destinations")
         Text("Connect your YouTube channel directly from this phone. CastDoo does not receive or store your Google password or refresh token.", color = Muted, fontSize = 11.sp)
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1425,7 +1425,7 @@ private fun DestinationsPanel() {
                 }
             }
         }
-        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
             Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("DEVICE-ONLY PRIVACY", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
                 Text("Google Play services manages the device authorization grant and short-lived access-token cache. CastDoo stores only your channel name and channel ID locally; it does not save OAuth access or refresh tokens, and no CastDoo database is used for this connection.", color = Muted, fontSize = 10.sp)
