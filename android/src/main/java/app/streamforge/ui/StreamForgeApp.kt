@@ -849,12 +849,10 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Image(
-            painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
-            contentDescription = "CastDoo",
-            modifier = Modifier.width(104.dp).height(38.dp),
-            contentScale = ContentScale.Fit
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text("Cast", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
+            Text("Doo", color = CastDooPalette.Accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+        }
         Spacer(Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
