@@ -174,21 +174,21 @@ private fun offlineAssistantReply(question: String, appContext: String): Pair<St
   q.contains("record") || q.contains("stream") || q.contains("broadcast") ->
    "Studio controls capture and output. You can choose APP or DISPLAY capture, set resolution/FPS, then start a local recording or RTMP broadcast." to "STUDIO"
   q.contains("help") || q.contains("what can") || q.contains("hello") || q.contains("hi") ->
-   "Hey! I'm StreamForge's built-in assistant. I work offline without an API key. Ask about streaming, recording, scenes, layers, performance, or say 'open settings'." to null
+   "Hey! I'm CastDoo's built-in assistant. I work offline without an API key. Ask about streaming, recording, scenes, layers, performance, or say 'open settings'." to null
   else ->
-   "I can help with StreamForge's Studio, Scenes, Recordings, Settings and performance. Tell me what you want to do, or say 'open scenes' / 'open studio'. This offline build uses app-specific decision rules; a full generative on-device model is a separate model download." to null
+   "I can help with CastDoo's Studio, Scenes, Recordings, Settings and performance. Tell me what you want to do, or say 'open scenes' / 'open studio'. This offline build uses app-specific decision rules; a full generative on-device model is a separate model download." to null
  }
 }
 
 @Composable
 fun MiniAiAssistant(appContext: String, onOpenFull: () -> Unit, onAction: (String) -> Unit) {
- var messages by remember { mutableStateOf(listOf(ChatMsg("assistant", "Hi! I'm your built-in StreamForge assistant. No API key needed. Ask me to open a section or help with your stream."))) }
+ var messages by remember { mutableStateOf(listOf(ChatMsg("assistant", "Hi! I'm your built-in CastDoo assistant. No API key needed. Ask me to open a section or help with your stream."))) }
  var prompt by remember { mutableStateOf("") }
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
     Text("BUILT-IN · OFFLINE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-    Text("I can help operate StreamForge", color = Color.White, fontSize = 12.sp)
+    Text("I can help operate CastDoo", color = Color.White, fontSize = 12.sp)
    }
    TextButton(onClick = { messages = listOf(ChatMsg("assistant", "Chat cleared. What should we do?")) }) { Text("NEW CHAT") }
   }
