@@ -171,7 +171,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         content()
     } else {
         Box(
-            Modifier.fillMaxSize().background(CastDooPalette.Ink).padding(24.dp),
+            Modifier.fillMaxSize().background(CastDooPalette.LightBackground).padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
