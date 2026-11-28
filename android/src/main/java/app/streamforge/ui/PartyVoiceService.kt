@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 /**
  * Owns Party Voice independently of Compose screens and Activity navigation.
  * The microphone foreground-service notification remains visible while the
- * user switches tabs or backgrounds StreamForge. Android force-stop still
+ * user switches tabs or backgrounds CastDoo. Android force-stop still
  * terminates all app services by design.
  */
 class PartyVoiceService : Service() {
