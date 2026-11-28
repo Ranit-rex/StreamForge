@@ -188,7 +188,7 @@ private fun CastDooVerificationScreen(onRetry: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(42.dp)); Text("CastDoo", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
             Spacer(Modifier.height(18.dp))
-            Text("Can't verify this app version", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Can't verify this app version", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             Text("Connect to the internet and try again. CastDoo needs to verify the supported version before opening.", color = CastDooMuted, fontSize = 14.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(22.dp))
@@ -224,7 +224,7 @@ private fun CastDooUpdateScreen(
             Spacer(Modifier.height(18.dp))
             Text(
                 if (mandatory) "Update CastDoo to continue" else "A better CastDoo is ready",
-                color = Color.White, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
+                color = CastDooPalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -239,7 +239,7 @@ private fun CastDooUpdateScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text("Latest version", color = CastDooMuted, fontSize = 12.sp)
-                            Text(release.versionName.ifBlank { "CastDoo" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(release.versionName.ifBlank { "CastDoo" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Version code", color = CastDooMuted, fontSize = 12.sp)
