@@ -28,7 +28,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
-private val ProfileBg = CastDooPalette.Ink
+private val ProfileBg = CastDooPalette.LightBackground
 private val ProfileCard = CastDooPalette.Surface
 private val ProfileCardAlt = CastDooPalette.SurfaceRaised
 private val ProfileBlue = CastDooPalette.Accent
