@@ -55,7 +55,7 @@ private fun applyAppPalette(mode: String, accentHex: String) {
     val light = mode == "light"
     Background = if (light) Color(0xFFF1F6F7) else CastDooPalette.Ink
     Panel = if (light) Color(0xFFFAFCFC) else CastDooPalette.Surface
-    PanelRaised = if (light) Color(0xFFE5EEF0) else CastDooPalette.Surface
+    PanelRaised = if (light) Color(0xFFE5EEF0) else CastDooPalette.SurfaceRaised
     Muted = if (light) Color(0xFF536A74) else CastDooPalette.Muted
     AppText = if (light) Color(0xFF12242C) else CastDooPalette.Text
     Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(CastDooPalette.Accent)
@@ -475,7 +475,7 @@ fun StreamForgeApp(
                                 }
                             }
 
-                            Text("STREAM SETUP", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            Text("Broadcast setup", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             StudioAccordion("01", "Destination", platform, destinationExpanded, { destinationExpanded = !destinationExpanded }) {
                                 PlatformPicker(platform) { selected ->
                                     platform = selected
@@ -514,7 +514,7 @@ fun StreamForgeApp(
                                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "HIDE" else "SHOW") } }
                                 )
-                                Text("Stream key stays on this device and is never sent to StreamForge servers.", color = Muted, fontSize = 10.sp)
+                                Text("Stream key stays on this device and is never sent to CastDoo servers.", color = Muted, fontSize = 10.sp)
                             }
                             StudioAccordion("02", "Video quality", selectedQuality.label, qualityExpanded, { qualityExpanded = !qualityExpanded }) {
                                 QualityPicker(selectedQuality) {
@@ -531,7 +531,7 @@ fun StreamForgeApp(
                                 }
                                 Text("4K requires a capable encoder and strong, stable upload speed. Adaptive bitrate responds to network congestion.", color = Muted, fontSize = 10.sp)
                             }
-                            Text("TOOLS", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                            Text("Your tools", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
                                 QuickTile("▤", "Recordings", "", Modifier.weight(1f)) { selectedTab = 3 }
@@ -626,7 +626,7 @@ fun StreamForgeApp(
                                 OutlinedButton(
                                     onClick = {
                                         val saved = saveProgramPreviewScreenshot(context)
-                                        android.widget.Toast.makeText(context, if (saved) "Screenshot saved to Pictures/StreamForge" else "Preview screenshot unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                                        android.widget.Toast.makeText(context, if (saved) "Screenshot saved to Pictures/CastDoo" else "Preview screenshot unavailable", android.widget.Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("TAKE SS", fontSize = 9.sp) }
@@ -653,7 +653,7 @@ fun StreamForgeApp(
                     onDismissRequest = { showRecordingConfirm = false },
                     title = { Text("Start screen recording?") },
                     text = {
-                        Text("StreamForge will capture your selected screen/app and save an MP4 locally at ${selectedQuality.label} with a ${targetBitrateMbps.toInt()} Mbps target. Android will show its screen-capture permission prompt next.")
+                        Text("CastDoo will capture your selected screen/app and save an MP4 locally at ${selectedQuality.label} with a ${targetBitrateMbps.toInt()} Mbps target. Android will show its screen-capture permission prompt next.")
                     },
                     confirmButton = {
                         TextButton(onClick = {
@@ -950,11 +950,11 @@ private fun SettingsPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Keep screen awake", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("Prevent screen sleep while using StreamForge.", color = Muted, fontSize = 10.sp)
+                    Text("Prevent screen sleep while using CastDoo.", color = Muted, fontSize = 10.sp)
                 }
                 Switch(checked = keepScreenAwake, onCheckedChange = onKeepScreenAwake)
             }
-            Text("Recording saves MP4 files to StreamForge's Movies folder. A persistent notification includes a Stop recording action while capture is active.", color = Muted, fontSize = 10.sp)
+            Text("Recording saves MP4 files to CastDoo's Movies folder. A persistent notification includes a Stop recording action while capture is active.", color = Muted, fontSize = 10.sp)
             Text("Stream key stays in the current app session and is not included in diagnostic reports.", color = Muted, fontSize = 10.sp)
         }
     }
@@ -1209,7 +1209,7 @@ private fun DestinationsPanel() {
 
     fun requestYouTubeAccess(action: (String) -> Unit) {
         if (activity == null) {
-            message = "Open StreamForge on an Android activity to connect YouTube."
+            message = "Open CastDoo on an Android activity to connect YouTube."
             return
         }
         busy = true
@@ -1272,7 +1272,7 @@ private fun DestinationsPanel() {
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeading("CREATOR WORKSPACE", "Destinations")
-        Text("Connect your YouTube channel directly from this phone. StreamForge does not receive or store your Google password or refresh token.", color = Muted, fontSize = 11.sp)
+        Text("Connect your YouTube channel directly from this phone. CastDoo does not receive or store your Google password or refresh token.", color = Muted, fontSize = 11.sp)
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1319,7 +1319,7 @@ private fun DestinationsPanel() {
                                 }
                                 .addOnFailureListener { error ->
                                     busy = false
-                                    message = error.message ?: "Google could not revoke access. Remove StreamForge from your Google Account permissions too."
+                                    message = error.message ?: "Google could not revoke access. Remove CastDoo from your Google Account permissions too."
                                 }
                         },
                         enabled = !busy,
@@ -1331,8 +1331,8 @@ private fun DestinationsPanel() {
         Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("DEVICE-ONLY PRIVACY", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
-                Text("Google Play services manages the device authorization grant and short-lived access-token cache. StreamForge stores only your channel name and channel ID locally; it does not save OAuth access or refresh tokens, and no StreamForge database is used for this connection.", color = Muted, fontSize = 10.sp)
-                Text("Disconnect revokes the app's granted Google access. You can also remove StreamForge anytime from your Google Account's third-party connections.", color = Muted, fontSize = 10.sp)
+                Text("Google Play services manages the device authorization grant and short-lived access-token cache. CastDoo stores only your channel name and channel ID locally; it does not save OAuth access or refresh tokens, and no CastDoo database is used for this connection.", color = Muted, fontSize = 10.sp)
+                Text("Disconnect revokes the app's granted Google access. You can also remove CastDoo anytime from your Google Account's third-party connections.", color = Muted, fontSize = 10.sp)
             }
         }
         Surface(color = PanelRaised, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
