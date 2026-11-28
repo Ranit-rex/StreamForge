@@ -10,11 +10,12 @@ import androidx.compose.ui.graphics.Color
 object CastDooPalette {
     // Core dark ink and shared surfaces
     val Ink = Color(0xFF292A32)
-    val Surface = Color(0xFFF8F7FA)
-    val SurfaceRaised = Color(0xFFEEF0F5)
-    val SurfaceHighest = Color(0xFFE5E8F0)
+    val Surface = Color(0xFFF0EFF4)
+    val SurfaceRaised = Color(0xFFE7E8F0)
+    val SurfaceHighest = Color(0xFFDDE1EA)
     val Accent = Color(0xFF7865C9)
-    val AccentAlt = Color(0xFF587FA8)
+    val AccentAlt = Color(0xFF4F83BC)
+    val AccentPink = Color(0xFFD47FA8)
     val Text = Color(0xFF292A32)
     val Muted = Color(0xFF696B76)
     val Rule = Color(0xFFDADCE4)
@@ -29,17 +30,19 @@ object CastDooPalette {
     val Focus = Color(0xFF6752B8)
 
     // Light mode: cool grey canvas with a soft blue cast
-    val LightBackground = Color(0xFFF0F2F6)
-    val LightSurface = Color(0xFFF8F7FA)
-    val LightSurfaceRaised = Color(0xFFEAEDF4)
+    val LightBackground = Color(0xFFE4E6ED)
+    val LightSurface = Color(0xFFF0EFF4)
+    val LightSurfaceRaised = Color(0xFFE6E8F0)
     val LightText = Color(0xFF292A32)
     val LightMuted = Color(0xFF696B76)
-    val LightRule = Color(0xFFDADCE4)
+    val LightRule = Color(0xFFD1D4DE)
 
     // Supporting tints used sparingly on grouped content
     val LavenderTint = Color(0xFFECE8F8)
     val MintTint = Color(0xFFE4F1EB)
     val PeachTint = Color(0xFFF8EDE3)
-    val BlueTint = Color(0xFFE8EEF7)
-    val PinkTint = Color(0xFFF4EBF1)
+    val BlueTint = Color(0xFFDCE8F7)
+    val PinkTint = Color(0xFFF3E0EA)
+    val AmbientBlue = Color(0xFFB9D0EC)
+    val AmbientPink = Color(0xFFE9BBD0)
 }
