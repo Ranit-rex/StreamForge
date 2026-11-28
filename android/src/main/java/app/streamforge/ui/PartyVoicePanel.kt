@@ -181,11 +181,11 @@ fun PartyVoicePanel() {
         FirebaseFirestore.getInstance().collection("users").document(uid).get()
             .addOnSuccessListener { profile ->
                 val savedName = profile.getString("displayName")?.takeIf { it.isNotBlank() }
-                    ?: signedInUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: signedInUser?.displayName?.takeIf { it.isNotBlank() }
                     ?: "CastDoo User"
                 displayName = savedName
                 profilePhotoUrl = profile.getString("photoUrl")?.takeIf { it.isNotBlank() }
-                    ?: signedInUser.photoUrl?.toString().orEmpty()
+                    ?: signedInUser?.photoUrl?.toString().orEmpty()
                 prefs.edit().putString("display_name", savedName).apply()
             }
     }
