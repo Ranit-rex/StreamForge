@@ -34,7 +34,7 @@ fun LiveChatPanel(onConfigure: () -> Unit) {
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("LIVE CHAT", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
-        Text("Viewer messages", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Viewer messages", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(if (connected) "● CONNECTED" else if (configured) state else "NOT CONFIGURED", color = if (connected) CastDooPalette.Success else CastDooPalette.Warning, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -53,7 +53,7 @@ fun LiveChatPanel(onConfigure: () -> Unit) {
                 if (messages.isEmpty()) Text("No live messages yet.", color = CastDooPalette.Muted, fontSize = 12.sp)
                 else messages.takeLast(40).asReversed().forEach { message ->
                     Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(message, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                        Text(message, color = CastDooPalette.Text, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
