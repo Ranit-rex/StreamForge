@@ -860,7 +860,10 @@ private fun SectionHeading(kicker: String, title: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(Modifier.width(3.dp).height(23.dp).background(Accent, RoundedCornerShape(2.dp)))
+        Box(Modifier.width(3.dp).height(23.dp).background(
+            Brush.verticalGradient(listOf(CastDooPalette.AccentAlt, CastDooPalette.AccentPink, Accent)),
+            RoundedCornerShape(2.dp)
+        ))
         Text(title, color = AppText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -1197,9 +1200,9 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
 private fun CaptureModeCard(title: String, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         modifier = modifier.castDooPopEntrance().castDooClickable(onClick = onClick),
-        color = if (selected) CastDooPalette.DangerSurface else Panel,
+        color = if (selected) CastDooPalette.PinkTint else Panel,
         shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Accent else CastDooPalette.SurfaceRaised)
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) CastDooPalette.AccentPink else CastDooPalette.AccentAlt.copy(alpha = 0.28f))
     ) {
         Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (selected) "●  $title" else "○  $title", color = if (selected) Accent else AppText, fontSize = 10.sp, fontWeight = FontWeight.Black)
