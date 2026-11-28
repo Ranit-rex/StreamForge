@@ -442,7 +442,7 @@ private fun SceneVideoPlaybackCard(
                     Text(if (muted) "MUTE" else "SOUND", fontSize = 7.sp, maxLines = 1)
                 }
                 Slider(value = volume, onValueChange = onVolumeChange, enabled = !muted, modifier = Modifier.weight(1f).height(12.dp), valueRange = 0f..1f)
-                Text("${(volume * 100).toInt()}%", color = Color.Gray, fontSize = 7.sp)
+                Text("${(volume * 100).toInt()}%", color = Color.Gray, fontSize = 10.sp)
             }
         }
     }
@@ -1355,16 +1355,15 @@ fun SceneStudio(
                 active = scenes.lastIndex; selected = -1L
             }) { Text("+", color = CastDooPalette.Accent, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
         }
-        Row(
+        Column(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            verticalAlignment = Alignment.Top
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Surface(
-                color = CastDooPalette.Surface, shape = RoundedCornerShape(11.dp),
-                modifier = Modifier.weight(1f).height(158.dp)
+                color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(168.dp)
             ) {
-                Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Layers", color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 9.sp) }
@@ -1413,7 +1412,7 @@ fun SceneStudio(
                                     Row(Modifier.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("⠿", color = CastDooPalette.Accent, fontSize = 17.sp)
                                         Column(Modifier.weight(1f)) {
-                                            Text(item.name, color = CastDooPalette.Text, fontSize = 9.sp, maxLines = 1, softWrap = false)
+                                            Text(item.name, color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 1, softWrap = false)
                                             Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) CastDooPalette.Success else Color.Gray, fontSize = 7.sp)
                                         }
                                         TextButton(onClick = { updateLayer(item.id) { it.copy(visible = !it.visible) } },
@@ -1435,11 +1434,11 @@ fun SceneStudio(
                 }
             }
             Surface(
-                color = CastDooPalette.Surface, shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(158.dp)
+                color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 168.dp, max = 230.dp)
             ) {
             Column(
-                Modifier.fillMaxSize().padding(5.dp).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxSize().padding(12.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text("Layer settings", color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
