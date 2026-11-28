@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -64,3 +65,6 @@ fun Modifier.castDooAmbientMotion(): Modifier {
         )
     }
 }
+
+/** Consistent CastDoo touch target used by cards and accordion rows. */
+fun Modifier.castDooClickable(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)
