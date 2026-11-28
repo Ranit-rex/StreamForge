@@ -388,7 +388,7 @@ fun StreamForgeApp(
                                         })
                                     },
                                     onHide = { showLiveDashboard = false }, onStop = onStopStream
-                                ) else Surface(color = Color(0xFF2A1B17), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                                ) else Surface(color = CastDooPalette.DangerSurface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                                     Row(Modifier.fillMaxWidth().clickable { showLiveDashboard = true }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
                                         LiveDot()
                                         Text("LIVE  ·  ${formatDuration(elapsedSeconds)}", color = AppText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -466,7 +466,7 @@ fun StreamForgeApp(
                                             },
                                             modifier = Modifier.weight(1.25f).height(52.dp),
                                             enabled = isStreaming || (!isRecording && streamKey.isNotBlank() && (server.startsWith("rtmp://") || server.startsWith("rtmps://"))),
-                                            colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) Color(0xFF57271F) else Accent, contentColor = if (isStreaming) AppText else CastDooPalette.Ink),
+                                            colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) CastDooPalette.DangerSurface else Accent, contentColor = if (isStreaming) AppText else CastDooPalette.Ink),
                                             shape = RoundedCornerShape(14.dp)
                                         ) { Text(if (isStreaming) "■  END LIVE" else "●  GO LIVE", fontWeight = FontWeight.Black, fontSize = 13.sp) }
                                         OutlinedButton(
@@ -590,7 +590,7 @@ fun StreamForgeApp(
                     onClick = { showMiniAssistant = true },
                     modifier = Modifier.padding(end = 16.dp, bottom = 78.dp),
                     containerColor = Accent,
-                    contentColor = Color(0xFF17120F)
+                    contentColor = CastDooPalette.Ink
                 ) { Text("AI", fontWeight = FontWeight.Black, fontSize = 13.sp) }
             }
             if (showMiniAssistant) {
@@ -755,7 +755,7 @@ fun StudioPreviewSurface(
                 // Always render the active scene while screen capture is inactive.
                 // Decode-only prevents two preview panes fighting over one MediaPlayer Surface.
                 SceneCompositionPreview(Modifier.fillMaxSize())
-                Surface(color = Color(0xCC15191D), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
+                Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (sourceMonitorOnly) "● LIVE SCENE PREVIEW" else "● AUTO PREVIEW", color = Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
             }
@@ -837,7 +837,7 @@ private fun SectionHeading(kicker: String, title: String) {
 @Composable
 private fun StatusLine(isStreaming: Boolean, status: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(color = if (isStreaming) Color(0xFF3A2020) else Color(0xFF282D31), shape = RoundedCornerShape(50)) {
+        Surface(color = if (isStreaming) CastDooPalette.DangerSurface else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(50)) {
             Text(if (isStreaming) "●  ON AIR" else "○  READY", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = if (isStreaming) LiveRed else Accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
         }
         Text(status, color = Muted, fontSize = 10.sp, maxLines = 1)
@@ -1075,7 +1075,7 @@ private fun LiveDashboard(
     targetBitrateMbps: Float, onBitrateChange: (Float) -> Unit,
     onHide: () -> Unit, onStop: () -> Unit
 ) {
-    Surface(color = Color(0xFF2A1B17), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = CastDooPalette.DangerSurface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(color = LiveRed, shape = RoundedCornerShape(50)) {
@@ -1102,7 +1102,7 @@ private fun LiveDashboard(
 
 @Composable
 private fun LiveMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier, color = Color(0xFF35201C), shape = RoundedCornerShape(10.dp)) {
+    Surface(modifier, color = CastDooPalette.DangerSurface, shape = RoundedCornerShape(10.dp)) {
         Column(Modifier.padding(9.dp)) {
             Text(label, color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
             Text(value, color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1166,9 +1166,9 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
 private fun CaptureModeCard(title: String, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         modifier = modifier.clickable(onClick = onClick),
-        color = if (selected) Color(0xFF35231D) else Panel,
+        color = if (selected) CastDooPalette.DangerSurface else Panel,
         shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Accent else Color(0xFF3B302A))
+        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Accent else CastDooPalette.SurfaceRaised)
     ) {
         Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(if (selected) "●  $title" else "○  $title", color = if (selected) Accent else AppText, fontSize = 10.sp, fontWeight = FontWeight.Black)
@@ -1345,7 +1345,7 @@ private fun DestinationsPanel() {
                         Text("YOUTUBE", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Black)
                         Text(if (linked) "CONNECTED ON THIS DEVICE" else "NOT CONNECTED", color = if (linked) Good else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Surface(color = if (linked) Color(0xFF17372B) else PanelRaised, shape = RoundedCornerShape(50)) {
+                    Surface(color = if (linked) CastDooPalette.SuccessSurface else PanelRaised, shape = RoundedCornerShape(50)) {
                         Text(if (linked) "● LINKED" else "○ OFFLINE", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = if (linked) Good else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
