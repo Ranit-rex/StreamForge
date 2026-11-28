@@ -87,9 +87,17 @@ fun Modifier.castDooMotionPress(): Modifier {
 fun Modifier.castDooClickable(onClick: () -> Unit, enabled: Boolean = true): Modifier {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    return this.clickable(enabled = enabled) {
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        CastDooSound.tap(context)
-        onClick()
-    }
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "castdoo-action-scale"
+    )
+    return this.graphicsLayer { scaleX = scale; scaleY = scale }
+        .clickable(interactionSource = source, indication = null, enabled = enabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            CastDooSound.tap(context)
+            onClick()
+        }
 }
