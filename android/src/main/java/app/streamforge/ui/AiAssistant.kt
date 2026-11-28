@@ -91,7 +91,7 @@ fun AiAssistantPanel(){
  }
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
   Text("PLAY WITH AI",color=CastDooPalette.Accent,fontSize=10.sp,fontWeight=FontWeight.Black)
-  Text("AI Assistant",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
+  Text("AI Assistant",color=CastDooPalette.Text,fontSize=23.sp,fontWeight=FontWeight.Bold)
   Text("Paste any supported provider key. Provider and model catalogue load automatically.",color=CastDooPalette.Muted,fontSize=12.sp)
   Surface(color=CastDooPalette.Surface,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
@@ -111,7 +111,7 @@ fun AiAssistantPanel(){
     Text(status,color=if(connected)CastDooPalette.Success else CastDooPalette.Muted,fontSize=10.sp)
     if(connected&&provider!=null){
      Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
-      Text("PROVIDER  "+provider!!.name,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+      Text("PROVIDER  "+provider!!.name,color=CastDooPalette.Text,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
       TextButton(onClick={KeyVault.clear(context);apiKey="";provider=null;models=emptyList();selected=null;messages=emptyList();connected=false;status="Key removed."}){Text("REMOVE")}
      }
      var expanded by remember{mutableStateOf(false)}
@@ -128,7 +128,7 @@ fun AiAssistantPanel(){
     Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
      LazyColumn(Modifier.fillMaxWidth().heightIn(max=340.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
       items(messages){m->Surface(color=if(m.role=="user")CastDooPalette.SurfaceRaised else CastDooPalette.Surface,shape=RoundedCornerShape(10.dp)){
-       Text(m.text,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,fontSize=12.sp)
+       Text(m.text,Modifier.fillMaxWidth().padding(10.dp),color=CastDooPalette.Text,fontSize=12.sp)
       }}
      }
      OutlinedTextField(prompt,{prompt=it},modifier=Modifier.fillMaxWidth(),label={Text("Message AI")},minLines=2,maxLines=5)
@@ -188,14 +188,14 @@ fun MiniAiAssistant(appContext: String, onOpenFull: () -> Unit, onAction: (Strin
   Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
     Text("BUILT-IN · OFFLINE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-    Text("I can help operate CastDoo", color = Color.White, fontSize = 12.sp)
+    Text("I can help operate CastDoo", color = CastDooPalette.Text, fontSize = 12.sp)
    }
    TextButton(onClick = { messages = listOf(ChatMsg("assistant", "Chat cleared. What should we do?")) }) { Text("NEW CHAT") }
   }
   LazyColumn(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
    items(messages) { msg ->
     Surface(color = if (msg.role == "user") CastDooPalette.Surface else CastDooPalette.Surface, shape = RoundedCornerShape(10.dp)) {
-     Text(msg.text, Modifier.fillMaxWidth().padding(9.dp), color = Color.White, fontSize = 11.sp)
+     Text(msg.text, Modifier.fillMaxWidth().padding(9.dp), color = CastDooPalette.Text, fontSize = 11.sp)
     }
    }
   }
