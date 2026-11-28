@@ -127,7 +127,7 @@ fun AiAssistantPanel(){
    Surface(color=CastDooPalette.Surface,shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()){
     Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
      LazyColumn(Modifier.fillMaxWidth().heightIn(max=340.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
-      items(messages){m->Surface(color=if(m.role=="user")CastDooPalette.Surface else CastDooPalette.Surface,shape=RoundedCornerShape(10.dp)){
+      items(messages){m->Surface(color=if(m.role=="user")CastDooPalette.SurfaceRaised else CastDooPalette.Surface,shape=RoundedCornerShape(10.dp)){
        Text(m.text,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,fontSize=12.sp)
       }}
      }
