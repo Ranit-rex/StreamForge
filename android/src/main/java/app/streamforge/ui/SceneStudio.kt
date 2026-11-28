@@ -419,7 +419,7 @@ private fun SceneVideoPlaybackCard(
         Column(Modifier.padding(horizontal = 4.dp, vertical = 1.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             // Line 1: timeline and play/pause.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(19.dp)) {
-                Text(formatSceneVideoTime(state.positionMs.value), color = Color.White, fontSize = 8.sp)
+                Text(formatSceneVideoTime(state.positionMs.value), color = CastDooPalette.LightText, fontSize = 8.sp)
                 Slider(
                     value = state.positionMs.value.toFloat().coerceIn(0f, state.durationMs.value.toFloat().coerceAtLeast(1f)),
                     onValueChange = { onUseHardware(); SceneVideoPlayback.seek(state, it.toInt()) },
@@ -427,7 +427,7 @@ private fun SceneVideoPlaybackCard(
                     enabled = state.ready.value,
                     modifier = Modifier.weight(1f).height(13.dp)
                 )
-                Text(formatSceneVideoTime(state.durationMs.value), color = Color.Gray, fontSize = 8.sp)
+                Text(formatSceneVideoTime(state.durationMs.value), color = CastDooPalette.LightMuted, fontSize = 8.sp)
                 androidx.compose.material3.IconButton(
                     onClick = { onUseHardware(); SceneVideoPlayback.toggle(state) },
                     enabled = state.ready.value,
@@ -442,7 +442,7 @@ private fun SceneVideoPlaybackCard(
                     Text(if (muted) "MUTE" else "SOUND", fontSize = 7.sp, maxLines = 1)
                 }
                 Slider(value = volume, onValueChange = onVolumeChange, enabled = !muted, modifier = Modifier.weight(1f).height(12.dp), valueRange = 0f..1f)
-                Text("${(volume * 100).toInt()}%", color = Color.Gray, fontSize = 7.sp)
+                Text("${(volume * 100).toInt()}%", color = CastDooPalette.LightMuted, fontSize = 7.sp)
             }
         }
     }
@@ -1318,7 +1318,7 @@ fun SceneStudio(
             Surface(color = CastDooPalette.LightSurface, shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
                     Text("ADVANCED OPTIONS", color = CastDooPalette.Muted, fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    Text("Advanced controls are grouped here to keep the Scene page compact.", color = Color.Gray, fontSize = 9.sp)
+                    Text("Advanced controls are grouped here to keep the Scene page compact.", color = CastDooPalette.LightMuted, fontSize = 9.sp)
                 }
             }
         }
@@ -1366,7 +1366,7 @@ fun SceneStudio(
                         TextButton(onClick = { feedbackTap(); addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 9.sp) }
                     }
                     if (scene.layers.isEmpty()) {
-                        Text("No layers yet", color = Color.Gray, fontSize = 10.sp)
+                        Text("No layers yet", color = CastDooPalette.LightMuted, fontSize = 10.sp)
                     } else {
                         val displayedLayers = scene.layers.asReversed()
                         LazyColumn(
@@ -1473,7 +1473,7 @@ fun SceneStudio(
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) { Text("Change website URL", fontSize = 9.sp) }
-                        Text("Website runs inside the scene preview.", color = Color.Gray, fontSize = 8.sp)
+                        Text("Website runs inside the scene preview.", color = CastDooPalette.LightMuted, fontSize = 8.sp)
                     }
                     if (layer.kind == "camera") {
                         Text("CAMERA", color = CastDooPalette.Muted, fontSize = 8.sp)
@@ -1487,7 +1487,7 @@ fun SceneStudio(
                                 )
                             }
                         }
-                        Text("Live phone camera preview", color = Color.Gray, fontSize = 8.sp)
+                        Text("Live phone camera preview", color = CastDooPalette.LightMuted, fontSize = 8.sp)
                     }
 
                     if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
@@ -1498,7 +1498,7 @@ fun SceneStudio(
                     }
                     if (layer.kind == "video") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Loop", color = Color.White, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                            Text("Loop", color = CastDooPalette.LightText, fontSize = 9.sp, modifier = Modifier.weight(1f))
                             Switch(checked = layer.loop, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(loop = value) } })
                         }
                     }
@@ -1557,14 +1557,14 @@ fun SceneStudio(
             }
         },
         confirmButton = { TextButton(onClick = { feedbackTap(); transformDialog = false }) { Text("Done") } },
-        containerColor = CastDooPalette.LightSurface, titleContentColor = Color.White, textContentColor = Color.White
+        containerColor = CastDooPalette.LightSurface, titleContentColor = CastDooPalette.LightText, textContentColor = CastDooPalette.LightText
     )
 
     if (assetsDialog) AlertDialog(
         onDismissRequest = { assetsDialog = false },
         title = { Text("Free overlay assets") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Built-in 16:9 screens and borders. Import images, animated GIFs or looping video overlays.", color = Color.Gray, fontSize = 11.sp)
+            Text("Built-in 16:9 screens and borders. Import images, animated GIFs or looping video overlays.", color = CastDooPalette.LightMuted, fontSize = 11.sp)
             TextButton(onClick = { feedbackTap(); addPreset("Starting Soon", "STREAM STARTING SOON", "Thanks for waiting · We will be live shortly") }, modifier = Modifier.fillMaxWidth()) { Text("Starting Soon screen") }
             TextButton(onClick = { feedbackTap(); addPreset("BRB", "BE RIGHT BACK", "Taking a short break · Stay tuned") }, modifier = Modifier.fillMaxWidth()) { Text("BRB screen") }
             TextButton(onClick = { feedbackTap(); addPreset("Stream Ending", "THANKS FOR WATCHING", "Like · Follow · See you next time") }, modifier = Modifier.fillMaxWidth()) { Text("Stream Ending screen") }
@@ -1574,13 +1574,13 @@ fun SceneStudio(
             TextButton(onClick = { feedbackTap(); assetsDialog = false; videoPicker.launch(arrayOf("video/mp4", "video/webm", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import video overlay") }
         } },
         confirmButton = { TextButton(onClick = { feedbackTap(); assetsDialog = false }) { Text("Close") } },
-        containerColor = CastDooPalette.LightSurface, titleContentColor = Color.White, textContentColor = Color.White
+        containerColor = CastDooPalette.LightSurface, titleContentColor = CastDooPalette.LightText, textContentColor = CastDooPalette.LightText
     )
 
     if (addDialog) AlertDialog(
         onDismissRequest = { addDialog = false }, title = { Text("Add to this scene") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Choose what you want to place on the canvas.", color = Color.Gray, fontSize = 11.sp)
+            Text("Choose what you want to place on the canvas.", color = CastDooPalette.LightMuted, fontSize = 11.sp)
             listOf("screen" to "Game capture / screen", "text" to "Text overlay", "timer" to "Live timer", "image" to "Image or animated GIF", "video" to "Video overlay", "camera" to "Phone camera (front)", "website" to "Website / browser").forEach { (kind, label) ->
                 TextButton(onClick = { feedbackTap();
                     addDialog = false
@@ -1599,7 +1599,7 @@ fun SceneStudio(
         title = { Text("Open website source") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Enter the website URL to add it as a scene source.", color = Color.Gray, fontSize = 11.sp)
+                Text("Enter the website URL to add it as a scene source.", color = CastDooPalette.LightMuted, fontSize = 11.sp)
                 OutlinedTextField(
                     value = websiteUrl,
                     onValueChange = { websiteUrl = it },
