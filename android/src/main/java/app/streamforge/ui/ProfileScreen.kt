@@ -179,7 +179,7 @@ fun CastDooProfileScreen() {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("MY PROFILE", color = ProfileBlue, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp)
-                Text("Your CastDoo account", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("Your CastDoo account", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = {
                 val uid = auth.currentUser?.uid
@@ -209,7 +209,7 @@ fun CastDooProfileScreen() {
                         }
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(displayName.ifBlank { "CastDoo User" }, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text(user?.email ?: "Signed-in account", color = ProfileMuted, fontSize = 12.sp)
                         Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
                             Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
@@ -257,7 +257,7 @@ fun CastDooProfileScreen() {
         Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { showPlans = true }) {
             Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("CastDoo Free", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("CastDoo Free", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Text("Current prototype plan · no payment is collected", color = ProfileMuted, fontSize = 10.sp)
                 }
                 Text("View plans  ›", color = ProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -268,7 +268,7 @@ fun CastDooProfileScreen() {
         Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Signed in as", color = ProfileMuted, fontSize = 11.sp)
-                Text(user?.email ?: "Unknown account", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(user?.email ?: "Unknown account", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Google sign-in secures your CastDoo profile and syncs your account identity.", color = ProfileMuted, fontSize = 11.sp)
                 OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)) { Text("Sign out") }
@@ -286,7 +286,7 @@ private fun ProfileInfoTile(title: String, value: String, modifier: Modifier = M
     Surface(modifier, color = ProfileCard, shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = ProfileMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -301,7 +301,7 @@ private fun ProfileActionCard(title: String, subtitle: String, trailing: String,
     Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), color = ProfileCard, shape = RoundedCornerShape(14.dp)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(title, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(subtitle, color = ProfileMuted, fontSize = 10.sp)
             }
             Text(trailing, color = ProfileBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold)
