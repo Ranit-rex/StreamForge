@@ -51,6 +51,7 @@ object CastDooFcmRegistration {
                     doOutput = true
                 }
                 val payload = JSONObject().put("token", token).put("platform", "android")
+                    .put("installationId", CastDooInstallationIdentity.get(context))
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 if (code !in 200..299) {
