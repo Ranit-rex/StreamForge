@@ -53,11 +53,11 @@ private val Good = CastDooPalette.Success
 
 private fun applyAppPalette(mode: String, accentHex: String) {
     val light = mode == "light"
-    Background = if (light) Color(0xFFF3F5F7) else CastDooPalette.Ink
-    Panel = if (light) Color.White else CastDooPalette.Surface
-    PanelRaised = if (light) Color(0xFFE7EBEF) else CastDooPalette.Surface
-    Muted = if (light) Color(0xFF626C75) else CastDooPalette.Muted
-    AppText = if (light) Color(0xFF171A1D) else CastDooPalette.Text
+    Background = if (light) Color(0xFFF1F6F7) else CastDooPalette.Ink
+    Panel = if (light) Color(0xFFFAFCFC) else CastDooPalette.Surface
+    PanelRaised = if (light) Color(0xFFE5EEF0) else CastDooPalette.Surface
+    Muted = if (light) Color(0xFF536A74) else CastDooPalette.Muted
+    AppText = if (light) Color(0xFF12242C) else CastDooPalette.Text
     Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(CastDooPalette.Accent)
 }
 
