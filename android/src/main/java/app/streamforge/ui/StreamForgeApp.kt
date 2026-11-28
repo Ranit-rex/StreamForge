@@ -248,7 +248,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooScreenEntrance().castDooAmbientMotion(baseColor = Background).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooScreenEntrance(triggerKey = selectedTab).castDooAmbientMotion(baseColor = Background).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
@@ -620,7 +620,7 @@ fun StreamForgeApp(
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
                 FloatingActionButton(
                     onClick = { feedbackTap(); showMiniAssistant = true },
-                    modifier = Modifier.padding(end = 16.dp, bottom = 78.dp),
+                    modifier = Modifier.padding(end = 16.dp, bottom = 78.dp).castDooPopEntrance(delayMillis = 180L),
                     containerColor = Accent,
                     contentColor = CastDooPalette.Ink
                 ) { Text("AI", fontWeight = FontWeight.Black, fontSize = 13.sp) }
@@ -877,7 +877,7 @@ private fun StatusLine(isStreaming: Boolean, status: String) {
 
 @Composable
 private fun LiveDot() {
-    Surface(color = LiveRed, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
+    Surface(color = LiveRed, shape = CircleShape, modifier = Modifier.size(7.dp).castDooStatusPulse()) {}
 }
 
 @Composable
