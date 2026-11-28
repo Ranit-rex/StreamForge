@@ -156,20 +156,20 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
     if (checking) {
         Box(
-            Modifier.fillMaxSize().background(Color(0xFF0B1018)),
+            Modifier.fillMaxSize().background(CastDooPalette.Ink),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("CASTDOO", color = Color(0xFF56D8FF), fontSize = 30.sp, fontWeight = FontWeight.Black)
-                CircularProgressIndicator(color = Color(0xFF56D8FF))
-                Text("Preparing your studio…", color = Color(0xFFADB8C6), fontSize = 13.sp)
+                Text("CASTDOO", color = CastDooPalette.Accent, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                CircularProgressIndicator(color = CastDooPalette.Accent)
+                Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
         }
     } else if (authenticated) {
         content()
     } else {
         Box(
-            Modifier.fillMaxSize().background(Color(0xFF0B1018)).padding(24.dp),
+            Modifier.fillMaxSize().background(CastDooPalette.Ink).padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -181,39 +181,39 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     Modifier.size(78.dp).background(Color(0xFF142C3C), RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("C", color = Color(0xFF56D8FF), fontSize = 48.sp, fontWeight = FontWeight.Black)
+                    Text("C", color = CastDooPalette.Accent, fontSize = 48.sp, fontWeight = FontWeight.Black)
                 }
                 Text("Welcome to CastDoo", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Sign in to access your streaming studio, save your account and connect with your community.",
-                    color = Color(0xFFADB8C6), fontSize = 14.sp, lineHeight = 21.sp
+                    color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF151F2B), RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxWidth().background(CastDooPalette.Surface, RoundedCornerShape(14.dp))
                         .clickable { acceptedTerms = !acceptedTerms }.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = acceptedTerms,
                         onCheckedChange = { acceptedTerms = it },
-                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFF20BCEB))
+                        colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
                     )
                     Column(Modifier.weight(1f)) {
                         Text("I agree to the", color = Color.White, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 "Terms & Conditions",
-                                color = Color(0xFF56D8FF),
+                                color = CastDooPalette.Accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable {
                                     legalPage = "terms"
                                 }
                             )
-                            Text("and", color = Color(0xFFADB8C6), fontSize = 13.sp)
+                            Text("and", color = CastDooPalette.Muted, fontSize = 13.sp)
                             Text(
                                 "Privacy Policy",
-                                color = Color(0xFF56D8FF),
+                                color = CastDooPalette.Accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable {
@@ -241,16 +241,16 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF20BCEB), contentColor = Color(0xFF06131B))
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)
                 ) {
-                    if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = Color(0xFF06131B))
+                    if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = CastDooPalette.Ink)
                     else Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 if (errorText.isNotBlank()) {
-                    Text(errorText, color = Color(0xFFFF8D8D), fontSize = 12.sp)
+                    Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp)
                 }
-                Text("Secure sign-in powered by Google", color = Color(0xFF77889A), fontSize = 11.sp)
+                Text("Secure sign-in powered by Google", color = CastDooPalette.Muted, fontSize = 11.sp)
             }
         }
     }
