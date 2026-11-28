@@ -382,37 +382,7 @@ fun StreamForgeApp(
                         ProblemReporterPanel()
                         }
                         else -> {
-                            Surface(
-                                color = CastDooPalette.Surface,
-                                shape = RoundedCornerShape(20.dp),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(if (isStreaming) "You are live" else if (studioPreviewReady) "Studio is ready" else "Prepare your stream",
-                                                color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(if (isStreaming) "Your broadcast is running." else "Check your source and audio before going live.",
-                                                color = CastDooPalette.Muted, fontSize = 12.sp)
-                                        }
-                                        Surface(color = if (isStreaming) CastDooPalette.DangerSurface else CastDooPalette.LavenderTint, shape = RoundedCornerShape(999.dp)) {
-                                            Text(if (isStreaming) "LIVE" else "STUDIO", color = if (isStreaming) CastDooPalette.Danger else CastDooPalette.Accent,
-                                                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
-                                        }
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        InfoTile("DESTINATION", platform, Modifier.weight(1f))
-                                        InfoTile("QUALITY", selectedQuality.label.substringBefore(" · "), Modifier.weight(1f))
-                                    }
-                                    if (!isStreaming && streamKey.isBlank()) {
-                                        TextButton(onClick = { destinationExpanded = true; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                                            modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                                            Text("Set up destination", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold)
-                                        }
-                                    }
-                                }
-                            }
+                            Text("PROGRAM PREVIEW", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
                             StudioPreviewSurface(
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
