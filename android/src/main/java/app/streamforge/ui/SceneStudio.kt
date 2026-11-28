@@ -1409,7 +1409,7 @@ fun SceneStudio(
                                         Text("⠿", color = CastDooPalette.Accent, fontSize = 17.sp)
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, color = CastDooPalette.LightText, fontSize = 9.sp, maxLines = 1, softWrap = false)
-                                            Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) CastDooPalette.Success else Color.Gray, fontSize = 7.sp)
+                                            Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) CastDooPalette.Success else CastDooPalette.LightMuted, fontSize = 7.sp)
                                         }
                                         TextButton(onClick = { feedbackTap(); updateLayer(item.id) { it.copy(visible = !it.visible) } },
                                             contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) {
