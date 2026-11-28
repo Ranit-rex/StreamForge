@@ -211,12 +211,12 @@ fun CastDooProfileScreen() {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(displayName.ifBlank { "CastDoo User" }, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         Text(user?.email ?: "Signed-in account", color = ProfileMuted, fontSize = 12.sp)
-                        Surface(color = Color(0xFF17372B), shape = RoundedCornerShape(30.dp)) {
+                        Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
                             Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
-                HorizontalDivider(color = Color(0xFF29384A))
+                HorizontalDivider(color = CastDooPalette.SurfaceRaised)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("CASTDOO USER ID", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
