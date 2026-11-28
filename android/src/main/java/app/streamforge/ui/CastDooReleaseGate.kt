@@ -111,7 +111,7 @@ private suspend fun fetchRelease(track: String): ReleaseInfo? = withContext(Disp
 }
 
 private val CastDooNavy = CastDooPalette.Ink
-private val CastDooPanel = Color(0xFF121E2D)
+private val CastDooPanel = CastDooPalette.Surface
 private val CastDooCyan = CastDooPalette.Accent
 private val CastDooMuted = CastDooPalette.Muted
 
@@ -212,7 +212,7 @@ private fun CastDooUpdateScreen(
             Spacer(Modifier.height(24.dp))
             Text("CASTDOO", color = CastDooCyan, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
             Spacer(Modifier.height(22.dp))
-            Surface(color = Color(0xFF163449), shape = RoundedCornerShape(14.dp)) {
+            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
                 Text(
                     if (mandatory) "REQUIRED UPDATE" else "NEW VERSION AVAILABLE",
                     Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -265,7 +265,7 @@ private fun CastDooUpdateScreen(
             }
             if (!updateEnabled) {
                 Spacer(Modifier.height(8.dp))
-                Text("The update link is not available yet. Please contact support.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                Text("The update link is not available yet. Please contact support.", color = CastDooPalette.Warning, fontSize = 12.sp)
             }
             if (!mandatory && onContinue != null) {
                 Spacer(Modifier.height(10.dp))
