@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
         }
         // Match the Android gesture/navigation region to the app bottom navigation.
         @Suppress("DEPRECATION")
-        run { window.navigationBarColor = android.graphics.Color.rgb(21, 25, 29) }
+        run { window.navigationBarColor = android.graphics.Color.rgb(8, 20, 27) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
