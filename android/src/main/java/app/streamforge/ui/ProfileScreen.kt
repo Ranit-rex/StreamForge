@@ -30,7 +30,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 private val ProfileBg = CastDooPalette.Ink
 private val ProfileCard = CastDooPalette.Surface
-private val ProfileCardAlt = CastDooPalette.Surface
+private val ProfileCardAlt = CastDooPalette.SurfaceRaised
 private val ProfileBlue = CastDooPalette.Accent
 private val ProfileGreen = CastDooPalette.Success
 private val ProfileMuted = CastDooPalette.Muted
