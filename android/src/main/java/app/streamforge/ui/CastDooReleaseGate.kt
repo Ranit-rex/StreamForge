@@ -261,7 +261,7 @@ private fun CastDooUpdateScreen(
                 enabled = updateEnabled,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = CastDooPalette.Ink)
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = CastDooPalette.LightSurface)
             ) {
                 Text("Download update", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
