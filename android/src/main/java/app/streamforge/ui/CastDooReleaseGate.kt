@@ -110,10 +110,10 @@ private suspend fun fetchRelease(track: String): ReleaseInfo? = withContext(Disp
     }.getOrNull()
 }
 
-private val CastDooNavy = Color(0xFF0A101B)
+private val CastDooNavy = CastDooPalette.Ink
 private val CastDooPanel = Color(0xFF121E2D)
-private val CastDooCyan = Color(0xFF53D7FF)
-private val CastDooMuted = Color(0xFFA8B6C8)
+private val CastDooCyan = CastDooPalette.Accent
+private val CastDooMuted = CastDooPalette.Muted
 
 @Composable
 fun CastDooReleaseGate(content: @Composable () -> Unit) {
@@ -212,7 +212,7 @@ private fun CastDooUpdateScreen(
             Spacer(Modifier.height(24.dp))
             Text("CASTDOO", color = CastDooCyan, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
             Spacer(Modifier.height(22.dp))
-            Surface(color = Color(0xFF163449), shape = RoundedCornerShape(18.dp)) {
+            Surface(color = Color(0xFF163449), shape = RoundedCornerShape(14.dp)) {
                 Text(
                     if (mandatory) "REQUIRED UPDATE" else "NEW VERSION AVAILABLE",
                     Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -244,11 +244,11 @@ private fun CastDooUpdateScreen(
                             Text(release.latestVersionCode.toString(), color = CastDooCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    HorizontalDivider(color = Color(0xFF26384B))
+                    HorizontalDivider(color = CastDooPalette.Surface)
                     Text("WHAT'S NEW", color = CastDooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text(
                         release.releaseNotes.ifBlank { "Performance improvements, stability updates and refinements." },
-                        color = Color(0xFFE5EDF6), fontSize = 14.sp, lineHeight = 21.sp
+                        color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 21.sp
                     )
                     Text("Installed version code: $installedCode", color = CastDooMuted, fontSize = 11.sp)
                 }
@@ -258,8 +258,8 @@ private fun CastDooUpdateScreen(
                 onClick = onUpdate,
                 enabled = updateEnabled,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = Color(0xFF06121C))
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = CastDooPalette.Ink)
             ) {
                 Text("Download update", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
