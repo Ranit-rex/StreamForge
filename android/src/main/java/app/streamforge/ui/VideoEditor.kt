@@ -200,14 +200,14 @@ fun VideoEditorPanel() {
                 Text(message, color = CastDooPalette.Muted, fontSize = 10.sp)
             }
         }
-        Text("Source files stay on your device. Exports are saved in Movies/StreamForge.", color = CastDooPalette.Muted, fontSize = 9.sp)
+        Text("Source files stay on your device. Exports are saved in Movies/CastDoo.", color = CastDooPalette.Muted, fontSize = 9.sp)
     }
 }
 
 private suspend fun saveEditorExport(context: android.content.Context, file: File): Uri? = withContext(Dispatchers.IO) {
     if (!file.exists() || file.length() == 0L) return@withContext null
     val values = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, "StreamForge_Edit_${System.currentTimeMillis()}.mp4")
+        put(MediaStore.Video.Media.DISPLAY_NAME, "CastDoo_Edit_${System.currentTimeMillis()}.mp4")
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
