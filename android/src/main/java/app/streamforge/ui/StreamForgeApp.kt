@@ -247,7 +247,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().animateContentSize().background(Brush.linearGradient(listOf(Color(0xFFF0F1F5), Color(0xFFF2EDF3), Color(0xFFEDF1F6)))).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooEnter().background(Brush.linearGradient(listOf(CastDooPalette.LightBackground, Color(0xFFF0E3EC), Color(0xFFE0EAF6), Color(0xFFE7E5ED)))).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
@@ -891,7 +891,7 @@ private fun StudioAccordion(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().castDooClickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
                 Text(number, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -911,7 +911,7 @@ private fun QuickTile(icon: String, title: String, subtitle: String, modifier: M
         color = Panel,
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier.castDooClickable(onClick = onClick)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(icon, color = Accent, fontSize = 19.sp)
@@ -1195,7 +1195,7 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
 @Composable
 private fun CaptureModeCard(title: String, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier.castDooClickable(onClick = onClick),
         color = if (selected) CastDooPalette.DangerSurface else Panel,
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Accent else CastDooPalette.SurfaceRaised)
