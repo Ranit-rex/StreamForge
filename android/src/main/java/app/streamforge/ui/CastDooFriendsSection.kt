@@ -191,7 +191,7 @@ fun CastDooFriendsSection() {
                 Text("FRIENDS", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
                 Text("${friends.size} / 6 friends", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
-            Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)) {
+            Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)) {
                 Text("＋ Add friend")
             }
         }
