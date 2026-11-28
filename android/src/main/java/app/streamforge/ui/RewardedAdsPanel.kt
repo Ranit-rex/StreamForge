@@ -110,7 +110,7 @@ fun RewardedAdsPanel() {
                 enabled = rewardedAd != null && activity != null,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
             ) {
                 Text("▶  WATCH TEST AD", fontWeight = FontWeight.Black)
             }
