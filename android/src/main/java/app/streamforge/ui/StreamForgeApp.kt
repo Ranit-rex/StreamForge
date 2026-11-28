@@ -204,12 +204,12 @@ fun StreamForgeApp(
 
     MaterialTheme(
         colorScheme = if (uiThemeMode == "light") lightColorScheme(
-            primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
+            primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
             outline = if (uiThemeMode == "light") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
         ) else darkColorScheme(
-            primary = Accent, onPrimary = CastDooPalette.Ink, secondary = CastDooPalette.AccentAlt,
+            primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
             outline = CastDooPalette.Rule, error = CastDooPalette.Danger
