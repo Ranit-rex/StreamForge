@@ -40,7 +40,7 @@ import java.util.Locale
 
 private val EditorBg = CastDooPalette.Ink
 private val EditorPanel = CastDooPalette.Surface
-private val EditorAccent = Color(0xFFFF7043)
+private val EditorAccent = CastDooPalette.Accent
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -141,7 +141,7 @@ fun VideoEditorPanel() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("VIDEO EDITOR", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                Text("Trim · Preview · Export", color = Color(0xFF9AA5AF), fontSize = 11.sp)
+                Text("Trim · Preview · Export", color = CastDooPalette.Muted, fontSize = 11.sp)
             }
             Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp)) {
                 Text("ON-DEVICE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
@@ -178,12 +178,12 @@ fun VideoEditorPanel() {
                 }
                 Slider(value = startMs, onValueChange = { startMs = it.coerceAtMost(endMs - 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
                 Slider(value = endMs.coerceIn(0f, durationMs.coerceAtLeast(1000L).toFloat()), onValueChange = { endMs = it.coerceAtLeast(startMs + 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
-                Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = Color(0xFF9AA5AF), fontSize = 10.sp)
+                Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = CastDooPalette.Muted, fontSize = 10.sp)
                 HorizontalDivider(color = CastDooPalette.Surface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Original audio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Remove source video's sound", color = Color(0xFF9AA5AF), fontSize = 10.sp)
+                        Text("Remove source video's sound", color = CastDooPalette.Muted, fontSize = 10.sp)
                     }
                     Switch(checked = removeAudio, onCheckedChange = { removeAudio = it }, enabled = source != null && !exporting)
                 }
@@ -192,7 +192,7 @@ fun VideoEditorPanel() {
         Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("EXPORT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("MP4 · Original resolution · Processed on your phone", color = Color(0xFF9AA5AF), fontSize = 10.sp)
+                Text("MP4 · Original resolution · Processed on your phone", color = CastDooPalette.Muted, fontSize = 10.sp)
                 Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
                     Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
                 }
