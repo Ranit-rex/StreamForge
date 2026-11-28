@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -181,7 +183,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     Modifier.size(78.dp).background(CastDooPalette.SurfaceRaised, RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("C", color = CastDooPalette.Accent, fontSize = 48.sp, fontWeight = FontWeight.Black)
+                    Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(78.dp))
                 }
                 Text("Welcome to CastDoo", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text(
