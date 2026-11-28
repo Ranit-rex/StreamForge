@@ -377,7 +377,7 @@ class PartyVoiceService : Service() {
         val muted = !state.value.micEnabled
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("StreamForge · Party Voice")
+            .setContentTitle("CastDoo · Party Voice")
             .setContentText(if (muted) "Microphone muted · $roomName" else "Microphone on · $roomName")
             .setContentIntent(openApp)
             .setOngoing(true)
