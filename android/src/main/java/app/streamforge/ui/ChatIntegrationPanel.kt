@@ -47,11 +47,11 @@ fun ChatIntegrationPanel() {
     val messages by YouTubeLiveChat.messages.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("LIVE CHAT", color = ChatAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
-        Text("Bring your viewers into StreamForge.", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Bring your viewers into CastDoo.", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Surface(color = ChatBg, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("YouTube Live Chat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text("Paste your public or unlisted YouTube LIVE video link. Chat is read-only inside StreamForge.", color = ChatMuted, fontSize = 11.sp)
+                Text("Paste your public or unlisted YouTube LIVE video link. Chat is read-only inside CastDoo.", color = ChatMuted, fontSize = 11.sp)
                 OutlinedTextField(value = videoUrl, onValueChange = { videoUrl = it }, modifier = Modifier.fillMaxWidth(), label = { Text("YouTube LIVE video URL or ID") }, singleLine = true)
                 OutlinedTextField(
                     value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(),
@@ -59,7 +59,7 @@ fun ChatIntegrationPanel() {
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "HIDE" else "SHOW") } }
                 )
-                Text("Optional: use your own Google Cloud API key and quota. It is encrypted on this device and sent directly to Google, never to StreamForge's server.", color = ChatMuted, fontSize = 10.sp)
+                Text("Optional: use your own Google Cloud API key and quota. It is encrypted on this device and sent directly to Google, never to CastDoo's server.", color = ChatMuted, fontSize = 10.sp)
                 TextButton(onClick = { showGuide = !showGuide }) { Text(if (showGuide) "Hide setup guide" else "How to get your free API key  ·  Step-by-step") }
                 if (showGuide) {
                     Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(12.dp)) {
@@ -70,7 +70,7 @@ fun ChatIntegrationPanel() {
                             Text("3. Search for YouTube Data API v3 and tap Enable.", color = ChatMuted, fontSize = 11.sp)
                             Text("4. Open APIs & Services → Credentials → Create credentials → API key.", color = ChatMuted, fontSize = 11.sp)
                             Text("5. Open that key's restrictions. Set API restrictions to YouTube Data API v3, then Save.", color = ChatMuted, fontSize = 11.sp)
-                            Text("6. Copy the key and paste it above. No OAuth client or YouTube sign-in inside StreamForge is required for public live chat.", color = ChatMuted, fontSize = 11.sp)
+                            Text("6. Copy the key and paste it above. No OAuth client or YouTube sign-in inside CastDoo is required for public live chat.", color = ChatMuted, fontSize = 11.sp)
                             Text("Use only your own key. Never share it publicly. Google may require billing/profile setup and applies its own quota and policies.", color = CastDooPalette.Warning, fontSize = 10.sp)
                         }
                     }
@@ -95,7 +95,7 @@ fun ChatIntegrationPanel() {
                         YouTubeLiveChat.clear()
                     }) { Text("STOP") }
                 }
-                Text("When you go LIVE, StreamForge connects automatically. If you leave the API key blank, the configured StreamForge chat service is used when available.", color = ChatMuted, fontSize = 10.sp)
+                Text("When you go LIVE, CastDoo connects automatically. If you leave the API key blank, the configured CastDoo chat service is used when available.", color = ChatMuted, fontSize = 10.sp)
             }
         }
         Surface(color = ChatBg, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
