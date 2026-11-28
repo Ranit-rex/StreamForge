@@ -1143,11 +1143,11 @@ fun SceneStudio(
                         Text("⋯", fontSize = 10.sp)
                     }
                 }
-                        Surface(color = Color(0xFF292D30), shape = RoundedCornerShape(0.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF665044)),
+                        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(0.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.SurfaceRaised),
                             modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                             Column(Modifier.padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF111518))) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(CastDooPalette.Ink)) {
                                     SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true)
                                     Canvas(
                                         Modifier.fillMaxSize()
@@ -1331,7 +1331,7 @@ fun SceneStudio(
         ) {
             scenes.forEachIndexed { i, item ->
                 Surface(
-                    color = if (i == index) Color(0xFF3B2A22) else CastDooPalette.Surface,
+                    color = if (i == index) CastDooPalette.SurfaceRaised else CastDooPalette.Surface,
                     shape = RoundedCornerShape(9.dp),
                     onClick = { active = i; selected = -1L }
                 ) {
@@ -1370,7 +1370,7 @@ fun SceneStudio(
                             items(displayedLayers, key = { it.id }) { item ->
                                 var reorderDrag by remember(item.id) { mutableFloatStateOf(0f) }
                                 Surface(
-                                    color = if (item.id == selected) Color(0xFF35231D) else CastDooPalette.Surface,
+                                    color = if (item.id == selected) CastDooPalette.DangerSurface else CastDooPalette.Surface,
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                         .animateItem()
@@ -1403,7 +1403,7 @@ fun SceneStudio(
                                         Text("⠿", color = CastDooPalette.Accent, fontSize = 17.sp)
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, color = Color.White, fontSize = 9.sp, maxLines = 1, softWrap = false)
-                                            Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) Color(0xFF65D6A4) else Color.Gray, fontSize = 7.sp)
+                                            Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) CastDooPalette.Success else Color.Gray, fontSize = 7.sp)
                                         }
                                         TextButton(onClick = { updateLayer(item.id) { it.copy(visible = !it.visible) } },
                                             contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) {
