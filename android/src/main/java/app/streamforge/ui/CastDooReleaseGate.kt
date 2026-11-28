@@ -112,7 +112,7 @@ private suspend fun fetchRelease(track: String): ReleaseInfo? = withContext(Disp
     }.getOrNull()
 }
 
-private val CastDooNavy = CastDooPalette.Ink
+private val CastDooNavy = CastDooPalette.LightBackground
 private val CastDooPanel = CastDooPalette.Surface
 private val CastDooCyan = CastDooPalette.Accent
 private val CastDooMuted = CastDooPalette.Muted
