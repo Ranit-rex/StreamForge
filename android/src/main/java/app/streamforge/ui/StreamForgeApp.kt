@@ -30,6 +30,7 @@ import java.net.URL
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -232,7 +233,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFF5F0F7), Color(0xFFF0F3F8), Color(0xFFF4F1F5)))).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 7.dp else 12.dp, vertical = if (selectedTab == 2) 2.dp else 8.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 3.dp else 8.dp)
@@ -558,14 +559,13 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                NavigationBar(containerColor = Panel.copy(alpha = 0.97f), contentColor = Accent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(Panel, RoundedCornerShape(999.dp))) {
+                NavigationBar(containerColor = Color(0xFFF7F6F9), contentColor = Accent, tonalElevation = 0.dp, windowInsets = WindowInsets(0.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(64.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(Color(0xFFF7F6F9), RoundedCornerShape(999.dp))) {
                     val destinations = listOf(
-                        Triple(0, "Studio", "●"),
-                        Triple(2, "Scenes", "▦"),
-                        Triple(9, "Party", "◉"),
-                        Triple(6, "Live Chat", "▤"),
-                        Triple(8, "More", "•••"),
-                        Triple(13, "Profile", "◉")
+                        Triple(0, "Studio", "◉"),
+                        Triple(2, "Scenes", "▧"),
+                        Triple(9, "Party", "♧"),
+                        Triple(6, "Chat", "▤"),
+                        Triple(8, "More", "•••")
                     )
                     destinations.forEach { (tab, label, icon) ->
                         NavigationBarItem(
@@ -576,10 +576,10 @@ fun StreamForgeApp(
                             alwaysShowLabel = true,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Accent,
-                                selectedTextColor = AppText,
+                                selectedTextColor = CastDooPalette.Text,
                                 indicatorColor = CastDooPalette.LavenderTint,
-                                unselectedIconColor = Muted,
-                                unselectedTextColor = Muted
+                                unselectedIconColor = CastDooPalette.Muted,
+                                unselectedTextColor = CastDooPalette.Muted
                             )
                         )
                     }
@@ -785,25 +785,22 @@ private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> 
 @Composable
 private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings: () -> Unit) {
     Surface(
-        color = Panel,
-        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFFF8F7FA),
+        shape = RoundedCornerShape(20.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Image(
                 painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
-                contentDescription = "CastDoo logo",
-                modifier = Modifier.size(50.dp)
+                contentDescription = "CastDoo",
+                modifier = Modifier.width(132.dp).height(48.dp)
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("Studio", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Creator workspace", color = Muted, fontSize = 11.sp)
-            }
+            Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isStreaming) LiveDot() else Surface(color = if (isRecording) CastDooPalette.Warning else Good, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
