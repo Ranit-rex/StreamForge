@@ -1,3 +1,4 @@
+// CastDoo Studio mobile layout: keep capture, destination and stream controls readable before broadcast.
 package app.streamforge.ui
 
 import android.content.Intent
