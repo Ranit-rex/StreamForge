@@ -68,12 +68,12 @@ fun ProblemReporterPanel() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("SUPPORT & DIAGNOSTICS", color = ReportAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp)
-        Text("Report a problem", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("SUPPORT & DIAGNOSTICS", color = ReportAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text("Report a problem", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Send a private diagnostic report to the CastDoo support inbox when streaming fails, preview turns blank, audio stops, or the app behaves unexpectedly.", color = ReportMuted, fontSize = 12.sp)
         Surface(color = ReportPanel, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("DEVICE DIAGNOSTICS", color = ReportAccent, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                Text("DEVICE DIAGNOSTICS", color = ReportAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 DiagnosticLine("Device", "${Build.MANUFACTURER} ${Build.MODEL}")
                 DiagnosticLine("Android", "${Build.VERSION.RELEASE} / SDK ${Build.VERSION.SDK_INT}")
                 DiagnosticLine("App version", version)
@@ -190,6 +190,6 @@ private fun DiagnosticLine(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(label, color = ReportMuted, fontSize = 10.sp)
-        Text(value, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(value, color = CastDooPalette.Text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
     }
 }
