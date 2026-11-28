@@ -1,11 +1,12 @@
 package app.streamforge.ui
 
+import android.app.ActivityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.clickable
@@ -14,57 +15,122 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
- * CastDoo screen motion system.
- * Provides a visible spring-like screen entrance and slowly drifting blue/pink
- * ambient light pools. Keep transitions short enough to feel responsive.
+ * CastDoo motion language:
+ * - screen content rises and fades once
+ * - blue and pink ambient lights orbit slowly behind the interface
+ * - cards rise, while compact controls pop into place
+ *
+ * Motion is transform/alpha/draw-only. Low-RAM devices keep a static ambient
+ * canvas to avoid spending frames on decorative movement.
  */
 @Composable
 fun Modifier.castDooScreenEntrance(): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
     }
-    val value = progress.value
     return this.graphicsLayer {
+        val value = progress.value
         alpha = value
-        translationY = (1f - value) * 30.dp.toPx()
-        scaleX = 0.965f + (0.035f * value)
-        scaleY = 0.965f + (0.035f * value)
+        translationY = (1f - value) * 24.dp.toPx()
+        scaleX = 0.975f + (0.025f * value)
+        scaleY = 0.975f + (0.025f * value)
     }
 }
 
-/** Moving ambient colour wash; base grey is drawn here so the lights remain visible. */
+/** Card entrance: short rise and settle, intended for distinct content panels. */
+@Composable
+fun Modifier.castDooCardEntrance(delayMillis: Long = 0L): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMillis > 0L) delay(delayMillis)
+        progress.animateTo(1f, tween(durationMillis = 480, easing = FastOutSlowInEasing))
+    }
+    return this.graphicsLayer {
+        val value = progress.value
+        alpha = value
+        translationY = (1f - value) * 15.dp.toPx()
+        scaleX = 0.985f + 0.015f * value
+        scaleY = 0.985f + 0.015f * value
+    }
+}
+
+/** Compact controls use a gentle scale-pop instead of the card's vertical rise. */
+@Composable
+fun Modifier.castDooPopEntrance(delayMillis: Long = 0L): Modifier {
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (delayMillis > 0L) delay(delayMillis)
+        progress.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+    }
+    return this.graphicsLayer {
+        val value = progress.value
+        alpha = value
+        scaleX = 0.92f + 0.08f * value
+        scaleY = 0.92f + 0.08f * value
+    }
+}
+
+/**
+ * Rotating ambient colour wash. Snapshot state is read inside drawBehind so
+ * frames invalidate drawing, not the entire Compose tree.
+ */
 @Composable
 fun Modifier.castDooAmbientMotion(): Modifier {
-    val drift = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            drift.animateTo(1f, tween(5600, easing = FastOutSlowInEasing))
-            drift.animateTo(0f, tween(5600, easing = FastOutSlowInEasing))
+    val context = LocalContext.current
+    val lowRam = remember(context) {
+        context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
+    }
+    val orbit = remember { Animatable(0f) }
+    LaunchedEffect(lowRam) {
+        if (!lowRam) {
+            while (true) {
+                orbit.animateTo(360f, tween(durationMillis = 28_000, easing = LinearEasing))
+                orbit.snapTo(0f)
+            }
         }
     }
-    val phase = drift.value
     return this.drawBehind {
-        drawRect(Color(0xFFE3E6EE))
+        drawRect(Color(0xFFE1E5ED))
+        val radians = orbit.value * (PI.toFloat() / 180f)
+        val blueX = 0.5f + 0.43f * cos(radians)
+        val blueY = 0.5f + 0.34f * sin(radians)
+        val pinkAngle = radians + 2.35f
+        val pinkX = 0.5f + 0.42f * cos(pinkAngle)
+        val pinkY = 0.5f + 0.34f * sin(pinkAngle)
+
         drawRect(
             Brush.radialGradient(
-                colors = listOf(Color(0xFF8DB8EA).copy(alpha = 0.58f), Color(0xFFB7D2F1).copy(alpha = 0.26f), Color.Transparent),
-                center = Offset(size.width * (0.12f + 0.72f * phase), size.height * 0.18f),
-                radius = size.maxDimension * 0.88f
+                colors = listOf(
+                    Color(0xFF5C9FE8).copy(alpha = 0.52f),
+                    Color(0xFF8AB9F0).copy(alpha = 0.27f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * blueX, size.height * blueY),
+                radius = size.maxDimension * 0.76f
             )
         )
         drawRect(
             Brush.radialGradient(
-                colors = listOf(Color(0xFFE7AFCB).copy(alpha = 0.36f), Color(0xFFF0D4E2).copy(alpha = 0.16f), Color.Transparent),
-                center = Offset(size.width * (0.88f - 0.55f * phase), size.height * 0.86f),
-                radius = size.maxDimension * 0.78f
+                colors = listOf(
+                    Color(0xFFE17EAE).copy(alpha = 0.40f),
+                    Color(0xFFF0B5D0).copy(alpha = 0.20f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * pinkX, size.height * pinkY),
+                radius = size.maxDimension * 0.70f
             )
         )
     }
 }
 
-/** Consistent CastDoo touch target used by cards and accordion rows. */
+/** Consistent touch target used by cards and accordion rows. */
 fun Modifier.castDooClickable(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)
