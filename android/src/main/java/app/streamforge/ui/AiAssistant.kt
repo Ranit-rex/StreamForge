@@ -90,10 +90,10 @@ fun AiAssistantPanel(){
   }
  }
  Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
-  Text("PLAY WITH AI",color=Color(0xFF9DB4FF),fontSize=10.sp,fontWeight=FontWeight.Black)
+  Text("PLAY WITH AI",color=CastDooPalette.Accent,fontSize=10.sp,fontWeight=FontWeight.Black)
   Text("AI Assistant",color=Color.White,fontSize=23.sp,fontWeight=FontWeight.Bold)
-  Text("Paste any supported provider key. Provider and model catalogue load automatically.",color=Color(0xFF91A0B4),fontSize=12.sp)
-  Surface(color=Color(0xFF121923),shape=RoundedCornerShape(18.dp),modifier=Modifier.fillMaxWidth()){
+  Text("Paste any supported provider key. Provider and model catalogue load automatically.",color=CastDooPalette.Muted,fontSize=12.sp)
+  Surface(color=CastDooPalette.Surface,shape=RoundedCornerShape(14.dp),modifier=Modifier.fillMaxWidth()){
    Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
     OutlinedTextField(apiKey,{apiKey=it.trim();connected=false},modifier=Modifier.fillMaxWidth(),singleLine=true,
      label={Text("API key")},visualTransformation=if(showKey)VisualTransformation.None else PasswordVisualTransformation(),
@@ -108,7 +108,7 @@ fun AiAssistantPanel(){
       }catch(e:Exception){connected=false;status=e.message?:"Connection failed."}finally{busy=false}
      }}
     },enabled=apiKey.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth()){Text(if(busy)"CONNECTING…" else "AUTO-DETECT & CONNECT")}
-    Text(status,color=if(connected)Color(0xFF55D6A1) else Color(0xFF91A0B4),fontSize=10.sp)
+    Text(status,color=if(connected)CastDooPalette.Success else CastDooPalette.Muted,fontSize=10.sp)
     if(connected&&provider!=null){
      Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
       Text("PROVIDER  "+provider!!.name,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
@@ -118,16 +118,16 @@ fun AiAssistantPanel(){
      Box{OutlinedButton(onClick={expanded=true},modifier=Modifier.fillMaxWidth()){
       Text(selected?.name?:"Choose model",modifier=Modifier.weight(1f));Text("⌄")
      };DropdownMenu(expanded,{expanded=false}){models.forEach{m->DropdownMenuItem(text={Text(m.name)},onClick={selected=m;expanded=false})}}}
-     Text(if(provider!!.free)"OpenRouter free models only." else "Model access and pricing depend on provider account.",color=Color(0xFF91A0B4),fontSize=9.sp)
+     Text(if(provider!!.free)"OpenRouter free models only." else "Model access and pricing depend on provider account.",color=CastDooPalette.Muted,fontSize=9.sp)
     }
    }
   }
   if(connected&&selected!=null){
-   Text("CHAT",color=Color(0xFF9DB4FF),fontSize=10.sp,fontWeight=FontWeight.Black)
-   Surface(color=Color(0xFF121923),shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()){
+   Text("CHAT",color=CastDooPalette.Accent,fontSize=10.sp,fontWeight=FontWeight.Black)
+   Surface(color=CastDooPalette.Surface,shape=RoundedCornerShape(17.dp),modifier=Modifier.fillMaxWidth()){
     Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
      LazyColumn(Modifier.fillMaxWidth().heightIn(max=340.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
-      items(messages){m->Surface(color=if(m.role=="user")Color(0xFF26354B) else Color(0xFF192331),shape=RoundedCornerShape(10.dp)){
+      items(messages){m->Surface(color=if(m.role=="user")CastDooPalette.Surface else CastDooPalette.Surface,shape=RoundedCornerShape(10.dp)){
        Text(m.text,Modifier.fillMaxWidth().padding(10.dp),color=Color.White,fontSize=12.sp)
       }}
      }
@@ -144,7 +144,7 @@ fun AiAssistantPanel(){
     }
    }
   }
-  Text("API key is encrypted with Android Keystore and sent only to the detected provider.",color=Color(0xFF91A0B4),fontSize=9.sp)
+  Text("API key is encrypted with Android Keystore and sent only to the detected provider.",color=CastDooPalette.Muted,fontSize=9.sp)
  }
 }
 
@@ -187,21 +187,21 @@ fun MiniAiAssistant(appContext: String, onOpenFull: () -> Unit, onAction: (Strin
  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
    Column(Modifier.weight(1f)) {
-    Text("BUILT-IN · OFFLINE", color = Color(0xFF55D6A1), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    Text("BUILT-IN · OFFLINE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     Text("I can help operate StreamForge", color = Color.White, fontSize = 12.sp)
    }
    TextButton(onClick = { messages = listOf(ChatMsg("assistant", "Chat cleared. What should we do?")) }) { Text("NEW CHAT") }
   }
   LazyColumn(Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 340.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
    items(messages) { msg ->
-    Surface(color = if (msg.role == "user") Color(0xFF26354B) else Color(0xFF192331), shape = RoundedCornerShape(10.dp)) {
+    Surface(color = if (msg.role == "user") CastDooPalette.Surface else CastDooPalette.Surface, shape = RoundedCornerShape(10.dp)) {
      Text(msg.text, Modifier.fillMaxWidth().padding(9.dp), color = Color.White, fontSize = 11.sp)
     }
    }
   }
   OutlinedTextField(
    value = prompt, onValueChange = { prompt = it }, modifier = Modifier.fillMaxWidth(),
-   singleLine = false, minLines = 1, maxLines = 3, label = { Text("Ask StreamForge…") }
+   singleLine = false, minLines = 1, maxLines = 3, label = { Text("Ask CastDoo…") }
   )
   Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
    OutlinedButton(onClick = { onAction("STUDIO") }, modifier = Modifier.weight(1f)) { Text("STUDIO") }
@@ -220,7 +220,7 @@ fun MiniAiAssistant(appContext: String, onOpenFull: () -> Unit, onAction: (Strin
     enabled = prompt.isNotBlank(), modifier = Modifier.weight(1f)
    ) { Text("SEND") }
   }
-  Text("Runs on this device. It won't start or stop a broadcast without your confirmation.", color = Color(0xFF91A0B4), fontSize = 9.sp)
+  Text("Runs on this device. It won't start or stop a broadcast without your confirmation.", color = CastDooPalette.Muted, fontSize = 9.sp)
  }
 }
 
