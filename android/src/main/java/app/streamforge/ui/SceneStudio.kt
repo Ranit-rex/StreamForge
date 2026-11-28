@@ -1118,7 +1118,7 @@ fun SceneStudio(
         sourceMessage = "Free overlay pack added. Import your own background or GIF from Add source."
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.fillMaxSize().castDooEnter(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("SOURCE", color = CastDooPalette.Accent, fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
