@@ -28,12 +28,12 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
-private val ProfileBg = Color(0xFF0B1018)
-private val ProfileCard = Color(0xFF151F2B)
-private val ProfileCardAlt = Color(0xFF1C2937)
-private val ProfileBlue = Color(0xFF55D6FF)
-private val ProfileGreen = Color(0xFF55D6A1)
-private val ProfileMuted = Color(0xFF9BAABD)
+private val ProfileBg = CastDooPalette.Ink
+private val ProfileCard = CastDooPalette.Surface
+private val ProfileCardAlt = CastDooPalette.Surface
+private val ProfileBlue = CastDooPalette.Accent
+private val ProfileGreen = CastDooPalette.Success
+private val ProfileMuted = CastDooPalette.Muted
 
 @Composable
 fun CastDooProfileScreen() {
@@ -167,7 +167,7 @@ fun CastDooProfileScreen() {
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of CastDoo?") },
         text = { Text("Your profile and settings remain saved. You can sign in again with the same Google account.") },
-        confirmButton = { TextButton(onClick = { showSignOut = false; auth.signOut() }) { Text("Sign out", color = Color(0xFFE77B7B)) } },
+        confirmButton = { TextButton(onClick = { showSignOut = false; auth.signOut() }) { Text("Sign out", color = CastDooPalette.Danger) } },
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
@@ -230,7 +230,7 @@ fun CastDooProfileScreen() {
                 }
                 Button(onClick = { editName = displayName; showEdit = true }, modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = Color(0xFF07131B))
+                    colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.Ink)
                 ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
             }
         }
@@ -254,7 +254,7 @@ fun CastDooProfileScreen() {
         ProfileActionCard("Privacy policy", "Read how CastDoo uses account and app data", "›") { legalPage = "privacy" }
         ProfileActionCard("Terms & conditions", "Read the CastDoo service terms", "›") { legalPage = "terms" }
         ProfileSectionTitle("YOUR PLAN")
-        Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable { showPlans = true }) {
+        Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { showPlans = true }) {
             Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("CastDoo Free", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -265,13 +265,13 @@ fun CastDooProfileScreen() {
         }
         CastDooFriendsSection()
         ProfileSectionTitle("SESSION")
-        Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Signed in as", color = ProfileMuted, fontSize = 11.sp)
                 Text(user?.email ?: "Unknown account", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text("Google sign-in secures your CastDoo profile and syncs your account identity.", color = ProfileMuted, fontSize = 11.sp)
                 OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8B8B))) { Text("Sign out") }
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)) { Text("Sign out") }
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
@@ -283,7 +283,7 @@ fun CastDooProfileScreen() {
 
 @Composable
 private fun ProfileInfoTile(title: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier, color = ProfileCard, shape = RoundedCornerShape(15.dp)) {
+    Surface(modifier, color = ProfileCard, shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, color = ProfileMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text(value, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -298,7 +298,7 @@ private fun ProfileSectionTitle(title: String) {
 
 @Composable
 private fun ProfileActionCard(title: String, subtitle: String, trailing: String, onClick: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), color = ProfileCard, shape = RoundedCornerShape(15.dp)) {
+    Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), color = ProfileCard, shape = RoundedCornerShape(14.dp)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
