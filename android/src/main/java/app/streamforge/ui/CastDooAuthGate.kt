@@ -185,7 +185,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 ) {
                     Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(78.dp))
                 }
-                Text("Welcome to CastDoo", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                Text("Welcome to CastDoo", color = CastDooPalette.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Sign in to access your streaming studio, save your account and connect with your community.",
                     color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
@@ -201,7 +201,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
                     )
                     Column(Modifier.weight(1f)) {
-                        Text("I agree to the", color = Color.White, fontSize = 13.sp)
+                        Text("I agree to the", color = CastDooPalette.Text, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(
                                 "Terms & Conditions",
