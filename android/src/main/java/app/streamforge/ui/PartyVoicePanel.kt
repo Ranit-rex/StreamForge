@@ -110,7 +110,7 @@ private suspend fun voiceRequestAcross(
     // Keep internal hostnames out of user-facing error text.
     throw IllegalStateException("Voice network is temporarily unavailable. Please retry.")
 }
-private val VoiceBg = CastDooPalette.Ink
+private val VoiceBg = CastDooPalette.LightBackground
 private val VoiceCard = CastDooPalette.Surface
 private val VoiceMuted = CastDooPalette.Muted
 private val VoiceAccent = CastDooPalette.Accent
@@ -449,7 +449,7 @@ fun PartyVoicePanel() {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             PartyMark(Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Party", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Party", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
                 Text("Your people. One room.", color = VoiceMuted, fontSize = 11.sp)
             }
             Surface(color = CastDooPalette.Surface, shape = CircleShape) {
@@ -465,7 +465,7 @@ fun PartyVoicePanel() {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Jump into a room", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Jump into a room", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                             Text("Join friends with a code or start your own.", color = VoiceMuted, fontSize = 11.sp)
                         }
                         PartyGlyph("spark", Modifier.size(28.dp), VoiceAccent)
@@ -478,7 +478,7 @@ fun PartyVoicePanel() {
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Public rooms", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("Public rooms", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { refreshRooms() } }) { Text("Refresh", color = VoiceMuted) }
                         Button(onClick = { showCreate = true }, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.SurfaceRaised)) {
                             Text("+ Create", color = CastDooPalette.AccentAlt, fontWeight = FontWeight.SemiBold)
@@ -491,7 +491,7 @@ fun PartyVoicePanel() {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                         androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(22.dp), color = VoiceAccent, strokeWidth = 2.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Connecting to Party", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Connecting to Party", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text("The room list will appear when the server is ready.", color = VoiceMuted, fontSize = 10.sp)
                         }
                     }
@@ -500,7 +500,7 @@ fun PartyVoicePanel() {
                 Surface(color = VoiceCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         PartyMark(Modifier.size(58.dp))
-                        Text("Public rooms are not loaded yet", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("Public rooms are not loaded yet", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         Text("Tap Refresh to discover rooms across the seven independent nodes.", color = VoiceMuted, fontSize = 11.sp)
                     }
                 }
@@ -511,7 +511,7 @@ fun PartyVoicePanel() {
                             Row(Modifier.padding(horizontal = 13.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
                                 PartyMark(Modifier.size(40.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(room.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(room.name, color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     Text("${room.count} here  ·  ${room.visibility.replaceFirstChar { it.uppercase() }}", color = VoiceMuted, fontSize = 10.sp)
                                 }
                                 Surface(color = CastDooPalette.SurfaceRaised, shape = CircleShape) {
@@ -540,7 +540,7 @@ fun PartyVoicePanel() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("ROOM CODE", color = VoiceMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(if (showRoomCode) room.id else "••••••", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
+                                Text(if (showRoomCode) room.id else "••••••", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                             }
                             TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = CastDooPalette.AccentAlt) }
                         }
@@ -561,7 +561,7 @@ fun PartyVoicePanel() {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 Surface(color = CastDooPalette.DangerSurface, shape = CircleShape) {
-                                    Text("LIVE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                                    Text("LIVE", color = CastDooPalette.Danger, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                                 }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(if (localIsSharing) "Your screen" else "${voiceState.remoteScreenOwner ?: "A member"}'s screen", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -589,7 +589,7 @@ fun PartyVoicePanel() {
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("People here", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text("People here", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text("Tap a member for volume and mute controls.", color = VoiceMuted, fontSize = 10.sp)
                     }
                     Text("${room.members.size} / 6", color = VoiceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -631,7 +631,7 @@ fun PartyVoicePanel() {
                                             }
                                         }
                                         Spacer(Modifier.height(5.dp))
-                                        Text(member.name + if (own) " (you)" else "", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(member.name + if (own) " (you)" else "", color = CastDooPalette.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                         Text(if (muted) "Muted" else if (active) "Speaking" else "In voice", color = if (active) CastDooPalette.Success else VoiceMuted, fontSize = 8.sp, maxLines = 1)
                                     }
                                 }
@@ -774,7 +774,7 @@ fun PartyVoicePanel() {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         PartyMark(Modifier.size(38.dp))
-                        Text(member.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                        Text(member.name, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 10.dp))
                         TextButton(onClick = { selectedMember = null }) { Text("Close", color = VoiceMuted) }
                     }
                     Text("Individual volume", color = VoiceMuted, fontSize = 11.sp)
@@ -782,7 +782,7 @@ fun PartyVoicePanel() {
                         selectedMemberVolume = it
                         PartyVoiceService.setRemoteVolume(context, member.id, it)
                     }, valueRange = 0f..1f)
-                    Text("${(selectedMemberVolume * 100).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text("${(selectedMemberVolume * 100).toInt()}%", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     Button(
                         onClick = {
                             val currentlyMuted = member.id in voiceState.mutedMembers
