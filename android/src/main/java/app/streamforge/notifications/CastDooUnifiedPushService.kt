@@ -39,6 +39,7 @@ class CastDooUnifiedPushService : PushService() {
                 }
                 val payload = JSONObject().put("endpoint", endpoint.url).put("p256dh", keys.pubKey)
                     .put("auth", keys.auth).put("instance", instance)
+                    .put("installationId", CastDooInstallationIdentity.get(this))
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val status = connection.responseCode
                 if (status !in 200..299) {
