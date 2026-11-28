@@ -1125,8 +1125,8 @@ fun SceneStudio(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("SOURCE", color = CastDooPalette.Accent, fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
+                Text("Source", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Box(Modifier.fillMaxWidth(.96f).align(Alignment.CenterHorizontally)) {
                     StudioPreviewSurface(
                         previewReady = previewReady,
                         isStreaming = isStreaming,
@@ -1140,7 +1140,7 @@ fun SceneStudio(
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("SCENE EDITOR", color = CastDooPalette.Accent, fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("Scene editor", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     if (scene.layers.any { it.kind == "video" }) SceneVideoPlaybackModeSelector()
                     TextButton(onClick = { showMoreSettings = !showMoreSettings }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(18.dp)) {
