@@ -2,33 +2,33 @@ package app.streamforge.ui
 
 import androidx.compose.ui.graphics.Color
 
-/**
- * CastDoo visual system.
- *
- * A neutral, studio-grade workspace. The logo keeps its vivid cyan and violet;
- * the product UI uses graphite, soft warm whites and small, deliberate accents.
- */
+/** CastDoo Studio light editorial design tokens and pastel semantic states. */
 object CastDooPalette {
-    val Ink = Color(0xFF111214)
-    val Surface = Color(0xFF1A1B1E)
-    val SurfaceRaised = Color(0xFF242529)
-    val SurfaceHighest = Color(0xFF2D2F34)
-    val Accent = Color(0xFF45C4E5)
-    val AccentAlt = Color(0xFF9A79F5)
-    val Text = Color(0xFFF2F0EC)
-    val Muted = Color(0xFFA5A39E)
-    val Rule = Color(0xFF37383C)
-    val Success = Color(0xFF78C99C)
-    val Warning = Color(0xFFE8B86A)
-    val Danger = Color(0xFFEF777D)
-    val DangerSurface = Color(0xFF392529)
-    val SuccessSurface = Color(0xFF22372C)
-    val Focus = Color(0xFFB6A1FF)
-
-    val LightBackground = Color(0xFFF3F1EC)
-    val LightSurface = Color(0xFFFFFEFB)
-    val LightSurfaceRaised = Color(0xFFE9E6DF)
-    val LightText = Color(0xFF222326)
-    val LightMuted = Color(0xFF686760)
-    val LightRule = Color(0xFFD8D5CE)
+    val Ink = Color(0xFF24232B)
+    val Surface = Color(0xFFFFFFFF)
+    val SurfaceRaised = Color(0xFFF8F7FB)
+    val SurfaceHighest = Color(0xFFF0EEF6)
+    val Accent = Color(0xFF8065D8)
+    val AccentAlt = Color(0xFF6B9FC8)
+    val Text = Color(0xFF292733)
+    val Muted = Color(0xFF777481)
+    val Rule = Color(0xFFE9E6EF)
+    val Success = Color(0xFF32866C)
+    val SuccessSurface = Color(0xFFE1F3EA)
+    val Warning = Color(0xFFB66B35)
+    val WarningSurface = Color(0xFFFFEBDD)
+    val Danger = Color(0xFFB95C68)
+    val DangerSurface = Color(0xFFFBE8EC)
+    val Focus = Color(0xFF8065D8)
+    val LightBackground = Color(0xFFF9F8FC)
+    val LightSurface = Color(0xFFFFFFFF)
+    val LightSurfaceRaised = Color(0xFFF3F1F8)
+    val LightText = Color(0xFF292733)
+    val LightMuted = Color(0xFF777481)
+    val LightRule = Color(0xFFE9E6EF)
+    val LavenderTint = Color(0xFFEDE7FC)
+    val MintTint = Color(0xFFE1F3EA)
+    val PeachTint = Color(0xFFFFEBDD)
+    val BlueTint = Color(0xFFE6F0FA)
+    val PinkTint = Color(0xFFF9E8F0)
 }
