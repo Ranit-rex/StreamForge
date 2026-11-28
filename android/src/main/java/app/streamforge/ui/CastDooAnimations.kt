@@ -84,7 +84,7 @@ fun Modifier.castDooPopEntrance(delayMillis: Long = 0L): Modifier {
  * frames invalidate drawing, not the entire Compose tree.
  */
 @Composable
-fun Modifier.castDooAmbientMotion(): Modifier {
+fun Modifier.castDooAmbientMotion(baseColor: Color = Color(0xFFE1E5ED)): Modifier {
     val context = LocalContext.current
     val lowRam = remember(context) {
         context.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
@@ -99,7 +99,7 @@ fun Modifier.castDooAmbientMotion(): Modifier {
         }
     }
     return this.drawBehind {
-        drawRect(Color(0xFFE1E5ED))
+        drawRect(baseColor)
         val radians = orbit.value * (PI.toFloat() / 180f)
         val blueX = 0.5f + 0.43f * cos(radians)
         val blueY = 0.5f + 0.34f * sin(radians)
