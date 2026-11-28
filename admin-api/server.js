@@ -55,6 +55,7 @@ async function database() {
       db.collection("admin_audit_logs").createIndex({ createdAt: -1 }),
       db.collection("push_devices").createIndex({ uid: 1, endpoint: 1 }, { unique: true, partialFilterExpression: { endpoint: { $type: "string" } } }),
       db.collection("push_devices").createIndex({ token: 1 }, { unique: true, partialFilterExpression: { token: { $type: "string" } } }),
+      db.collection("push_devices").createIndex({ uid: 1, installationId: 1, transport: 1 }, { unique: true, partialFilterExpression: { installationId: { $type: "string" } } }),
       db.collection("admin_devices").createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection("notifications").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
@@ -174,12 +175,16 @@ async function handler(req,res) {
       if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
       const input = await body(req);
       const token = String(input.token || "").trim();
+      const installationId = String(input.installationId || "").trim();
       if (token.length < 50 || token.length > 4096) return send(res,400,{error:"A valid Firebase Messaging token is required"});
+      if (!/^[a-f0-9-]{16,100}$/i.test(installationId)) return send(res,400,{error:"A valid app installation ID is required"});
       const d = await database();
       const now = new Date();
+      // An FCM token can rotate; the app installation ID is the stable device identity.
+      await d.collection("push_devices").deleteMany({token, uid:{$ne:identity.uid}});
       await d.collection("push_devices").updateOne(
-        {uid:identity.uid,endpoint:`fcm:${token}`},
-        {$set:{uid:identity.uid,endpoint:`fcm:${token}`,fcmToken:token,token,platform:"android",transport:"fcm",enabled:true,updatedAt:now,lastSeenAt:now},$setOnInsert:{createdAt:now}},
+        {uid:identity.uid,installationId,transport:"fcm"},
+        {$set:{uid:identity.uid,installationId,endpoint:`fcm:${token}`,fcmToken:token,token,platform:"android",transport:"fcm",enabled:true,updatedAt:now,lastSeenAt:now},$setOnInsert:{createdAt:now}},
         {upsert:true}
       );
       await d.collection("admin_events").insertOne({type:"push.fcm_device_registered",uid:identity.uid,platform:"android",createdAt:now});
@@ -213,15 +218,17 @@ async function handler(req,res) {
       const endpoint = String(input.endpoint || "").trim();
       const p256dh = String(input.p256dh || "").trim();
       const auth = String(input.auth || "").trim();
+      const installationId = String(input.installationId || "").trim();
       if (!endpoint.startsWith("https://") || endpoint.length > 4096 ||
           !p256dh || p256dh.length > 512 || !auth || auth.length > 256) {
         return send(res,400,{error:"A valid UnifiedPush endpoint and Web Push keys are required"});
       }
+      if (!/^[a-f0-9-]{16,100}$/i.test(installationId)) return send(res,400,{error:"A valid app installation ID is required"});
       const d = await database();
       const now = new Date();
       await d.collection("push_devices").updateOne(
-        {uid: identity.uid, endpoint},
-        {$set:{uid:identity.uid,endpoint,keys:{p256dh,auth},instance:String(input.instance || "default"),platform:"android",transport:"unifiedpush",enabled:true,updatedAt:now,lastSeenAt:now},$setOnInsert:{createdAt:now}},
+        {uid:identity.uid,installationId,transport:"unifiedpush"},
+        {$set:{uid:identity.uid,installationId,endpoint,keys:{p256dh,auth},instance:String(input.instance || "default"),platform:"android",transport:"unifiedpush",enabled:true,updatedAt:now,lastSeenAt:now},$setOnInsert:{createdAt:now}},
         {upsert:true}
       );
       await d.collection("app_users").updateOne(
