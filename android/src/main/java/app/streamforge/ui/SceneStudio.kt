@@ -1149,7 +1149,7 @@ fun SceneStudio(
                 }
                         Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(0.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.SurfaceRaised),
-                            modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
+                            modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally).castDooCardEntrance(delayMillis = 90L)) {
                             Column(Modifier.padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(CastDooPalette.Ink)) {
                                     SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true)
@@ -1356,7 +1356,7 @@ fun SceneStudio(
         ) {
             Surface(
                 color = CastDooPalette.Surface, shape = RoundedCornerShape(11.dp),
-                modifier = Modifier.weight(1f).height(158.dp)
+                modifier = Modifier.weight(1f).height(158.dp).castDooCardEntrance(delayMillis = 120L)
             ) {
                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
