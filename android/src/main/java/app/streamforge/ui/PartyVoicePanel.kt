@@ -113,7 +113,7 @@ private suspend fun voiceRequestAcross(
 private val VoiceBg = Color(0xFF11151A)
 private val VoiceCard = Color(0xFF1A2028)
 private val VoiceMuted = Color(0xFF9AA6B2)
-private val VoiceAccent = Color(0xFFF08A52)
+private val VoiceAccent = Color(0xFF6C63FF)
 private data class VoiceMember(val id: String, val name: String, val muted: Boolean = false)
 
 private data class VoiceRoom(
@@ -481,7 +481,7 @@ fun PartyVoicePanel() {
                         Text("Public rooms", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { refreshRooms() } }) { Text("Refresh", color = VoiceMuted) }
                         Button(onClick = { showCreate = true }, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34302E))) {
-                            Text("+ Create", color = Color(0xFFFFB58A), fontWeight = FontWeight.SemiBold)
+                            Text("+ Create", color = Color(0xFFA39DFF), fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -515,7 +515,7 @@ fun PartyVoicePanel() {
                                     Text("${room.count} here  ·  ${room.visibility.replaceFirstChar { it.uppercase() }}", color = VoiceMuted, fontSize = 10.sp)
                                 }
                                 Surface(color = Color(0xFF332B27), shape = CircleShape) {
-                                    Text("Join  ↗", color = Color(0xFFFFB58A), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+                                    Text("Join  ↗", color = Color(0xFFA39DFF), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
                                 }
                             }
                         }
@@ -542,7 +542,7 @@ fun PartyVoicePanel() {
                                 Text("ROOM CODE", color = VoiceMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                 Text(if (showRoomCode) room.id else "••••••", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                             }
-                            TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = Color(0xFFFFB58A)) }
+                            TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = Color(0xFFA39DFF)) }
                         }
                     }
                 }
@@ -621,7 +621,7 @@ fun PartyVoicePanel() {
                                         Box(contentAlignment = Alignment.Center) {
                                             Surface(color = if (active) Color(0xFF285B49) else Color(0xFF35302C), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(40.dp)) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Text(member.name.take(1).uppercase(), color = if (active) Color(0xFFB6F1D0) else Color(0xFFFFC29F), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                                    Text(member.name.take(1).uppercase(), color = if (active) Color(0xFFB6F1D0) else Color(0xFFA39DFF), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                                 }
                                             }
                                             if (muted) {
@@ -792,7 +792,7 @@ fun PartyVoicePanel() {
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(15.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34302E))
-                    ) { Text(if (member.id in voiceState.mutedMembers || member.muted) "Unmute for me" else "Mute for me", color = Color(0xFFFFB58A)) }
+                    ) { Text(if (member.id in voiceState.mutedMembers || member.muted) "Unmute for me" else "Mute for me", color = Color(0xFFA39DFF)) }
                 }
             }
         }
@@ -874,7 +874,7 @@ private fun PartyMark(modifier: Modifier = Modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         drawCircle(Color(0xFF3B2C25), radius = size.minDimension * 0.48f)
-        drawCircle(Color(0xFFF08A52), radius = size.minDimension * 0.39f, style = Stroke(width = size.minDimension * 0.055f))
+        drawCircle(Color(0xFF6C63FF), radius = size.minDimension * 0.39f, style = Stroke(width = size.minDimension * 0.055f))
         val star = Path().apply {
             moveTo(cx, cy - size.height * 0.25f)
             lineTo(cx + size.width * 0.055f, cy - size.height * 0.055f)
@@ -886,8 +886,8 @@ private fun PartyMark(modifier: Modifier = Modifier) {
             lineTo(cx - size.width * 0.055f, cy - size.height * 0.055f)
             close()
         }
-        drawPath(star, Color(0xFFFFB58A))
-        drawCircle(Color(0xFFFFD7C0), radius = size.minDimension * 0.055f)
+        drawPath(star, Color(0xFFA39DFF))
+        drawCircle(Color(0xFFD9D6FF), radius = size.minDimension * 0.055f)
     }
 }
 
@@ -969,14 +969,14 @@ private fun PartyDockButton(
             Box(contentAlignment = Alignment.Center) {
                 PartyGlyph(glyph, Modifier.size(23.dp), when {
                     caption == "Leave" -> Color(0xFFFF9189)
-                    active -> Color(0xFFFFB58A)
+                    active -> Color(0xFFA39DFF)
                     else -> Color.White
                 })
             }
         }
         Text(caption, color = when {
             caption == "Leave" -> Color(0xFFFF9189)
-            active -> Color(0xFFFFB58A)
+            active -> Color(0xFFA39DFF)
             else -> VoiceMuted
         }, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
     }

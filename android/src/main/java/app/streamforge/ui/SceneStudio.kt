@@ -952,7 +952,7 @@ private fun SceneVideoPlaybackModeSelector() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("VIDEO PREVIEW", color = Color(0xFFA1A8AF), fontSize = 9.sp, modifier = Modifier.weight(1f))
+        Text("VIDEO PREVIEW", color = Color(0xFF8B8B9B), fontSize = 9.sp, modifier = Modifier.weight(1f))
         FilterChip(
             selected = mode == "decode",
             onClick = { mode = "decode"; prefs.edit().putString("video_preview_mode", "decode").apply() },
@@ -1121,7 +1121,7 @@ fun SceneStudio(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("SOURCE", color = Color(0xFFFF8659), fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                Text("SOURCE", color = Color(0xFFA39DFF), fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                     StudioPreviewSurface(
                         previewReady = previewReady,
@@ -1136,15 +1136,15 @@ fun SceneStudio(
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("SCENE EDITOR", color = Color(0xFFFF8659), fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("SCENE EDITOR", color = Color(0xFFA39DFF), fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     if (scene.layers.any { it.kind == "video" }) SceneVideoPlaybackModeSelector()
                     TextButton(onClick = { showMoreSettings = !showMoreSettings }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(18.dp)) {
                         Text("⋯", fontSize = 10.sp)
                     }
                 }
-                        Surface(color = Color(0xFF292D30), shape = RoundedCornerShape(0.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF665044)),
+                        Surface(color = Color(0xFF1D1D27), shape = RoundedCornerShape(0.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF3A3A4A)),
                             modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                             Column(Modifier.padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color(0xFF111518))) {
@@ -1296,8 +1296,8 @@ fun SceneStudio(
                                         }
                                     }
                                 }
-                                if (sourceMessage.isNotBlank()) Text(sourceMessage, color = Color(0xFFFFB27F), fontSize = 10.sp)
-                                if (scene.layers.isEmpty()) Text("Abhi empty scene hai. + Add source se screen, text ya image add karo.", color = Color(0xFFFFB27F), fontSize = 11.sp)
+                                if (sourceMessage.isNotBlank()) Text(sourceMessage, color = Color(0xFFF5B544), fontSize = 10.sp)
+                                if (scene.layers.isEmpty()) Text("Abhi empty scene hai. + Add source se screen, text ya image add karo.", color = Color(0xFFF5B544), fontSize = 11.sp)
                             }
                         }
             }
@@ -1310,9 +1310,9 @@ fun SceneStudio(
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
         if (showMoreSettings) {
-            Surface(color = Color(0xFF202326), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(color = Color(0xFF14141B), shape = RoundedCornerShape(9.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-                    Text("ADVANCED OPTIONS", color = Color(0xFFA1A8AF), fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    Text("ADVANCED OPTIONS", color = Color(0xFF8B8B9B), fontSize = 9.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Text("Advanced controls are grouped here to keep the Scene page compact.", color = Color.Gray, fontSize = 9.sp)
                 }
             }
@@ -1331,18 +1331,18 @@ fun SceneStudio(
         ) {
             scenes.forEachIndexed { i, item ->
                 Surface(
-                    color = if (i == index) Color(0xFF3B2A22) else Color(0xFF20262B),
+                    color = if (i == index) Color(0xFF25233F) else Color(0xFF1D1D27),
                     shape = RoundedCornerShape(9.dp),
                     onClick = { active = i; selected = -1L }
                 ) {
-                    Text("${i + 1} · ${item.name}", color = if (i == index) Color(0xFFFFA27A) else Color.White,
+                    Text("${i + 1} · ${item.name}", color = if (i == index) Color(0xFFA39DFF) else Color.White,
                         fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                 }
             }
-            Surface(color = Color(0xFF20262B), shape = RoundedCornerShape(9.dp), onClick = {
+            Surface(color = Color(0xFF1D1D27), shape = RoundedCornerShape(9.dp), onClick = {
                 scenes.add(SceneModel(System.nanoTime(), "Scene ${scenes.size + 1}", emptyList()))
                 active = scenes.lastIndex; selected = -1L
-            }) { Text("+", color = Color(0xFFFFA27A), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
+            }) { Text("+", color = Color(0xFFA39DFF), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -1350,7 +1350,7 @@ fun SceneStudio(
             verticalAlignment = Alignment.Top
         ) {
             Surface(
-                color = Color(0xFF15191D), shape = RoundedCornerShape(11.dp),
+                color = Color(0xFF14141B), shape = RoundedCornerShape(11.dp),
                 modifier = Modifier.weight(1f).height(158.dp)
             ) {
                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1370,7 +1370,7 @@ fun SceneStudio(
                             items(displayedLayers, key = { it.id }) { item ->
                                 var reorderDrag by remember(item.id) { mutableFloatStateOf(0f) }
                                 Surface(
-                                    color = if (item.id == selected) Color(0xFF35231D) else Color(0xFF20262B),
+                                    color = if (item.id == selected) Color(0xFF25233F) else Color(0xFF1D1D27),
                                     shape = RoundedCornerShape(6.dp),
                                     modifier = Modifier.fillMaxWidth()
                                         .animateItem()
@@ -1400,7 +1400,7 @@ fun SceneStudio(
                                     onClick = { selected = item.id }
                                 ) {
                                     Row(Modifier.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text("⠿", color = Color(0xFFFFA27A), fontSize = 17.sp)
+                                        Text("⠿", color = Color(0xFFA39DFF), fontSize = 17.sp)
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, color = Color.White, fontSize = 9.sp, maxLines = 1, softWrap = false)
                                             Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) Color(0xFF65D6A4) else Color.Gray, fontSize = 7.sp)
@@ -1424,7 +1424,7 @@ fun SceneStudio(
                 }
             }
             Surface(
-                color = Color(0xFF15191D), shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF14141B), shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f).height(158.dp)
             ) {
             Column(
@@ -1433,9 +1433,9 @@ fun SceneStudio(
             ) {
                 Text("LAYER SETTINGS", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 if (layer == null) {
-                    Text("Select a layer to edit its main controls.", color = Color(0xFFA1A8AF), fontSize = 9.sp)
+                    Text("Select a layer to edit its main controls.", color = Color(0xFF8B8B9B), fontSize = 9.sp)
                 } else {
-                    Text(layer.name, color = Color(0xFFFFA27A), fontSize = 9.sp, maxLines = 1)
+                    Text(layer.name, color = Color(0xFFA39DFF), fontSize = 9.sp, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(
                             onClick = {
@@ -1470,7 +1470,7 @@ fun SceneStudio(
                         Text("Website runs inside the scene preview.", color = Color.Gray, fontSize = 8.sp)
                     }
                     if (layer.kind == "camera") {
-                        Text("CAMERA", color = Color(0xFFA1A8AF), fontSize = 8.sp)
+                        Text("CAMERA", color = Color(0xFF8B8B9B), fontSize = 8.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             listOf("back" to "BACK", "front" to "FRONT").forEach { (facing, label) ->
                                 FilterChip(
@@ -1551,7 +1551,7 @@ fun SceneStudio(
             }
         },
         confirmButton = { TextButton(onClick = { transformDialog = false }) { Text("Done") } },
-        containerColor = Color(0xFF15191D), titleContentColor = Color.White, textContentColor = Color.White
+        containerColor = Color(0xFF14141B), titleContentColor = Color.White, textContentColor = Color.White
     )
 
     if (assetsDialog) AlertDialog(
@@ -1568,7 +1568,7 @@ fun SceneStudio(
             TextButton(onClick = { assetsDialog = false; videoPicker.launch(arrayOf("video/mp4", "video/webm", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import video overlay") }
         } },
         confirmButton = { TextButton(onClick = { assetsDialog = false }) { Text("Close") } },
-        containerColor = Color(0xFF15191D), titleContentColor = Color.White, textContentColor = Color.White
+        containerColor = Color(0xFF14141B), titleContentColor = Color.White, textContentColor = Color.White
     )
 
     if (addDialog) AlertDialog(
