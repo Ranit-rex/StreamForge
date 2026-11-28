@@ -132,8 +132,8 @@ fun StreamForgeApp(
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var showMiniAssistant by remember { mutableStateOf(false) }
-    var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "dark") ?: "dark") }
-    var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#45C4E5") ?: "#45C4E5") }
+    var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
+    var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
     LaunchedEffect(uiThemeMode, uiAccent) { applyAppPalette(uiThemeMode, uiAccent) }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     var colorBrightness by remember { mutableFloatStateOf(prefs.getFloat("color_brightness", 1f)) }
@@ -208,9 +208,9 @@ fun StreamForgeApp(
             outline = CastDooPalette.Rule, error = CastDooPalette.Danger
         ),
         shapes = Shapes(
-            small = RoundedCornerShape(10.dp),
-            medium = RoundedCornerShape(14.dp),
-            large = RoundedCornerShape(18.dp)
+            small = RoundedCornerShape(16.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(24.dp)
         )
     ) {
         Surface(Modifier.fillMaxSize(), color = Background) {
@@ -558,7 +558,7 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                NavigationBar(containerColor = Panel, contentColor = Accent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().background(Panel)) {
+                NavigationBar(containerColor = Panel.copy(alpha = 0.97f), contentColor = Accent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(Panel, RoundedCornerShape(999.dp))) {
                     val destinations = listOf(
                         Triple(0, "Studio", "●"),
                         Triple(2, "Scenes", "▦"),
@@ -577,7 +577,7 @@ fun StreamForgeApp(
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Accent,
                                 selectedTextColor = AppText,
-                                indicatorColor = PanelRaised,
+                                indicatorColor = CastDooPalette.LavenderTint,
                                 unselectedIconColor = Muted,
                                 unselectedTextColor = Muted
                             )
@@ -938,7 +938,7 @@ private fun SettingsPanel(
                 FilterChip(selected = uiThemeMode == "light", onClick = { onThemeMode("light") }, label = { Text("Light") })
             }
             Text("Accent colour", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            val colourBank = listOf("#45C4E5", "#9A79F5", "#78C99C", "#E8B86A", "#EF777D", "#D4C3A1", "#A5A39E", "#E7E1D7", "#6D7885", "#8B9AAB", "#4C5967", "#F2F0EC")
+            val colourBank = listOf("#8065D8", "#6B9FC8", "#32866C", "#B66B35", "#B95C68", "#A58BCB", "#85BFA9", "#DDAA8C", "#8C9DB2", "#D29AB2", "#777481", "#292733")
             colourBank.chunked(6).forEach { rowColours ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     rowColours.forEach { hex ->
