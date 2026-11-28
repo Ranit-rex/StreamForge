@@ -47,6 +47,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -977,6 +979,8 @@ fun SceneStudio(
     onApplyScene: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val feedbackTap = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); CastDooSound.tap(context) }
     val prefs = remember { context.getSharedPreferences("streamforge_studio", 0) }
     val scenes = remember {
         mutableStateListOf<SceneModel>().apply {
@@ -1139,7 +1143,7 @@ fun SceneStudio(
                     Text("SCENE EDITOR", color = CastDooPalette.Accent, fontSize = 8.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     if (scene.layers.any { it.kind == "video" }) SceneVideoPlaybackModeSelector()
-                    TextButton(onClick = { showMoreSettings = !showMoreSettings }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(18.dp)) {
+                    TextButton(onClick = { feedbackTap(); showMoreSettings = !showMoreSettings }, contentPadding = PaddingValues(horizontal = 3.dp, vertical = 0.dp), modifier = Modifier.height(18.dp)) {
                         Text("⋯", fontSize = 10.sp)
                     }
                 }
@@ -1161,6 +1165,7 @@ fun SceneStudio(
                                                         point.y <= (item.y + item.height) * size.height
                                                 }
                                                 selected = hit?.id ?: -1L
+                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             }
                                         }
                                         .pointerInput(index) {
@@ -1333,13 +1338,13 @@ fun SceneStudio(
                 Surface(
                     color = if (i == index) CastDooPalette.SurfaceRaised else CastDooPalette.Surface,
                     shape = RoundedCornerShape(9.dp),
-                    onClick = { active = i; selected = -1L }
+                    onClick = { feedbackTap(); active = i; selected = -1L }
                 ) {
                     Text("${i + 1} · ${item.name}", color = if (i == index) CastDooPalette.Accent else Color.White,
                         fontSize = 9.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
                 }
             }
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(9.dp), onClick = {
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(9.dp), onClick = { feedbackTap();
                 scenes.add(SceneModel(System.nanoTime(), "Scene ${scenes.size + 1}", emptyList()))
                 active = scenes.lastIndex; selected = -1L
             }) { Text("+", color = CastDooPalette.Accent, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
@@ -1356,8 +1361,8 @@ fun SceneStudio(
                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("LAYERS", color = Color.White, fontSize = 10.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 9.sp) }
-                        TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 9.sp) }
+                        TextButton(onClick = { feedbackTap(); assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 9.sp) }
+                        TextButton(onClick = { feedbackTap(); addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 9.sp) }
                     }
                     if (scene.layers.isEmpty()) {
                         Text("No layers yet", color = Color.Gray, fontSize = 10.sp)
@@ -1397,7 +1402,7 @@ fun SceneStudio(
                                                 }
                                             )
                                         },
-                                    onClick = { selected = item.id }
+                                    onClick = { feedbackTap(); selected = item.id }
                                 ) {
                                     Row(Modifier.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text("⠿", color = CastDooPalette.Accent, fontSize = 17.sp)
@@ -1405,11 +1410,11 @@ fun SceneStudio(
                                             Text(item.name, color = Color.White, fontSize = 9.sp, maxLines = 1, softWrap = false)
                                             Text(if (item.visible) "VISIBLE" else "HIDDEN", color = if (item.visible) CastDooPalette.Success else Color.Gray, fontSize = 7.sp)
                                         }
-                                        TextButton(onClick = { updateLayer(item.id) { it.copy(visible = !it.visible) } },
+                                        TextButton(onClick = { feedbackTap(); updateLayer(item.id) { it.copy(visible = !it.visible) } },
                                             contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) {
                                             Text(if (item.visible) "👁️" else "🙈", fontSize = 15.sp)
                                         }
-                                        TextButton(onClick = {
+                                        TextButton(onClick = { feedbackTap();
                                             val locking = !item.locked
                                             updateLayer(item.id) { it.copy(locked = locking) }
                                             if (locking) selected = item.id
@@ -1438,7 +1443,7 @@ fun SceneStudio(
                     Text(layer.name, color = CastDooPalette.Accent, fontSize = 9.sp, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(
-                            onClick = {
+                            onClick = { feedbackTap();
                                 scenes[index] = scenes[index].copy(layers = scenes[index].layers.filterNot { it.id == layer.id })
                                 selected = -1L
                             },
@@ -1463,7 +1468,7 @@ fun SceneStudio(
                     }
                     if (layer.kind == "website") {
                         OutlinedButton(
-                            onClick = { editingWebsiteLayerId = layer.id; websiteUrl = layer.text; websiteDialog = true },
+                            onClick = { feedbackTap(); editingWebsiteLayerId = layer.id; websiteUrl = layer.text; websiteDialog = true },
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) { Text("Change website URL", fontSize = 9.sp) }
@@ -1475,7 +1480,7 @@ fun SceneStudio(
                             listOf("back" to "BACK", "front" to "FRONT").forEach { (facing, label) ->
                                 FilterChip(
                                     selected = layer.cameraFacing == facing,
-                                    onClick = { updateLayer(layer.id) { it.copy(cameraFacing = facing) } },
+                                    onClick = { feedbackTap(); updateLayer(layer.id) { it.copy(cameraFacing = facing) } },
                                     enabled = !layer.locked,
                                     label = { Text(label, fontSize = 8.sp) }
                                 )
@@ -1486,7 +1491,7 @@ fun SceneStudio(
 
                     if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
                         OutlinedButton(
-                            onClick = { if (layer.kind == "video") videoPicker.launch(arrayOf("video/*")) else imagePicker.launch(arrayOf("image/*")) },
+                            onClick = { feedbackTap(); if (layer.kind == "video") videoPicker.launch(arrayOf("video/*")) else imagePicker.launch(arrayOf("image/*")) },
                             enabled = !layer.locked, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) { Text("Replace media", fontSize = 9.sp) }
                     }
@@ -1497,10 +1502,10 @@ fun SceneStudio(
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        OutlinedButton(onClick = { transformDialog = true }, enabled = !layer.locked, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
+                        OutlinedButton(onClick = { feedbackTap(); transformDialog = true }, enabled = !layer.locked, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
                             Text("Size & position", fontSize = 9.sp)
                         }
-                        OutlinedButton(onClick = { updateLayer(layer.id) { it.copy(locked = !it.locked) } }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
+                        OutlinedButton(onClick = { feedbackTap(); updateLayer(layer.id) { it.copy(locked = !it.locked) } }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
                             Text(if (layer.locked) "Unlock" else "Lock", fontSize = 9.sp)
                         }
                     }
@@ -1509,12 +1514,12 @@ fun SceneStudio(
         }
         }
         if (showMoreSettings) Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            OutlinedButton(onClick = { draft = scene.name; renameDialog = true }, modifier = Modifier.weight(1f)) { Text("Rename scene") }
-            OutlinedButton(onClick = {
+            OutlinedButton(onClick = { feedbackTap(); draft = scene.name; renameDialog = true }, modifier = Modifier.weight(1f)) { Text("Rename scene") }
+            OutlinedButton(onClick = { feedbackTap();
                 scenes.add(scene.copy(id = System.nanoTime(), name = "${scene.name} Copy", layers = scene.layers.map { it.copy(id = System.nanoTime()) }))
                 active = scenes.lastIndex; selected = -1L
             }, modifier = Modifier.weight(1f)) { Text("Duplicate") }
-            OutlinedButton(onClick = {
+            OutlinedButton(onClick = { feedbackTap();
                 if (scenes.size > 1) { scenes.removeAt(index); active = (index - 1).coerceAtLeast(0); selected = -1L }
             }, enabled = scenes.size > 1) { Text("Delete") }
         }
@@ -1550,7 +1555,7 @@ fun SceneStudio(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { transformDialog = false }) { Text("Done") } },
+        confirmButton = { TextButton(onClick = { feedbackTap(); transformDialog = false }) { Text("Done") } },
         containerColor = CastDooPalette.Surface, titleContentColor = Color.White, textContentColor = Color.White
     )
 
@@ -1559,15 +1564,15 @@ fun SceneStudio(
         title = { Text("Free overlay assets") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Built-in 16:9 screens and borders. Import images, animated GIFs or looping video overlays.", color = Color.Gray, fontSize = 11.sp)
-            TextButton(onClick = { addPreset("Starting Soon", "STREAM STARTING SOON", "Thanks for waiting · We will be live shortly") }, modifier = Modifier.fillMaxWidth()) { Text("Starting Soon screen") }
-            TextButton(onClick = { addPreset("BRB", "BE RIGHT BACK", "Taking a short break · Stay tuned") }, modifier = Modifier.fillMaxWidth()) { Text("BRB screen") }
-            TextButton(onClick = { addPreset("Stream Ending", "THANKS FOR WATCHING", "Like · Follow · See you next time") }, modifier = Modifier.fillMaxWidth()) { Text("Stream Ending screen") }
-            TextButton(onClick = { addPreset("Neon Border", "YOUR STREAM", "Customise this title and add your own GIF") }, modifier = Modifier.fillMaxWidth()) { Text("Neon border overlay") }
-            TextButton(onClick = { assetsDialog = false; imagePicker.launch(arrayOf("image/gif")) }, modifier = Modifier.fillMaxWidth()) { Text("Import animated GIF overlay") }
-            TextButton(onClick = { assetsDialog = false; imagePicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }, modifier = Modifier.fillMaxWidth()) { Text("Import image / frame") }
-            TextButton(onClick = { assetsDialog = false; videoPicker.launch(arrayOf("video/mp4", "video/webm", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import video overlay") }
+            TextButton(onClick = { feedbackTap(); addPreset("Starting Soon", "STREAM STARTING SOON", "Thanks for waiting · We will be live shortly") }, modifier = Modifier.fillMaxWidth()) { Text("Starting Soon screen") }
+            TextButton(onClick = { feedbackTap(); addPreset("BRB", "BE RIGHT BACK", "Taking a short break · Stay tuned") }, modifier = Modifier.fillMaxWidth()) { Text("BRB screen") }
+            TextButton(onClick = { feedbackTap(); addPreset("Stream Ending", "THANKS FOR WATCHING", "Like · Follow · See you next time") }, modifier = Modifier.fillMaxWidth()) { Text("Stream Ending screen") }
+            TextButton(onClick = { feedbackTap(); addPreset("Neon Border", "YOUR STREAM", "Customise this title and add your own GIF") }, modifier = Modifier.fillMaxWidth()) { Text("Neon border overlay") }
+            TextButton(onClick = { feedbackTap(); assetsDialog = false; imagePicker.launch(arrayOf("image/gif")) }, modifier = Modifier.fillMaxWidth()) { Text("Import animated GIF overlay") }
+            TextButton(onClick = { feedbackTap(); assetsDialog = false; imagePicker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }, modifier = Modifier.fillMaxWidth()) { Text("Import image / frame") }
+            TextButton(onClick = { feedbackTap(); assetsDialog = false; videoPicker.launch(arrayOf("video/mp4", "video/webm", "video/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Import video overlay") }
         } },
-        confirmButton = { TextButton(onClick = { assetsDialog = false }) { Text("Close") } },
+        confirmButton = { TextButton(onClick = { feedbackTap(); assetsDialog = false }) { Text("Close") } },
         containerColor = CastDooPalette.Surface, titleContentColor = Color.White, textContentColor = Color.White
     )
 
@@ -1576,7 +1581,7 @@ fun SceneStudio(
         text = { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("Choose what you want to place on the canvas.", color = Color.Gray, fontSize = 11.sp)
             listOf("screen" to "Game capture / screen", "text" to "Text overlay", "timer" to "Live timer", "image" to "Image or animated GIF", "video" to "Video overlay", "camera" to "Phone camera (front)", "website" to "Website / browser").forEach { (kind, label) ->
-                TextButton(onClick = {
+                TextButton(onClick = { feedbackTap();
                     addDialog = false
                     if (kind == "website") {
                         editingWebsiteLayerId = null
@@ -1586,7 +1591,7 @@ fun SceneStudio(
                 }, modifier = Modifier.fillMaxWidth()) { Text(label) }
             }
         } },
-        confirmButton = { TextButton(onClick = { addDialog = false }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { feedbackTap(); addDialog = false }) { Text("Close") } }
     )
     if (websiteDialog) AlertDialog(
         onDismissRequest = { websiteDialog = false },
@@ -1606,7 +1611,7 @@ fun SceneStudio(
         },
         confirmButton = {
             TextButton(
-                onClick = {
+                onClick = { feedbackTap();
                     val address = websiteUrl.trim()
                     if (address.isNotBlank() && address != "https://") {
                         val normalized = if (address.startsWith("http://", true) || address.startsWith("https://", true)) address else "https://$address"
@@ -1620,12 +1625,12 @@ fun SceneStudio(
                 enabled = websiteUrl.trim().isNotBlank() && websiteUrl.trim() != "https://"
             ) { Text("Add website") }
         },
-        dismissButton = { TextButton(onClick = { websiteDialog = false }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { feedbackTap(); websiteDialog = false }) { Text("Cancel") } }
     )
     if (renameDialog) AlertDialog(
         onDismissRequest = { renameDialog = false }, title = { Text("Rename scene") },
         text = { OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true) },
-        confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) scenes[index] = scene.copy(name = draft.trim()); renameDialog = false }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = { renameDialog = false }) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { feedbackTap(); if (draft.isNotBlank()) scenes[index] = scene.copy(name = draft.trim()); renameDialog = false }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = { feedbackTap(); renameDialog = false }) { Text("Cancel") } }
     )
 }
