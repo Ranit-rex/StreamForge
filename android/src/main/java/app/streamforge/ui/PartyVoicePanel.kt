@@ -12,6 +12,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -168,7 +173,22 @@ fun PartyVoicePanel() {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
     val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
-    var displayName by remember { mutableStateOf(prefs.getString("display_name", "Streamer") ?: "Streamer") }
+    val signedInUser = remember { FirebaseAuth.getInstance().currentUser }
+    var displayName by remember { mutableStateOf(signedInUser?.displayName?.takeIf { it.isNotBlank() } ?: prefs.getString("display_name", "CastDoo User") ?: "CastDoo User") }
+    var profilePhotoUrl by remember { mutableStateOf(signedInUser?.photoUrl?.toString().orEmpty()) }
+    LaunchedEffect(signedInUser?.uid) {
+        val uid = signedInUser?.uid ?: return@LaunchedEffect
+        FirebaseFirestore.getInstance().collection("users").document(uid).get()
+            .addOnSuccessListener { profile ->
+                val savedName = profile.getString("displayName")?.takeIf { it.isNotBlank() }
+                    ?: signedInUser.displayName?.takeIf { it.isNotBlank() }
+                    ?: "CastDoo User"
+                displayName = savedName
+                profilePhotoUrl = profile.getString("photoUrl")?.takeIf { it.isNotBlank() }
+                    ?: signedInUser.photoUrl?.toString().orEmpty()
+                prefs.edit().putString("display_name", savedName).apply()
+            }
+    }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
     var roomName by remember { mutableStateOf("Gaming Party") }
     var roomIdInput by remember { mutableStateOf("") }
@@ -461,6 +481,30 @@ fun PartyVoicePanel() {
         }
 
         if (joined == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (profilePhotoUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = profilePhotoUrl,
+                        contentDescription = "Profile photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(36.dp).clip(CircleShape)
+                    )
+                } else {
+                    Surface(color = CastDooPalette.BlueTint, shape = CircleShape, modifier = Modifier.size(36.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.LightText, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(displayName, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("Your profile identity", color = VoiceMuted, fontSize = 9.sp)
+                }
+            }
             Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -470,7 +514,6 @@ fun PartyVoicePanel() {
                         }
                         PartyGlyph("spark", Modifier.size(28.dp), VoiceAccent)
                     }
-                    OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(24) }, modifier = Modifier.fillMaxWidth(), label = { Text("Your display name") }, singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = roomIdInput, onValueChange = { roomIdInput = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("6-digit room code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         Button(onClick = { scope.launch { joinRoom(roomIdInput) } }, enabled = roomIdInput.length == 6 && !loading, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
@@ -801,18 +844,24 @@ fun PartyVoicePanel() {
     if (showCreate) {
         AlertDialog(
             onDismissRequest = { showCreate = false },
-            title = { Text("Create voice room") },
+            title = { Text("Create voice room", color = CastDooPalette.LightText) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = roomName, onValueChange = { roomName = it.take(32) }, label = { Text("Room name") }, singleLine = true)
-                    Text("Room visibility", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = roomName,
+                        onValueChange = { roomName = it.take(32) },
+                        label = { Text("Room name", color = CastDooPalette.LightMuted) },
+                        singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = CastDooPalette.LightText)
+                    )
+                    Text("Room visibility", fontWeight = FontWeight.Bold, color = CastDooPalette.LightText)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = visibility == "public", onClick = { visibility = "public" })
-                        Text("Public lobby")
+                        Text("Public lobby", color = CastDooPalette.LightText)
                         RadioButton(selected = visibility == "private", onClick = { visibility = "private" })
-                        Text("Private")
+                        Text("Private", color = CastDooPalette.LightText)
                     }
-                    Text("Both types use one six-digit Room ID. Private rooms won't appear in the public lobby.", color = VoiceMuted, fontSize = 10.sp)
+                    Text("Both types use one six-digit Room ID. Private rooms won't appear in the public lobby.", color = CastDooPalette.LightMuted, fontSize = 10.sp)
                 }
             },
             confirmButton = {
@@ -860,9 +909,12 @@ fun PartyVoicePanel() {
                         }.onFailure { error = it.message ?: "Room creation failed" }
                         loading = false
                     }
-                }, enabled = !loading) { Text("CREATE") }
+                }, enabled = !loading, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.BlueTint, contentColor = CastDooPalette.LightText)) { Text("CREATE", color = CastDooPalette.LightText) }
             },
-            dismissButton = { TextButton(onClick = { showCreate = false }) { Text("CANCEL") } }
+            dismissButton = { TextButton(onClick = { showCreate = false }) { Text("CANCEL", color = CastDooPalette.LightText) } },
+            containerColor = CastDooPalette.LightSurface,
+            titleContentColor = CastDooPalette.LightText,
+            textContentColor = CastDooPalette.LightText
         )
     }
 }
