@@ -158,7 +158,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
     if (checking) {
         Box(
-            Modifier.fillMaxSize().background(CastDooPalette.Ink),
+            Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -244,7 +244,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth().height(54.dp),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)
+                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
                 ) {
                     if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = CastDooPalette.Ink)
                     else Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
