@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -812,7 +813,8 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
         Image(
             painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
             contentDescription = "CastDoo",
-            modifier = Modifier.width(104.dp).height(38.dp)
+            modifier = Modifier.width(104.dp).height(38.dp),
+            contentScale = ContentScale.Fit
         )
         Spacer(Modifier.weight(1f))
         Row(
