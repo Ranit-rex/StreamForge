@@ -230,7 +230,7 @@ fun CastDooProfileScreen() {
                 }
                 Button(onClick = { editName = displayName; showEdit = true }, modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.Ink)
+                    colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.LightSurface)
                 ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
             }
         }
