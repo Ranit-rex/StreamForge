@@ -193,7 +193,7 @@ fun VideoEditorPanel() {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("Export", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("MP4 · Original resolution · Processed on your phone", color = CastDooPalette.Muted, fontSize = 10.sp)
-                Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
                     Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
                 }
                 if (exporting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EditorAccent)
