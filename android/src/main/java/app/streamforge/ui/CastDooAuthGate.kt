@@ -187,12 +187,12 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         var introVisible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { introVisible = true }
         Box(
-            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFECEEF4), Color(0xFFF1EAF1), Color(0xFFE8EEF5)))).padding(horizontal = 22.dp, vertical = 20.dp),
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFE2E5ED), Color(0xFFF0DFE9), Color(0xFFDCE8F6)))).padding(horizontal = 22.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).graphicsLayer { scaleX = cardScale; scaleY = cardScale }
-                    .background(Color(0xFFF7F6F9), RoundedCornerShape(30.dp))
+                    .background(Color(0xFFEEF0F5), RoundedCornerShape(30.dp))
                     .border(1.dp, Color(0xFFDADCE5), RoundedCornerShape(30.dp)).padding(horizontal = 22.dp, vertical = 26.dp),
                 horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(17.dp)
             ) {
