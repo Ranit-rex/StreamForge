@@ -980,6 +980,7 @@ fun SceneStudio(
     onApplyScene: (Int, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", 0) }
     val scenes = remember {
         mutableStateListOf<SceneModel>().apply {
