@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 /**
  * Owns Party Voice independently of Compose screens and Activity navigation.
  * The microphone foreground-service notification remains visible while the
- * user switches tabs or backgrounds StreamForge. Android force-stop still
+ * user switches tabs or backgrounds CastDoo. Android force-stop still
  * terminates all app services by design.
  */
 class PartyVoiceService : Service() {
@@ -377,7 +377,7 @@ class PartyVoiceService : Service() {
         val muted = !state.value.micEnabled
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("StreamForge · Party Voice")
+            .setContentTitle("CastDoo · Party Voice")
             .setContentText(if (muted) "Microphone muted · $roomName" else "Microphone on · $roomName")
             .setContentIntent(openApp)
             .setOngoing(true)

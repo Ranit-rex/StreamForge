@@ -65,18 +65,18 @@ fun RewardedAdsPanel() {
     LaunchedEffect(Unit) { loadRewardedAd() }
 
     Surface(
-        color = Color(0xFF121923),
-        shape = RoundedCornerShape(18.dp),
+        color = CastDooPalette.Surface,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             Modifier.padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Text("REWARDED ADS · TEST", color = Color(0xFF9DB4FF), fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
-            Text("Try a rewarded video", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text("This uses Google's official test ad unit only. No real ad revenue or account reward is generated.", color = Color(0xFF91A0B4), fontSize = 11.sp)
-            Text(status, color = Color(0xFF91A0B4), fontSize = 11.sp)
+            Text("REWARDED ADS · TEST", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Try a rewarded video", color = CastDooPalette.LightText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("This uses Google's official test ad unit only. No real ad revenue or account reward is generated.", color = CastDooPalette.Muted, fontSize = 11.sp)
+            Text(status, color = CastDooPalette.Muted, fontSize = 11.sp)
             Button(
                 onClick = {
                     val ad = rewardedAd
@@ -110,11 +110,11 @@ fun RewardedAdsPanel() {
                 enabled = rewardedAd != null && activity != null,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9DB4FF), contentColor = Color(0xFF101827))
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
             ) {
                 Text("▶  WATCH TEST AD", fontWeight = FontWeight.Black)
             }
-            Text("Test rewards received: $earnedRewards", color = Color(0xFF55D6A1), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+            Text("Test rewards received: $earnedRewards", color = CastDooPalette.Success, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

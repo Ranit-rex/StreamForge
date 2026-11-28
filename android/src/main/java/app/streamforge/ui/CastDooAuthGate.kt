@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,7 +19,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +54,8 @@ private const val CASTDOO_TERMS_VERSION = "1.0"
 fun CastDooAuthGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -156,101 +171,80 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
     if (checking) {
         Box(
-            Modifier.fillMaxSize().background(Color(0xFF0B1018)),
+            Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("CASTDOO", color = Color(0xFF56D8FF), fontSize = 30.sp, fontWeight = FontWeight.Black)
-                CircularProgressIndicator(color = Color(0xFF56D8FF))
-                Text("Preparing your studio…", color = Color(0xFFADB8C6), fontSize = 13.sp)
+                CastDooWordmark()
+                CircularProgressIndicator(color = CastDooPalette.Accent)
+                Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
         }
     } else if (authenticated) {
         content()
     } else {
+        val cardScale by animateFloatAsState(if (busy) 0.985f else 1f, animationSpec = tween(220), label = "login-card-scale")
+        var introVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { introVisible = true }
         Box(
-            Modifier.fillMaxSize().background(Color(0xFF0B1018)).padding(24.dp),
+            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFE2E5ED), Color(0xFFF0DFE9), Color(0xFFDCE8F6)))).padding(horizontal = 22.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).graphicsLayer { scaleX = cardScale; scaleY = cardScale }
+                    .background(Color(0xFFEEF0F5), RoundedCornerShape(30.dp))
+                    .border(1.dp, Color(0xFFDADCE5), RoundedCornerShape(30.dp)).padding(horizontal = 22.dp, vertical = 26.dp),
+                horizontalAlignment = Alignment.Start, verticalArrangement = Arrangement.spacedBy(17.dp)
             ) {
-                Box(
-                    Modifier.size(78.dp).background(Color(0xFF142C3C), RoundedCornerShape(24.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("C", color = Color(0xFF56D8FF), fontSize = 48.sp, fontWeight = FontWeight.Black)
-                }
-                Text("Welcome to CastDoo", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Sign in to access your streaming studio, save your account and connect with your community.",
-                    color = Color(0xFFADB8C6), fontSize = 14.sp, lineHeight = 21.sp
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF151F2B), RoundedCornerShape(14.dp))
-                        .clickable { acceptedTerms = !acceptedTerms }.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Checkbox(
-                        checked = acceptedTerms,
-                        onCheckedChange = { acceptedTerms = it },
-                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFF20BCEB))
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text("I agree to the", color = Color.White, fontSize = 13.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                "Terms & Conditions",
-                                color = Color(0xFF56D8FF),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable {
-                                    legalPage = "terms"
-                                }
-                            )
-                            Text("and", color = Color(0xFFADB8C6), fontSize = 13.sp)
-                            Text(
-                                "Privacy Policy",
-                                color = Color(0xFF56D8FF),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable {
-                                    legalPage = "privacy"
-                                }
-                            )
+                AnimatedVisibility(visible = introVisible, enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 4 }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CastDooWordmark()
+                        Text("Your stream. Your space.", color = CastDooPalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("A calmer place to create, go live and bring your community together.", color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp)
+                        Row(Modifier.fillMaxWidth().background(Color(0xFFECEAF4), RoundedCornerShape(18.dp)).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(42.dp).background(Color(0xFFE0DAF3), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                                Text("↗", color = CastDooPalette.Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Studio access", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Scenes, live tools and recordings in one place", color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                            }
                         }
                     }
                 }
-                Button(
-                    onClick = {
-                        if (activity == null) {
-                            errorText = "Unable to open Google sign-in from this screen."
-                        } else if (!acceptedTerms) {
-                            errorText = "Accept the Terms & Conditions to continue."
-                        } else {
-                            busy = true
-                            errorText = ""
-                            val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                .requestEmail()
-                                .requestIdToken(CASTDOO_WEB_CLIENT_ID)
-                                .build()
-                            googleLauncher.launch(GoogleSignIn.getClient(activity, options).signInIntent)
+                Row(Modifier.fillMaxWidth().background(Color(0xFFEDECF1), RoundedCornerShape(17.dp))
+                    .clickable { acceptedTerms = !acceptedTerms; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); view.playSoundEffect(android.view.SoundEffectConstants.CLICK) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                        colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent))
+                    Column(Modifier.weight(1f)) {
+                        Text("I agree to the", color = CastDooPalette.Text, fontSize = 13.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "terms" })
+                            Text("and", color = CastDooPalette.Muted, fontSize = 12.sp)
+                            Text("Privacy Policy", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "privacy" })
                         }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF20BCEB), contentColor = Color(0xFF06131B))
-                ) {
-                    if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = Color(0xFF06131B))
-                    else Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
-                if (errorText.isNotBlank()) {
-                    Text(errorText, color = Color(0xFFFF8D8D), fontSize = 12.sp)
+                Button(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
+                    if (activity == null) errorText = "Unable to open Google sign-in from this screen."
+                    else if (!acceptedTerms) errorText = "Accept the Terms & Conditions to continue."
+                    else {
+                        busy = true; errorText = ""
+                        val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN).requestEmail().requestIdToken(CASTDOO_WEB_CLIENT_ID).build()
+                        googleLauncher.launch(GoogleSignIn.getClient(activity, options).signInIntent)
+                    }
+                }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(17.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = Color.White)) {
+                    if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = Color.White)
+                    else Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Secure sign-in powered by Google", color = Color(0xFF77889A), fontSize = 11.sp)
+                AnimatedVisibility(errorText.isNotBlank(), enter = fadeIn() + slideInVertically()) {
+                    Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
+                }
+                Text("Secure sign-in powered by Google", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
@@ -327,3 +321,13 @@ By creating or using a CastDoo account, you agree to use the service lawfully an
 
 This is a prototype service notice, not legal advice. Review it for the final operating entity and applicable jurisdictions.
 """
+
+
+@Composable
+private fun CastDooWordmark() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text("Cast", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
+        Text("Doo", color = CastDooPalette.Accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
+        Box(Modifier.padding(start = 7.dp).size(7.dp).background(CastDooPalette.AccentAlt, RoundedCornerShape(50)))
+    }
+}

@@ -33,27 +33,27 @@ fun LiveChatPanel(onConfigure: () -> Unit) {
     val connected = state.equals("YouTube chat connected", ignoreCase = true)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("LIVE CHAT", color = Color(0xFF9DB4FF), fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
-        Text("Viewer messages", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Surface(color = Color(0xFF121923), shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Text("LIVE CHAT", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+        Text("Viewer messages", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (connected) "● CONNECTED" else if (configured) state else "NOT CONFIGURED", color = if (connected) Color(0xFF55D6A1) else Color(0xFFFFC46B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (connected) "● CONNECTED" else if (configured) state else "NOT CONFIGURED", color = if (connected) CastDooPalette.Success else CastDooPalette.Warning, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 if (!configured || !connected) {
                     Text(
                         if (configured) "Your chat details are saved. Start a stream or review the connection settings." else "Connect YouTube Live Chat to see viewer messages here.",
-                        color = Color(0xFF91A0B4), fontSize = 11.sp
+                        color = CastDooPalette.Muted, fontSize = 11.sp
                     )
                     Button(
                         onClick = onConfigure,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF9DB4FF), contentColor = Color(0xFF101827))
+                        colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
                     ) { Text(if (configured) "CONFIGURE CHAT" else "CONFIGURE CHAT · SETUP GUIDE", fontWeight = FontWeight.Black) }
                 }
-                if (messages.isEmpty()) Text("No live messages yet.", color = Color(0xFF91A0B4), fontSize = 12.sp)
+                if (messages.isEmpty()) Text("No live messages yet.", color = CastDooPalette.Muted, fontSize = 12.sp)
                 else messages.takeLast(40).asReversed().forEach { message ->
-                    Surface(color = Color(0xFF1B2634), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(message, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(message, color = CastDooPalette.Text, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
                     }
                 }
             }

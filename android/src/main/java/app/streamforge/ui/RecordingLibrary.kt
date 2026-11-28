@@ -46,28 +46,28 @@ fun RecordingLibrary() {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("RECORDING LIBRARY", color = Color.White, fontSize = 17.sp)
-                Text("Play, export or delete your local MP4 videos", color = Color(0xFF9AA6B8), fontSize = 11.sp)
+                Text("RECORDING LIBRARY", color = CastDooPalette.LightText, fontSize = 17.sp)
+                Text("Play, export or delete your local MP4 videos", color = CastDooPalette.Muted, fontSize = 12.sp)
             }
             TextButton(onClick = { refresh() }) { Text("Refresh") }
         }
         if (files.isEmpty()) {
             Text(
                 "No recordings yet. Tap “Record screen” in Studio to capture without going live.",
-                color = Color(0xFF9AA6B8), fontSize = 12.sp
+                color = CastDooPalette.Muted, fontSize = 12.sp
             )
         }
         files.forEach { file ->
             Surface(
-                color = Color(0xFF151B25),
+                color = CastDooPalette.Surface,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(file.name, color = Color.White, fontSize = 12.sp)
+                    Text(file.name, color = CastDooPalette.LightText, fontSize = 12.sp)
                     Text(
                         "${String.format(Locale.US, "%.1f", file.length() / 1048576.0)} MB  ·  ${SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(file.lastModified()))}",
-                        color = Color(0xFF9AA6B8), fontSize = 10.sp
+                        color = CastDooPalette.Muted, fontSize = 12.sp
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -121,7 +121,7 @@ private fun exportRecordingToGallery(context: android.content.Context, file: Fil
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StreamForge")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
@@ -141,7 +141,7 @@ private fun exportRecordingToGallery(context: android.content.Context, file: Fil
     } else {
         val dir = File(
             Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
-            "StreamForge"
+            "CastDoo"
         ).apply { mkdirs() }
         val destination = File(dir, file.name)
         file.copyTo(destination, true)
