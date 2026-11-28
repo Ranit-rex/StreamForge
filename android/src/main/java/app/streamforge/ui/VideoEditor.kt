@@ -38,8 +38,8 @@ import java.io.FileInputStream
 import java.io.OutputStream
 import java.util.Locale
 
-private val EditorBg = Color(0xFF0D1014)
-private val EditorPanel = Color(0xFF171D23)
+private val EditorBg = CastDooPalette.Ink
+private val EditorPanel = CastDooPalette.Surface
 private val EditorAccent = Color(0xFFFF7043)
 
 @OptIn(UnstableApi::class)
@@ -110,7 +110,7 @@ fun VideoEditorPanel() {
                         scope.launch {
                             try {
                                 val saved = withContext(Dispatchers.IO) { saveEditorExport(context, output) }
-                                message = if (saved != null) "Export complete · saved to Movies/StreamForge" else "Export finished, but gallery save failed."
+                                message = if (saved != null) "Export complete · saved to Movies/CastDoo" else "Export finished, but gallery save failed."
                             } catch (error: Exception) {
                                 message = "Save failed: ${error.message ?: "unknown error"}"
                             } finally {
@@ -143,14 +143,14 @@ fun VideoEditorPanel() {
                 Text("VIDEO EDITOR", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                 Text("Trim · Preview · Export", color = Color(0xFF9AA5AF), fontSize = 11.sp)
             }
-            Surface(color = Color(0xFF24352F), shape = RoundedCornerShape(20.dp)) {
-                Text("ON-DEVICE", color = Color(0xFF73D7A7), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp)) {
+                Text("ON-DEVICE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (source == null) {
-                    Box(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF10151A), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(190.dp).background(CastDooPalette.Ink, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("▣", color = EditorAccent, fontSize = 34.sp)
                             Text("Import a video to preview it", color = Color.White, fontSize = 12.sp)
@@ -168,18 +168,18 @@ fun VideoEditorPanel() {
                 }
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("TIMELINE · TRIM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(formatEditorTime(startMs.toLong()), color = EditorAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Text(formatEditorTime(endMs.toLong()), color = Color(0xFFB6C0C8), fontSize = 11.sp)
+                    Text(formatEditorTime(endMs.toLong()), color = CastDooPalette.Muted, fontSize = 11.sp)
                 }
                 Slider(value = startMs, onValueChange = { startMs = it.coerceAtMost(endMs - 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
                 Slider(value = endMs.coerceIn(0f, durationMs.coerceAtLeast(1000L).toFloat()), onValueChange = { endMs = it.coerceAtLeast(startMs + 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
                 Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = Color(0xFF9AA5AF), fontSize = 10.sp)
-                HorizontalDivider(color = Color(0xFF2A333B))
+                HorizontalDivider(color = CastDooPalette.Surface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Original audio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -189,7 +189,7 @@ fun VideoEditorPanel() {
                 }
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("EXPORT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("MP4 · Original resolution · Processed on your phone", color = Color(0xFF9AA5AF), fontSize = 10.sp)
@@ -197,10 +197,10 @@ fun VideoEditorPanel() {
                     Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
                 }
                 if (exporting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EditorAccent)
-                Text(message, color = Color(0xFFB7C0C8), fontSize = 10.sp)
+                Text(message, color = CastDooPalette.Muted, fontSize = 10.sp)
             }
         }
-        Text("Source files stay on your device. Exports are saved in Movies/StreamForge.", color = Color(0xFF7F8A94), fontSize = 9.sp)
+        Text("Source files stay on your device. Exports are saved in Movies/StreamForge.", color = CastDooPalette.Muted, fontSize = 9.sp)
     }
 }
 
@@ -210,7 +210,7 @@ private suspend fun saveEditorExport(context: android.content.Context, file: Fil
         put(MediaStore.Video.Media.DISPLAY_NAME, "StreamForge_Edit_${System.currentTimeMillis()}.mp4")
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StreamForge")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
     }
