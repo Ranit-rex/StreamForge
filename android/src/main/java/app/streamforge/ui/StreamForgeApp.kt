@@ -556,7 +556,14 @@ fun StreamForgeApp(
                             onClick = { selectedTab = tab },
                             icon = { Text(icon, fontSize = 17.sp) },
                             label = { Text(label, fontSize = 10.sp, maxLines = 1) },
-                            alwaysShowLabel = true
+                            alwaysShowLabel = true,
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Accent,
+                                selectedTextColor = AppText,
+                                indicatorColor = PanelRaised,
+                                unselectedIconColor = Muted,
+                                unselectedTextColor = Muted
+                            )
                         )
                     }
                 }
@@ -741,41 +748,72 @@ fun StudioPreviewSurface(
 
 @Composable
 private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> Unit) {
-    Surface(color = Color(0xFF321C1B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Surface(
+        color = CastDooPalette.DangerSurface,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Danger.copy(alpha = 0.32f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Surface(color = LiveRed, shape = CircleShape, modifier = Modifier.size(9.dp)) {}
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("RECORDING  ·  ${formatDuration(elapsed)}", color = AppText, fontWeight = FontWeight.Black, fontSize = 13.sp)
-                Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 10.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Recording · ${formatDuration(elapsed)}", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 11.sp)
             }
-            TextButton(onClick = onStop) { Text("STOP", color = LiveRed, fontWeight = FontWeight.Black) }
+            TextButton(onClick = onStop) { Text("Stop", color = LiveRed, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
 
 @Composable
 private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Image(painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(25.dp).padding(end = 5.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text("CASTDOO", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.1.sp)
-            Text("Creator studio", color = Muted, fontSize = 6.sp, fontWeight = FontWeight.SemiBold, letterSpacing = .8.sp)
-        }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (isStreaming) LiveDot() else Surface(color = Good, shape = CircleShape, modifier = Modifier.size(6.dp)) {}
-                Text(if (isStreaming) "ON AIR" else if (isRecording) "RECORDING" else "STANDBY", color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.AccentAlt else Muted, fontSize = 9.sp, fontWeight = FontWeight.Black)
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Image(
+                painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
+                contentDescription = "CastDoo logo",
+                modifier = Modifier.size(36.dp)
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("CastDoo", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Creator studio", color = Muted, fontSize = 11.sp)
             }
-            TextButton(onClick = onSettings, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(20.dp)) { Text("SETUP ⚙", color = Accent, fontSize = 8.sp) }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isStreaming) LiveDot() else Surface(color = if (isRecording) CastDooPalette.Warning else Good, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
+                    Text(
+                        if (isStreaming) "On air" else if (isRecording) "Recording" else "Ready",
+                        color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Muted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                TextButton(onClick = onSettings, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
+                    Text("Settings", color = Accent, fontSize = 11.sp)
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun SectionHeading(kicker: String, title: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        
-        Text(title, color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(Modifier.width(3.dp).height(23.dp).background(Accent, RoundedCornerShape(2.dp)))
+        Text(title, color = AppText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -799,14 +837,19 @@ private fun StudioAccordion(
     number: String, title: String, summary: String, expanded: Boolean, onToggle: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
-                Text(number, color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(summary, color = Muted, fontSize = 10.sp, maxLines = 1)
+                Text(number, color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(title, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(summary, color = Muted, fontSize = 11.sp, maxLines = 1)
                 }
                 Text(if (expanded) "−" else "+", color = Accent, fontSize = 22.sp)
             }
@@ -817,11 +860,16 @@ private fun StudioAccordion(
 
 @Composable
 private fun QuickTile(icon: String, title: String, subtitle: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = modifier.clickable(onClick = onClick)) {
-        Column(Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(icon, color = Accent, fontSize = 17.sp)
-            Text(title, color = AppText, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 8.sp, maxLines = 1)
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(14.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(icon, color = Accent, fontSize = 19.sp)
+            Text(title, color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 11.sp, maxLines = 2)
         }
     }
 }
