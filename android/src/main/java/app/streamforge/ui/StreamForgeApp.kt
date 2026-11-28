@@ -127,7 +127,7 @@ fun StreamForgeApp(
  ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val feedbackTap = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); CastDooSound.tap(context) }
+    val feedbackTap = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     val view = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     val releaseTrack by CastDooReleaseChannel.current
@@ -248,7 +248,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooEnter().background(Brush.linearGradient(listOf(CastDooPalette.LightBackground, Color(0xFFF0E3EC), Color(0xFFE0EAF6), Color(0xFFE7E5ED)))).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().animateContentSize().castDooScreenEntrance().castDooAmbientMotion().background(Brush.linearGradient(listOf(Color(0xFFD5E4F6), Color(0xFFE8EAF1), Color(0xFFF0DDE8), Color(0xFFD3E3F7), Color(0xFFE6E8EF)))).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
