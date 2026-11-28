@@ -162,7 +162,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("CASTDOO", color = CastDooPalette.Accent, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(76.dp))
                 CircularProgressIndicator(color = CastDooPalette.Accent)
                 Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
