@@ -211,8 +211,8 @@ private fun CastDooUpdateScreen(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            Spacer(Modifier.height(24.dp))
-            Text("CASTDOO", color = CastDooCyan, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(46.dp)); Text("CastDoo", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            Spacer(Modifier.height(22.dp))
             Spacer(Modifier.height(22.dp))
             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
                 Text(
