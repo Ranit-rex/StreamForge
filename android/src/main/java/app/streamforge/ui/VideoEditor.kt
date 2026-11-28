@@ -38,8 +38,8 @@ import java.io.FileInputStream
 import java.io.OutputStream
 import java.util.Locale
 
-private val EditorBg = CastDooPalette.Ink
-private val EditorPanel = CastDooPalette.Surface
+private val EditorBg = CastDooPalette.LightBackground
+private val EditorPanel = CastDooPalette.LightSurface
 private val EditorAccent = CastDooPalette.Accent
 
 @OptIn(UnstableApi::class)
@@ -140,7 +140,7 @@ fun VideoEditorPanel() {
     Column(Modifier.fillMaxWidth().background(EditorBg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("VIDEO EDITOR", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                Text("Video editor", color = CastDooPalette.LightText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Text("Trim · Preview · Export", color = CastDooPalette.Muted, fontSize = 11.sp)
             }
             Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp)) {
@@ -163,14 +163,14 @@ fun VideoEditorPanel() {
                         update = { it.player = player }
                     )
                 }
-                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
                     Text(if (source == null) "＋  IMPORT VIDEO" else "CHANGE VIDEO", fontWeight = FontWeight.Black)
                 }
             }
         }
         Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("TIMELINE · TRIM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Timeline and trim", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(formatEditorTime(startMs.toLong()), color = EditorAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
@@ -182,7 +182,7 @@ fun VideoEditorPanel() {
                 HorizontalDivider(color = CastDooPalette.Surface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Original audio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Original audio", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         Text("Remove source video's sound", color = CastDooPalette.Muted, fontSize = 10.sp)
                     }
                     Switch(checked = removeAudio, onCheckedChange = { removeAudio = it }, enabled = source != null && !exporting)
@@ -191,7 +191,7 @@ fun VideoEditorPanel() {
         }
         Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("EXPORT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Export", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text("MP4 · Original resolution · Processed on your phone", color = CastDooPalette.Muted, fontSize = 10.sp)
                 Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
                     Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
