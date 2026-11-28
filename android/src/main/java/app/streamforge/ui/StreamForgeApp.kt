@@ -13,6 +13,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -30,7 +36,6 @@ import java.net.URL
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -43,12 +48,12 @@ import androidx.compose.ui.window.Dialog
 import app.streamforge.stream.StreamService
 import kotlinx.coroutines.delay
 
-private var Background by mutableStateOf(CastDooPalette.Ink)
-private var Panel by mutableStateOf(CastDooPalette.Surface)
-private var PanelRaised by mutableStateOf(CastDooPalette.SurfaceRaised)
+private var Background by mutableStateOf(CastDooPalette.LightBackground)
+private var Panel by mutableStateOf(CastDooPalette.LightSurface)
+private var PanelRaised by mutableStateOf(CastDooPalette.LightSurfaceRaised)
 private var Accent by mutableStateOf(CastDooPalette.Accent)
-private var Muted by mutableStateOf(CastDooPalette.Muted)
-private var AppText by mutableStateOf(CastDooPalette.Text)
+private var Muted by mutableStateOf(CastDooPalette.LightMuted)
+private var AppText by mutableStateOf(CastDooPalette.LightText)
 private val LiveRed = CastDooPalette.Danger
 private val Good = CastDooPalette.Success
 
@@ -233,10 +238,10 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFFF5F0F7), Color(0xFFF0F3F8), Color(0xFFF4F1F5)))).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().background(Background).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                         .padding(horizontal = if (selectedTab == 2) 7.dp else 12.dp, vertical = if (selectedTab == 2) 2.dp else 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 3.dp else 8.dp)
+                         .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
                 ) {
                     StudioHeader(isStreaming, isRecording, onSettings = { selectedTab = 4 })
                     if (isRecording) RecordingDashboard(
@@ -559,27 +564,42 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                NavigationBar(containerColor = CastDooPalette.LightSurface, contentColor = Accent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(999.dp)).background(CastDooPalette.LightSurface, RoundedCornerShape(999.dp))) {
+                NavigationBar(
+                    containerColor = CastDooPalette.LightBackground,
+                    contentColor = Accent,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     val destinations = listOf(
-                        Triple(0, "Studio", "◉"),
-                        Triple(2, "Scenes", "▧"),
-                        Triple(9, "Party", "♧"),
-                        Triple(6, "Chat", "▤"),
-                        Triple(8, "More", "•••")
+                        Triple(0, "Studio", Icons.Outlined.Home),
+                        Triple(2, "Scenes", Icons.Outlined.ViewQuilt),
+                        Triple(9, "Party", Icons.Outlined.Groups),
+                        Triple(6, "Chat", Icons.Outlined.ChatBubbleOutline),
+                        Triple(8, "More", Icons.Outlined.MoreHoriz)
                     )
                     destinations.forEach { (tab, label, icon) ->
+                        val isSelected = if (tab == 8) {
+                            selectedTab == 8 || selectedTab in 3..5 || selectedTab == 7 ||
+                                selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 13
+                        } else selectedTab == tab
                         NavigationBarItem(
-                            selected = if (tab == 8) selectedTab == 8 || selectedTab in 3..5 || selectedTab == 7 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 13 else selectedTab == tab,
+                            selected = isSelected,
                             onClick = { selectedTab = tab },
-                            icon = { Text(icon, fontSize = 17.sp) },
-                            label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+                            icon = {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = { Text(label, fontSize = 12.sp, maxLines = 1) },
                             alwaysShowLabel = true,
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Accent,
-                                selectedTextColor = CastDooPalette.Text,
+                                selectedTextColor = CastDooPalette.LightText,
                                 indicatorColor = CastDooPalette.LavenderTint,
-                                unselectedIconColor = CastDooPalette.Muted,
-                                unselectedTextColor = CastDooPalette.Muted
+                                unselectedIconColor = CastDooPalette.LightMuted,
+                                unselectedTextColor = CastDooPalette.LightMuted
                             )
                         )
                     }
@@ -784,37 +804,40 @@ private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> 
 
 @Composable
 private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings: () -> Unit) {
-    Surface(
-        color = Color(0xFFF8F7FA),
-        shape = RoundedCornerShape(20.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        Image(
+            painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
+            contentDescription = "CastDoo",
+            modifier = Modifier.width(104.dp).height(38.dp)
+        )
+        Spacer(Modifier.weight(1f))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(end = 4.dp)
         ) {
-            Image(
-                painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
-                contentDescription = "CastDoo",
-                modifier = Modifier.width(132.dp).height(48.dp)
+            Surface(
+                color = if (isStreaming) CastDooPalette.DangerSurface else if (isRecording) CastDooPalette.WarningSurface else CastDooPalette.SuccessSurface,
+                shape = CircleShape,
+                modifier = Modifier.size(8.dp)
+            ) {}
+            Text(
+                if (isStreaming) "Live" else if (isRecording) "Recording" else "Ready",
+                color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else CastDooPalette.Success,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
             )
-            Spacer(Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isStreaming) LiveDot() else Surface(color = if (isRecording) CastDooPalette.Warning else Good, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
-                    Text(
-                        if (isStreaming) "On air" else if (isRecording) "Recording" else "Ready",
-                        color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Muted,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                TextButton(onClick = onSettings, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(26.dp)) {
-                    Text("Settings", color = Accent, fontSize = 11.sp)
-                }
-            }
+        }
+        TextButton(
+            onClick = onSettings,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text("Settings", color = Accent, fontSize = 12.sp)
         }
     }
 }
