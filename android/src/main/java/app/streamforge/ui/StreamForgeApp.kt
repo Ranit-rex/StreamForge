@@ -4,6 +4,10 @@ import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.view.TextureView
 import androidx.compose.foundation.Image
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,6 +124,8 @@ fun StreamForgeApp(
     compactMode: Boolean = false
  ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     val releaseTrack by CastDooReleaseChannel.current
     var platform by remember { mutableStateOf("YouTube") }
@@ -239,7 +245,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().background(Background).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().animateContentSize().background(Brush.linearGradient(listOf(Color(0xFFF0F1F5), Color(0xFFF2EDF3), Color(0xFFEDF1F6)))).statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
@@ -374,7 +380,37 @@ fun StreamForgeApp(
                         ProblemReporterPanel()
                         }
                         else -> {
-                            Text("PROGRAM PREVIEW", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                            Surface(
+                                color = CastDooPalette.Surface,
+                                shape = RoundedCornerShape(20.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(if (isStreaming) "You are live" else if (studioPreviewReady) "Studio is ready" else "Prepare your stream",
+                                                color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(if (isStreaming) "Your broadcast is running." else "Check your source and audio before going live.",
+                                                color = CastDooPalette.Muted, fontSize = 12.sp)
+                                        }
+                                        Surface(color = if (isStreaming) CastDooPalette.DangerSurface else CastDooPalette.LavenderTint, shape = RoundedCornerShape(999.dp)) {
+                                            Text(if (isStreaming) "LIVE" else "STUDIO", color = if (isStreaming) CastDooPalette.Danger else CastDooPalette.Accent,
+                                                fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        InfoTile("DESTINATION", platform, Modifier.weight(1f))
+                                        InfoTile("QUALITY", selectedQuality.label.substringBefore(" · "), Modifier.weight(1f))
+                                    }
+                                    if (!isStreaming && streamKey.isBlank()) {
+                                        TextButton(onClick = { destinationExpanded = true; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                            modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                            Text("Set up destination", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
                             StudioPreviewSurface(
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
@@ -463,6 +499,8 @@ fun StreamForgeApp(
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         Button(
                                             onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
                                                 if (isStreaming) onStopStream() else {
                                                     val cleanServer = server.trim().trimEnd('/')
                                                     val cleanKey = streamKey.trim().trimStart('/')
@@ -477,7 +515,7 @@ fun StreamForgeApp(
                                             shape = RoundedCornerShape(14.dp)
                                         ) { Text(if (isStreaming) "■  END LIVE" else "●  GO LIVE", fontWeight = FontWeight.Black, fontSize = 13.sp) }
                                         OutlinedButton(
-                                            onClick = { if (isRecording) onStopRecording() else showRecordingConfirm = true },
+                                            onClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); view.playSoundEffect(android.view.SoundEffectConstants.CLICK); if (isRecording) onStopRecording() else showRecordingConfirm = true },
                                             modifier = Modifier.weight(1f).height(52.dp),
                                             shape = RoundedCornerShape(14.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isRecording) LiveRed else AppText)
@@ -585,7 +623,7 @@ fun StreamForgeApp(
                         } else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
-                            onClick = { selectedTab = tab },
+                            onClick = { selectedTab = tab; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); view.playSoundEffect(android.view.SoundEffectConstants.CLICK) },
                             icon = {
                                 Icon(
                                     imageVector = icon,
