@@ -47,7 +47,7 @@ fun LiveChatPanel(onConfigure: () -> Unit) {
                         onClick = onConfigure,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)
+                        colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
                     ) { Text(if (configured) "CONFIGURE CHAT" else "CONFIGURE CHAT · SETUP GUIDE", fontWeight = FontWeight.Black) }
                 }
                 if (messages.isEmpty()) Text("No live messages yet.", color = CastDooPalette.Muted, fontSize = 12.sp)
