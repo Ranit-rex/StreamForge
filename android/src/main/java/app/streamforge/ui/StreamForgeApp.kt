@@ -449,7 +449,7 @@ fun StreamForgeApp(
                                 isStreaming = isStreaming
                             )
 
-                            Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().castDooCardEntrance()) {
                                 Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
@@ -889,7 +889,7 @@ private fun StudioAccordion(
         color = Panel,
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().castDooCardEntrance(delayMillis = 70L)
     ) {
         Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth().castDooClickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
@@ -912,7 +912,7 @@ private fun QuickTile(icon: String, title: String, subtitle: String, modifier: M
         color = Panel,
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-        modifier = modifier.castDooClickable(onClick = onClick)
+        modifier = modifier.castDooPopEntrance().castDooClickable(onClick = onClick)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(icon, color = Accent, fontSize = 19.sp)
@@ -1196,7 +1196,7 @@ private fun PrimaryAction(label: String, onClick: () -> Unit) {
 @Composable
 private fun CaptureModeCard(title: String, detail: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
-        modifier = modifier.castDooClickable(onClick = onClick),
+        modifier = modifier.castDooPopEntrance().castDooClickable(onClick = onClick),
         color = if (selected) CastDooPalette.DangerSurface else Panel,
         shape = RoundedCornerShape(14.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Accent else CastDooPalette.SurfaceRaised)
