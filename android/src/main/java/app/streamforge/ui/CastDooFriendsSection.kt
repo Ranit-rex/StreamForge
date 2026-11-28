@@ -189,7 +189,7 @@ fun CastDooFriendsSection() {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("FRIENDS", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text("${friends.size} / 6 friends", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("${friends.size} / 6 friends", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
             Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.Ink)) {
                 Text("＋ Add friend")
@@ -260,7 +260,7 @@ private fun FriendRowCard(friend: CastDooFriendRow, trailing: @Composable () -> 
                 else Text(friend.name.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(friend.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(friend.name, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Text(friend.publicId, color = CastDooPalette.Muted, fontSize = 10.sp)
             }
             trailing()
