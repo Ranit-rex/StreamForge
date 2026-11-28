@@ -4,9 +4,9 @@ This branch carries a full visual-system pass across the CastDoo Android app.
 
 ## Design direction
 
-A calm, instrument-like creator workspace: deep blue-green ink surfaces, cyan primary actions, mint healthy states, clear hierarchy, restrained motion and a consistent 10/14/18 dp shape scale.
+A calm, instrument-like creator workspace: neutral graphite surfaces, warm off-white text, restrained cyan and violet accents, muted green healthy states, clear hierarchy, restrained motion and a consistent 10/14/18 dp shape scale.
 
-The uploaded artwork from `Ui-proto/image-1795418225973.jpg` is reused directly as the Android launcher artwork and in the studio header. It is not redrawn or substituted.
+The approved artwork from `Ui-proto/IMG-20261126-WA0037.jpg` is reused directly as the Android launcher artwork and in the studio header. It is not redrawn or substituted.
 
 ## Hallmark application
 
