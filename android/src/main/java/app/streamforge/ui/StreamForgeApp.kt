@@ -127,6 +127,7 @@ fun StreamForgeApp(
  ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
+    val feedbackTap = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); CastDooSound.tap(context) }
     val view = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     val releaseTrack by CastDooReleaseChannel.current
@@ -239,7 +240,7 @@ fun StreamForgeApp(
                         Text(if (isStreaming) "● CASTDOO LIVE" else if (isRecording) "● RECORDING" else "CASTDOO", color = if (isStreaming) LiveRed else Accent, fontSize = 11.sp, fontWeight = FontWeight.Black)
                         Text(if (isStreaming) "${formatDuration(elapsedSeconds)}  ·  ${bitrate} kbps" else status, color = AppText, fontSize = 10.sp, maxLines = 1)
                     }
-                    TextButton(onClick = {
+                    TextButton(onClick = { feedbackTap();
                         context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_TOGGLE_MIC))
                     }, enabled = isStreaming) { Text(if (microphoneMuted) "MIC OFF" else "MIC", color = if (microphoneMuted) LiveRed else Accent, fontSize = 10.sp) }
                     TextButton(onClick = onStopStream, enabled = isStreaming) { Text("END", color = LiveRed, fontWeight = FontWeight.Black, fontSize = 10.sp) }
@@ -470,7 +471,7 @@ fun StreamForgeApp(
                                     StatusLine(isStreaming, status)
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         Button(
-                                            onClick = {
+                                            onClick = { feedbackTap();
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 view.playSoundEffect(android.view.SoundEffectConstants.CLICK)
                                                 if (isStreaming) onStopStream() else {
@@ -496,7 +497,7 @@ fun StreamForgeApp(
                                     if (isRecording) Text("Local MP4 recording is active · ${formatDuration(recordingElapsedSeconds)}", color = LiveRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     if (isStreaming) {
                                         OutlinedButton(
-                                            onClick = {
+                                            onClick = { feedbackTap();
                                                 context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_TOGGLE_MIC))
                                             },
                                             modifier = Modifier.fillMaxWidth(),
@@ -529,7 +530,7 @@ fun StreamForgeApp(
                                         youtubeLinked.value = youtubePrefs.getBoolean("linked", false)
                                     }
                                     OutlinedButton(
-                                        onClick = { selectedTab = 7 },
+                                        onClick = { feedbackTap(); selectedTab = 7 },
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(if (youtubeLinked.value) "YOUTUBE ACCOUNT LINKED · MANAGE" else "CONNECT YOUTUBE ACCOUNT")
@@ -546,7 +547,7 @@ fun StreamForgeApp(
                                     value = streamKey, onValueChange = { streamKey = it }, modifier = Modifier.fillMaxWidth(),
                                     label = { Text("Stream key") }, singleLine = true,
                                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "HIDE" else "SHOW") } }
+                                    trailingIcon = { TextButton(onClick = { feedbackTap(); showKey = !showKey }) { Text(if (showKey) "HIDE" else "SHOW") } }
                                 )
                                 Text("Stream key stays on this device and is never sent to CastDoo servers.", color = Muted, fontSize = 10.sp)
                             }
@@ -618,7 +619,7 @@ fun StreamForgeApp(
             }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
                 FloatingActionButton(
-                    onClick = { showMiniAssistant = true },
+                    onClick = { feedbackTap(); showMiniAssistant = true },
                     modifier = Modifier.padding(end = 16.dp, bottom = 78.dp),
                     containerColor = Accent,
                     contentColor = CastDooPalette.Ink
@@ -637,7 +638,7 @@ fun StreamForgeApp(
                                     Text("CASTDOO MINI", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
                                     Text("AI Assistant", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 }
-                                TextButton(onClick = { showMiniAssistant = false }) { Text("CLOSE") }
+                                TextButton(onClick = { feedbackTap(); showMiniAssistant = false }) { Text("CLOSE") }
                             }
                             MiniAiAssistant(
                                 appContext = "section=${when(selectedTab){0->"Studio";2->"Scenes";3->"Recordings";4->"Settings";5->"AI Assistant";else->"More"}}, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}",
@@ -673,31 +674,31 @@ fun StreamForgeApp(
                             Text("${if (isRecordingPaused) "PAUSED" else "REC"}  ·  ${formatDuration(recordingElapsedSeconds)}  ·  ${liveResolution}", color = if (isRecordingPaused) Muted else LiveRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 OutlinedButton(
-                                    onClick = {
+                                    onClick = { feedbackTap();
                                         context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_TOGGLE_RECORDING_PAUSE))
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text(if (isRecordingPaused) "RESUME" else "PAUSE", fontSize = 9.sp) }
                                 OutlinedButton(
-                                    onClick = {
+                                    onClick = { feedbackTap();
                                         val saved = saveProgramPreviewScreenshot(context)
                                         android.widget.Toast.makeText(context, if (saved) "Screenshot saved to Pictures/CastDoo" else "Preview screenshot unavailable", android.widget.Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("TAKE SS", fontSize = 9.sp) }
                                 OutlinedButton(
-                                    onClick = { showRecordingStarted = false; selectedTab = 2 },
+                                    onClick = { feedbackTap(); showRecordingStarted = false; selectedTab = 2 },
                                     modifier = Modifier.weight(1f)
                                 ) { Text("SCENE", fontSize = 9.sp) }
                             }
                         }
                     },
                     confirmButton = {
-                        TextButton(onClick = { showRecordingStarted = false; onStopRecording() }) {
+                        TextButton(onClick = { feedbackTap(); showRecordingStarted = false; onStopRecording() }) {
                             Text("STOP RECORDING", color = LiveRed)
                         }
                     },
-                    dismissButton = { TextButton(onClick = { showRecordingStarted = false }) { Text("CONTINUE") } },
+                    dismissButton = { TextButton(onClick = { feedbackTap(); showRecordingStarted = false }) { Text("CONTINUE") } },
                     containerColor = Panel,
                     titleContentColor = AppText,
                     textContentColor = Muted
@@ -711,12 +712,12 @@ fun StreamForgeApp(
                         Text("CastDoo will capture your selected screen/app and save an MP4 locally at ${selectedQuality.label} with a ${targetBitrateMbps.toInt()} Mbps target. Android will show its screen-capture permission prompt next.")
                     },
                     confirmButton = {
-                        TextButton(onClick = {
+                        TextButton(onClick = { feedbackTap();
                             showRecordingConfirm = false
                             onStartRecording(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt())
                         }) { Text("CONTINUE") }
                     },
-                    dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("CANCEL") } },
+                    dismissButton = { TextButton(onClick = { feedbackTap(); showRecordingConfirm = false }) { Text("CANCEL") } },
                     containerColor = Panel,
                     titleContentColor = AppText,
                     textContentColor = Muted
