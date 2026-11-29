@@ -500,8 +500,6 @@ fun StreamForgeApp(
                             SoundPanel(
                                 microphoneGain = microphoneGain,
                                 gameGain = gameGain,
-                                expanded = audioExpanded,
-                                onToggle = { audioExpanded = !audioExpanded },
                                 noiseCancellation = audioEnhancements,
                                 onMicrophoneGain = {
                                     microphoneGain = it
@@ -525,7 +523,7 @@ fun StreamForgeApp(
                                     audioEnhancements = it
                                     prefs.edit().putBoolean("audio_enhancements", it).apply()
                                 },
-                                isStreaming = isStreaming
+                                isStreaming = isStreaming || isRecording
                             )
 
                             StudioAccordion("CHAT", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
@@ -814,31 +812,12 @@ fun StudioPreviewSurface(
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (StreamService.streaming.value) "● LIVE OUTPUT" else if (StreamService.recording.value) "● REC OUTPUT" else "● SOURCE PREVIEW", color = if (StreamService.streaming.value || StreamService.recording.value) LiveRed else Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
-                if (isStreaming) {
-                    TextButton(onClick = onChangeSource, modifier = Modifier.align(Alignment.TopEnd), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("CHANGE SOURCE", color = Accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    TextButton(onClick = onStop, modifier = Modifier.align(Alignment.TopEnd), contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)) {
-                        Text("STOP PREVIEW", color = Accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
             } else {
                 // Always render the active scene while screen capture is inactive.
                 // Decode-only prevents two preview panes fighting over one MediaPlayer Surface.
                 SceneCompositionPreview(Modifier.fillMaxSize())
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (sourceMonitorOnly) "● LIVE SCENE PREVIEW" else "● AUTO PREVIEW", color = Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
-                }
-                if (!previewReady && !isStreaming) {
-                    Button(
-                        onClick = onPrepare,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = CastDooPalette.Ink)
-                    ) {
-                        Text("Start live preview", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                    }
                 }
             }
         }
@@ -1081,38 +1060,44 @@ private fun SoundPanel(
     microphoneGain: Float,
     gameGain: Float,
     noiseCancellation: Boolean,
-    expanded: Boolean,
-    onToggle: () -> Unit,
     onMicrophoneGain: (Float) -> Unit,
     onGameGain: (Float) -> Unit,
     onNoiseCancellation: (Boolean) -> Unit,
     isStreaming: Boolean
 ) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onToggle), verticalAlignment = Alignment.CenterVertically) {
-        Text("AUDIO", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        Text(if (isStreaming) "LIVE" else "MIX", color = if (isStreaming) LiveRed else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        Text(if (expanded) "−" else "+", color = Accent, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp))
-    }
-    if (expanded) Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("MIC", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("${(microphoneGain * 100).toInt()}%", color = Accent, fontSize = 10.sp)
+                Text("AUDIO", color = AppText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(7.dp))
+                Text(if (isStreaming) "ON AIR" else "READY", color = if (isStreaming) LiveRed else Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Noise filter", color = Muted, fontSize = 9.sp)
+                    Switch(checked = noiseCancellation, onCheckedChange = onNoiseCancellation, modifier = Modifier.height(28.dp).width(42.dp))
+                }
             }
-            Slider(value = microphoneGain, onValueChange = onMicrophoneGain, valueRange = 0f..2f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("GAME / APP", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("${(gameGain * 100).toInt()}%", color = Accent, fontSize = 10.sp)
-            }
-            Slider(value = gameGain, onValueChange = onGameGain, valueRange = 0f..2f)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Noise cancellation", color = AppText, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                Switch(checked = noiseCancellation, onCheckedChange = onNoiseCancellation)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("MIC", color = AppText, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("${(microphoneGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Slider(value = microphoneGain, onValueChange = onMicrophoneGain, valueRange = 0f..2f, modifier = Modifier.height(25.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("GAME / APP", color = AppText, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        Text("${(gameGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Slider(value = gameGain, onValueChange = onGameGain, valueRange = 0f..2f, modifier = Modifier.height(25.dp))
+                }
             }
         }
     }
 }
-
 @Composable
 private fun ColourSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Text("$label  ${(value * 100).toInt()}%", color = AppText, fontSize = 11.sp)
