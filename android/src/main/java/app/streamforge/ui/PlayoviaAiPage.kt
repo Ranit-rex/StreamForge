@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.util.Base64
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
@@ -15,6 +18,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
@@ -26,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -54,6 +61,7 @@ fun PlayoviaAiPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
     var chatId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
@@ -72,16 +80,39 @@ fun PlayoviaAiPage(
     var prompt by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var customExpanded by remember { mutableStateOf(false) }
+    var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
+    var pendingImageMime by remember { mutableStateOf<String?>(null) }
+    var imageError by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Smart Auto · ready") }
     val listState = rememberLazyListState()
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val mime = context.contentResolver.getType(uri)?.lowercase()
+                        require(mime in listOf("image/jpeg", "image/png", "image/webp")) { "Choose a JPG, PNG, or WebP image." }
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                            ?: throw IllegalStateException("Could not read this image.")
+                        require(bytes.size <= 1_700_000) { "Image is too large. Choose an image under 1.7 MB." }
+                        Base64.encodeToString(bytes, Base64.NO_WRAP) to mime!!
+                    }
+                }.onSuccess { encoded ->
+                    pendingImageBase64 = encoded.first
+                    pendingImageMime = encoded.second
+                    imageError = null
+                }.onFailure { imageError = it.message ?: "Could not attach image." }
+            }
+        }
+    }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
     Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Row(
             Modifier.fillMaxWidth(),
