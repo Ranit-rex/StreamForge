@@ -1430,4 +1430,3 @@ private fun DestinationsPanel() {
         Text("Other destinations will be added after YouTube is working end-to-end.", color = Muted, fontSize = 9.sp)
     }
 }
-}
