@@ -457,7 +457,7 @@ fun PartyVoicePanel() {
             Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(6.dp).background(Color(0xFF68D6A2), CircleShape))
-                    Text(if (joined != null) "IN PARTY" else "LOBBY", color = Color(0xFF9BE4BD), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(if (joined != null) "IN PARTY" else "LOBBY", color = Color(0xFF287A58), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -533,10 +533,10 @@ fun PartyVoicePanel() {
                             PartyMark(Modifier.size(46.dp))
                             Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
-                                Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) Color(0xFF8DD9B2) else VoiceMuted, fontSize = 10.sp, maxLines = 1)
+                                Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) Color(0xFF287A58) else VoiceMuted, fontSize = 10.sp, maxLines = 1)
                             }
                             Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
-                                Text("${room.count}/6", color = Color(0xFF9BE4BD), fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                                Text("${room.count}/6", color = Color(0xFF287A58), fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -623,7 +623,7 @@ fun PartyVoicePanel() {
                                         Box(contentAlignment = Alignment.Center) {
                                             Surface(color = if (active) Color(0xFFCBE8DA) else Color(0xFFE8EAF0), shape = RoundedCornerShape(13.dp), modifier = Modifier.size(40.dp)) {
                                                 Box(contentAlignment = Alignment.Center) {
-                                                    Text(member.name.take(1).uppercase(), color = if (active) Color(0xFFB6F1D0) else Color(0xFFD96A9D), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                                    Text(member.name.take(1).uppercase(), color = if (active) Color(0xFF287A58) else Color(0xFFD96A9D), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                                 }
                                             }
                                             if (muted) {
@@ -634,7 +634,7 @@ fun PartyVoicePanel() {
                                         }
                                         Spacer(Modifier.height(5.dp))
                                         Text(member.name + if (own) " (you)" else "", color = VoiceText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                        Text(if (muted) "Muted" else if (active) "Speaking" else "In voice", color = if (active) Color(0xFF8FE2B2) else VoiceMuted, fontSize = 8.sp, maxLines = 1)
+                                        Text(if (muted) "Muted" else if (active) "Speaking" else "In voice", color = if (active) Color(0xFF287A58) else VoiceMuted, fontSize = 8.sp, maxLines = 1)
                                     }
                                 }
                             }
@@ -646,7 +646,7 @@ fun PartyVoicePanel() {
                     if (!voiceState.micEnabled) "Microphone muted · you're still connected"
                     else if (voiceState.micCapturing) "Microphone ready · speak to light up your tile"
                     else voiceState.status,
-                    color = if (voiceState.micCapturing && voiceState.micEnabled) Color(0xFF8FE2B2) else if (voiceState.connected) VoiceMuted else Color(0xFFFF9A91),
+                    color = if (voiceState.micCapturing && voiceState.micEnabled) Color(0xFF287A58) else if (voiceState.connected) VoiceMuted else Color(0xFFFF9A91),
                     fontSize = 10.sp
                 )
 
@@ -674,7 +674,7 @@ fun PartyVoicePanel() {
                 Text("Voice stays between members. No recordings.", color = VoiceMuted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
-        if (error.isNotBlank()) Text(error, color = Color(0xFFFF8B8B), fontSize = 11.sp)
+        if (error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
         Text("Rooms and live connection state are temporary. A server restart clears them.", color = VoiceMuted, fontSize = 10.sp)
     }
 
@@ -699,7 +699,7 @@ fun PartyVoicePanel() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(if (voiceState.screenSharing) "YOUR SCREEN" else "${voiceState.remoteScreenOwner ?: "PARTY MEMBER"}'S SCREEN", color = VoiceText, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                            Text("● LIVE · PARTY VOICE", color = Color(0xFFFF747B), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("● LIVE · PARTY VOICE", color = Color(0xFFB0384A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         TextButton(onClick = { remoteScreenFullscreen = !remoteScreenFullscreen }) {
                             Text(if (remoteScreenFullscreen) "EXIT ZOOM" else "⛶ ZOOM")
@@ -718,7 +718,7 @@ fun PartyVoicePanel() {
                     } else {
                         Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
                             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("▣", color = Color(0xFF8CE0B8), fontSize = 38.sp)
+                                Text("▣", color = Color(0xFF287A58), fontSize = 38.sp)
                                 Text("Connecting to screen…", color = VoiceText, fontWeight = FontWeight.Bold)
                                 Text("The preview will switch to live video as soon as the stream arrives.", color = VoiceMuted, fontSize = 10.sp)
                             }
