@@ -74,7 +74,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-import org.webrtc.TextureViewRenderer
+import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
@@ -1009,7 +1009,7 @@ private fun PartyScreenVideo(
     modifier: Modifier = Modifier,
     useSourceAspectRatio: Boolean = false
 ) {
-    var renderer by remember { mutableStateOf<TextureViewRenderer?>(null) }
+    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
     // Both the lobby preview and viewer use FIT. The preview is always a compact
     // 16:9 viewport; portrait captures are letterboxed, never cropped or stretched.
     val eglContext = PartyVoiceService.rendererEglContext()
@@ -1033,7 +1033,7 @@ private fun PartyScreenVideo(
 
     AndroidView(
         factory = { viewContext ->
-            TextureViewRenderer(viewContext).apply {
+            SurfaceViewRenderer(viewContext).apply {
                 init(eglContext, null)
                 // Let WebRTC's FIT transform own scaling; hardware scaler can crop on some devices.
                 setEnableHardwareScaler(false)
@@ -1059,7 +1059,7 @@ private fun PartyScreenVideo(
     }
     // Capture the renderer instance belonging to this effect. Reading the mutable
     // Compose state inside onDispose can release the *new* renderer during a state
-    // transition (null -> TextureViewRenderer), which produces a brief frame then black.
+    // transition (null -> SurfaceViewRenderer), which produces a brief frame then black.
     DisposableEffect(renderer) {
         val target = renderer
         onDispose { target?.release() }
