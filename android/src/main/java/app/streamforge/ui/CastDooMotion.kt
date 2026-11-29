@@ -430,7 +430,8 @@ fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.
                 val t = tilt.value
                 val w = size.width
                 val h = size.height
-                val r = maxOf(w, h) * 0.75f
+                // Oversized radial fields overlap into a soft atmospheric fog, not hard light spots.
+                val r = maxOf(w, h) * 1.12f
                 fun glow(color: Color, alpha: Float, cx: Float, cy: Float, radius: Float) {
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -442,9 +443,9 @@ fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.
                         center = Offset(cx, cy)
                     )
                 }
-                glow(CastDooPalette.GlowBlue, 0.34f, w * (0.85f - 0.25f * phase) + t.x * 40f, h * (0.08f + 0.10f * phase) + t.y * 40f, r * 0.7f)
-                glow(CastDooPalette.GlowPink, 0.30f, w * (0.10f + 0.22f * phase) - t.x * 55f, h * (0.92f - 0.12f * phase) - t.y * 55f, r * 0.75f)
-                glow(CastDooPalette.GlowLilac, 0.18f, w * 0.5f + t.x * 25f, h * (0.45f + 0.10f * phase) + t.y * 25f, r * 0.55f)
+                glow(CastDooPalette.GlowBlue, 0.27f, w * (0.88f - 0.24f * phase) + t.x * 52f, h * (0.12f + 0.12f * phase) + t.y * 42f, r * 1.02f)
+                glow(CastDooPalette.GlowPink, 0.25f, w * (0.12f + 0.22f * phase) - t.x * 58f, h * (0.88f - 0.10f * phase) - t.y * 52f, r * 1.04f)
+                glow(CastDooPalette.GlowLilac, 0.13f, w * (0.50f + 0.08f * (phase - 0.5f)) + t.x * 28f, h * 0.50f + t.y * 28f, r * 0.86f)
             }
     ) { content() }
 }
