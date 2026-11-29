@@ -70,6 +70,12 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     }
 
     DisposableEffect(auth) {
+        CastDooSupabaseAuth.onSessionCleared = {
+            supabaseSession = null
+            isSupabaseAccount = false
+            authenticated = false
+            checking = false
+        }
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
             if (user == null) {
@@ -115,7 +121,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             }
         }
         auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
+        onDispose {
+            auth.removeAuthStateListener(listener)
+            CastDooSupabaseAuth.onSessionCleared = null
+        }
     }
 
     val googleLauncher = rememberLauncherForActivityResult(
