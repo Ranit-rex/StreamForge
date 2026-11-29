@@ -148,6 +148,7 @@ fun StreamForgeApp(
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
+    var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
     var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
     LaunchedEffect(uiThemeMode, uiAccent) { applyAppPalette(uiThemeMode, uiAccent) }
@@ -615,7 +616,6 @@ fun StreamForgeApp(
                     val maxX = with(density) { (maxWidth - fabSize - 12.dp).toPx() }.coerceAtLeast(0f)
                     val maxY = with(density) { (maxHeight - 150.dp).toPx() }.coerceAtLeast(0f)
                     val minY = with(density) { 12.dp.toPx() }
-                    var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
                     LaunchedEffect(maxX, maxY) {
                         if (!aiPosition.x.isFinite() || !aiPosition.y.isFinite()) {
                             aiPosition = Offset(maxX, maxY)
