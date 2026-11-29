@@ -235,7 +235,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             FirebaseFirestore.getInstance().collection("users").document(uid).get()
                 .addOnSuccessListener { doc ->
                     displayName = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: auth.currentUser?.displayName ?: "CastDoo User"
-                    publicId = doc.getString("publicId")?.takeIf { it.isNotBlank() } ?: uid.take(10).uppercase()
+                    publicId = doc.getString("publicId")?.takeIf { it.isNotBlank() } ?: uid.take(6).uppercase()
                     accountStatus = doc.getString("accountStatus")?.replaceFirstChar { it.uppercase() } ?: "Active"
                     loading = false
                 }
