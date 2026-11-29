@@ -53,6 +53,7 @@ class PartyVoiceService : Service() {
         const val EXTRA_SCREEN_FPS = "screen_fps"
 
         private const val CHANNEL_ID = "streamforge_party_voice"
+        private const val VOICE_GATEWAY = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
         private const val NOTIFICATION_ID = 7410
         private const val PREFS = "streamforge_party"
 
@@ -145,7 +146,7 @@ class PartyVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_JOIN -> {
-                endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
+                endpoint = VOICE_GATEWAY
                 roomId = intent.getStringExtra(EXTRA_ROOM_ID).orEmpty()
                 memberId = intent.getStringExtra(EXTRA_MEMBER_ID).orEmpty()
                 val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
@@ -262,7 +263,7 @@ class PartyVoiceService : Service() {
 
     private fun restoreSession() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        endpoint = prefs.getString("server_url", "https://streamforge-chat-api.onrender.com") ?: "https://streamforge-chat-api.onrender.com"
+        endpoint = VOICE_GATEWAY
         roomId = prefs.getString("room_id", "").orEmpty()
         memberId = prefs.getString("member_id", "").orEmpty()
         displayName = prefs.getString("display_name", "Guest") ?: "Guest"
