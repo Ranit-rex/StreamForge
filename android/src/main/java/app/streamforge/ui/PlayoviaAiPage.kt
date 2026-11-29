@@ -54,7 +54,7 @@ fun PlayoviaAiPage(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chatId = remember { UUID.randomUUID().toString() }
+    var chatId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
@@ -141,6 +141,7 @@ fun PlayoviaAiPage(
             Text(status, color = CastDooPalette.Muted, fontSize = 9.sp)
             TextButton(
                 onClick = {
+                    chatId = UUID.randomUUID().toString()
                     messages = listOf(CastDooAiMessage("assistant", "New chat started. What would you like help with?"))
                     status = "Smart Auto · ready"
                 },
