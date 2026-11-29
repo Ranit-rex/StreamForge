@@ -88,6 +88,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var passwordVisible by remember { mutableStateOf(false) }
 
     DisposableEffect(auth) {
+        val authStatePrefs = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+        val signOutListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "signed_out_at" && auth.currentUser == null) {
+                authenticated = false
+                checking = false
+            }
+        }
+        authStatePrefs.registerOnSharedPreferenceChangeListener(signOutListener)
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
             if (user == null) {
@@ -114,7 +122,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             }
         }
         auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
+        onDispose {
+            auth.removeAuthStateListener(listener)
+            authStatePrefs.unregisterOnSharedPreferenceChangeListener(signOutListener)
+        }
     }
 
     LaunchedEffect(authenticated) {
@@ -146,10 +157,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         if (user == null) {
                             busy = false
                             errorText = "Google account could not be loaded."
-                        } else if (!acceptedTerms) {
-                            busy = false
-                            errorText = "Please accept the Terms & Conditions first."
-                            auth.signOut()
                         } else {
                             createCastDooProfile(db, user) { success, message ->
                                 busy = false
@@ -234,105 +241,60 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AuthChoice("Sign in", authMode == "login", Modifier.weight(1f)) {
-                            authMode = "login"; errorText = ""
+                            authMode = "login"; providerMode = "email"; errorText = ""
                         }
                         AuthChoice("Create account", authMode == "signup", Modifier.weight(1f)) {
                             authMode = "signup"; providerMode = "email"; errorText = ""
                         }
                     }
 
-                    if (authMode == "login") {
-                        Row(
-                            Modifier.fillMaxWidth().background(CastDooPalette.Surface, RoundedCornerShape(14.dp)).padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            AuthChoice("Google", providerMode == "google", Modifier.weight(1f)) {
-                                providerMode = "google"; errorText = ""
-                            }
-                            AuthChoice("Email / username", providerMode == "email", Modifier.weight(1f)) {
-                                providerMode = "email"; errorText = ""
-                            }
-                        }
+                    if (authMode == "signup") {
+                        AuthField("Your name", displayName, { displayName = it.take(60) }, "Name shown on your profile")
+                        AuthField("Username", username, { username = it.take(24) }, "Choose a unique username")
+                        AuthField("Email", email, { email = it.trim().take(254) }, "Your email address", KeyboardType.Email)
+                    } else {
+                        AuthField("Email or username", identifier, { identifier = it.trim().take(254) }, "Enter your email or username")
                     }
 
-                    if (authMode == "login" && providerMode == "google") {
-                        AuthInfoCard(
-                            title = "Continue with Google",
-                            body = "Use the Google account already connected to your CastDoo profile."
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Password") },
+                        placeholder = { Text("Enter password") },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Text(if (passwordVisible) "Hide" else "Show", color = CastDooPalette.Accent)
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CastDooPalette.Accent,
+                            unfocusedBorderColor = CastDooPalette.Muted,
+                            focusedLabelColor = CastDooPalette.Accent
                         )
-                    } else {
-                        if (authMode == "signup") {
-                            AuthField("Display name", displayName, { displayName = it.take(60) }, "How should friends see you?")
-                            AuthField("Username", username, { username = it.take(24) }, "3–24 letters, numbers, dots or underscores")
-                        }
-                        if (authMode == "signup") {
-                            AuthField("Email address", email, { email = it.trim().take(254) }, "Use an email you can access", KeyboardType.Email)
-                        } else {
-                            AuthField("Email or username", identifier, { identifier = it.trim().take(254) }, "Enter your email or CastDoo username")
-                        }
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = { Text("Password") },
-                            placeholder = { Text("Enter your password") },
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                                    Text(if (passwordVisible) "Hide" else "Show", color = CastDooPalette.Accent)
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CastDooPalette.Accent,
-                                unfocusedBorderColor = CastDooPalette.Muted,
-                                focusedLabelColor = CastDooPalette.Accent
-                            )
-                        )
-                        if (authMode == "signup") {
-                            PasswordRules(password)
-                        }
-                    }
+                    )
+                    if (authMode == "signup") PasswordRules(password)
 
                     Row(
-                        modifier = Modifier.fillMaxWidth().background(CastDooPalette.Surface, RoundedCornerShape(14.dp))
-                            .clickable { acceptedTerms = !acceptedTerms }.padding(12.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Checkbox(
-                            checked = acceptedTerms,
-                            onCheckedChange = { acceptedTerms = it },
-                            colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
-                        )
-                        Column(Modifier.weight(1f)) {
-                            Text("I agree to the", color = CastDooPalette.Text, fontSize = 13.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "terms" })
-                                Text("and", color = CastDooPalette.Muted, fontSize = 12.sp)
-                                Text("Privacy Policy", color = CastDooPalette.Accent, fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "privacy" })
-                            }
-                        }
+                        Text("By continuing, you agree to the", color = CastDooPalette.Muted, fontSize = 11.sp)
+                        Text("Terms", color = CastDooPalette.Accent, fontSize = 11.sp,
+                            modifier = Modifier.clickable { legalPage = "terms" })
+                        Text("and", color = CastDooPalette.Muted, fontSize = 11.sp)
+                        Text("Privacy Policy", color = CastDooPalette.Accent, fontSize = 11.sp,
+                            modifier = Modifier.clickable { legalPage = "privacy" })
                     }
 
                     Button(
                         onClick = {
-                            if (!acceptedTerms) {
-                                errorText = "Please accept the Terms & Conditions to continue."
-                            } else if (authMode == "login" && providerMode == "google") {
-                                if (activity == null) {
-                                    errorText = "Unable to open Google sign-in from this screen."
-                                } else {
-                                    busy = true
-                                    errorText = ""
-                                    val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-                                        .requestEmail().requestIdToken(CASTDOO_WEB_CLIENT_ID).build()
-                                    googleLauncher.launch(GoogleSignIn.getClient(activity, options).signInIntent)
-                                }
-                            } else if (authMode == "signup" && !passwordIsValid(password)) {
+                            if (authMode == "signup" && !passwordIsValid(password)) {
                                 errorText = "Password must have at least 8 characters, an uppercase letter, a lowercase letter and a number."
                             } else {
                                 busy = true
@@ -391,21 +353,38 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     ) {
                         if (busy) CircularProgressIndicator(Modifier.size(21.dp), strokeWidth = 2.dp, color = CastDooPalette.LightSurface)
                         else Text(
-                            if (authMode == "signup") "Create CastDoo account"
-                            else if (providerMode == "google") "Continue with Google" else "Sign in",
+                            if (authMode == "signup") "Create account" else "Sign in",
                             fontSize = 15.sp, fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    if (authMode == "login") {
+                        OutlinedButton(
+                            onClick = {
+                                if (activity == null) {
+                                    errorText = "Unable to open Google sign in."
+                                } else {
+                                    busy = true
+                                    errorText = ""
+                                    val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                                        .requestEmail().requestIdToken(CASTDOO_WEB_CLIENT_ID).build()
+                                    googleLauncher.launch(GoogleSignIn.getClient(activity, options).signInIntent)
+                                }
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text("Continue with Google", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
 
                     if (errorText.isNotBlank()) {
                         Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
                     }
-                    Text(
-                        if (authMode == "signup") "No email verification required. Your account is ready after signup."
-                        else "Your Google and CastDoo password accounts stay separate.",
-                        color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 16.sp
-                    )
-                    Text("Secure sign-in · CastDoo", color = CastDooPalette.Muted, fontSize = 11.sp)
+                    if (authMode == "signup") {
+                        Text("No email verification needed.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                    }
                 }
             }
         }
@@ -586,6 +565,30 @@ private fun restoreSupabaseSession(context: Context): Boolean {
             true
         }
     }.getOrDefault(false)
+}
+
+internal fun readCastDooSupabaseProfile(context: Context): JSONObject? = runCatching {
+    val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+    val prefs = EncryptedSharedPreferences.create(
+        context, "castdoo_supabase_session", masterKey,
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+    prefs.getString("profile", null)?.takeIf { it.isNotBlank() }?.let(::JSONObject)
+}.getOrNull()
+
+internal fun clearCastDooSupabaseSession(context: Context) {
+    runCatching {
+        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        val prefs = EncryptedSharedPreferences.create(
+            context, "castdoo_supabase_session", masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        prefs.edit().clear().apply()
+    }
+    context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+        .edit().putLong("signed_out_at", System.currentTimeMillis()).apply()
 }
 
 private fun friendlyAuthError(code: String): String = when (code) {
