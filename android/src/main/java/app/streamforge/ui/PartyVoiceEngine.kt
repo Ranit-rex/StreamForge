@@ -699,6 +699,11 @@ internal class PartyVoiceEngine(
 
     private fun createOffer(peerId: String, pc: PeerConnection) {
         val constraints = MediaConstraints().apply {
+            // Explicitly negotiate both directions of audio as well as video.
+            // The SEND_RECV audio transceiver is already attached before this offer;
+            // this constraint keeps older WebRTC negotiation paths from producing
+            // a video-capable offer with a missing receive-audio intent.
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
         }
         pc.createOffer(object : SdpObserverAdapter("create offer") { 
