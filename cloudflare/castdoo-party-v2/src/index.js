@@ -76,7 +76,7 @@ export class PartyRoom {
       const body = await request.json();
       const roomId = String(body.roomId || "");
       const memberId = String(body.memberId || "").slice(0, 64);
-      if (!validRoomCode(this.env, roomId) || !memberId) return json(400, { error: "A valid 9xxxxx room code and member ID are required." });
+      if (!validRoomCode(this.env, roomId) || !memberId) return json(400, { error: "A valid room code for this server and member ID are required." });
       const now = Date.now();
       const token = crypto.randomUUID() + crypto.randomUUID();
       this.sql.exec(
@@ -360,7 +360,7 @@ export default {
       const body = await request.json();
       const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
       const roomId = String(body.roomId || (prefix + String(Math.floor(10000 + Math.random() * 90000))));
-      if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes beginning with 9." });
+      if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, roomId })
