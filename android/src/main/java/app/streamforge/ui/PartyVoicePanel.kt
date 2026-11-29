@@ -76,6 +76,7 @@ import java.net.URL
 import java.util.UUID
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import com.google.firebase.auth.FirebaseAuth
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
 private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
@@ -172,7 +173,20 @@ fun PartyVoicePanel() {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
     val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
-    val displayName = remember { prefs.getString("display_name", "Streamer") ?: "Streamer" }
+    val supabaseProfile = remember { readCastDooSupabaseProfile(context) }
+    val supabaseDisplayName = supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
+        ?: supabaseProfile?.optString("displayName")?.takeIf { it.isNotBlank() }
+        ?: supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
+    val firebaseUser = FirebaseAuth.getInstance().currentUser
+    val displayName = remember(supabaseDisplayName, firebaseUser?.uid, firebaseUser?.displayName) {
+        (supabaseDisplayName ?: firebaseUser?.displayName)
+            ?.trim()?.takeIf { it.isNotBlank() }
+            ?: prefs.getString("display_name", null)?.trim()?.takeIf { it.isNotBlank() }
+            ?: "Streamer"
+    }
+    LaunchedEffect(displayName) {
+        prefs.edit().putString("display_name", displayName).apply()
+    }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
     var roomName by remember { mutableStateOf("Gaming Party") }
     var roomIdInput by remember { mutableStateOf("") }
