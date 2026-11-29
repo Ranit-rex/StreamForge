@@ -1,6 +1,7 @@
 import http from "node:http";
 import { randomBytes, timingSafeEqual, createHmac } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { handleCreator } from "./creator-tools.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
@@ -115,8 +116,8 @@ function send(res, status, body) {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Owner-Token"
   });
   res.end(JSON.stringify(body));
 }
@@ -153,6 +154,7 @@ async function resolveChatId(videoId) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://localhost");
+  if (await handleCreator(req, res, url, send)) return;
   if (url.pathname.startsWith("/api/voice/")) {
     cleanRooms();
     try {
