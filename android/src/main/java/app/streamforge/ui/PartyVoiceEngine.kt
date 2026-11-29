@@ -184,7 +184,7 @@ internal class PartyVoiceEngine(
                     startPendingScreenShare()
                 } catch (error: Throwable) {
                     Log.e(TAG, "Voice initialization failed", error)
-                    publish("Voice setup failed: " + (error.message ?: "audio initialization error"))
+                    publish(if (error.javaClass.simpleName.contains("UnknownHost", true) || error.javaClass.simpleName.contains("Connect", true)) "No internet connection. Party will reconnect when you are online." else "Voice setup failed. Check your connection and try again.")
                     releaseMedia()
                 }
             }
