@@ -126,13 +126,16 @@ fun PlayoviaAiPage(
                 Text("PLAYOVIA AI", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
                 Text("Your CastDoo assistant", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            Surface(color = CastDooPalette.BlueTint, shape = CircleShape) {
-                Text("AUTO", Modifier.padding(horizontal = 11.dp, vertical = 7.dp), color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-            }
+            TextButton(onClick = {
+                val transcript = messages.joinToString("\\n\\n") { (if (it.role == "user") "You" else it.assistantName) + ": " + it.text }
+                val shareIntent = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, "CastDoo · Playovia AI\\n\\n" + transcript)
+                context.startActivity(Intent.createChooser(shareIntent, "Share AI chat"))
+            }) { Text("SHARE", fontSize = 10.sp) }
         }
 
         Surface(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
+            modifier = Modifier.fillMaxWidth().animateContentSize().padding(top = 8.dp),
             color = CastDooPalette.Surface,
             shape = RoundedCornerShape(18.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
@@ -167,7 +170,7 @@ fun PlayoviaAiPage(
             }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("CHAT", color = CastDooPalette.Text, fontSize = 11.sp, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
             Text(status, color = CastDooPalette.Muted, fontSize = 9.sp)
             TextButton(
@@ -181,7 +184,7 @@ fun PlayoviaAiPage(
         }
 
         Surface(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 430.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp),
             color = CastDooPalette.Surface,
             shape = RoundedCornerShape(20.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
@@ -211,6 +214,12 @@ fun PlayoviaAiPage(
                                     Text(message.assistantName.uppercase(), color = CastDooPalette.Accent, fontSize = 8.sp, fontWeight = FontWeight.Black)
                                 }
                                 Text(message.text, color = CastDooPalette.Text, fontSize = 13.sp, lineHeight = 19.sp)
+                                if (message.role != "user") {
+                                    TextButton(
+                                        onClick = { clipboard.setText(AnnotatedString(message.text)) },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                    ) { Text("COPY", color = CastDooPalette.Muted, fontSize = 9.sp) }
+                                }
                             }
                         }
                     }
@@ -225,11 +234,27 @@ fun PlayoviaAiPage(
             }
         }
 
+        if (pendingImageBase64 != null || imageError != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(imageError ?: "Image attached · ready for analysis",
+                    color = if (imageError != null) Color(0xFFFF8A80) else CastDooPalette.Muted,
+                    fontSize = 10.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { pendingImageBase64 = null; pendingImageMime = null; imageError = null }) {
+                    Text("REMOVE", fontSize = 9.sp)
+                }
+            }
+        }
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            OutlinedButton(
+                onClick = { imagePicker.launch("image/*") },
+                enabled = !sending,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                shape = RoundedCornerShape(16.dp)
+            ) { Text("＋", fontSize = 17.sp) }
             OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it.take(1200) },
