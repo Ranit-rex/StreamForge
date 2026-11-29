@@ -40,8 +40,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
-    var displayName by remember(user?.uid) { mutableStateOf(user?.displayName ?: "CastDoo User") }
-    var publicId by remember(user?.uid) { mutableStateOf(user?.uid?.take(10)?.uppercase() ?: "Unavailable") }
+    val supabaseSession = remember { CastDooSupabaseAuth.load(context) }
+    var displayName by remember(user?.uid, supabaseSession?.userId) { mutableStateOf(user?.displayName ?: supabaseSession?.displayName ?: "CastDoo User") }
+    var publicId by remember(user?.uid, supabaseSession?.userId) { mutableStateOf(supabaseSession?.publicId?.takeIf { it.isNotBlank() } ?: user?.uid?.take(10)?.uppercase() ?: "Unavailable") }
     var accountStatus by remember(user?.uid) { mutableStateOf("Active") }
     var createdAt by remember(user?.uid) {
         mutableStateOf(user?.metadata?.creationTimestamp?.let {
@@ -166,8 +167,8 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     if (showSignOut) AlertDialog(
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of CastDoo?") },
-        text = { Text("Your profile and settings remain saved. You can sign in again with the same Google account.") },
-        confirmButton = { TextButton(onClick = { showSignOut = false; auth.signOut() }) { Text("Sign out", color = CastDooPalette.Danger) } },
+        text = { Text("Your profile and settings remain saved. You can sign in again with the same account.") },
+        confirmButton = { TextButton(onClick = { showSignOut = false; CastDooSupabaseAuth.clear(context); auth.signOut() }) { Text("Sign out", color = CastDooPalette.Danger) } },
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
@@ -210,7 +211,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Google account connected", color = ProfileMuted, fontSize = 11.sp)
+                Text(if (supabaseSession != null && user == null) "Email account · Supabase" else "Google account connected", color = ProfileMuted, fontSize = 11.sp)
                 Text("● $accountStatus", color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
@@ -228,7 +229,11 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
 
         when (profileSection) {
             "Friends" -> {
-                CastDooFriendsSection()
+                if (supabaseSession != null && user == null) {
+                    Text("Cross-provider friends and chat are being connected to your Supabase account.", color = ProfileMuted, fontSize = 13.sp)
+                } else {
+                    CastDooFriendsSection()
+                }
             }
             "Recording" -> {
                 RecordingLibrary()
