@@ -196,6 +196,8 @@ private fun CastDooVerificationScreen(onRetry: () -> Unit) {
     }
 }
 
+}
+
 @Composable
 private fun CastDooUpdateScreen(
     release: ReleaseInfo,
@@ -280,5 +282,4 @@ private fun CastDooUpdateScreen(
             }
         }
     }
-}
 }
