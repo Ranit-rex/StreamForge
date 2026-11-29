@@ -238,45 +238,34 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                 RecordingLibrary()
             }
             "Settings" -> {
-                Text("Studio controls", color = ProfileMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                ProfileActionCard("Studio settings", "Video quality, bitrate, audio and recording behaviour", "›", onOpenSettings)
-                ProfileActionCard("App permissions", "Manage Android permissions for CastDoo", "›") {
-                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
+                Text("PREFERENCES", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                ProfileFlatRow("Studio settings", "Video quality, bitrate, audio and recording", onOpenSettings)
+                HorizontalDivider(color = CastDooPalette.Rule)
+                ProfileFlatRow("App permissions", "Manage CastDoo permissions") {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))) }
                 }
-                ProfileActionCard("Notifications", "Manage CastDoo notification permissions", "›") {
+                HorizontalDivider(color = CastDooPalette.Rule)
+                ProfileFlatRow("Notifications", "Manage app notifications") {
                     runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                 }
             }
             else -> {
-                Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("CastDoo ID", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(publicId, color = ProfileBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            OutlinedButton(onClick = {
-                                val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
-                                message = "User ID copied."
-                            }) { Text("Copy ID") }
-                        }
-                        HorizontalDivider(color = CastDooPalette.SurfaceRaised)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Account created", color = ProfileMuted, fontSize = 11.sp)
-                            Text(createdAt, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(onClick = { editName = displayName; showEdit = true }, modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(13.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.LightSurface)
-                        ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    ProfileFlatRow("CastDoo ID", publicId) {
+                        val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
+                        message = "User ID copied."
                     }
-                }
-                Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Account session", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(user?.email ?: "Unknown account", color = ProfileMuted, fontSize = 11.sp)
-                        OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)) { Text("Sign out") }
-                    }
+                    HorizontalDivider(color = CastDooPalette.Rule)
+                    ProfileFlatRow("Account status", accountStatus, {})
+                    HorizontalDivider(color = CastDooPalette.Rule)
+                    ProfileFlatRow("Member since", createdAt, {})
+                    HorizontalDivider(color = CastDooPalette.Rule)
+                    ProfileFlatRow("Display name", displayName, { editName = displayName; showEdit = true })
+                    HorizontalDivider(color = CastDooPalette.Rule)
+                    ProfileFlatRow("Account", "Google sign-in connected", {})
+                    HorizontalDivider(color = CastDooPalette.Rule)
+                    ProfileFlatRow("Sign out", "Sign out from this device", { showSignOut = true }, danger = true)
                 }
             }
         }
@@ -287,6 +276,16 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     }
 }
 
+@Composable
+private fun ProfileFlatRow(title: String, subtitle: String, onClick: () -> Unit, danger: Boolean = false) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = if (danger) CastDooPalette.Danger else CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = ProfileMuted, fontSize = 11.sp)
+        }
+        Text("›", color = if (danger) CastDooPalette.Danger else ProfileBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
 @Composable
 private fun ProfileInfoTile(title: String, value: String, modifier: Modifier = Modifier) {
     Surface(modifier, color = ProfileCard, shape = RoundedCornerShape(14.dp)) {
