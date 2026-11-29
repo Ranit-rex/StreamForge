@@ -262,9 +262,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     HorizontalDivider(color = CastDooPalette.Rule)
                     ProfileFlatRow("Member since", createdAt, {})
                     HorizontalDivider(color = CastDooPalette.Rule)
-                    ProfileFlatRow("Display name", displayName, { editName = displayName; showEdit = true })
+                    ProfileFlatRow("Display name", displayName, { if (supabaseSession != null && user == null) message = "Email-account profile editing will be available in the next update." else { editName = displayName; showEdit = true } })
                     HorizontalDivider(color = CastDooPalette.Rule)
-                    ProfileFlatRow("Account", "Google sign-in connected", {})
+                    ProfileFlatRow("Account", if (supabaseSession != null && user == null) "Email & password · Supabase" else "Google sign-in connected", {})
                     HorizontalDivider(color = CastDooPalette.Rule)
                     ProfileFlatRow("Sign out", "Sign out from this device", { showSignOut = true }, danger = true)
                 }
