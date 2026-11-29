@@ -248,9 +248,9 @@ fun StreamForgeApp(
                     TextButton(onClick = onStopStream, enabled = isStreaming) { Text("END", color = LiveRed, fontWeight = FontWeight.Black, fontSize = 10.sp) }
                 }
             }
-            Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
+            Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5) Modifier else Modifier.verticalScroll(rememberScrollState()))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 16.dp },
@@ -570,7 +570,7 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                if (selectedTab != 5) {
+                if (selectedTab >= 0) {
                     HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
                     NavigationBar(
                         containerColor = CastDooPalette.LightBackground,
