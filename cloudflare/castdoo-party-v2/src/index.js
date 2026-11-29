@@ -1,4 +1,4 @@
-const ROOM_CODE = /^9\\d{5}$/;
+const ROOM_CODE = /^9\d{5}$/;
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
@@ -386,11 +386,11 @@ export default {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
       });
     }
-    const roomPath = url.pathname.match(/^\/api\/voice\/rooms\/(9\\d{5})(?:\/chat)?$/);
+    const roomPath = url.pathname.match(/^\/api\/voice\/rooms\/(9\d{5})(?:\/chat)?$/);
     if (roomPath && request.method === "GET" && !url.pathname.endsWith("/chat")) {
       return env.ROOMS.get(env.ROOMS.idFromName(roomPath[1])).fetch("https://room.internal/info");
     }
-    const chatPath = url.pathname.match(/^\/api\/voice\/rooms\/(9\\d{5})\/chat$/);
+    const chatPath = url.pathname.match(/^\/api\/voice\/rooms\/(9\d{5})\/chat$/);
     if (chatPath && (request.method === "GET" || request.method === "POST")) {
       return env.ROOMS.get(env.ROOMS.idFromName(chatPath[1])).fetch(new Request("https://room.internal/chat", request));
     }
