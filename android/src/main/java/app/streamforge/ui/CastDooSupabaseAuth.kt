@@ -8,6 +8,8 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -71,6 +73,66 @@ object CastDooSupabaseAuth {
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
         onSessionCleared?.invoke()
+    }
+
+    private fun deviceId(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existing = prefs.getString("device_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString("device_id", created).apply()
+        return created
+    }
+
+    fun signup(context: Context, email: String, username: String, password: String): CastDooSupabaseSession {
+        val device = deviceId(context)
+        val challenge = post(
+            "$BASE_URL/functions/v1/castdoo-social",
+            JSONObject().put("action", "challenge").put("device_id", device)
+        )
+        val nonce = challenge.getString("nonce")
+        val difficulty = challenge.optInt("difficulty", 16)
+        var proof = ""
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (candidate in 0..4_000_000) {
+            val bytes = digest.digest("$nonce:$device:$candidate".toByteArray(Charsets.UTF_8))
+            var valid = true
+            for (bit in 0 until difficulty) {
+                val byteIndex = bit / 8
+                val mask = 1 shl (7 - (bit % 8))
+                if ((bytes[byteIndex].toInt() and 0xff and mask) != 0) {
+                    valid = false
+                    break
+                }
+            }
+            if (valid) {
+                proof = candidate.toString()
+                break
+            }
+        }
+        if (proof.isBlank()) throw IllegalStateException("Could not complete the signup security check. Try again.")
+        val payload = JSONObject()
+            .put("action", "signup")
+            .put("email", email.trim())
+            .put("username", username.trim())
+            .put("password", password)
+            .put("display_name", username.trim())
+            .put("device_id", device)
+            .put("challenge_nonce", nonce)
+            .put("proof", proof)
+        val response = post("$BASE_URL/functions/v1/castdoo-social", payload)
+        val session = response.getJSONObject("session")
+        val user = response.getJSONObject("user")
+        val profile = response.getJSONObject("profile")
+        return CastDooSupabaseSession(
+            accessToken = session.getString("access_token"),
+            refreshToken = session.getString("refresh_token"),
+            userId = user.getString("id"),
+            publicId = profile.optString("public_id"),
+            username = profile.optString("username"),
+            displayName = profile.optString("display_name", username),
+            email = user.optString("email")
+        )
     }
 
     fun login(identifier: String, password: String): CastDooSupabaseSession {
