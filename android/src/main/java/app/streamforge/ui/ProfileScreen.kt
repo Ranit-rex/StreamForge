@@ -237,13 +237,13 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                 Text("PREFERENCES", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 ProfileFlatRow("Studio settings", "Video quality, bitrate, audio and recording", onOpenSettings)
                 HorizontalDivider(color = CastDooPalette.Rule)
-                ProfileFlatRow("App permissions", "Manage CastDoo permissions") {
+                ProfileFlatRow("App permissions", "Manage CastDoo permissions", onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))) }
-                }
+                })
                 HorizontalDivider(color = CastDooPalette.Rule)
-                ProfileFlatRow("Notifications", "Manage app notifications") {
+                ProfileFlatRow("Notifications", "Manage app notifications", onClick = {
                     runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
-                }
+                })
             }
             else -> {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
