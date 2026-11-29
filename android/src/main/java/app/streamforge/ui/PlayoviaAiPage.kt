@@ -148,7 +148,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF7FB), Color(0xFFF8F5FA), Color(0xFFF4F6FB))))
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 18.dp)
+            .padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onBack, color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
