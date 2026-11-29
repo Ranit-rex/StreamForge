@@ -88,6 +88,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     var imageError by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf("Ready to help") }
     val listState = rememberLazyListState()
+    val keyboardVisible = WindowInsets.isImeVisible
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch {
             runCatching {
@@ -145,7 +146,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF7FB), Color(0xFFF8F5FA), Color(0xFFF4F6FB))))
-            .navigationBarsPadding().padding(horizontal = 18.dp)
+            .imePadding().navigationBarsPadding().padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onBack, color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
@@ -191,7 +192,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!keyboardVisible) Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("YOUR AI STUDIO", color = Color(0xFFB36A9B), fontSize = 9.sp,
                 fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
             Spacer(Modifier.weight(1f))
@@ -209,7 +210,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 Text("＋ New", color = Color(0xFFB64E91), fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
-        if (customExpanded) {
+        if (customExpanded && !keyboardVisible) {
             Surface(Modifier.fillMaxWidth().padding(bottom = 7.dp), color = Color.White.copy(alpha = 0.92f),
                 shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E0EA))) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -298,7 +299,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             }
         }
 
-        Surface(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 7.dp), color = Color.White,
+        Surface(Modifier.fillMaxWidth().padding(top = if (keyboardVisible) 2.dp else 7.dp, bottom = if (keyboardVisible) 2.dp else 7.dp), color = Color.White,
             shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E2EC))) {
             Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 58.dp).padding(horizontal = 8.dp, vertical = 7.dp),
@@ -332,7 +333,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 }
             }
         }
-        Text("Playovia AI · Your ideas, in motion", Modifier.fillMaxWidth().padding(bottom = 5.dp),
+        if (!keyboardVisible) Text("Playovia AI · Your ideas, in motion", Modifier.fillMaxWidth().padding(bottom = 5.dp),
             color = Color(0xFFB4A5B2), fontSize = 9.sp, textAlign = TextAlign.Center)
     }
 }
