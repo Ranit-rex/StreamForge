@@ -12,15 +12,15 @@ import androidx.compose.ui.graphics.Color
 object CastDooPalette {
     // Core dark ink and shared surfaces
     val Ink = Color(0xFF23242C)
-    val Surface = Color(0xFFF6F6F9)
-    val SurfaceRaised = Color(0xFFE6E7EE)
-    val SurfaceHighest = Color(0xFFDCDEE8)
-    val Accent = Color(0xFF7060C8)
-    val AccentAlt = Color(0xFF4B84C4)
-    val AccentPink = Color(0xFFD4558F)
+    val Surface = Color(0xFFF0F5FC)
+    val SurfaceRaised = Color(0xFFDCE9F8)
+    val SurfaceHighest = Color(0xFFCFDFF2)
+    val Accent = Color(0xFF246FE5)
+    val AccentAlt = Color(0xFF1763C6)
+    val AccentPink = Color(0xFFD96A9D)
     val Text = Color(0xFF1E1F27)
     val Muted = Color(0xFF53566A)
-    val Rule = Color(0xFFCFD2DE)
+    val Rule = Color(0xFFBDCEE3)
 
     // Semantic states
     val Success = Color(0xFF1F7157)
@@ -29,25 +29,25 @@ object CastDooPalette {
     val WarningSurface = Color(0xFFF8E9D8)
     val Danger = Color(0xFFB0384A)
     val DangerSurface = Color(0xFFF7E3E8)
-    val Focus = Color(0xFF5C48B0)
+    val Focus = Color(0xFF1D65D8)
 
     // Light mode: graphite-grey canvas with a soft blue/pink cast
-    val LightBackground = Color(0xFFE8E9EF)
-    val LightSurface = Color(0xFFF6F6F9)
-    val LightSurfaceRaised = Color(0xFFE4E5ED)
+    val LightBackground = Color(0xFFE0EAF7)
+    val LightSurface = Color(0xFFF0F5FC)
+    val LightSurfaceRaised = Color(0xFFDCE9F8)
     val LightText = Color(0xFF1E1F27)
     val LightMuted = Color(0xFF53566A)
-    val LightRule = Color(0xFFCFD2DE)
+    val LightRule = Color(0xFFBDCEE3)
 
     // Supporting tints used on grouped content
     val LavenderTint = Color(0xFFE6E1F7)
     val MintTint = Color(0xFFDCEEE6)
     val PeachTint = Color(0xFFF8EADF)
-    val BlueTint = Color(0xFFDDE8F7)
-    val PinkTint = Color(0xFFF7E0EB)
+    val BlueTint = Color(0xFFD0E3FC)
+    val PinkTint = Color(0xFFF6E4ED)
 
     // Backdrop glow colours (drawn translucent behind content)
-    val GlowBlue = Color(0xFF6FA2E6)
-    val GlowPink = Color(0xFFEE8DB6)
-    val GlowLilac = Color(0xFFA796F0)
+    val GlowBlue = Color(0xFF438FEF)
+    val GlowPink = Color(0xFFE88CB4)
+    val GlowLilac = Color(0xFF8DAEF0)
 }
