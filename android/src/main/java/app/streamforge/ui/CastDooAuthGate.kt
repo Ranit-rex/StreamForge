@@ -98,21 +98,31 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         authStatePrefs.registerOnSharedPreferenceChangeListener(signOutListener)
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
+            val provider = authStatePrefs.getString("active_provider", "").orEmpty()
             if (user == null) {
-                checking = true
-                // A restore may finish after the user has tapped Sign out.
-                // Ignore that stale result if the sign-out marker changed meanwhile.
-                val signOutVersion = authStatePrefs.getLong("signed_out_at", 0L)
-                Thread {
-                    val restored = restoreSupabaseSession(context)
-                    Handler(Looper.getMainLooper()).post {
-                        val signedOutDuringRestore =
-                            authStatePrefs.getLong("signed_out_at", 0L) != signOutVersion
-                        authenticated = restored && !signedOutDuringRestore
-                        checking = false
-                    }
-                }.start()
+                if (provider == "google") {
+                    authenticated = false
+                    checking = false
+                } else {
+                    checking = true
+                    val signOutVersion = authStatePrefs.getLong("signed_out_at", 0L)
+                    Thread {
+                        val restored = restoreSupabaseSession(context)
+                        Handler(Looper.getMainLooper()).post {
+                            val signedOutDuringRestore =
+                                authStatePrefs.getLong("signed_out_at", 0L) != signOutVersion
+                            authenticated = restored && !signedOutDuringRestore
+                            if (authenticated) setCastDooAuthProvider(context, "supabase")
+                            checking = false
+                        }
+                    }.start()
+                }
+            } else if (provider == "supabase") {
+                // Supabase is the selected identity; never leave an old Firebase
+                // Google user active alongside it.
+                firebaseAuth.signOut()
             } else {
+                if (provider.isBlank()) setCastDooAuthProvider(context, "google")
                 checking = true
                 db.collection("users").document(user.uid).get()
                     .addOnSuccessListener { snapshot ->
@@ -155,6 +165,8 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 busy = false
                 errorText = "Google did not return an ID token. Please try again."
             } else {
+                clearCastDooSupabaseSession(context)
+                setCastDooAuthProvider(context, "google")
                 val credential = GoogleAuthProvider.getCredential(idToken, null)
                 auth.signInWithCredential(credential)
                     .addOnSuccessListener { resultAuth ->
@@ -246,10 +258,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         AuthChoice("Sign in", authMode == "login", Modifier.weight(1f)) {
-                            authMode = "login"; providerMode = "email"; errorText = ""
+                            authMode = "login"; providerMode = "email"; acceptedTerms = false; errorText = ""
                         }
                         AuthChoice("Create account", authMode == "signup", Modifier.weight(1f)) {
-                            authMode = "signup"; providerMode = "email"; errorText = ""
+                            authMode = "signup"; providerMode = "email"; acceptedTerms = false; errorText = ""
                         }
                     }
 
@@ -286,20 +298,31 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("By continuing, you agree to the", color = CastDooPalette.Muted, fontSize = 11.sp)
-                        Text("Terms", color = CastDooPalette.Accent, fontSize = 11.sp,
-                            modifier = Modifier.clickable { legalPage = "terms" })
-                        Text("and", color = CastDooPalette.Muted, fontSize = 11.sp)
-                        Text("Privacy Policy", color = CastDooPalette.Accent, fontSize = 11.sp,
-                            modifier = Modifier.clickable { legalPage = "privacy" })
+                        Checkbox(
+                            checked = acceptedTerms,
+                            onCheckedChange = { acceptedTerms = it },
+                            modifier = Modifier.size(28.dp),
+                            colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
+                                    modifier = Modifier.clickable { legalPage = "terms" })
+                            }
+                            Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
+                                modifier = Modifier.clickable { legalPage = "privacy" })
+                        }
                     }
 
                     Button(
                         onClick = {
-                            if (authMode == "signup" && !passwordIsValid(password)) {
+                            if (authMode == "signup" && !acceptedTerms) {
+                                errorText = "Please accept the Terms & Conditions and Privacy Policy to create your account."
+                            } else if (authMode == "signup" && !passwordIsValid(password)) {
                                 errorText = "Password must have at least 8 characters, an uppercase letter, a lowercase letter and a number."
                             } else {
                                 busy = true
@@ -335,8 +358,13 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                             saveSupabaseSession(context, response)
                                         }
                                         Handler(Looper.getMainLooper()).post {
+                                            setCastDooAuthProvider(context, "supabase")
+                                            // Remove the previously signed-in Google identity before
+                                            // allowing the Supabase account into the app.
+                                            auth.signOut()
                                             busy = false
                                             authenticated = true
+                                            checking = false
                                             errorText = ""
                                         }
                                     } catch (e: Exception) {
@@ -366,7 +394,9 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     if (authMode == "login") {
                         OutlinedButton(
                             onClick = {
-                                if (activity == null) {
+                                if (!acceptedTerms) {
+                                    errorText = "Please accept the Terms & Conditions and Privacy Policy first."
+                                } else if (activity == null) {
                                     errorText = "Unable to open Google sign in."
                                 } else {
                                     busy = true
@@ -535,6 +565,7 @@ private fun saveSupabaseSession(context: Context, response: JSONObject) {
         .putString("profile", profile.toString())
         .putLong("expires_at", session.optLong("expires_at", System.currentTimeMillis() / 1000 + session.optLong("expires_in", 3600)))
         .apply()
+    setCastDooAuthProvider(context, "supabase")
 }
 
 private fun restoreSupabaseSession(context: Context): Boolean {
@@ -586,6 +617,11 @@ internal fun readCastDooSupabaseProfile(context: Context): JSONObject? = runCatc
     prefs.getString("profile", null)?.takeIf { it.isNotBlank() }?.let(::JSONObject)
 }.getOrNull()
 
+internal fun setCastDooAuthProvider(context: Context, provider: String) {
+    context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+        .edit().putString("active_provider", provider).apply()
+}
+
 internal fun clearCastDooSupabaseSession(context: Context) {
     runCatching {
         val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -597,7 +633,10 @@ internal fun clearCastDooSupabaseSession(context: Context) {
         prefs.edit().clear().apply()
     }
     context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
-        .edit().putLong("signed_out_at", System.currentTimeMillis()).apply()
+        .edit()
+        .putString("active_provider", "")
+        .putLong("signed_out_at", System.currentTimeMillis())
+        .apply()
 }
 
 private fun friendlyAuthError(code: String): String = when (code) {
