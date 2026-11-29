@@ -465,14 +465,13 @@ fun PartyVoicePanel() {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Jump into a room", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text("Join friends with a code or start your own.", color = VoiceMuted, fontSize = 11.sp)
+                            Text("Room search", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Find a public room or enter a six-digit room code.", color = VoiceMuted, fontSize = 11.sp)
                         }
                         PartyGlyph("spark", Modifier.size(28.dp), VoiceAccent)
                     }
-                    OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(24) }, modifier = Modifier.fillMaxWidth(), label = { Text("Your display name") }, singleLine = true)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = roomIdInput, onValueChange = { roomIdInput = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("6-digit room code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        OutlinedTextField(value = roomIdInput, onValueChange = { roomIdInput = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("Search room · 6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                         Button(onClick = { scope.launch { joinRoom(roomIdInput) } }, enabled = roomIdInput.length == 6 && !loading, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
                             Text(if (loading) "…" else "Join", fontWeight = FontWeight.Bold)
                         }
