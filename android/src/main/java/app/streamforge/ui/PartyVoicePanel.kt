@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
@@ -78,38 +81,25 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
-private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
-private val RENDER_VOICE_POOL = listOf(
-    VOICE_API,
-    "https://streamforge-signal-a.onrender.com",
-    "https://streamforge-signal-b.onrender.com",
-    "https://streamforge-signal-c.onrender.com",
-    "https://streamforge-signal-d.onrender.com",
-    "https://streamforge-signal-e.onrender.com",
-    "https://streamforge-signal-f.onrender.com"
-)
-private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
-private suspend fun voiceServerCandidates(preferred: String): List<String> =
-    (listOf(preferred, CLOUDFLARE_VOICE_API) + RENDER_VOICE_POOL)
-        .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
-
+private suspend fun voiceServerCandidates(preferred: String): List<String> = listOf(CLOUDFLARE_VOICE_API)
 private suspend fun voiceRequestAcross(
     preferred: String,
     path: String,
     method: String = "GET",
     payload: JSONObject? = null
-): Pair<JSONObject, String> {
-    var lastError: Throwable? = null
-    for (endpoint in voiceServerCandidates(preferred)) {
-        try {
-            return voiceRequest(endpoint, path, method, payload) to endpoint
-        } catch (error: Throwable) {
-            lastError = error
-        }
-    }
-    // Keep internal hostnames out of user-facing error text.
-    throw IllegalStateException("Voice network is temporarily unavailable. Please retry.")
+): Pair<JSONObject, String> = voiceRequest(CLOUDFLARE_VOICE_API, path, method, payload) to CLOUDFLARE_VOICE_API
+
+private fun partyHasInternet(context: Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return true
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
+private fun partyOfflineMessage(context: Context): String =
+    if (partyHasInternet(context)) "Party is temporarily unavailable. Please retry."
+    else "You're offline. Connect to the internet; Party will reconnect automatically."
+
 private val VoiceBg = CastDooPalette.LightBackground
 private val VoiceCard = CastDooPalette.Surface
 private val VoiceMuted = CastDooPalette.Muted
@@ -169,7 +159,7 @@ fun PartyVoicePanel() {
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
     val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
     var displayName by remember { mutableStateOf(prefs.getString("display_name", "Streamer") ?: "Streamer") }
-    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
+    var serverUrl by remember { mutableStateOf(CLOUDFLARE_VOICE_API) }
     var roomName by remember { mutableStateOf("Gaming Party") }
     var roomIdInput by remember { mutableStateOf("") }
     var visibility by remember { mutableStateOf("public") }
@@ -260,39 +250,13 @@ fun PartyVoicePanel() {
     }
 
     suspend fun findRoomOwner(roomId: String): String {
-        val known = rooms.firstOrNull { it.id == roomId }?.serverUrl.orEmpty()
-        if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
-        val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
-        val routedEndpoint = when {
-            firstDigit == 8 -> CLOUDFLARE_VOICE_API
-            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
-            else -> ""
-        }
-        if (routedEndpoint.isNotBlank() &&
-            runCatching { voiceRequest(routedEndpoint, "/api/voice/rooms/$roomId") }.isSuccess
-        ) return routedEndpoint
-        for (endpoint in voiceServerCandidates(serverUrl)) {
-            if (endpoint == known || endpoint == routedEndpoint) continue
-            if (runCatching { voiceRequest(endpoint, "/api/voice/rooms/$roomId") }.isSuccess) return endpoint
-        }
-        throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
+        val response = voiceRequest(CLOUDFLARE_VOICE_API, "/api/voice/rooms/$roomId")
+        if (response.optJSONObject("room") == null) throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
+        return CLOUDFLARE_VOICE_API
     }
 
-    fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        // Weighted local scheduler: 6 of every 10 new rooms go to Cloudflare,
-        // while 4 go to the existing Render pool. Existing rooms never move.
-        val schedule = listOf("cloudflare", "cloudflare", "render", "cloudflare", "render",
-            "cloudflare", "render", "cloudflare", "render", "cloudflare")
-        val slot = (prefs.getInt("next_provider_slot", 0) % schedule.size).coerceAtLeast(0)
-        prefs.edit().putInt("next_provider_slot", (slot + 1) % schedule.size).apply()
-        return if (schedule[slot] == "cloudflare") {
-            CLOUDFLARE_VOICE_API to ("8" + (10000..99999).random().toString())
-        } else {
-            val renderSlot = (prefs.getInt("next_render_server_slot", 0) % RENDER_VOICE_POOL.size).coerceAtLeast(0)
-            prefs.edit().putInt("next_render_server_slot", (renderSlot + 1) % RENDER_VOICE_POOL.size).apply()
-            RENDER_VOICE_POOL[renderSlot] to ((renderSlot + 1).toString() + (10000..99999).random().toString())
-        }
-    }
+    fun nextVoiceServerAndRoomCode(): Pair<String, String> =
+        CLOUDFLARE_VOICE_API to ("8" + (10000..99999).random().toString())
 
     suspend fun refreshRooms() {
         // One lightweight Cloudflare directory request discovers both Cloudflare
@@ -319,10 +283,8 @@ fun PartyVoicePanel() {
                     ))
                 }
                 val id = item.optString("roomId")
-                val ownerEndpoint = item.optString("endpoint")
-                    .trim().trimEnd('/')
-                    .ifBlank { CLOUDFLARE_VOICE_API }
-                if (id.length == 6 && ownerEndpoint.startsWith("https://")) {
+                val ownerEndpoint = CLOUDFLARE_VOICE_API
+                if (id.length == 6) {
                     parsedRooms.add(VoiceRoom(
                         id,
                         item.optString("name", "Voice Room"),
@@ -333,9 +295,8 @@ fun PartyVoicePanel() {
                     ))
                 }
             }
-            // The global directory can briefly retain a room after its Render
-            // process has already removed it. Verify each advertised room against
-            // its actual owner before showing it in the lobby.
+            // Verify directory entries through the gateway. The gateway resolves
+            // the actual owner server-side, so Render origins never ship in the APK.
             coroutineScope {
                 parsedRooms.map { candidate ->
                     async {
@@ -352,7 +313,7 @@ fun PartyVoicePanel() {
             rooms = result.getOrThrow().distinctBy { it.id }
             error = ""
         } else if (rooms.isEmpty()) {
-            error = "Public rooms are temporarily unavailable. Retrying automatically…"
+            error = if (partyHasInternet(context)) "Party service is temporarily unavailable. Retrying automatically…" else "You’re offline. Connect to the internet; Party will retry automatically."
         }
     }
 
@@ -370,7 +331,7 @@ fun PartyVoicePanel() {
             prefs.edit().putString("display_name", displayName).putString("room_id", id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
             requestVoice(room)
             roomIdInput = ""
-        }.onFailure { error = it.message ?: "Could not join room" }
+        }.onFailure { error = if (partyHasInternet(context)) (it.message ?: "Could not join room. Please retry.") else "You’re offline. Connect to the internet and try again." }
         loading = false
     }
 
@@ -379,35 +340,22 @@ fun PartyVoicePanel() {
     LaunchedEffect(Unit) {
         val savedId = prefs.getString("room_id", "").orEmpty()
         val savedToken = prefs.getString("voice_token", "").orEmpty()
-        val savedServer = prefs.getString("server_url", "").orEmpty().trim().trimEnd('/')
-        if (savedServer.startsWith("https://")) serverUrl = savedServer
+        serverUrl = CLOUDFLARE_VOICE_API
         if (savedId.isNotBlank() && savedToken.isNotBlank()) {
             val savedName = prefs.getString("room_name", "Voice Room") ?: "Voice Room"
             val savedVisibility = prefs.getString("room_visibility", "public") ?: "public"
-            // Render the remembered room immediately. The audio service survives
-            // navigation, so waiting for a fresh room-list request only delays the UI.
             val instantRoom = VoiceRoom(
                 savedId, savedName, savedVisibility, 1,
                 listOf(VoiceMember(memberId, displayName.ifBlank { "You" })),
-                savedToken, savedServer.ifBlank { serverUrl }
+                savedToken, CLOUDFLARE_VOICE_API
             )
             joined = instantRoom
+            prefs.edit().putString("server_url", CLOUDFLARE_VOICE_API).apply()
             if (!PartyVoiceService.active.value) startVoice(instantRoom)
 
-            // Refresh room metadata in the background, preferring the exact owner
-            // server saved when the room was joined instead of probing every node.
             val restoredResult = runCatching {
-                val owner = if (savedServer.startsWith("https://")) {
-                    if (runCatching { voiceRequest(savedServer, "/api/voice/rooms/$savedId") }.isSuccess) {
-                        savedServer
-                    } else {
-                        findRoomOwner(savedId)
-                    }
-                } else {
-                    findRoomOwner(savedId)
-                }
-                val json = voiceRequest(owner, "/api/voice/rooms/$savedId")
-                json to owner
+                val json = voiceRequest(CLOUDFLARE_VOICE_API, "/api/voice/rooms/$savedId")
+                json to CLOUDFLARE_VOICE_API
             }
             restoredResult.getOrNull()?.let { (json, owner) ->
                 serverUrl = owner
@@ -825,38 +773,11 @@ fun PartyVoicePanel() {
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
-                            // Register public Render rooms in Cloudflare's lightweight directory.
-                            // The Discord monitor reads only Cloudflare, so it never wakes all Render nodes.
-                            if (ownerEndpoint != CLOUDFLARE_VOICE_API && room.visibility == "public") {
-                                val renderIndex = RENDER_VOICE_POOL.indexOf(ownerEndpoint)
-                                val renderName = when (renderIndex) {
-                                    0 -> "Legacy"
-                                    in 1..6 -> "Signal " + ('A' + renderIndex - 1)
-                                    else -> "Render node"
-                                }
-                                scope.launch {
-                                    runCatching {
-                                        voiceRequest(
-                                            CLOUDFLARE_VOICE_API,
-                                            "/api/voice/rooms/register-external",
-                                            "POST",
-                                            JSONObject()
-                                                .put("roomId", room.id)
-                                                .put("name", room.name)
-                                                .put("visibility", room.visibility)
-                                                .put("memberCount", room.count)
-                                                .put("server", renderName)
-                                                .put("endpoint", ownerEndpoint)
-                                                .put("createdAt", System.currentTimeMillis())
-                                        )
-                                    }
-                                }
-                            }
                             serverUrl = ownerEndpoint
                             joined = room
                             prefs.edit().putString("display_name", displayName).putString("room_id", room.id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
                             requestVoice(room)
-                        }.onFailure { error = it.message ?: "Room creation failed" }
+                        }.onFailure { error = if (partyHasInternet(context)) (it.message ?: "Room creation failed. Please retry.") else "You’re offline. Connect to the internet and try again." }
                         loading = false
                     }
                 }, enabled = !loading) { Text("CREATE") }
