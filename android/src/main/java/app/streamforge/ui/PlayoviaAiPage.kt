@@ -215,10 +215,25 @@ fun PlayoviaAiPage(
                                 }
                                 Text(message.text, color = CastDooPalette.Text, fontSize = 13.sp, lineHeight = 19.sp)
                                 if (message.role != "user") {
-                                    TextButton(
-                                        onClick = { clipboard.setText(AnnotatedString(message.text)) },
-                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
-                                    ) { Text("COPY", color = CastDooPalette.Muted, fontSize = 9.sp) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            onClick = { clipboard.setText(AnnotatedString(message.text)) },
+                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                        ) { Text("COPY", color = CastDooPalette.Muted, fontSize = 9.sp) }
+                                        val directLink = Regex("https?://[^\\\\s<>]+").find(message.text)?.value?.trimEnd('.', ')', ']', ',')
+                                        if (!directLink.isNullOrBlank()) {
+                                            TextButton(
+                                                onClick = { clipboard.setText(AnnotatedString(directLink)) },
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                            ) { Text("COPY LINK", color = CastDooPalette.Muted, fontSize = 9.sp) }
+                                            TextButton(
+                                                onClick = {
+                                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(directLink))) }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                                            ) { Text("OPEN LINK", color = CastDooPalette.Accent, fontSize = 9.sp) }
+                                        }
+                                    }
                                 }
                             }
                         }
