@@ -23,7 +23,7 @@ import kotlin.concurrent.thread
 /**
  * Owns Party Voice independently of Compose screens and Activity navigation.
  * The microphone foreground-service notification remains visible while the
- * user switches tabs or backgrounds CastDoo. Android force-stop still
+ * user switches tabs or backgrounds StreamForge. Android force-stop still
  * terminates all app services by design.
  */
 class PartyVoiceService : Service() {
@@ -53,7 +53,6 @@ class PartyVoiceService : Service() {
         const val EXTRA_SCREEN_FPS = "screen_fps"
 
         private const val CHANNEL_ID = "streamforge_party_voice"
-        private const val VOICE_GATEWAY = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
         private const val NOTIFICATION_ID = 7410
         private const val PREFS = "streamforge_party"
 
@@ -129,10 +128,6 @@ class PartyVoiceService : Service() {
     private data class PendingShare(val data: Intent, val width: Int, val height: Int, val fps: Int)
     @Volatile private var pendingShare: PendingShare? = null
     private var engine: PartyVoiceEngine? = null
-    // Identity bound to the currently running engine. A connected socket from an
-    // older account/room must never be reused for a new Party join.
-    private var engineRoomId = ""
-    private var engineMemberId = ""
     private var endpoint = ""
     private var roomId = ""
     private var memberId = ""
@@ -150,7 +145,7 @@ class PartyVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_JOIN -> {
-                endpoint = VOICE_GATEWAY
+                endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
                 roomId = intent.getStringExtra(EXTRA_ROOM_ID).orEmpty()
                 memberId = intent.getStringExtra(EXTRA_MEMBER_ID).orEmpty()
                 val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
@@ -230,23 +225,11 @@ class PartyVoiceService : Service() {
     }
 
     private fun startEngine(token: String) {
-        val sameSession = engine != null &&
-            active.value &&
-            state.value.connected &&
-            engineRoomId == roomId &&
-            engineMemberId == memberId
-        if (sameSession) {
+        if (engine != null && active.value && state.value.connected) {
             if (micEnabled != state.value.micEnabled) engine?.setMicEnabled(micEnabled)
             return
         }
-
-        // A socket can be connected while belonging to a previous account or room.
-        // Tear it down before creating the new engine; never treat "connected" alone
-        // as proof that this is the requested Party session.
         engine?.close()
-        engine = null
-        engineRoomId = roomId
-        engineMemberId = memberId
         state.value = VoiceEngineState(micEnabled = micEnabled, speakerEnabled = speakerEnabled, status = "Starting microphone…")
         active.value = true
         val createdEngine = PartyVoiceEngine(this, endpoint, roomId, memberId, token, displayName) { next ->
@@ -279,7 +262,7 @@ class PartyVoiceService : Service() {
 
     private fun restoreSession() {
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        endpoint = VOICE_GATEWAY
+        endpoint = prefs.getString("server_url", "https://streamforge-chat-api.onrender.com") ?: "https://streamforge-chat-api.onrender.com"
         roomId = prefs.getString("room_id", "").orEmpty()
         memberId = prefs.getString("member_id", "").orEmpty()
         displayName = prefs.getString("display_name", "Guest") ?: "Guest"
@@ -341,8 +324,6 @@ class PartyVoiceService : Service() {
         pendingShare = null
         engine?.close()
         engine = null
-        engineRoomId = ""
-        engineMemberId = ""
         active.value = false
         state.value = VoiceEngineState(micEnabled = false, micCapturing = false, localSpeaking = false, localLevel = 0f, status = "Left voice room")
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -396,7 +377,7 @@ class PartyVoiceService : Service() {
         val muted = !state.value.micEnabled
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("CastDoo · Party Voice")
+            .setContentTitle("StreamForge · Party Voice")
             .setContentText(if (muted) "Microphone muted · $roomName" else "Microphone on · $roomName")
             .setContentIntent(openApp)
             .setOngoing(true)
