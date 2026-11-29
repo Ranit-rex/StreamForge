@@ -282,7 +282,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = CastDooPalette.Accent,
-                                unfocusedBorderColor = CastDooPalette.Outline,
+                                unfocusedBorderColor = CastDooPalette.Muted,
                                 focusedLabelColor = CastDooPalette.Accent
                             )
                         )
@@ -440,7 +440,7 @@ private fun AuthField(
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = CastDooPalette.Accent,
-            unfocusedBorderColor = CastDooPalette.Outline,
+            unfocusedBorderColor = CastDooPalette.Muted,
             focusedLabelColor = CastDooPalette.Accent
         )
     )
@@ -580,7 +580,7 @@ private fun createCastDooProfile(
         val existing = transaction.get(userRef)
         if (existing.exists()) return@runTransaction true
         val publicId = buildString {
-            repeat(5) { append(alphabet[Random.nextInt(alphabet.length)]) }
+            repeat(6) { append(alphabet[Random.nextInt(alphabet.length)]) }
         }
         val publicIdRef = db.collection("publicIds").document(publicId)
         val claimed = transaction.get(publicIdRef)
