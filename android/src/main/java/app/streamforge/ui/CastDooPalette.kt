@@ -42,4 +42,8 @@ object CastDooPalette {
     val PinkTint = Color(0xFFF1D8E6)
     val AmbientBlue = Color(0xFF6FA9E8)
     val AmbientPink = Color(0xFFE78FB8)
+    // Compatibility tokens used by the legacy atmospheric motion layer.
+    val GlowBlue = AmbientBlue
+    val GlowPink = AmbientPink
+    val GlowLilac = LavenderTint
 }
