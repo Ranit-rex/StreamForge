@@ -294,7 +294,7 @@ fun StreamForgeApp(
                         9 -> PartyVoicePanel()
                         11 -> VideoEditorPanel()
                         12 -> CastDooNotificationsPanel()
-                        13 -> CastDooProfileScreen()
+                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
                         8 -> MoreToolsPanel(onNavigate = { selectedTab = it })
                         4 -> {
