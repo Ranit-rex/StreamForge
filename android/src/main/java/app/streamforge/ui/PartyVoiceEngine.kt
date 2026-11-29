@@ -6,6 +6,9 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.util.Base64
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -622,6 +625,8 @@ internal class PartyVoiceEngine(
 
         override fun onIceCandidate(candidate: IceCandidate) {
             if (peerId == LOCAL_MIC_MONITOR_ID) return
+            val candidateType = Regex(" typ ([a-z]+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "unknown"
+            Log.i(TAG, "ICE candidate peer=$peerId type=$candidateType")
             send(JSONObject().put("type", "ice").put("to", peerId).put(
                 "candidate",
                 JSONObject().put("sdpMid", candidate.sdpMid)
@@ -804,9 +809,10 @@ internal class PartyVoiceEngine(
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> {
-        val fallback = listOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
-        )
+        // Keep a TURN route available even when the Cloudflare gateway or the
+        // Render ICE endpoint is cold-starting. Open Relay's documented shared
+        // REST-auth secret is also used by the server endpoint.
+        val fallback = buildOpenRelayIceServers()
         val gateway = endpoint.trimEnd('/')
         // The Cloudflare Worker falls back to STUN-only when its Render TURN source
         // is unavailable. Retry the TURN source directly before accepting STUN-only.
@@ -854,12 +860,37 @@ internal class PartyVoiceEngine(
             }
         }
         if (stunOnlyResult != null) {
-            publish("Direct ICE route only · TURN relay unavailable")
-            return stunOnlyResult!!
+            Log.w(TAG, "ICE endpoints returned STUN only; adding local Open Relay TURN fallback")
+            publish("Enabling relay route · connecting party audio…")
+            // Preserve any provider STUN entries and append TURN credentials so
+            // restrictive mobile/Wi-Fi NATs are not forced onto STUN-only ICE.
+            return stunOnlyResult!! + fallback.filter { server ->
+                // The fallback list's second entry is the TURN server.
+                server === fallback.last()
+            }
         }
-        Log.w(TAG, "TURN configuration unavailable; using STUN fallback")
-        publish("Direct voice route only · relay unavailable")
+        Log.w(TAG, "ICE endpoints unavailable; using STUN + Open Relay TURN fallback")
+        publish("Using relay fallback · connecting party audio…")
         return fallback
+    }
+
+    private fun buildOpenRelayIceServers(): List<PeerConnection.IceServer> {
+        val username = ((System.currentTimeMillis() / 1000L) + 3600L).toString() + ":streamforge"
+        val mac = Mac.getInstance("HmacSHA1")
+        mac.init(SecretKeySpec("openrelayprojectsecret".toByteArray(Charsets.UTF_8), "HmacSHA1"))
+        val credential = Base64.encodeToString(mac.doFinal(username.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
+        val stun = PeerConnection.IceServer.builder(
+            listOf("stun:stun.l.google.com:19302", "stun:staticauth.openrelay.metered.ca:80")
+        ).createIceServer()
+        val turn = PeerConnection.IceServer.builder(
+            listOf(
+                "turn:staticauth.openrelay.metered.ca:80",
+                "turn:staticauth.openrelay.metered.ca:443",
+                "turn:staticauth.openrelay.metered.ca:80?transport=tcp",
+                "turns:staticauth.openrelay.metered.ca:443?transport=tcp"
+            )
+        ).setUsername(username).setPassword(credential).createIceServer()
+        return listOf(stun, turn)
     }
 
     private fun updateLocalAudioLevel(data: ByteArray) {
