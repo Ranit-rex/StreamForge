@@ -337,8 +337,7 @@ fun PartyVoicePanel() {
                     val inferredOwner = when (firstDigit) {
                         8 -> CLOUDFLARE_CF1_API
                         9 -> CLOUDFLARE_CF2_API
-                        in 1..7 -> RENDER_VOICE_POOL[(firstDigit ?: 1) - 1]
-                        else -> indexEndpoint
+                        else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
                     }
                     val ownerEndpoint = item.optString("endpoint")
                         .trim().trimEnd('/')
