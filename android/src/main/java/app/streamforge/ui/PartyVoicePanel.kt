@@ -99,6 +99,15 @@ private fun partyHasInternet(context: Context): Boolean {
 private fun partyOfflineMessage(context: Context): String =
     if (partyHasInternet(context)) "Party is temporarily unavailable. Please retry."
     else "You're offline. Connect to the internet; Party will reconnect automatically."
+private fun partyFriendlyError(context: Context, error: Throwable): String {
+    if (!partyHasInternet(context)) return "You're offline. Connect to the internet and try again."
+    val message = error.message.orEmpty()
+    return if (listOf("room not found", "room is full", "already exists", "security token").any { message.contains(it, true) }) {
+        message
+    } else {
+        "Party connection is temporarily unavailable. Please retry."
+    }
+}
 
 private val VoiceBg = CastDooPalette.LightBackground
 private val VoiceCard = CastDooPalette.Surface
@@ -331,7 +340,7 @@ fun PartyVoicePanel() {
             prefs.edit().putString("display_name", displayName).putString("room_id", id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
             requestVoice(room)
             roomIdInput = ""
-        }.onFailure { error = if (partyHasInternet(context)) (it.message ?: "Could not join room. Please retry.") else "You’re offline. Connect to the internet and try again." }
+        }.onFailure { error = partyFriendlyError(context, it) }
         loading = false
     }
 
@@ -777,7 +786,7 @@ fun PartyVoicePanel() {
                             joined = room
                             prefs.edit().putString("display_name", displayName).putString("room_id", room.id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
                             requestVoice(room)
-                        }.onFailure { error = if (partyHasInternet(context)) (it.message ?: "Room creation failed. Please retry.") else "You’re offline. Connect to the internet and try again." }
+                        }.onFailure { error = partyFriendlyError(context, it) }
                         loading = false
                     }
                 }, enabled = !loading) { Text("CREATE") }
