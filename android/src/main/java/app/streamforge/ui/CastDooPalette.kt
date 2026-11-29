@@ -3,51 +3,43 @@ package app.streamforge.ui
 import androidx.compose.ui.graphics.Color
 
 /**
- * CastDoo mobile design tokens.
- * Soft graphite-grey canvas with blue and pink undertones, lilac actions.
- * Text roles are deliberately dark: never put Color.White text on a light surface —
- * use [Text] / [Muted]. White is only for text drawn over video or on saturated fills.
- * Keep feature screens on these shared roles rather than introducing local colours.
+ * CastDoo colour tokens: cool graphite surfaces with a stronger blue/pink
+ * identity and readable contrast in both light and dark themes.
  */
 object CastDooPalette {
-    // Core dark ink and shared surfaces
-    val Ink = Color(0xFF23242C)
-    val Surface = Color(0xFFF0F5FC)
-    val SurfaceRaised = Color(0xFFDCE9F8)
-    val SurfaceHighest = Color(0xFFCFDFF2)
-    val Accent = Color(0xFF246FE5)
-    val AccentAlt = Color(0xFF1763C6)
-    val AccentPink = Color(0xFFD96A9D)
-    val Text = Color(0xFF1E1F27)
-    val Muted = Color(0xFF53566A)
-    val Rule = Color(0xFFBDCEE3)
+    val Ink = Color(0xFF202633)
+    // Dark surfaces are used by dark theme and the compact Scene editor.
+    val Surface = Color(0xFF343D4D)
+    val SurfaceRaised = Color(0xFF414D60)
+    val SurfaceHighest = Color(0xFF505E73)
+    val Accent = Color(0xFF7865C9)
+    val AccentAlt = Color(0xFF3D91E0)
+    val AccentPink = Color(0xFFD96FA6)
+    val Text = Color(0xFFF1F3F8)
+    val Muted = Color(0xFFB0B8C7)
+    val Rule = Color(0xFF596579)
 
-    // Semantic states
-    val Success = Color(0xFF1F7157)
-    val SuccessSurface = Color(0xFFDDEFE6)
-    val Warning = Color(0xFF93551F)
-    val WarningSurface = Color(0xFFF8E9D8)
-    val Danger = Color(0xFFB0384A)
-    val DangerSurface = Color(0xFFF7E3E8)
-    val Focus = Color(0xFF1D65D8)
+    val Success = Color(0xFF58B995)
+    val SuccessSurface = Color(0xFF263F3A)
+    val Warning = Color(0xFFE5A66B)
+    val WarningSurface = Color(0xFF4B3A2D)
+    val Danger = Color(0xFFE47785)
+    val DangerSurface = Color(0xFF4A303B)
+    val Focus = Color(0xFF9B8AE8)
 
-    // Light mode: graphite-grey canvas with a soft blue/pink cast
-    val LightBackground = Color(0xFFE0EAF7)
-    val LightSurface = Color(0xFFF0F5FC)
-    val LightSurfaceRaised = Color(0xFFDCE9F8)
-    val LightText = Color(0xFF1E1F27)
-    val LightMuted = Color(0xFF53566A)
-    val LightRule = Color(0xFFBDCEE3)
+    // Light theme is deliberately grey, not paper white.
+    val LightBackground = Color(0xFFE1E5ED)
+    val LightSurface = Color(0xFFE8EAF1)
+    val LightSurfaceRaised = Color(0xFFDDE2EC)
+    val LightText = Color(0xFF292F3B)
+    val LightMuted = Color(0xFF687283)
+    val LightRule = Color(0xFFCBD2DE)
 
-    // Supporting tints used on grouped content
-    val LavenderTint = Color(0xFFE6E1F7)
-    val MintTint = Color(0xFFDCEEE6)
-    val PeachTint = Color(0xFFF8EADF)
-    val BlueTint = Color(0xFFD0E3FC)
-    val PinkTint = Color(0xFFF6E4ED)
-
-    // Backdrop glow colours (drawn translucent behind content)
-    val GlowBlue = Color(0xFF438FEF)
-    val GlowPink = Color(0xFFE88CB4)
-    val GlowLilac = Color(0xFF8DAEF0)
+    val LavenderTint = Color(0xFFE8E3F7)
+    val MintTint = Color(0xFFDCEDE7)
+    val PeachTint = Color(0xFFF2E5D9)
+    val BlueTint = Color(0xFFC5DDF8)
+    val PinkTint = Color(0xFFF1D8E6)
+    val AmbientBlue = Color(0xFF6FA9E8)
+    val AmbientPink = Color(0xFFE78FB8)
 }
