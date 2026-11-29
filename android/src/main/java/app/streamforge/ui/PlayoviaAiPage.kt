@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +64,7 @@ private data class CastDooAiMessage(
     val assistantName: String = "Playovia AI"
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     val context = LocalContext.current
@@ -146,7 +148,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF7FB), Color(0xFFF8F5FA), Color(0xFFF4F6FB))))
-            .imePadding().navigationBarsPadding().padding(horizontal = 18.dp)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onBack, color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
