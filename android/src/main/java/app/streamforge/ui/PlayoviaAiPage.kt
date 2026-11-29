@@ -268,14 +268,19 @@ fun PlayoviaAiPage(
             FilledIconButton(
                 onClick = {
                     val textToSend = prompt.trim()
-                    if (textToSend.isNotEmpty() && !sending) {
+                    if ((textToSend.isNotEmpty() || pendingImageBase64 != null) && !sending) {
                         prompt = ""
                         sending = true
                         val history = messages
-                        messages = history + CastDooAiMessage("user", textToSend)
+                        val imageData = pendingImageBase64
+                        val imageMime = pendingImageMime
+                        pendingImageBase64 = null
+                        pendingImageMime = null
+                        val displayText = (if (imageData != null) "🖼 Image attached\\n" else "") + textToSend
+                        messages = history + CastDooAiMessage("user", displayText.ifBlank { "Please analyse this image." })
                         scope.launch {
                             try {
-                                val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, textToSend)
+                                val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, textToSend.ifBlank { "Please analyse the attached image." }, imageData, imageMime)
                                 messages = messages + CastDooAiMessage("assistant", result.first, result.second)
                                 status = result.second + " · connected"
                             } catch (error: Exception) {
@@ -290,7 +295,7 @@ fun PlayoviaAiPage(
                         }
                     }
                 },
-                enabled = prompt.isNotBlank() && !sending,
+                enabled = (prompt.isNotBlank() || pendingImageBase64 != null) && !sending,
                 modifier = Modifier.size(52.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = CastDooPalette.Accent,
@@ -316,7 +321,9 @@ private suspend fun requestPlayoviaAi(
     chatId: String,
     appContext: String,
     history: List<CastDooAiMessage>,
-    message: String
+    message: String,
+    imageData: String? = null,
+    imageMime: String? = null
 ): Pair<String, String> = withContext(Dispatchers.IO) {
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     val network = connectivity?.activeNetwork
@@ -340,6 +347,9 @@ private suspend fun requestPlayoviaAi(
         .put("clientContext", appContext.take(500))
         .put("deviceId", deviceId)
         .put("requestId", UUID.randomUUID().toString())
+    if (!imageData.isNullOrBlank() && !imageMime.isNullOrBlank()) {
+        body.put("image", JSONObject().put("data", imageData).put("mimeType", imageMime))
+    }
 
     val connection = URL(PLAYOVIA_AI_CHAT_URL).openConnection() as HttpURLConnection
     try {
