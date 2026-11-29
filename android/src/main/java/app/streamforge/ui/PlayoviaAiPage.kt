@@ -91,7 +91,7 @@ fun PlayoviaAiPage(
                 runCatching {
                     withContext(Dispatchers.IO) {
                         val mime = context.contentResolver.getType(uri)?.lowercase()
-                        require(mime in listOf("image/jpeg", "image/png", "image/webp")) { "Choose a JPG, PNG, or WebP image." }
+                        require(mime == "image/jpeg" || mime == "image/png" || mime == "image/webp") { "Choose a JPG, PNG, or WebP image." }
                         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw IllegalStateException("Could not read this image.")
                         require(bytes.size <= 1_700_000) { "Image is too large. Choose an image under 1.7 MB." }
@@ -276,7 +276,7 @@ fun PlayoviaAiPage(
                         val imageMime = pendingImageMime
                         pendingImageBase64 = null
                         pendingImageMime = null
-                        val displayText = (if (imageData != null) "🖼 Image attached\\n" else "") + textToSend
+                        val displayText = (if (imageData != null) "🖼 Image attached\n" else "") + textToSend
                         messages = history + CastDooAiMessage("user", displayText.ifBlank { "Please analyse this image." })
                         scope.launch {
                             try {
