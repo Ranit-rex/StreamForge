@@ -251,12 +251,15 @@ fun StreamForgeApp(
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
                     Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding()
-                        .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
-                         .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
+                        .then(if (selectedTab == 2 || selectedTab == 5) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .padding(
+                            horizontal = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 16.dp },
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 10.dp }
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else 12.dp)
                 ) {
-                    StudioHeader(isStreaming, isRecording, onSettings = { selectedTab = 4 })
-                    if (isRecording) RecordingDashboard(
+                    if (selectedTab != 5) StudioHeader(isStreaming, isRecording, onSettings = { selectedTab = 4 })
+                    if (isRecording && selectedTab != 5) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
                         onStop = onStopRecording
