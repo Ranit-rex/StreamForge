@@ -67,7 +67,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private data class SceneLayer(
+private data class StudioSceneLayer(
     val id: Long, val name: String, val kind: String, val text: String = "",
     val x: Float = .08f, val y: Float = .08f, val width: Float = .52f, val height: Float = .22f, val opacity: Float = 1f,
     val visible: Boolean = true, val locked: Boolean = false,
@@ -77,13 +77,13 @@ private data class SceneLayer(
     val autoPlay: Boolean = true,
     val cameraFacing: String = "front"
 )
-private data class SceneModel(val id: Long, val name: String, val layers: List<SceneLayer>)
+private data class StudioSceneModel(val id: Long, val name: String, val layers: List<StudioSceneLayer>)
 
 private fun sceneDefaults() = listOf(
-    SceneModel(1, "Default", listOf(SceneLayer(11, "Game Capture", "screen", x=0f, y=0f, width=1f, height=1f, locked=true)))
+    StudioSceneModel(1, "Default", listOf(StudioSceneLayer(11, "Game Capture", "screen", x=0f, y=0f, width=1f, height=1f, locked=true)))
 )
 
-private fun encodeSceneList(items: List<SceneModel>): String {
+private fun encodeSceneList(items: List<StudioSceneModel>): String {
     val all = JSONArray()
     items.forEach { scene ->
         val layers = JSONArray()
@@ -100,15 +100,15 @@ private fun encodeSceneList(items: List<SceneModel>): String {
     return all.toString()
 }
 
-private fun decodeSceneList(raw: String): List<SceneModel> = runCatching {
+private fun decodeSceneList(raw: String): List<StudioSceneModel> = runCatching {
     val all = JSONArray(raw)
     (0 until all.length()).map { i ->
         val scene = all.getJSONObject(i)
         val layers = scene.optJSONArray("layers") ?: JSONArray()
-        SceneModel(scene.optLong("id", i.toLong()), scene.optString("name", "Scene"),
+        StudioSceneModel(scene.optLong("id", i.toLong()), scene.optString("name", "Scene"),
             (0 until layers.length()).map { j ->
                 val item = layers.getJSONObject(j)
-                SceneLayer(item.optLong("id"), item.optString("name"), item.optString("kind"),
+                StudioSceneLayer(item.optLong("id"), item.optString("name"), item.optString("kind"),
                     item.optString("text"), item.optDouble("x", .08).toFloat(),
                     item.optDouble("y", .08).toFloat(), item.optDouble("width", .52).toFloat(), item.optDouble("height", .22).toFloat(), item.optDouble("opacity", 1.0).toFloat(),
                     item.optBoolean("visible", true), item.optBoolean("locked", false), item.optDouble("rotation", 0.0).toFloat(), item.optDouble("cropLeft", 0.0).toFloat(), item.optDouble("cropTop", 0.0).toFloat(), item.optDouble("cropRight", 1.0).toFloat(), item.optDouble("cropBottom", 1.0).toFloat(),
@@ -983,7 +983,7 @@ fun SceneStudio(
     val feedbackTap = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
     val prefs = remember { context.getSharedPreferences("streamforge_studio", 0) }
     val scenes = remember {
-        mutableStateListOf<SceneModel>().apply {
+        mutableStateListOf<StudioSceneModel>().apply {
             val loaded = decodeSceneList(prefs.getString("scenes", "") ?: "")
             val needsMigration = prefs.getInt("scene_layout_version", 0) < 2
             val needsVideoFpsMigration = prefs.getInt("video_fps_mode_version", 0) < 1
@@ -1030,7 +1030,7 @@ fun SceneStudio(
             val current = scenes[idx]
             val mime = context.contentResolver.getType(uri).orEmpty()
             val kind = if (mime.equals("image/gif", true)) "gif" else "image"
-            val layer = SceneLayer(System.nanoTime(), "${kind.uppercase()} ${current.layers.count { it.kind == kind } + 1}", kind, uri.toString(), .12f, .12f, .34f, .34f)
+            val layer = StudioSceneLayer(System.nanoTime(), "${kind.uppercase()} ${current.layers.count { it.kind == kind } + 1}", kind, uri.toString(), .12f, .12f, .34f, .34f)
             scenes[idx] = current.copy(layers = current.layers + layer)
             selected = layer.id
         }
@@ -1046,7 +1046,7 @@ fun SceneStudio(
                     if (cursor.moveToFirst()) cursor.getString(0)?.substringBeforeLast('.', cursor.getString(0))?.takeIf { it.isNotBlank() } else null
                 }
             }.getOrNull() ?: fallbackName
-            val layer = SceneLayer(System.nanoTime(), sourceName, "video", uri.toString(), .12f, .12f, .42f, .32f, fps = 0)
+            val layer = StudioSceneLayer(System.nanoTime(), sourceName, "video", uri.toString(), .12f, .12f, .42f, .32f, fps = 0)
             scenes[idx] = current.copy(layers = current.layers + layer)
             selected = layer.id
         }
@@ -1074,12 +1074,12 @@ fun SceneStudio(
     }
     val layer = scene.layers.firstOrNull { it.id == selected }
 
-    fun updateLayer(id: Long, transform: (SceneLayer) -> SceneLayer) {
+    fun updateLayer(id: Long, transform: (StudioSceneLayer) -> StudioSceneLayer) {
         val current = scenes[index]
         scenes[index] = current.copy(layers = current.layers.map { if (it.id == id) transform(it) else it })
     }
     val latestScene = rememberUpdatedState(scene)
-    val latestUpdateLayer = rememberUpdatedState<(Long, (SceneLayer) -> SceneLayer) -> Unit>({ id, transform -> updateLayer(id, transform) })
+    val latestUpdateLayer = rememberUpdatedState<(Long, (StudioSceneLayer) -> StudioSceneLayer) -> Unit>({ id, transform -> updateLayer(id, transform) })
 
     fun addSource(kind: String, websiteAddress: String = "") {
         if (kind == "image" || kind == "gif") { imagePicker.launch(arrayOf("image/*")); return }
@@ -1091,7 +1091,7 @@ fun SceneStudio(
             return
         }
         val count = current.layers.count { it.kind == kind } + 1
-        val item = SceneLayer(
+        val item = StudioSceneLayer(
             System.nanoTime(),
             when (kind) { "text" -> "Text ${count}"; "camera" -> "Camera ${count}"; "timer" -> "Timer ${count}"; else -> "Game Capture" },
             kind,
@@ -1110,12 +1110,12 @@ fun SceneStudio(
     fun addPreset(sceneName: String, title: String, subtitle: String) {
         val stamp = System.nanoTime()
         val presetLayers = listOfNotNull(
-            if (sceneName == "Neon Border") null else SceneLayer(stamp, "Gradient background", "background", sceneName, 0f, 0f, 1f, 1f, locked = true),
-            SceneLayer(stamp + 1, "Neon frame", "frame", "", .025f, .04f, .95f, .92f),
-            SceneLayer(stamp + 2, "Main title", "text", title, .10f, .40f, .80f, .16f),
-            SceneLayer(stamp + 3, "Subtitle", "text", subtitle, .14f, .57f, .72f, .10f)
+            if (sceneName == "Neon Border") null else StudioSceneLayer(stamp, "Gradient background", "background", sceneName, 0f, 0f, 1f, 1f, locked = true),
+            StudioSceneLayer(stamp + 1, "Neon frame", "frame", "", .025f, .04f, .95f, .92f),
+            StudioSceneLayer(stamp + 2, "Main title", "text", title, .10f, .40f, .80f, .16f),
+            StudioSceneLayer(stamp + 3, "Subtitle", "text", subtitle, .14f, .57f, .72f, .10f)
         )
-        scenes.add(SceneModel(stamp, sceneName, presetLayers))
+        scenes.add(StudioSceneModel(stamp, sceneName, presetLayers))
         active = scenes.lastIndex
         selected = -1L
         assetsDialog = false
@@ -1346,7 +1346,7 @@ fun SceneStudio(
                 }
             }
             Surface(color = CastDooPalette.LightSurface, shape = RoundedCornerShape(9.dp), onClick = { feedbackTap();
-                scenes.add(SceneModel(System.nanoTime(), "Scene ${scenes.size + 1}", emptyList()))
+                scenes.add(StudioSceneModel(System.nanoTime(), "Scene ${scenes.size + 1}", emptyList()))
                 active = scenes.lastIndex; selected = -1L
             }) { Text("+", color = CastDooPalette.Accent, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
         }
