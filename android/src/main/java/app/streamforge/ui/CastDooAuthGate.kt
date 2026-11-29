@@ -91,9 +91,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
             if (user == null) {
-                val saved = readSupabaseSession(context)
-                authenticated = saved != null
-                checking = false
+                checking = true
+                Thread {
+                    val restored = restoreSupabaseSession(context)
+                    Handler(Looper.getMainLooper()).post {
+                        authenticated = restored
+                        checking = false
+                    }
+                }.start()
             } else {
                 checking = true
                 db.collection("users").document(user.uid).get()
@@ -540,10 +545,11 @@ private fun saveSupabaseSession(context: Context, response: JSONObject) {
         .putString("access_token", access)
         .putString("refresh_token", refresh)
         .putString("profile", response.optJSONObject("profile")?.toString().orEmpty())
+        .putLong("expires_at", session.optLong("expires_at", System.currentTimeMillis() / 1000 + session.optLong("expires_in", 3600)))
         .apply()
 }
 
-private fun readSupabaseSession(context: Context): String? {
+private fun restoreSupabaseSession(context: Context): Boolean {
     return runCatching {
         val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         val prefs = EncryptedSharedPreferences.create(
@@ -551,8 +557,35 @@ private fun readSupabaseSession(context: Context): String? {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
-        prefs.getString("access_token", null)?.takeIf { it.isNotBlank() }
-    }.getOrNull()
+        val access = prefs.getString("access_token", null).orEmpty()
+        val refresh = prefs.getString("refresh_token", null).orEmpty()
+        if (access.isBlank() || refresh.isBlank()) return false
+        val expiresAt = prefs.getLong("expires_at", 0L)
+        if (expiresAt > System.currentTimeMillis() / 1000 + 60) return true
+        val body = JSONObject().put("refresh_token", refresh)
+        val request = Request.Builder()
+            .url("$SUPABASE_URL/auth/v1/token?grant_type=refresh_token")
+            .addHeader("apikey", SUPABASE_PUBLISHABLE_KEY)
+            .addHeader("Content-Type", "application/json")
+            .post(body.toString().toRequestBody(jsonMedia))
+            .build()
+        authHttp.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                prefs.edit().clear().apply()
+                return false
+            }
+            val renewed = JSONObject(response.body?.string().orEmpty())
+            val newAccess = renewed.optString("access_token")
+            val newRefresh = renewed.optString("refresh_token")
+            if (newAccess.isBlank() || newRefresh.isBlank()) return false
+            prefs.edit()
+                .putString("access_token", newAccess)
+                .putString("refresh_token", newRefresh)
+                .putLong("expires_at", renewed.optLong("expires_at", System.currentTimeMillis() / 1000 + renewed.optLong("expires_in", 3600)))
+                .apply()
+            true
+        }
+    }.getOrDefault(false)
 }
 
 private fun friendlyAuthError(code: String): String = when (code) {
