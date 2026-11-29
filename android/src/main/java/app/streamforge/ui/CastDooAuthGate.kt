@@ -52,6 +52,8 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var supabaseSession by remember { mutableStateOf(CastDooSupabaseAuth.load(context)) }
     var isSupabaseAccount by remember { mutableStateOf(false) }
     var loginIdentifier by remember { mutableStateOf("") }
+    var signupUsername by remember { mutableStateOf("") }
+    var authMode by remember { mutableStateOf("login") }
     var loginPassword by remember { mutableStateOf("") }
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -260,10 +262,21 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     onValueChange = { loginIdentifier = it.take(254) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("Email or username") },
+                    label = { Text(if (authMode == "signup") "Email address" else "Email or username") },
                     enabled = !busy,
                     shape = RoundedCornerShape(14.dp)
                 )
+                if (authMode == "signup") {
+                    OutlinedTextField(
+                        value = signupUsername,
+                        onValueChange = { signupUsername = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '.' }.take(24) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Username (3–24 characters)") },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
                 OutlinedTextField(
                     value = loginPassword,
                     onValueChange = { loginPassword = it.take(128) },
@@ -278,13 +291,16 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     onClick = {
                         if (!acceptedTerms) {
                             errorText = "Accept the Terms & Conditions to continue."
-                        } else if (loginIdentifier.isBlank() || loginPassword.isBlank()) {
-                            errorText = "Enter your email/username and password."
+                        } else if (loginIdentifier.isBlank() || loginPassword.isBlank() || (authMode == "signup" && signupUsername.length < 3)) {
+                            errorText = if (authMode == "signup") "Enter a valid email, username and password." else "Enter your email/username and password."
                         } else {
                             busy = true
-                            errorText = ""
+                            errorText = if (authMode == "signup") "Creating your account…" else ""
                             Thread {
-                                val result = runCatching { CastDooSupabaseAuth.login(loginIdentifier, loginPassword) }
+                                val result = runCatching {
+                                    if (authMode == "signup") CastDooSupabaseAuth.signup(context, loginIdentifier, signupUsername, loginPassword)
+                                    else CastDooSupabaseAuth.login(loginIdentifier, loginPassword)
+                                }
                                 android.os.Handler(context.mainLooper).post {
                                     result.onSuccess { session ->
                                         CastDooSupabaseAuth.save(context, session)
@@ -305,10 +321,20 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Surface, contentColor = CastDooPalette.Accent)
                 ) {
-                    Text("Continue with email", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (authMode == "signup") "Create account" else "Continue with email", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        authMode = if (authMode == "login") "signup" else "login"
+                        errorText = ""
+                        loginPassword = ""
+                    }
+                ) {
+                    Text(if (authMode == "login") "New to CastDoo? Create account" else "Already have an account? Sign in", color = CastDooPalette.Accent)
                 }
                 Text(
-                    "New account registration will unlock after anti-bot protection is configured.",
+                    "Signup uses a device-bound security challenge and rate limits. Email verification is disabled.",
                     color = CastDooPalette.Muted,
                     fontSize = 11.sp,
                     lineHeight = 16.sp
