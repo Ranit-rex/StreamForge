@@ -100,10 +100,15 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             val user = firebaseAuth.currentUser
             if (user == null) {
                 checking = true
+                // A restore may finish after the user has tapped Sign out.
+                // Ignore that stale result if the sign-out marker changed meanwhile.
+                val signOutVersion = authStatePrefs.getLong("signed_out_at", 0L)
                 Thread {
                     val restored = restoreSupabaseSession(context)
                     Handler(Looper.getMainLooper()).post {
-                        authenticated = restored
+                        val signedOutDuringRestore =
+                            authStatePrefs.getLong("signed_out_at", 0L) != signOutVersion
+                        authenticated = restored && !signedOutDuringRestore
                         checking = false
                     }
                 }.start()
