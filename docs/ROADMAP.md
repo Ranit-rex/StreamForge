@@ -30,16 +30,6 @@
 - [ ] Hotkeys / Bluetooth controls where Android permits.
 - [ ] Stream presets and per-platform setup guides.
 
-## A2b — Creator tools (backend + panel, needs CI build and device validation)
-- [x] Alerts, polls, reactions, schedule, moderation rules, analytics summary, clip markers and co-stream invites in `chat-backend/creator-tools.js` (tested).
-- [x] Android "Creator Tools" panel under More.
-- [ ] Render alerts, polls and reactions as live overlay sources inside the GL encoder frames.
-- [ ] Apply moderation checks to incoming YouTube chat in `LiveChatPanel`.
-- [ ] Use clip markers in the Video Editor to pre-select trim ranges.
-- [ ] Apply stream presets (including low latency) directly to encoder settings.
-- [ ] Co-stream guest video/audio transport (invites and slots exist; media does not yet).
-- [ ] Donations: needs a payment provider decision.
-
 ## A3 — Browser companion
 - [ ] Pair browser PWA with installed APK using explicit local pairing.
 - [ ] Add remote control over authenticated local network connections.

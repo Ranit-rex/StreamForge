@@ -4,8 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test creator-tools.test.js"
+    "start": "node server.js"
   },
   "dependencies": {
     "ws": "^8.23.0"

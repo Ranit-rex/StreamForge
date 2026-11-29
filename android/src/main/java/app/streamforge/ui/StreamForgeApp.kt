@@ -293,7 +293,6 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen()
-                        14 -> CreatorToolsPanel(liveSeconds = recordingElapsedSeconds)
                         7 -> DestinationsPanel()
                         8 -> MoreToolsPanel(onNavigate = { selectedTab = it })
                         4 -> {
@@ -589,7 +588,7 @@ fun StreamForgeApp(
                     destinations.forEach { (tab, label, icon) ->
                         val isSelected = if (tab == 8) {
                             selectedTab == 8 || selectedTab in 3..5 || selectedTab == 7 ||
-                                selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 13 || selectedTab == 14
+                                selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 13
                         } else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
@@ -1224,10 +1223,6 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
             QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(13) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("★", "Creator Tools", "Alerts, polls, schedule & more", Modifier.weight(1f)) { onNavigate(14) }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         }
         Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
