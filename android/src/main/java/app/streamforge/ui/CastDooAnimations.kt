@@ -126,26 +126,47 @@ fun Modifier.castDooAmbientMotion(baseColor: Color = Color(0xFFE1E5ED)): Modifie
         val pinkX = 0.5f + 0.42f * cos(pinkAngle)
         val pinkY = 0.5f + 0.34f * sin(pinkAngle)
 
+        // Broad, translucent colour clouds create a soft mist rather than hard light spots.
         drawRect(
             Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFF5C9FE8).copy(alpha = 0.52f),
-                    Color(0xFF8AB9F0).copy(alpha = 0.27f),
+                    Color(0xFF78B6F4).copy(alpha = 0.25f),
+                    Color(0xFF9CCAF3).copy(alpha = 0.13f),
                     Color.Transparent
                 ),
                 center = Offset(size.width * blueX, size.height * blueY),
-                radius = size.maxDimension * 0.76f
+                radius = size.maxDimension * 0.88f
             )
         )
         drawRect(
             Brush.radialGradient(
                 colors = listOf(
-                    Color(0xFFE17EAE).copy(alpha = 0.40f),
-                    Color(0xFFF0B5D0).copy(alpha = 0.20f),
+                    Color(0xFF8FC1F2).copy(alpha = 0.13f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * (blueX * 0.72f + 0.14f), size.height * (blueY * 0.72f + 0.12f)),
+                radius = size.maxDimension * 0.48f
+            )
+        )
+        drawRect(
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFEE91BD).copy(alpha = 0.22f),
+                    Color(0xFFF2B8D2).copy(alpha = 0.12f),
                     Color.Transparent
                 ),
                 center = Offset(size.width * pinkX, size.height * pinkY),
-                radius = size.maxDimension * 0.70f
+                radius = size.maxDimension * 0.84f
+            )
+        )
+        drawRect(
+            Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFFF0A9CA).copy(alpha = 0.12f),
+                    Color.Transparent
+                ),
+                center = Offset(size.width * (pinkX * 0.76f + 0.10f), size.height * (pinkY * 0.76f + 0.12f)),
+                radius = size.maxDimension * 0.46f
             )
         )
     }
