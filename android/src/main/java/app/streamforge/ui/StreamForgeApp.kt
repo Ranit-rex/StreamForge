@@ -442,21 +442,13 @@ fun StreamForgeApp(
                                 Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
-                                            Text("Source & live", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Broadcast controls", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                                 }
                                         Surface(color = PanelRaised, shape = RoundedCornerShape(14.dp)) {
                                             Text("▣", Modifier.padding(15.dp), color = Accent, fontSize = 26.sp)
                                         }
                                     }
-                                    Text("Source", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                    if (android.os.Build.VERSION.SDK_INT >= 34) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            CaptureModeCard("APP", "Single app.", captureMode == "GAME", Modifier.weight(1f)) { captureMode = "GAME" }
-                                            CaptureModeCard("DISPLAY", "Entire screen.", captureMode == "FULL", Modifier.weight(1f)) { captureMode = "FULL" }
-                                        }
-                                    } else {
-                                        CaptureModeCard("DISPLAY", "Entire screen · compatible with this Android version.", true, Modifier.fillMaxWidth()) { captureMode = "FULL" }
-                                    }
+
                                     StatusLine(isStreaming, status)
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         Button(
@@ -1084,7 +1076,7 @@ private fun SoundPanel(
                         Spacer(Modifier.weight(1f))
                         Text("${(microphoneGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Slider(value = microphoneGain, onValueChange = onMicrophoneGain, valueRange = 0f..2f, modifier = Modifier.height(25.dp))
+                    Slider(value = microphoneGain, onValueChange = onMicrophoneGain, valueRange = 0f..2f, modifier = Modifier.height(36.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
