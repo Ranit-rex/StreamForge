@@ -208,7 +208,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     if (showSignOut) AlertDialog(
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of CastDoo?") },
-        text = { Text("Your profile and settings remain saved. You can sign in again with the same Google account.") },
+        text = { Text("Your profile and settings stay saved. You can sign in again whenever you are ready.") },
         confirmButton = {
             TextButton(onClick = {
                 showSignOut = false
