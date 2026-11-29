@@ -78,6 +78,8 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
+private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
+private const val CLOUDFLARE_CF2_API = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
 private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
 private val RENDER_VOICE_POOL = listOf(
     VOICE_API,
@@ -90,7 +92,7 @@ private val RENDER_VOICE_POOL = listOf(
 )
 private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
 private suspend fun voiceServerCandidates(preferred: String): List<String> =
-    (listOf(preferred, CLOUDFLARE_VOICE_API) + RENDER_VOICE_POOL)
+    (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API) + RENDER_VOICE_POOL)
         .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
 
 private suspend fun voiceRequestAcross(
@@ -266,7 +268,8 @@ fun PartyVoicePanel() {
         if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         val routedEndpoint = when {
-            firstDigit == 8 -> CLOUDFLARE_VOICE_API
+            firstDigit == 8 -> CLOUDFLARE_CF1_API
+            firstDigit == 9 -> CLOUDFLARE_CF2_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             else -> ""
         }
@@ -281,18 +284,20 @@ fun PartyVoicePanel() {
     }
 
     fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        // Weighted local scheduler: 6 of every 10 new rooms go to Cloudflare,
-        // while 4 go to the existing Render pool. Existing rooms never move.
-        val schedule = listOf("cloudflare", "cloudflare", "render", "cloudflare", "render",
-            "cloudflare", "render", "cloudflare", "render", "cloudflare")
+        // Stable 10-slot weighted distribution: Render 20%, CF1 30%, CF2 50%.
+        // Existing rooms never move; each provider receives its own room-code prefix.
+        val schedule = listOf("render", "cf1", "cf2", "cf2", "render",
+            "cf1", "cf2", "cf1", "cf2", "cf2")
         val slot = (prefs.getInt("next_provider_slot", 0) % schedule.size).coerceAtLeast(0)
         prefs.edit().putInt("next_provider_slot", (slot + 1) % schedule.size).apply()
-        return if (schedule[slot] == "cloudflare") {
-            CLOUDFLARE_VOICE_API to ("8" + (10000..99999).random().toString())
-        } else {
-            val renderSlot = (prefs.getInt("next_render_server_slot", 0) % RENDER_VOICE_POOL.size).coerceAtLeast(0)
-            prefs.edit().putInt("next_render_server_slot", (renderSlot + 1) % RENDER_VOICE_POOL.size).apply()
-            RENDER_VOICE_POOL[renderSlot] to ((renderSlot + 1).toString() + (10000..99999).random().toString())
+        return when (schedule[slot]) {
+            "cf1" -> CLOUDFLARE_CF1_API to ("8" + (10000..99999).random().toString())
+            "cf2" -> CLOUDFLARE_CF2_API to ("9" + (10000..99999).random().toString())
+            else -> {
+                val renderSlot = (prefs.getInt("next_render_server_slot", 0) % RENDER_VOICE_POOL.size).coerceAtLeast(0)
+                prefs.edit().putInt("next_render_server_slot", (renderSlot + 1) % RENDER_VOICE_POOL.size).apply()
+                RENDER_VOICE_POOL[renderSlot] to ((renderSlot + 1).toString() + (10000..99999).random().toString())
+            }
         }
     }
 
