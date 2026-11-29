@@ -3,7 +3,6 @@ package app.streamforge.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,7 +12,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -184,9 +182,9 @@ private fun ReleaseGateBackdrop() {
 
 @Composable
 private fun CastDooVerificationScreen(onRetry: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = CastDooNavy) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(42.dp)); Text("CastDoo", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(18.dp))
             Text("Can't verify this app version", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
@@ -206,12 +204,12 @@ private fun CastDooUpdateScreen(
     onUpdate: () -> Unit,
     onContinue: (() -> Unit)? = null
 ) {
-    Surface(Modifier.fillMaxSize(), color = CastDooNavy) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(46.dp)); Text("CastDoo", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold) }
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(22.dp))
             Spacer(Modifier.height(22.dp))
             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
