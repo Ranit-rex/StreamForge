@@ -186,7 +186,7 @@ fun PartyVoicePanel() {
     val accountKey = when {
         useSupabaseIdentity -> "supabase_" + (supabaseProfile?.optString("public_id")?.takeIf { it.isNotBlank() }
             ?: supabaseProfile?.optString("publicId")?.takeIf { it.isNotBlank() }
-            ?: supabaseProfile?.optString("username")?.ifBlank { null } ?: "account")
+            ?: supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() } ?: "account")
         firebaseUser != null -> "google_" + firebaseUser.uid
         else -> "guest"
     }
