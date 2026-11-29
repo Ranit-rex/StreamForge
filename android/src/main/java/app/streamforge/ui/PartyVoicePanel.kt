@@ -1033,7 +1033,7 @@ private fun PartyScreenVideo(
 
     AndroidView(
         factory = { viewContext ->
-            SurfaceViewRenderer(viewContext).apply {
+            TextureViewRenderer(viewContext).apply {
                 init(eglContext, null)
                 // Let WebRTC's FIT transform own scaling; hardware scaler can crop on some devices.
                 setEnableHardwareScaler(false)
@@ -1059,7 +1059,7 @@ private fun PartyScreenVideo(
     }
     // Capture the renderer instance belonging to this effect. Reading the mutable
     // Compose state inside onDispose can release the *new* renderer during a state
-    // transition (null -> SurfaceViewRenderer), which produces a brief frame then black.
+    // transition (null -> TextureViewRenderer), which produces a brief frame then black.
     DisposableEffect(renderer) {
         val target = renderer
         onDispose { target?.release() }
