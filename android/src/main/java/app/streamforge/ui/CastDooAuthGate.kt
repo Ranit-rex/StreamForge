@@ -405,7 +405,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         else "Your Google and CastDoo password accounts stay separate.",
                         color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 16.sp
                     )
-                    Text("Secure sign-in · CastDoo", color = CastDooPalette.Muted, fontSize = 11.sp)
+                    Text("Secure sign-in · Your CastDoo account", color = CastDooPalette.Muted, fontSize = 11.sp)
                 }
             }
         }
