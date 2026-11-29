@@ -39,7 +39,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-private const val PLAYOVIA_AI_CHAT_URL = "https://playovia-ai.onrender.com/api/chat"
+private const val PLAYOVIA_AI_CHAT_URL = "https://streamforge-cloudflare-voice.mranit66.workers.dev/api/ai/chat"
 
 private data class CastDooAiMessage(
     val role: String,
