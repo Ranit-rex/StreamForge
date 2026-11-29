@@ -1084,7 +1084,7 @@ private fun SoundPanel(
                         Spacer(Modifier.weight(1f))
                         Text("${(gameGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Slider(value = gameGain, onValueChange = onGameGain, valueRange = 0f..2f, modifier = Modifier.height(25.dp))
+                    Slider(value = gameGain, onValueChange = onGameGain, valueRange = 0f..2f, modifier = Modifier.height(36.dp))
                 }
             }
         }
