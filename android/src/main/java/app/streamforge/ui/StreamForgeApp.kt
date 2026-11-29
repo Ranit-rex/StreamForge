@@ -15,10 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.runtime.*
@@ -131,7 +130,7 @@ fun StreamForgeApp(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     val releaseTrack by CastDooReleaseChannel.current
-    var platform by remember { mutableStateOf("YouTube") }
+    val platform = "YouTube"
     var server by remember { mutableStateOf("rtmps://a.rtmp.youtube.com/live2") }
     var streamKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
@@ -170,6 +169,9 @@ fun StreamForgeApp(
     var recordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var destinationExpanded by remember { mutableStateOf(false) }
     var audioExpanded by remember { mutableStateOf(false) }
+    var studioChatExpanded by remember { mutableStateOf(false) }
+    var studioColorExpanded by remember { mutableStateOf(false) }
+    var studioRecordingSettingsExpanded by remember { mutableStateOf(false) }
     var qualityExpanded by remember { mutableStateOf(false) }
     var colorExpanded by remember { mutableStateOf(false) }
     val status by StreamService.status.collectAsState()
@@ -414,36 +416,7 @@ fun StreamForgeApp(
                                 InfoTile("FPS", if (isStreaming || studioPreviewReady) "$liveFps" else "${selectedQuality.fps}", Modifier.weight(1f))
                                 InfoTile("BITRATE", if (isStreaming && bitrate > 0) "$bitrate kbps" else if (studioPreviewReady) "Standby" else "—", Modifier.weight(1f))
                             }
-                            SoundPanel(
-                                microphoneGain = microphoneGain,
-                                gameGain = gameGain,
-                                expanded = audioExpanded,
-                                onToggle = { audioExpanded = !audioExpanded },
-                                noiseCancellation = audioEnhancements,
-                                onMicrophoneGain = {
-                                    microphoneGain = it
-                                    prefs.edit().putFloat("audio_mic_gain", it).apply()
-                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
-                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
-                                        putExtra(StreamService.EXTRA_MIC_GAIN, it)
-                                        putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
-                                    })
-                                },
-                                onGameGain = {
-                                    gameGain = it
-                                    prefs.edit().putFloat("audio_game_gain", it).apply()
-                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
-                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
-                                        putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
-                                        putExtra(StreamService.EXTRA_GAME_GAIN, it)
-                                    })
-                                },
-                                onNoiseCancellation = {
-                                    audioEnhancements = it
-                                    prefs.edit().putBoolean("audio_enhancements", it).apply()
-                                },
-                                isStreaming = isStreaming
-                            )
+
 
                             Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -504,46 +477,68 @@ fun StreamForgeApp(
                                 }
                             }
 
+                            SoundPanel(
+                                microphoneGain = microphoneGain,
+                                gameGain = gameGain,
+                                expanded = audioExpanded,
+                                onToggle = { audioExpanded = !audioExpanded },
+                                noiseCancellation = audioEnhancements,
+                                onMicrophoneGain = {
+                                    microphoneGain = it
+                                    prefs.edit().putFloat("audio_mic_gain", it).apply()
+                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
+                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
+                                        putExtra(StreamService.EXTRA_MIC_GAIN, it)
+                                        putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
+                                    })
+                                },
+                                onGameGain = {
+                                    gameGain = it
+                                    prefs.edit().putFloat("audio_game_gain", it).apply()
+                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
+                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
+                                        putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
+                                        putExtra(StreamService.EXTRA_GAME_GAIN, it)
+                                    })
+                                },
+                                onNoiseCancellation = {
+                                    audioEnhancements = it
+                                    prefs.edit().putBoolean("audio_enhancements", it).apply()
+                                },
+                                isStreaming = isStreaming
+                            )
+
+                            StudioAccordion("CHAT", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
+                                LiveChatPanel(onConfigure = { selectedTab = 10 })
+                            }
+
                             Text("Broadcast setup", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            StudioAccordion("01", "Destination", platform, destinationExpanded, { destinationExpanded = !destinationExpanded }) {
-                                PlatformPicker(platform) { selected ->
-                                    platform = selected
-                                    server = when (selected) {
-                                        "YouTube" -> "rtmps://a.rtmp.youtube.com/live2"
-                                        "Kick" -> "rtmps://fa723fc1b171.global-contribute.live-video.net/app"
-                                        "Twitch" -> "rtmps://live.twitch.tv/app"
-                                        "Facebook Live" -> "rtmps://live-api-s.facebook.com:443/rtmp/"
-                                        "TikTok Live" -> ""
-                                        else -> ""
+                            StudioAccordion("01", "Destination", "YouTube · RTMP / RTMPS", destinationExpanded, { destinationExpanded = !destinationExpanded }) {
+                                Surface(color = PanelRaised, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("▶", color = LiveRed, fontSize = 20.sp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text("YouTube RTMP", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Connect with your stream URL and stream key", color = Muted, fontSize = 10.sp)
+                                        }
+                                        Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(20.dp)) {
+                                            Text("RTMP", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Good, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
                                 }
-                                if (platform == "YouTube") {
-                                    val youtubePrefs = remember { context.getSharedPreferences("streamforge_youtube_link", android.content.Context.MODE_PRIVATE) }
-                                    val youtubeLinked = remember { mutableStateOf(youtubePrefs.getBoolean("linked", false)) }
-                                    LaunchedEffect(selectedTab) {
-                                        youtubeLinked.value = youtubePrefs.getBoolean("linked", false)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { selectedTab = 7 },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(if (youtubeLinked.value) "YOUTUBE ACCOUNT LINKED · MANAGE" else "CONNECT YOUTUBE ACCOUNT")
-                                    }
-                                    Text(
-                                        if (youtubeLinked.value) "Your channel is linked on this device. Open to manage the connection."
-                                        else "Link your Google / YouTube account first. RTMP server and stream key below are still used for the actual broadcast.",
-                                        color = Muted,
-                                        fontSize = 10.sp
-                                    )
-                                }
-                                OutlinedTextField(value = server, onValueChange = { server = it }, modifier = Modifier.fillMaxWidth(), label = { Text("RTMP / RTMPS server") }, singleLine = true)
                                 OutlinedTextField(
-                                    value = streamKey, onValueChange = { streamKey = it }, modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("Stream key") }, singleLine = true,
+                                    value = server, onValueChange = { server = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("YouTube RTMP server") }, singleLine = true
+                                )
+                                OutlinedTextField(
+                                    value = streamKey, onValueChange = { streamKey = it.take(200) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("YouTube stream key") }, singleLine = true,
                                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                                     trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "HIDE" else "SHOW") } }
                                 )
-                                Text("Stream key stays on this device and is never sent to CastDoo servers.", color = Muted, fontSize = 10.sp)
+                                Text("Only RTMP / RTMPS is used. Your stream key stays on this device.", color = Muted, fontSize = 10.sp)
                             }
                             StudioAccordion("02", "Video quality", selectedQuality.label, qualityExpanded, { qualityExpanded = !qualityExpanded }) {
                                 QualityPicker(selectedQuality) {
@@ -560,6 +555,66 @@ fun StreamForgeApp(
                                 }
                                 Text("4K requires a capable encoder and strong, stable upload speed. Adaptive bitrate responds to network congestion.", color = Muted, fontSize = 10.sp)
                             }
+                            StudioAccordion("03", "Color grading", "Tune the look of your live output", studioColorExpanded, { studioColorExpanded = !studioColorExpanded }) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(selected = false, onClick = { colorBrightness = 1f; colorContrast = 1f; colorSaturation = 1f; colorSharpness = 0f; onColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
+                                    FilterChip(selected = false, onClick = { colorBrightness = 1.02f; colorContrast = 1.18f; colorSaturation = 1.35f; colorSharpness = 0.18f; onColor(1.02f, 1.18f, 1.35f, 0.18f) }, label = { Text("Vivid") })
+                                    FilterChip(selected = false, onClick = { colorBrightness = 0.96f; colorContrast = 1.22f; colorSaturation = 0.82f; colorSharpness = 0.12f; onColor(0.96f, 1.22f, 0.82f, 0.12f) }, label = { Text("Cinema") })
+                                }
+                                ColourSlider("Brightness", colorBrightness, 0.8f..1.35f) { value ->
+                                    colorBrightness = value
+                                    onColor(value, colorContrast, colorSaturation, colorSharpness)
+                                }
+                                ColourSlider("Contrast", colorContrast, 0.8f..1.4f) { value ->
+                                    colorContrast = value
+                                    onColor(colorBrightness, value, colorSaturation, colorSharpness)
+                                }
+                                ColourSlider("Saturation", colorSaturation, 0f..2f) { value ->
+                                    colorSaturation = value
+                                    onColor(colorBrightness, colorContrast, value, colorSharpness)
+                                }
+                                ColourSlider("Sharpness", colorSharpness, 0f..0.8f) { value ->
+                                    colorSharpness = value
+                                    onColor(colorBrightness, colorContrast, colorSaturation, value)
+                                }
+                            }
+                            StudioAccordion("04", "Recording settings", "Encoder, bitrate and capture behaviour", studioRecordingSettingsExpanded, { studioRecordingSettingsExpanded = !studioRecordingSettingsExpanded }) {
+                                Text("Video bitrate · ${"%.1f".format(targetBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Slider(value = targetBitrateMbps, onValueChange = {
+                                    targetBitrateMbps = it
+                                    prefs.edit().putFloat("video_bitrate_mbps", it).apply()
+                                }, valueRange = 0.8f..35f, steps = 169)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Adaptive bitrate", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Adjusts output when upload speed changes.", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Switch(checked = adaptiveBitrate, onCheckedChange = {
+                                        adaptiveBitrate = it
+                                        prefs.edit().putBoolean("adaptive_bitrate", it).apply()
+                                    })
+                                }
+                                Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Slider(value = audioBitrateKbps, onValueChange = {
+                                    audioBitrateKbps = it
+                                    prefs.edit().putInt("audio_bitrate_kbps", it.toInt()).apply()
+                                }, valueRange = 64f..320f, steps = 11)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Keep screen awake", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Keep capture controls available during a session.", color = Muted, fontSize = 10.sp)
+                                    }
+                                    Switch(checked = keepScreenAwake, onCheckedChange = {
+                                        keepScreenAwake = it
+                                        prefs.edit().putBoolean("keep_screen_awake", it).apply()
+                                        (context as? android.app.Activity)?.window?.let { window ->
+                                            if (it) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                                        }
+                                    })
+                                }
+                            }
+
                             Text("Your tools", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
@@ -582,13 +637,12 @@ fun StreamForgeApp(
                         Triple(0, "Studio", Icons.Outlined.Home),
                         Triple(2, "Scenes", Icons.Outlined.ViewQuilt),
                         Triple(9, "Party", Icons.Outlined.Groups),
-                        Triple(6, "Chat", Icons.Outlined.ChatBubbleOutline),
-                        Triple(8, "More", Icons.Outlined.MoreHoriz)
+                        Triple(13, "Profile", Icons.Outlined.AccountCircle)
                     )
                     destinations.forEach { (tab, label, icon) ->
-                        val isSelected = if (tab == 8) {
-                            selectedTab == 8 || selectedTab in 3..5 || selectedTab == 7 ||
-                                selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 13
+                        val isSelected = if (tab == 13) {
+                            selectedTab == 13 || selectedTab == 3 || selectedTab == 4 || selectedTab == 7 ||
+                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12
                         } else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
