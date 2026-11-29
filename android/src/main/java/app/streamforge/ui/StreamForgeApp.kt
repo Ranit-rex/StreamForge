@@ -212,9 +212,9 @@ fun StreamForgeApp(
                     TextButton(onClick = onStopStream, enabled = isStreaming) { Text("END", color = LiveRed, fontWeight = FontWeight.Black, fontSize = 10.sp) }
                 }
             }
-            Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
+            Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 7.dp else 12.dp, vertical = if (selectedTab == 2) 2.dp else 8.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 3.dp else 8.dp)
