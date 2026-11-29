@@ -211,7 +211,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(user?.email ?: "Signed in account", color = ProfileMuted, fontSize = 11.sp)
+                    Text("Google account connected", color = ProfileMuted, fontSize = 11.sp)
                     Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
                         Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
@@ -220,7 +220,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("Profile", "Recording", "Settings").forEach { tab ->
+            listOf("Profile", "Friends", "Recording", "Settings").forEach { tab ->
                 FilterChip(
                     selected = profileSection == tab,
                     onClick = { profileSection = tab },
@@ -231,6 +231,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
         }
 
         when (profileSection) {
+            "Friends" -> {
+                CastDooFriendsSection()
+            }
             "Recording" -> {
                 RecordingLibrary()
             }
