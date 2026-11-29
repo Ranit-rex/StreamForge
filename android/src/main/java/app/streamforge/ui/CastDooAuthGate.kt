@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
@@ -48,13 +49,17 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     val db = remember { FirebaseFirestore.getInstance() }
     var checking by remember { mutableStateOf(true) }
     var authenticated by remember { mutableStateOf(false) }
+    var supabaseSession by remember { mutableStateOf(CastDooSupabaseAuth.load(context)) }
+    var isSupabaseAccount by remember { mutableStateOf(false) }
+    var loginIdentifier by remember { mutableStateOf("") }
+    var loginPassword by remember { mutableStateOf("") }
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
     var legalPage by remember { mutableStateOf("") }
 
     LaunchedEffect(authenticated) {
-        if (authenticated) {
+        if (authenticated && !isSupabaseAccount) {
             CastDooPushRegistration.register(context)
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -68,9 +73,34 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
             if (user == null) {
-                authenticated = false
-                checking = false
+                val savedSession = CastDooSupabaseAuth.load(context)
+                if (savedSession == null) {
+                    supabaseSession = null
+                    isSupabaseAccount = false
+                    authenticated = false
+                    checking = false
+                } else {
+                    checking = true
+                    Thread {
+                        val refreshed = runCatching { CastDooSupabaseAuth.refresh(savedSession) }.getOrNull()
+                        android.os.Handler(context.mainLooper).post {
+                            if (refreshed != null) {
+                                CastDooSupabaseAuth.save(context, refreshed)
+                                supabaseSession = refreshed
+                                isSupabaseAccount = true
+                                authenticated = true
+                            } else {
+                                CastDooSupabaseAuth.clear(context)
+                                supabaseSession = null
+                                isSupabaseAccount = false
+                                authenticated = false
+                            }
+                            checking = false
+                        }
+                    }.start()
+                }
             } else {
+                isSupabaseAccount = false
                 checking = true
                 db.collection("users").document(user.uid).get()
                     .addOnSuccessListener { snapshot ->
@@ -114,6 +144,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 createCastDooProfile(db, user) { success, message ->
                                     busy = false
                                     if (success) {
+                                        isSupabaseAccount = false
                                         authenticated = true
                                         errorText = ""
                                     } else {
@@ -215,6 +246,64 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         }
                     }
                 }
+                OutlinedTextField(
+                    value = loginIdentifier,
+                    onValueChange = { loginIdentifier = it.take(254) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Email or username") },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                OutlinedTextField(
+                    value = loginPassword,
+                    onValueChange = { loginPassword = it.take(128) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !busy,
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Button(
+                    onClick = {
+                        if (!acceptedTerms) {
+                            errorText = "Accept the Terms & Conditions to continue."
+                        } else if (loginIdentifier.isBlank() || loginPassword.isBlank()) {
+                            errorText = "Enter your email/username and password."
+                        } else {
+                            busy = true
+                            errorText = ""
+                            Thread {
+                                val result = runCatching { CastDooSupabaseAuth.login(loginIdentifier, loginPassword) }
+                                android.os.Handler(context.mainLooper).post {
+                                    result.onSuccess { session ->
+                                        CastDooSupabaseAuth.save(context, session)
+                                        supabaseSession = session
+                                        isSupabaseAccount = true
+                                        authenticated = true
+                                        errorText = ""
+                                    }.onFailure { error ->
+                                        errorText = error.message ?: "Email sign-in failed."
+                                    }
+                                    busy = false
+                                }
+                            }.start()
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(54.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Surface, contentColor = CastDooPalette.Accent)
+                ) {
+                    Text("Continue with email", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "New account registration will unlock after anti-bot protection is configured.",
+                    color = CastDooPalette.Muted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
                 Button(
                     onClick = {
                         if (activity == null) {
@@ -262,7 +351,7 @@ private fun createCastDooProfile(
             return@runTransaction true
         }
         val publicId = buildString {
-            repeat(5) { append(alphabet[Random.nextInt(alphabet.length)]) }
+            repeat(6) { append(alphabet[Random.nextInt(alphabet.length)]) }
         }
         val publicIdRef = db.collection("publicIds").document(publicId)
         val claimed = transaction.get(publicIdRef)
