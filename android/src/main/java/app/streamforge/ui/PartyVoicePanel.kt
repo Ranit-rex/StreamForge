@@ -172,20 +172,39 @@ fun PartyVoicePanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
-    val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
-    val supabaseProfile = remember { readCastDooSupabaseProfile(context) }
-    val supabaseDisplayName = supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
-        ?: supabaseProfile?.optString("displayName")?.takeIf { it.isNotBlank() }
-        ?: supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
     val firebaseUser = FirebaseAuth.getInstance().currentUser
-    val displayName = remember(supabaseDisplayName, firebaseUser?.uid, firebaseUser?.displayName) {
-        (supabaseDisplayName ?: firebaseUser?.displayName)
-            ?.trim()?.takeIf { it.isNotBlank() }
-            ?: prefs.getString("display_name", null)?.trim()?.takeIf { it.isNotBlank() }
-            ?: "Streamer"
+    val authStatePrefs = remember { context.getSharedPreferences("castdoo_auth_state", 0) }
+    val activeProvider = authStatePrefs.getString("active_provider", "").orEmpty()
+    val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
+    val useSupabaseIdentity = activeProvider == "supabase" ||
+        (activeProvider.isBlank() && firebaseUser == null && storedSupabaseProfile != null)
+    val supabaseProfile = if (useSupabaseIdentity) storedSupabaseProfile else null
+    val supabaseUsername = supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
+    val supabaseDisplayName = supabaseUsername
+        ?: supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
+        ?: supabaseProfile?.optString("displayName")?.takeIf { it.isNotBlank() }
+    val accountKey = when {
+        useSupabaseIdentity -> "supabase_" + (supabaseProfile?.optString("public_id")?.takeIf { it.isNotBlank() }
+            ?: supabaseProfile?.optString("publicId")?.takeIf { it.isNotBlank() }
+            ?: supabaseProfile?.optString("username")?.ifBlank { null } ?: "account")
+        firebaseUser != null -> "google_" + firebaseUser.uid
+        else -> "guest"
     }
-    LaunchedEffect(displayName) {
-        prefs.edit().putString("display_name", displayName).apply()
+    val memberIdKey = "member_id_$accountKey"
+    val displayNameKey = "display_name_$accountKey"
+    val memberId = remember(accountKey) {
+        prefs.getString(memberIdKey, null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString(memberIdKey, it).apply() }
+    }
+    val displayName = remember(accountKey, supabaseDisplayName, firebaseUser?.displayName) {
+        when {
+            useSupabaseIdentity -> supabaseDisplayName?.trim()?.takeIf { it.isNotBlank() } ?: "CastDoo User"
+            firebaseUser != null -> firebaseUser.displayName?.trim()?.takeIf { it.isNotBlank() } ?: "Google User"
+            else -> prefs.getString(displayNameKey, null)?.trim()?.takeIf { it.isNotBlank() } ?: "Guest"
+        }
+    }
+    LaunchedEffect(accountKey, displayName) {
+        prefs.edit().putString(displayNameKey, displayName).apply()
     }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
     var roomName by remember { mutableStateOf("Gaming Party") }
