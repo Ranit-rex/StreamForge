@@ -387,7 +387,8 @@ fun StreamForgeApp(
                                 isStreaming = isStreaming || isRecording,
                                 onPrepare = { onPreparePreview(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 onStop = onStopStudioPreview,
-                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) }
+                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                                sourceMonitorOnly = true
                             )
                             if (isStreaming) {
                                 if (showLiveDashboard) LiveDashboard(
@@ -846,6 +847,16 @@ fun StudioPreviewSurface(
                 SceneCompositionPreview(Modifier.fillMaxSize())
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (sourceMonitorOnly) "● LIVE SCENE PREVIEW" else "● AUTO PREVIEW", color = Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
+                if (!previewReady && !isStreaming) {
+                    Button(
+                        onClick = onPrepare,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                        shape = RoundedCornerShape(24.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = CastDooPalette.Ink)
+                    ) {
+                        Text("Start live preview", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
                 }
             }
         }
