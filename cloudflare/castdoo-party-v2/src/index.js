@@ -75,7 +75,7 @@ export class PartyRoom {
       const body = await request.json();
       const roomId = String(body.roomId || "");
       const memberId = String(body.memberId || "").slice(0, 64);
-      if (!ROOM_CODE.test(roomId) || !memberId) return json(400, { error: "A valid 9xxxxx room code and member ID are required." });
+      if (!validRoomCode(this.env, roomId) || !memberId) return json(400, { error: "A valid 9xxxxx room code and member ID are required." });
       const now = Date.now();
       const token = crypto.randomUUID() + crypto.randomUUID();
       this.sql.exec(
@@ -340,14 +340,15 @@ export default {
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const send = (status, data) => new Response(JSON.stringify(data), { status, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
-    const roomIdValid = id => ROOM_CODE.test(String(id || ""));
-    const directory = roomDirectory(env, "9");
-    if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-v2", provider: "cloudflare", roomCodePrefix: "9", maxMembers: MAX_MEMBERS });
-    if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: "cloudflare-party-v2", provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
+    const directory = roomDirectory(env, String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT));
+    if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-v2", provider: "cloudflare", serverId: String(env.SERVER_ID || "cloudflare-party"), roomCodePrefix: String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT), maxMembers: MAX_MEMBERS });
+    if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: String(env.SERVER_ID || "cloudflare-party"), provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
     if (url.pathname === "/api/voice/ice-servers") {
       try {
-        const response = await fetch("https://streamforge-cloudflare-voice.mranit66.workers.dev/api/voice/ice-servers", { signal: AbortSignal.timeout(4500) });
-        if (response.ok) return send(200, await response.json());
+        const configured = env.ICE_SERVERS_JSON ? JSON.parse(env.ICE_SERVERS_JSON) : null;
+        if (configured && Array.isArray(configured.iceServers) && configured.iceServers.length) {
+          return send(200, { ...configured, relayConfigured: true });
+        }
       } catch {}
       return send(200, { iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }], relayConfigured: false });
     }
@@ -356,8 +357,9 @@ export default {
     }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
-      const roomId = String(body.roomId || ("9" + String(Math.floor(10000 + Math.random() * 90000))));
-      if (!roomIdValid(roomId)) return send(400, { error: "This Party server only creates room codes beginning with 9." });
+      const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
+      const roomId = String(body.roomId || (prefix + String(Math.floor(10000 + Math.random() * 90000))));
+      if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes beginning with 9." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, roomId })
@@ -367,21 +369,21 @@ export default {
     if (url.pathname === "/api/voice/rooms/join" && request.method === "POST") {
       const body = await request.json();
       const roomId = String(body.roomId || "");
-      if (!roomIdValid(roomId)) return send(404, { error: "Room not found on this Party server." });
+      if (!validRoomCode(env, roomId)) return send(404, { error: "Room not found on this Party server." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       return stub.fetch("https://room.internal/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     }
     if (url.pathname === "/api/voice/rooms/leave" && request.method === "POST") {
       const body = await request.json();
       const roomId = String(body.roomId || "");
-      if (!roomIdValid(roomId)) return send(400, { error: "Invalid Party room code." });
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       return stub.fetch("https://room.internal/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     }
     if (url.pathname === "/api/voice/rooms/control" && request.method === "POST") {
       const body = await request.json();
       const roomId = String(body.roomId || "");
-      if (!roomIdValid(roomId)) return send(400, { error: "Invalid Party room code." });
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
       return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/control", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
       });
