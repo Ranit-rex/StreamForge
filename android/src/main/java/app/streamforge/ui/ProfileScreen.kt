@@ -56,7 +56,10 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
-    val supabaseProfile = remember { readCastDooSupabaseProfile(context) }
+    val activeProvider = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+        .getString("active_provider", "").orEmpty()
+    val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
+    val supabaseProfile = if (activeProvider == "supabase" || (activeProvider.isBlank() && user == null)) storedSupabaseProfile else null
     val isSupabaseAccount = user == null && supabaseProfile != null
     val accountEmail = user?.email ?: supabaseProfile?.optString("email")?.takeIf { !it.isNullOrBlank() }.orEmpty()
     val providerLabel = if (isSupabaseAccount) "email and password" else "Google"
