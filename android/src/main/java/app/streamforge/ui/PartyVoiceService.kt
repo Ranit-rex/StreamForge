@@ -129,6 +129,10 @@ class PartyVoiceService : Service() {
     private data class PendingShare(val data: Intent, val width: Int, val height: Int, val fps: Int)
     @Volatile private var pendingShare: PendingShare? = null
     private var engine: PartyVoiceEngine? = null
+    // Identity bound to the currently running engine. A connected socket from an
+    // older account/room must never be reused for a new Party join.
+    private var engineRoomId = ""
+    private var engineMemberId = ""
     private var endpoint = ""
     private var roomId = ""
     private var memberId = ""
@@ -226,11 +230,23 @@ class PartyVoiceService : Service() {
     }
 
     private fun startEngine(token: String) {
-        if (engine != null && active.value && state.value.connected) {
+        val sameSession = engine != null &&
+            active.value &&
+            state.value.connected &&
+            engineRoomId == roomId &&
+            engineMemberId == memberId
+        if (sameSession) {
             if (micEnabled != state.value.micEnabled) engine?.setMicEnabled(micEnabled)
             return
         }
+
+        // A socket can be connected while belonging to a previous account or room.
+        // Tear it down before creating the new engine; never treat "connected" alone
+        // as proof that this is the requested Party session.
         engine?.close()
+        engine = null
+        engineRoomId = roomId
+        engineMemberId = memberId
         state.value = VoiceEngineState(micEnabled = micEnabled, speakerEnabled = speakerEnabled, status = "Starting microphone…")
         active.value = true
         val createdEngine = PartyVoiceEngine(this, endpoint, roomId, memberId, token, displayName) { next ->
@@ -325,6 +341,8 @@ class PartyVoiceService : Service() {
         pendingShare = null
         engine?.close()
         engine = null
+        engineRoomId = ""
+        engineMemberId = ""
         active.value = false
         state.value = VoiceEngineState(micEnabled = false, micCapturing = false, localSpeaking = false, localLevel = 0f, status = "Left voice room")
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
