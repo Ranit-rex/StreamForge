@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import org.json.JSONObject
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -55,13 +56,33 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
-    var displayName by remember(user?.uid) { mutableStateOf(user?.displayName ?: "CastDoo User") }
-    var publicId by remember(user?.uid) { mutableStateOf(user?.uid?.take(10)?.uppercase() ?: "Unavailable") }
+    val supabaseProfile = remember { readCastDooSupabaseProfile(context) }
+    val isSupabaseAccount = user == null && supabaseProfile != null
+    val accountEmail = user?.email ?: supabaseProfile?.optString("email")?.takeIf { !it.isNullOrBlank() }.orEmpty()
+    val providerLabel = if (isSupabaseAccount) "Email and password" else "Google account"
+    val supabaseName = supabaseProfile?.optString("display_name")?.takeIf { !it.isNullOrBlank() }
+        ?: supabaseProfile?.optString("displayName")?.takeIf { !it.isNullOrBlank() }
+        ?: supabaseProfile?.optString("username")?.takeIf { !it.isNullOrBlank() }
+    val supabasePublicId = supabaseProfile?.optString("public_id")?.takeIf { !it.isNullOrBlank() }
+        ?: supabaseProfile?.optString("publicId")?.takeIf { !it.isNullOrBlank() }
+    var displayName by remember(user?.uid, supabaseProfile?.toString()) {
+        mutableStateOf(user?.displayName ?: supabaseName ?: "CastDoo User")
+    }
+    var publicId by remember(user?.uid, supabaseProfile?.toString()) {
+        mutableStateOf(supabasePublicId ?: user?.uid?.take(6)?.uppercase() ?: "Unavailable")
+    }
     var accountStatus by remember(user?.uid) { mutableStateOf("Active") }
-    var createdAt by remember(user?.uid) {
-        mutableStateOf(user?.metadata?.creationTimestamp?.let {
-            java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(it))
-        } ?: "—")
+    var createdAt by remember(user?.uid, supabaseProfile?.toString()) {
+        mutableStateOf(
+            user?.metadata?.creationTimestamp?.let {
+                java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(it))
+            } ?: supabaseProfile?.optString("created_at")?.takeIf { it.isNotBlank() }?.let {
+                runCatching {
+                    val instant = java.time.Instant.parse(it)
+                    java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date.from(instant))
+                }.getOrNull()
+            } ?: "—"
+        )
     }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -72,14 +93,20 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     var legalPage by remember { mutableStateOf("") }
     var showPlans by remember { mutableStateOf(false) }
 
-    LaunchedEffect(user?.uid) {
-        val uid = user?.uid ?: return@LaunchedEffect
+    LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
+        if (user == null) {
+            loading = false
+            displayName = supabaseName ?: "CastDoo User"
+            publicId = supabasePublicId ?: "Unavailable"
+            return@LaunchedEffect
+        }
+        val uid = user.uid
         loading = true
         runCatching { FirebaseFirestore.getInstance().collection("users").document(uid).get() }
             .onSuccess { task ->
                 task.addOnSuccessListener { doc ->
                     displayName = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: auth.currentUser?.displayName ?: "CastDoo User"
-                    publicId = doc.getString("publicId")?.takeIf { it.isNotBlank() } ?: uid.take(10).uppercase()
+                    publicId = doc.getString("publicId")?.takeIf { it.isNotBlank() } ?: uid.take(6).uppercase()
                     accountStatus = doc.getString("accountStatus")?.replaceFirstChar { it.uppercase() } ?: "Active"
                     createdAt = doc.getTimestamp("createdAt")?.toDate()?.let {
                         java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(it)
@@ -182,7 +209,13 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of CastDoo?") },
         text = { Text("Your profile and settings remain saved. You can sign in again with the same Google account.") },
-        confirmButton = { TextButton(onClick = { showSignOut = false; auth.signOut() }) { Text("Sign out", color = CastDooPalette.Danger) } },
+        confirmButton = {
+            TextButton(onClick = {
+                showSignOut = false
+                clearCastDooSupabaseSession(context)
+                auth.signOut()
+            }) { Text("Sign out", color = CastDooPalette.Danger) }
+        },
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
@@ -190,7 +223,14 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     var showEmail by remember { mutableStateOf(false) }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
-        if (uid != null) {
+        if (uid == null) {
+            val latest = readCastDooSupabaseProfile(context)
+            displayName = latest?.optString("display_name")?.takeIf { it.isNotBlank() }
+                ?: latest?.optString("displayName")?.takeIf { it.isNotBlank() }
+                ?: latest?.optString("username")?.takeIf { it.isNotBlank() } ?: "CastDoo User"
+            publicId = latest?.optString("public_id")?.takeIf { it.isNotBlank() }
+                ?: latest?.optString("publicId")?.takeIf { it.isNotBlank() } ?: "Unavailable"
+        } else {
             loading = true
             FirebaseFirestore.getInstance().collection("users").document(uid).get()
                 .addOnSuccessListener { doc ->
@@ -230,7 +270,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                         Text(
-                            if (showEmail) (user?.email ?: "No email on this account") else "Signed in with Google",
+                            if (showEmail) accountEmail.ifBlank { "No email on this account" } else "Signed in with $providerLabel",
                             color = ProfileMuted, fontSize = 13.sp, maxLines = 1
                         )
                         Text(
