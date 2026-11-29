@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -75,6 +76,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             "Hello! I'm your Playovia AI assistant. I can help you create scenes, improve your stream, and make your studio workflow smoother.")))
     }
     var prompt by remember { mutableStateOf("") }
+    var chatMode by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var customExpanded by remember { mutableStateOf(false) }
     var keyMenuExpanded by remember { mutableStateOf(false) }
@@ -197,6 +199,8 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             TextButton(onClick = {
                 chatId = UUID.randomUUID().toString()
                 messages = listOf(CastDooAiMessage("assistant", "A fresh conversation, just for you. What shall we work on?"))
+                prompt = ""
+                chatMode = false
                 status = "Ready to help"
                 customExpanded = false
             }, enabled = !sending, contentPadding = PaddingValues(start = 4.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) {
@@ -216,7 +220,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             }
         }
 
-        if (messages.size <= 1) {
+        if (!chatMode && messages.size <= 1) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 PlayoviaAiOrb(Modifier.size(184.dp))
@@ -240,6 +244,14 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
         } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                if (messages.size <= 1) item {
+                    Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        PlayoviaAiOrb(Modifier.size(88.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("What shall we create?", color = Color(0xFF514453), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Type a message below to start chatting.", color = Color(0xFF9A8B99), fontSize = 11.sp)
+                    }
+                }
                 itemsIndexed(messages) { _, message ->
                     Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start,
@@ -317,8 +329,8 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                         Text("＋", color = Color(0xFFC45C9D), fontSize = 24.sp, fontWeight = FontWeight.Light)
                     }
                 }
-                BasicTextField(value = prompt, onValueChange = { prompt = it.take(1200) },
-                    modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                BasicTextField(value = prompt, onValueChange = { value -> prompt = value.take(1200); if (value.isNotBlank()) chatMode = true },
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) chatMode = true },
                     textStyle = TextStyle(color = Color(0xFF39313B), fontSize = 13.sp, lineHeight = 18.sp),
                     cursorBrush = Brush.verticalGradient(listOf(Color(0xFFCE70AB), Color(0xFF8B83D8))),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default), maxLines = 4,
