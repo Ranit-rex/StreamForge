@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,7 +35,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -43,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -141,7 +148,7 @@ fun StreamForgeApp(
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
-    var showMiniAssistant by remember { mutableStateOf(false) }
+    var previousAiTab by remember { mutableIntStateOf(0) }
     var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
     LaunchedEffect(uiThemeMode, uiAccent) { applyAppPalette(uiThemeMode, uiAccent) }
@@ -273,18 +280,9 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        5 -> MiniAiAssistant(
-                            appContext = "section=AI Assistant, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}",
-                            onOpenFull = {},
-                            onAction = { action ->
-                                selectedTab = when (action) {
-                                    "STUDIO" -> 0
-                                    "SCENES" -> 2
-                                    "SETTINGS" -> 4
-                                    "RECORDINGS" -> 3
-                                    else -> selectedTab
-                                }
-                            }
+                        5 -> PlayoviaAiPage(
+                            onBack = { selectedTab = previousAiTab },
+                            appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
                         )
                         6 -> LiveChatPanel(onConfigure = { selectedTab = 10 })
                         10 -> ChatIntegrationPanel()
@@ -611,46 +609,50 @@ fun StreamForgeApp(
                     }
                 }
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomEnd) {
-                FloatingActionButton(
-                    onClick = { showMiniAssistant = true },
-                    modifier = Modifier.padding(end = 16.dp, bottom = 78.dp),
-                    containerColor = Accent,
-                    contentColor = CastDooPalette.Ink,
-                    shape = CircleShape
-                ) { Text("AI", fontWeight = FontWeight.SemiBold, fontSize = 13.sp) }
-            }
-            if (showMiniAssistant) {
-                Dialog(onDismissRequest = { showMiniAssistant = false }) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 680.dp),
-                        color = Panel,
-                        shape = RoundedCornerShape(20.dp)
-                    ) {
-                        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("CASTDOO MINI", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                                    Text("AI Assistant", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                }
-                                TextButton(onClick = { showMiniAssistant = false }) { Text("CLOSE") }
-                            }
-                            MiniAiAssistant(
-                                appContext = "section=${when(selectedTab){0->"Studio";2->"Scenes";3->"Recordings";4->"Settings";5->"AI Assistant";else->"More"}}, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}",
-                                onOpenFull = { showMiniAssistant = false; selectedTab = 5 },
-                                onAction = { action ->
-                                    selectedTab = when(action) {
-                                        "STUDIO" -> 0
-                                        "SCENES" -> 2
-                                        "SETTINGS" -> 4
-                                        "RECORDINGS" -> 3
-                                        "FULL_AI" -> 5
-                                        else -> selectedTab
-                                    }
-                                    showMiniAssistant = false
-                                }
-                            )
+            if (selectedTab != 5) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val density = LocalDensity.current
+                    val fabSize = 56.dp
+                    val maxX = with(density) { (maxWidth - fabSize - 12.dp).toPx() }.coerceAtLeast(0f)
+                    val maxY = with(density) { (maxHeight - 150.dp).toPx() }.coerceAtLeast(0f)
+                    val minY = with(density) { 12.dp.toPx() }
+                    var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
+                    LaunchedEffect(maxX, maxY) {
+                        if (!aiPosition.x.isFinite() || !aiPosition.y.isFinite()) {
+                            aiPosition = Offset(maxX, maxY)
+                        } else {
+                            aiPosition = Offset(aiPosition.x.coerceIn(0f, maxX), aiPosition.y.coerceIn(minY, maxY))
                         }
+                    }
+                    FloatingActionButton(
+                        onClick = {
+                            previousAiTab = selectedTab
+                            selectedTab = 5
+                        },
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(
+                                    (if (aiPosition.x.isFinite()) aiPosition.x else maxX).roundToInt(),
+                                    (if (aiPosition.y.isFinite()) aiPosition.y else maxY).roundToInt()
+                                )
+                            }
+                            .pointerInput(maxX, maxY) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val currentX = if (aiPosition.x.isFinite()) aiPosition.x else maxX
+                                    val currentY = if (aiPosition.y.isFinite()) aiPosition.y else maxY
+                                    aiPosition = Offset(
+                                        (currentX + dragAmount.x).coerceIn(0f, maxX),
+                                        (currentY + dragAmount.y).coerceIn(minY, maxY)
+                                    )
+                                }
+                            }
+                            .size(fabSize),
+                        containerColor = CastDooPalette.Accent,
+                        contentColor = Color.White,
+                        shape = CircleShape
+                    ) {
+                        Text("AI", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
                     }
                 }
             }
