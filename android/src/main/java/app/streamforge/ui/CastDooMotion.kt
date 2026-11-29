@@ -443,9 +443,9 @@ fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.
                         center = Offset(cx, cy)
                     )
                 }
-                glow(CastDooPalette.GlowBlue, 0.27f, w * (0.88f - 0.24f * phase) + t.x * 52f, h * (0.12f + 0.12f * phase) + t.y * 42f, r * 1.02f)
-                glow(CastDooPalette.GlowPink, 0.25f, w * (0.12f + 0.22f * phase) - t.x * 58f, h * (0.88f - 0.10f * phase) - t.y * 52f, r * 1.04f)
-                glow(CastDooPalette.GlowLilac, 0.13f, w * (0.50f + 0.08f * (phase - 0.5f)) + t.x * 28f, h * 0.50f + t.y * 28f, r * 0.86f)
+                glow(CastDooPalette.GlowBlue, 0.48f, w * (0.88f - 0.24f * phase) + t.x * 52f, h * (0.12f + 0.12f * phase) + t.y * 42f, r * 1.02f)
+                glow(CastDooPalette.GlowPink, 0.13f, w * (0.12f + 0.22f * phase) - t.x * 58f, h * (0.88f - 0.10f * phase) - t.y * 52f, r * 1.04f)
+                glow(CastDooPalette.GlowLilac, 0.10f, w * (0.50f + 0.08f * (phase - 0.5f)) + t.x * 28f, h * 0.50f + t.y * 28f, r * 0.86f)
             }
     ) { content() }
 }
