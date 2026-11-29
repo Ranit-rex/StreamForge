@@ -722,6 +722,8 @@ fun StreamForgeApp(
     }
 }
 
+}
+
 @Composable
 fun StudioPreviewSurface(
     previewReady: Boolean,
