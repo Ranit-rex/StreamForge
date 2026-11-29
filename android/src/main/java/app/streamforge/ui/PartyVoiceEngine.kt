@@ -87,6 +87,7 @@ internal class PartyVoiceEngine(
     private val videoTransceivers = ConcurrentHashMap<String, RtpTransceiver>()
     private val pendingIce = ConcurrentHashMap<String, ConcurrentLinkedQueue<IceCandidate>>()
     private val remoteSdpReady = ConcurrentHashMap.newKeySet<String>()
+    private val pendingVideoRenegotiations = ConcurrentHashMap.newKeySet<String>()
     private val peerNames = ConcurrentHashMap<String, String>()
     private val speaking = ConcurrentHashMap.newKeySet<String>()
     private val mutedMembers = ConcurrentHashMap.newKeySet<String>()
@@ -591,6 +592,18 @@ internal class PartyVoiceEngine(
     private fun observer(peerId: String) = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {
             Log.d(TAG, "peer=" + peerId + " signaling=" + state)
+            // Screen-share renegotiation can be requested while the initial audio
+            // offer/answer is still in flight. Retry as soon as the peer returns to
+            // STABLE instead of silently losing the video negotiation.
+            if (peerId != LOCAL_MIC_MONITOR_ID &&
+                state == PeerConnection.SignalingState.STABLE &&
+                pendingVideoRenegotiations.remove(peerId)
+            ) {
+                thread(name = "sf-party-video-renegotiate") {
+                    try { Thread.sleep(120L) } catch (_: InterruptedException) { return@thread }
+                    if (!closed) renegotiateVideoPeer(peerId)
+                }
+            }
         }
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
@@ -678,9 +691,11 @@ internal class PartyVoiceEngine(
         val pc = peers[peerId] ?: return
         if (!shouldOffer(peerId)) return
         if (pc.signalingState() != PeerConnection.SignalingState.STABLE) {
-            Log.w(TAG, "Screen renegotiation deferred for $peerId; signaling=${pc.signalingState()}")
+            pendingVideoRenegotiations.add(peerId)
+            Log.w(TAG, "Screen renegotiation queued for $peerId; signaling=${pc.signalingState()}")
             return
         }
+        pendingVideoRenegotiations.remove(peerId)
         Log.i(TAG, "Renegotiating screen video sender for peer=$peerId")
         createOffer(peerId, pc)
     }
@@ -791,6 +806,7 @@ internal class PartyVoiceEngine(
             videoTransceivers.remove(peerId)
             pendingIce.remove(peerId)
             remoteSdpReady.remove(peerId)
+            pendingVideoRenegotiations.remove(peerId)
             peerNames.remove(peerId)?.let { speaking.remove(it) }
             updateMediaState()
         }
@@ -967,6 +983,7 @@ internal class PartyVoiceEngine(
             videoTransceivers.clear()
             pendingIce.clear()
             remoteSdpReady.clear()
+            pendingVideoRenegotiations.clear()
             speaking.clear()
             mutedMembers.clear()
             screenSharingMembers.clear()
