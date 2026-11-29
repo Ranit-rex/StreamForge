@@ -333,6 +333,7 @@ export class PartyDirectory {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,OPTIONS",
@@ -358,7 +359,6 @@ export default {
     }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
-      const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
       const roomId = String(body.roomId || (prefix + String(Math.floor(10000 + Math.random() * 90000))));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
