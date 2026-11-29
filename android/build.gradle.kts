@@ -59,6 +59,7 @@ dependencies {
  testImplementation("org.json:json:20240303")
  implementation("androidx.activity:activity-compose:1.10.1")
  implementation("androidx.core:core-ktx:1.15.0")
+ implementation("androidx.security:security-crypto:1.1.0-alpha06")
  implementation("androidx.camera:camera-camera2:1.4.2")
  implementation("androidx.camera:camera-lifecycle:1.4.2")
  implementation("androidx.camera:camera-view:1.4.2")
