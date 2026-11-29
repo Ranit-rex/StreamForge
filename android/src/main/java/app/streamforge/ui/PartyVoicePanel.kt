@@ -288,8 +288,9 @@ fun PartyVoicePanel() {
         // Existing rooms never move; each provider receives its own room-code prefix.
         val schedule = listOf("render", "cf1", "cf2", "cf2", "render",
             "cf1", "cf2", "cf1", "cf2", "cf2")
-        val slot = (prefs.getInt("next_provider_slot", 0) % schedule.size).coerceAtLeast(0)
-        prefs.edit().putInt("next_provider_slot", (slot + 1) % schedule.size).apply()
+        // Randomize each room allocation globally across installs. A local counter
+        // would send every fresh install's first room to Render and skew the split.
+        val slot = kotlin.random.Random.nextInt(schedule.size)
         return when (schedule[slot]) {
             "cf1" -> CLOUDFLARE_CF1_API to ("8" + (10000..99999).random().toString())
             "cf2" -> CLOUDFLARE_CF2_API to ("9" + (10000..99999).random().toString())
