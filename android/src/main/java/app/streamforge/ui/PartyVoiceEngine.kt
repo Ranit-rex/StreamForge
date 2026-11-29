@@ -6,9 +6,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
-import android.util.Base64
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -124,6 +121,7 @@ internal class PartyVoiceEngine(
     @Volatile private var screenShareStatus = ""
     @Volatile private var audioSource: org.webrtc.AudioSource? = null
     @Volatile private var localTrack: AudioTrack? = null
+    @Volatile private var localMicMonitor: PeerConnection? = null
     @Volatile private var iceServers: List<PeerConnection.IceServer> = emptyList()
 
     private val lock = Any()
@@ -179,13 +177,14 @@ internal class PartyVoiceEngine(
                         throw IllegalStateException("WebRTC audio engine could not be created")
                     }
                     applyAudioRoute(speakerEnabled)
+                    startLocalMicMonitor()
                     openSignalingSocket()
                     // A user may confirm Android's capture dialog before WebRTC finishes
                     // booting. Drain that queued request only after the factory/EGL are ready.
                     startPendingScreenShare()
                 } catch (error: Throwable) {
                     Log.e(TAG, "Voice initialization failed", error)
-                    publish(if (error.javaClass.simpleName.contains("UnknownHost", true) || error.javaClass.simpleName.contains("Connect", true)) "No internet connection. Party will reconnect when you are online." else "Voice setup failed. Check your connection and try again.")
+                    publish("Voice setup failed: " + (error.message ?: "audio initialization error"))
                     releaseMedia()
                 }
             }
@@ -447,14 +446,14 @@ internal class PartyVoiceEngine(
     fun setRemoteMuted(peerId: String, muted: Boolean) {
         if (peerId.isBlank()) return
         if (muted) locallyMutedPeers.add(peerId) else locallyMutedPeers.remove(peerId)
-        remoteTracks[peerId]?.let { runCatching { it.setEnabled(!muted) } }
+        remoteTracks[peerId]?.let { runCatching { it.setEnabled(speakerEnabled && !muted) } }
     }
 
     fun setSpeakerEnabled(enabled: Boolean) {
         speakerEnabled = enabled
-        // Keep incoming audio enabled when switching between speakerphone and earpiece.
+        remoteTracks.values.forEach { track -> runCatching { track.setEnabled(enabled) } }
         applyAudioRoute(enabled)
-        if (!closed) publish(if (enabled) "Speaker route on" else "Earpiece route on")
+        if (!closed) publish(if (enabled) "Speaker on" else "Speaker off")
     }
 
     private fun handleSignal(message: JSONObject) {
@@ -534,16 +533,10 @@ internal class PartyVoiceEngine(
                 return null
             }
             peers[peerId] = connection
-            val audio = connection.addTransceiver(
-                MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
-                RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
-            )
             val track = localTrack
-            if (audio == null || track == null || !audio.sender.setTrack(track, false)) {
-                Log.e(TAG, "Local microphone sender/receiver attach failed for " + peerId)
+            if (track == null || connection.addTrack(track, listOf("streamforge-party-audio")) == null) {
+                Log.e(TAG, "Local microphone track attach failed for " + peerId)
                 publish("Microphone track could not be attached")
-            } else {
-                Log.i(TAG, "Bidirectional audio transceiver ready for peer=" + peerId)
             }
             val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV))
             if (video != null) {
@@ -555,6 +548,46 @@ internal class PartyVoiceEngine(
         }
     }
 
+    /**
+     * Keep WebRTC's own AudioRecord capture alive even in a one-person room.
+     * This local-only sender has no remote description and never sends media to
+     * the network; it exists so real microphone samples and the speaking meter
+     * are active before the first friend joins.
+     */
+    private fun startLocalMicMonitor() {
+        val currentFactory = factory ?: return
+        val track = localTrack ?: return
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            iceTransportsType = PeerConnection.IceTransportsType.ALL
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        }
+        val monitor = currentFactory.createPeerConnection(config, observer(LOCAL_MIC_MONITOR_ID)) ?: run {
+            publish("Microphone meter unavailable · retrying capture")
+            return
+        }
+        if (monitor.addTrack(track, listOf("streamforge-local-mic-monitor")) == null) {
+            monitor.close()
+            publish("Microphone monitor could not attach the local track")
+            return
+        }
+        localMicMonitor = monitor
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+        }
+        monitor.createOffer(object : SdpObserverAdapter("create local mic monitor offer") {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null || closed) return
+                monitor.setLocalDescription(object : SdpObserverAdapter("set local mic monitor offer") {
+                    override fun onSetSuccess() {
+                        if (!closed) publish("Microphone track armed · opening capture")
+                    }
+                }, description)
+            }
+        }, constraints)
+    }
+
     private fun observer(peerId: String) = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {
             Log.d(TAG, "peer=" + peerId + " signaling=" + state)
@@ -562,6 +595,7 @@ internal class PartyVoiceEngine(
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             Log.i(TAG, "peer=" + peerId + " ICE=" + state)
+            if (peerId == LOCAL_MIC_MONITOR_ID) return
             updateMediaState()
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
@@ -581,8 +615,7 @@ internal class PartyVoiceEngine(
         }
 
         override fun onIceCandidate(candidate: IceCandidate) {
-            val candidateType = Regex(" typ ([a-z]+)").find(candidate.sdp)?.groupValues?.getOrNull(1) ?: "unknown"
-            Log.i(TAG, "ICE candidate peer=$peerId type=$candidateType")
+            if (peerId == LOCAL_MIC_MONITOR_ID) return
             send(JSONObject().put("type", "ice").put("to", peerId).put(
                 "candidate",
                 JSONObject().put("sdpMid", candidate.sdpMid)
@@ -634,8 +667,7 @@ internal class PartyVoiceEngine(
 
     private fun attachRemoteTrack(peerId: String, track: AudioTrack?) {
         if (track == null || closed) return
-        // Speaker is an output route (speakerphone/earpiece), not a mute switch.
-        track.setEnabled(peerId !in locallyMutedPeers)
+        track.setEnabled(speakerEnabled && peerId !in locallyMutedPeers)
         track.setVolume(remoteVolumes[peerId] ?: 1.0)
         remoteTracks[peerId] = track
         Log.i(TAG, "Remote audio track attached for " + peerId)
@@ -655,10 +687,6 @@ internal class PartyVoiceEngine(
 
     private fun createOffer(peerId: String, pc: PeerConnection) {
         val constraints = MediaConstraints().apply {
-            // Explicitly negotiate both directions of audio as well as video.
-            // The SEND_RECV audio transceiver is already attached before this offer;
-            // this constraint keeps older WebRTC negotiation paths from producing
-            // a video-capable offer with a missing receive-audio intent.
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
         }
@@ -770,88 +798,45 @@ internal class PartyVoiceEngine(
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> {
-        // Keep a TURN route available even when the Cloudflare gateway or the
-        // Render ICE endpoint is cold-starting. Open Relay's documented shared
-        // REST-auth secret is also used by the server endpoint.
-        val fallback = buildOpenRelayIceServers()
-        val gateway = endpoint.trimEnd('/')
-        // The Cloudflare Worker falls back to STUN-only when its Render TURN source
-        // is unavailable. Retry the TURN source directly before accepting STUN-only.
-        val endpoints = listOf(gateway, "https://streamforge-chat-api.onrender.com").distinct()
-        var stunOnlyResult: List<PeerConnection.IceServer>? = null
-        for (base in endpoints) {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(base + "/api/voice/ice-servers").openConnection() as HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 9000
-                connection.readTimeout = 9000
-                connection.setRequestProperty("Accept", "application/json")
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val array = JSONObject(body).optJSONArray("iceServers")
-                    ?: throw IllegalStateException("ICE server list missing")
-                val result = mutableListOf<PeerConnection.IceServer>()
-                var hasRelay = false
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val rawUrls = item.opt("urls")
-                    val urls = when (rawUrls) {
-                        is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
-                        is String -> listOf(rawUrls).filter(String::isNotBlank)
-                        else -> emptyList()
-                    }
-                    if (urls.isEmpty()) continue
-                    if (urls.any { it.startsWith("turn:", true) || it.startsWith("turns:", true) }) hasRelay = true
-                    val builder = PeerConnection.IceServer.builder(urls)
-                    item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
-                    item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
-                    result.add(builder.createIceServer())
+        val fallback = listOf(
+            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+        )
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = URL(endpoint.trimEnd('/') + "/api/voice/ice-servers").openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 7000
+            connection.readTimeout = 7000
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val array = JSONObject(body).optJSONArray("iceServers")
+                ?: throw IllegalStateException("ICE server list missing")
+            val result = mutableListOf<PeerConnection.IceServer>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val rawUrls = item.opt("urls")
+                val urls = when (rawUrls) {
+                    is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
+                    is String -> listOf(rawUrls).filter(String::isNotBlank)
+                    else -> emptyList()
                 }
-                if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
-                Log.i(TAG, "ICE config loaded source=" + (if (base == gateway) "gateway" else "direct-render") + " servers=" + result.size + " relay=" + hasRelay)
-                if (hasRelay) return result
-                if (stunOnlyResult == null) stunOnlyResult = result
-                Log.w(TAG, "ICE source has no TURN relay: " + base)
-            } catch (error: Throwable) {
-                Log.w(TAG, "ICE source failed: " + base, error)
-            } finally {
-                connection?.disconnect()
+                if (urls.isEmpty()) continue
+                val builder = PeerConnection.IceServer.builder(urls)
+                item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
+                item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
+                result.add(builder.createIceServer())
             }
+            if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
+            result
+        } catch (error: Throwable) {
+            Log.w(TAG, "TURN configuration unavailable; using STUN fallback", error)
+            publish("Using direct voice route · relay unavailable")
+            fallback
+        } finally {
+            connection?.disconnect()
         }
-        if (stunOnlyResult != null) {
-            Log.w(TAG, "ICE endpoints returned STUN only; adding local Open Relay TURN fallback")
-            publish("Enabling relay route · connecting party audio…")
-            // Preserve any provider STUN entries and append TURN credentials so
-            // restrictive mobile/Wi-Fi NATs are not forced onto STUN-only ICE.
-            return stunOnlyResult!! + fallback.filter { server ->
-                // The fallback list's second entry is the TURN server.
-                server === fallback.last()
-            }
-        }
-        Log.w(TAG, "ICE endpoints unavailable; using STUN + Open Relay TURN fallback")
-        publish("Using relay fallback · connecting party audio…")
-        return fallback
-    }
-
-    private fun buildOpenRelayIceServers(): List<PeerConnection.IceServer> {
-        val username = ((System.currentTimeMillis() / 1000L) + 3600L).toString() + ":streamforge"
-        val mac = Mac.getInstance("HmacSHA1")
-        mac.init(SecretKeySpec("openrelayprojectsecret".toByteArray(Charsets.UTF_8), "HmacSHA1"))
-        val credential = Base64.encodeToString(mac.doFinal(username.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-        val stun = PeerConnection.IceServer.builder(
-            listOf("stun:stun.l.google.com:19302", "stun:staticauth.openrelay.metered.ca:80")
-        ).createIceServer()
-        val turn = PeerConnection.IceServer.builder(
-            listOf(
-                "turn:staticauth.openrelay.metered.ca:80",
-                "turn:staticauth.openrelay.metered.ca:443",
-                "turn:staticauth.openrelay.metered.ca:80?transport=tcp",
-                "turns:staticauth.openrelay.metered.ca:443?transport=tcp"
-            )
-        ).setUsername(username).setPassword(credential).createIceServer()
-        return listOf(stun, turn)
     }
 
     private fun updateLocalAudioLevel(data: ByteArray) {
@@ -940,6 +925,8 @@ internal class PartyVoiceEngine(
         stopScreenShareInternal()
         runCatching { audioModule?.setMicrophoneMute(true) }
         runCatching { localTrack?.setEnabled(false) }
+        runCatching { localMicMonitor?.close() }
+        localMicMonitor = null
         runCatching { localTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         runCatching { factory?.dispose() }
@@ -969,6 +956,8 @@ internal class PartyVoiceEngine(
             socket = null
             peers.values.forEach { pc -> runCatching { pc.close() } }
             peers.clear()
+            runCatching { localMicMonitor?.close() }
+            localMicMonitor = null
             remoteTracks.clear()
             remoteVideoTracks.forEach { (peerId, track) ->
                 remoteVideoFrameSinks.remove(peerId)?.let { sink -> runCatching { track.removeSink(sink) } }
@@ -1007,6 +996,7 @@ internal class PartyVoiceEngine(
 
     private companion object {
         const val TAG = "StreamForgeVoice"
+        const val LOCAL_MIC_MONITOR_ID = "__local_mic_monitor__"
         val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
