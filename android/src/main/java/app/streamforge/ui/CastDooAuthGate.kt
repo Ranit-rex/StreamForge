@@ -171,13 +171,13 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
     if (checking) {
         Box(
-            Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
+            Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooPalette.LightBackground),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 CastDooWordmark()
                 CircularProgressIndicator(color = CastDooPalette.Accent)
-                Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
+                Text("Preparing your studio…", color = CastDooPalette.LightMuted, fontSize = 13.sp)
             }
         }
     } else if (authenticated) {
@@ -187,7 +187,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         var introVisible by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { introVisible = true }
         Box(
-            Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFFE2E5ED), Color(0xFFF0DFE9), Color(0xFFDCE8F6)))).padding(horizontal = 22.dp, vertical = 20.dp),
+            Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooPalette.LightBackground).padding(horizontal = 22.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -199,15 +199,15 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 AnimatedVisibility(visible = introVisible, enter = fadeIn(tween(450)) + slideInVertically(tween(450)) { it / 4 }) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CastDooWordmark()
-                        Text("Your stream. Your space.", color = CastDooPalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-                        Text("A calmer place to create, go live and bring your community together.", color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp)
+                        Text("Your stream. Your space.", color = CastDooPalette.LightText, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                        Text("A calmer place to create, go live and bring your community together.", color = CastDooPalette.LightMuted, fontSize = 14.sp, lineHeight = 21.sp)
                         Row(Modifier.fillMaxWidth().background(Color(0xFFECEAF4), RoundedCornerShape(18.dp)).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(42.dp).background(Color(0xFFE0DAF3), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
                                 Text("↗", color = CastDooPalette.Accent, fontSize = 25.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Studio access", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Scenes, live tools and recordings in one place", color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 15.sp)
+                                Text("Studio access", color = CastDooPalette.LightText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Scenes, live tools and recordings in one place", color = CastDooPalette.LightMuted, fontSize = 11.sp, lineHeight = 15.sp)
                             }
                         }
                     }
@@ -218,10 +218,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it; haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                         colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent))
                     Column(Modifier.weight(1f)) {
-                        Text("I agree to the", color = CastDooPalette.Text, fontSize = 13.sp)
+                        Text("I agree to the", color = CastDooPalette.LightText, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "terms" })
-                            Text("and", color = CastDooPalette.Muted, fontSize = 12.sp)
+                            Text("and", color = CastDooPalette.LightMuted, fontSize = 12.sp)
                             Text("Privacy Policy", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { legalPage = "privacy" })
                         }
                     }
@@ -244,7 +244,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 AnimatedVisibility(errorText.isNotBlank(), enter = fadeIn() + slideInVertically()) {
                     Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                Text("Secure sign-in powered by Google", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text("Secure sign-in powered by Google", color = CastDooPalette.LightMuted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
     }
@@ -323,11 +323,4 @@ This is a prototype service notice, not legal advice. Review it for the final op
 """
 
 
-@Composable
-private fun CastDooWordmark() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-        Text("Cast", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp)
-        Text("Doo", color = CastDooPalette.Accent, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.8).sp)
-        Box(Modifier.padding(start = 7.dp).size(7.dp).background(CastDooPalette.AccentAlt, RoundedCornerShape(50)))
-    }
-}
+
