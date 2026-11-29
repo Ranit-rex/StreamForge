@@ -36,7 +36,7 @@ private val ProfileGreen = CastDooPalette.Success
 private val ProfileMuted = CastDooPalette.Muted
 
 @Composable
-fun CastDooProfileScreen() {
+fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -171,113 +171,116 @@ fun CastDooProfileScreen() {
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
-    // The parent app already owns the page scroll. Avoid a second nested verticalScroll here.
+    var profileSection by remember { mutableStateOf("Profile") }
+
+    // The parent app owns scrolling. Keep the account header visible while the small
+    // profile tabs switch between the account, recordings and settings destinations.
     Column(
         Modifier.fillMaxWidth().background(ProfileBg).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("MY PROFILE", color = ProfileBlue, fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.6.sp)
-                Text("Your CastDoo account", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("ACCOUNT", color = ProfileBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("Your profile", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = {
                 val uid = auth.currentUser?.uid
                 if (uid != null) {
                     loading = true
-                    runCatching { FirebaseFirestore.getInstance().collection("users").document(uid).get() }
-                        .onSuccess { it.addOnSuccessListener { doc ->
-                            displayName = doc.getString("displayName")?.takeIf { name -> name.isNotBlank() } ?: auth.currentUser?.displayName ?: "CastDoo User"
-                            publicId = doc.getString("publicId")?.takeIf { id -> id.isNotBlank() } ?: uid.take(10).uppercase()
-                            accountStatus = doc.getString("accountStatus")?.replaceFirstChar { ch -> ch.uppercase() } ?: "Active"
+                    FirebaseFirestore.getInstance().collection("users").document(uid).get()
+                        .addOnSuccessListener { doc ->
+                            displayName = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: auth.currentUser?.displayName ?: "CastDoo User"
+                            publicId = doc.getString("publicId")?.takeIf { it.isNotBlank() } ?: uid.take(10).uppercase()
+                            accountStatus = doc.getString("accountStatus")?.replaceFirstChar { it.uppercase() } ?: "Active"
                             loading = false
-                        }.addOnFailureListener { loading = false; message = it.localizedMessage ?: "Refresh failed." } }
-                        .onFailure { loading = false; message = it.localizedMessage ?: "Refresh failed." }
+                        }
+                        .addOnFailureListener { error -> loading = false; message = error.localizedMessage ?: "Refresh failed." }
                 }
-            }, enabled = !loading) { Text("↻ Refresh", color = ProfileBlue) }
+            }, enabled = !loading) { Text("Refresh", color = ProfileBlue) }
         }
 
         Surface(color = ProfileCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(68.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
-                        if (user?.photoUrl != null) {
-                            AsyncImage(model = user.photoUrl, contentDescription = "Google profile photo",
-                                modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                        } else {
-                            Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        Text(user?.email ?: "Signed-in account", color = ProfileMuted, fontSize = 12.sp)
-                        Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
-                            Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                    if (user?.photoUrl != null) {
+                        AsyncImage(model = user.photoUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    } else {
+                        Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-                HorizontalDivider(color = CastDooPalette.SurfaceRaised)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("CASTDOO USER ID", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(publicId, color = ProfileBlue, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(user?.email ?: "Signed in account", color = ProfileMuted, fontSize = 11.sp)
+                    Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
+                        Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
-                    OutlinedButton(onClick = {
-                        val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
-                        message = "User ID copied."
-                    }) { Text("Copy ID") }
                 }
-                Button(onClick = { editName = displayName; showEdit = true }, modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.LightSurface)
-                ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProfileInfoTile("ACCOUNT CREATED", createdAt, Modifier.weight(1f))
-            ProfileInfoTile("SIGN-IN", "Google", Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("Profile", "Recording", "Settings").forEach { tab ->
+                FilterChip(
+                    selected = profileSection == tab,
+                    onClick = { profileSection = tab },
+                    label = { Text(tab) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
-        ProfileSectionTitle("ACCOUNT & SECURITY")
-        ProfileActionCard("Account details", "Name, email and your unique CastDoo ID", "›") { editName = displayName; showEdit = true }
-        ProfileActionCard("App permissions", "Manage notifications and Android permissions", "›") {
-            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
-        }
-        ProfileActionCard("Notification settings", "Choose whether CastDoo can notify you", "›") {
-            runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
-        }
-        ProfileSectionTitle("PREFERENCES")
-        ProfileActionCard("Studio settings", "Video quality, audio, appearance and release channel", "›") {
-            message = "Open Studio Settings from the Settings tab in bottom navigation."
-        }
-        ProfileActionCard("Privacy policy", "Read how CastDoo uses account and app data", "›") { legalPage = "privacy" }
-        ProfileActionCard("Terms & conditions", "Read the CastDoo service terms", "›") { legalPage = "terms" }
-        ProfileSectionTitle("YOUR PLAN")
-        Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable { showPlans = true }) {
-            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("CastDoo Free", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text("Current prototype plan · no payment is collected", color = ProfileMuted, fontSize = 10.sp)
+
+        when (profileSection) {
+            "Recording" -> {
+                RecordingLibrary()
+            }
+            "Settings" -> {
+                Text("Studio controls", color = ProfileMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                ProfileActionCard("Studio settings", "Video quality, bitrate, audio and recording behaviour", "›", onOpenSettings)
+                ProfileActionCard("App permissions", "Manage Android permissions for CastDoo", "›") {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) }
                 }
-                Text("View plans  ›", color = ProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ProfileActionCard("Notifications", "Manage CastDoo notification permissions", "›") {
+                    runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                }
+            }
+            else -> {
+                Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("CastDoo ID", color = ProfileMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(publicId, color = ProfileBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            OutlinedButton(onClick = {
+                                val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
+                                message = "User ID copied."
+                            }) { Text("Copy ID") }
+                        }
+                        HorizontalDivider(color = CastDooPalette.SurfaceRaised)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Account created", color = ProfileMuted, fontSize = 11.sp)
+                            Text(createdAt, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Button(onClick = { editName = displayName; showEdit = true }, modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(13.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ProfileBlue, contentColor = CastDooPalette.LightSurface)
+                        ) { Text("Edit profile", fontWeight = FontWeight.Bold) }
+                    }
+                }
+                Surface(color = ProfileCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Account session", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(user?.email ?: "Unknown account", color = ProfileMuted, fontSize = 11.sp)
+                        OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)) { Text("Sign out") }
+                    }
+                }
             }
         }
-        CastDooFriendsSection()
-        ProfileSectionTitle("SESSION")
-        Surface(color = ProfileCard, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Signed in as", color = ProfileMuted, fontSize = 11.sp)
-                Text(user?.email ?: "Unknown account", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text("Google sign-in secures your CastDoo profile and syncs your account identity.", color = ProfileMuted, fontSize = 11.sp)
-                OutlinedButton(onClick = { showSignOut = true }, modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)) { Text("Sign out") }
-            }
-        }
+
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
         if (message.isNotBlank()) Text(message, color = if (message.contains("success", true) || message.contains("copied", true)) ProfileGreen else ProfileMuted, fontSize = 11.sp)
-        Text("CastDoo · Account Center", color = ProfileMuted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
-        Spacer(Modifier.height(8.dp))
+        Text("CastDoo account center", color = ProfileMuted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
     }
 }
 
