@@ -200,22 +200,18 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             }, enabled = !loading) { Text("Refresh", color = ProfileBlue) }
         }
 
-        Surface(color = ProfileCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                Box(Modifier.size(64.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
-                    if (user?.photoUrl != null) {
-                        AsyncImage(model = user.photoUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                    } else {
-                        Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    }
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+            Box(Modifier.size(58.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                if (user?.photoUrl != null) {
+                    AsyncImage(model = user.photoUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                } else {
+                    Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Google account connected", color = ProfileMuted, fontSize = 11.sp)
-                    Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(30.dp)) {
-                        Text("● $accountStatus", Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("Google account connected", color = ProfileMuted, fontSize = 11.sp)
+                Text("● $accountStatus", color = ProfileGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
         }
 
