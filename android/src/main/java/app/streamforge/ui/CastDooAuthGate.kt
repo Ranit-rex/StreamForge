@@ -385,9 +385,9 @@ private fun createCastDooProfile(
 
 private const val AUTH_PRIVACY_TEXT = """CASTDOO PRIVACY POLICY
 
-CastDoo processes your Google account ID, name, email and profile photo to create and secure your account. Depending on features used, it may also process your CastDoo ID, friends and invitations, settings, notification device tokens, streaming sessions and technical diagnostics.
+CastDoo processes your Google account ID, name, email and profile photo for Google sign-in, or your email, username and Supabase account ID for email/password sign-in. Depending on features used, it may also process your provider-specific CastDoo ID, friends and invitations, settings, notification device tokens, streaming sessions and technical diagnostics.
 
-We use this information to authenticate you, provide requested features, deliver notifications, prevent abuse, maintain security and improve reliability. Google and Firebase provide authentication and selected app data services. MongoDB Atlas stores service records and notification device registrations. Firebase Cloud Messaging and UnifiedPush may be used to deliver notifications.
+We use this information to authenticate you, provide requested features, deliver notifications, prevent abuse, maintain security and improve reliability. Google/Firebase and Supabase provide separate authentication and selected app data services. Supabase stores cross-provider social profiles and related social records. MongoDB Atlas stores service records and notification device registrations. Firebase Cloud Messaging and UnifiedPush may be used to deliver notifications.
 
 We do not intend to sell personal information. Data may be processed by infrastructure providers or disclosed when legally required. Records are retained as needed to operate the service, meet legal obligations and protect security. Contact the support channel inside the app for account requests.
 
@@ -398,11 +398,11 @@ private const val AUTH_TERMS_TEXT = """CASTDOO TERMS AND CONDITIONS
 
 By creating or using a CastDoo account, you agree to use the service lawfully and respectfully.
 
-1. Keep your Google account secure and provide accurate profile information.
+1. Keep your Google or email/password account secure and provide accurate profile information.
 2. Do not use CastDoo to break laws, infringe rights, harass people, distribute harmful content or disrupt the service.
 3. You are responsible for content you stream, record, upload, share or send and must have the rights and permissions needed to use it.
 4. Features may change or be interrupted. Unlimited storage, bandwidth or uninterrupted service is not guaranteed.
-5. Sign in and some features rely on Google, Firebase and other providers whose terms may also apply.
+5. Sign-in may rely on Google/Firebase or Supabase depending on the account provider. Their terms may also apply.
 6. Access may be restricted when reasonably necessary to protect users, the service or comply with law.
 7. Account deletion and subscription cancellation controls will be provided in app before paid subscriptions are enabled.
 8. These terms may be updated as the service changes.
