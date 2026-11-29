@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.text.KeyboardOptions
@@ -185,85 +186,179 @@ fun CastDooFriendsSection() {
         dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("FRIENDS", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text("${friends.size} / 6 friends", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            }
-            Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)) {
-                Text("＋ Add friend")
-            }
-        }
-        if (friends.isEmpty()) {
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text("Your friend list is empty. Add someone using their CastDoo ID.", Modifier.padding(14.dp), color = CastDooPalette.Muted, fontSize = 12.sp)
-            }
-        }
-        friends.forEach { friend ->
-            FriendRowCard(friend, trailing = {
-                TextButton(enabled = busyId != friend.id, onClick = {
-                    busyId = friend.id
-                    db.collection("friendships").document(friend.id).delete()
+    val context = LocalContext.current
+    var removeTarget by remember { mutableStateOf<CastDooFriendRow?>(null) }
+    removeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("Remove ${target.name}?") },
+            text = { Text("They will be removed from your friends. You can add them again with their CastDoo ID.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    removeTarget = null
+                    busyId = target.id
+                    db.collection("friendships").document(target.id).delete()
                         .addOnSuccessListener { busyId = ""; feedback = "Friend removed." }
                         .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not remove friend." }
-                }) { Text("Remove", color = CastDooPalette.Danger, fontSize = 11.sp) }
-            })
-        }
-        if (incoming.isNotEmpty()) {
-            Text("FRIEND REQUESTS", color = CastDooPalette.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            incoming.forEach { friend ->
-                FriendRowCard(friend, trailing = {
-                    Row {
-                        TextButton(enabled = busyId != friend.id, onClick = {
-                            busyId = friend.id
-                            val me = uid
-                            if (me == null) {
-                                busyId = ""
-                                feedback = "Sign in again to accept requests."
-                            } else {
-                                db.collection("friendships").whereArrayContains("members", me).get()
-                                    .addOnSuccessListener { current ->
-                                        val count = current.documents.count { it.getString("status") == "accepted" }
-                                        if (count >= 6) {
-                                            busyId = ""
-                                            feedback = "Friend limit reached. Remove a friend first."
-                                        } else {
-                                            db.collection("friendships").document(friend.id).update("status", "accepted")
-                                                .addOnSuccessListener { busyId = ""; feedback = "Friend added." }
-                                                .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not accept request." }
-                                        }
-                                    }.addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not check your friend limit." }
-                            }
-                        }) { Text("Accept", color = CastDooPalette.Success, fontSize = 11.sp) }
-                        TextButton(enabled = busyId != friend.id, onClick = {
-                            busyId = friend.id
-                            db.collection("friendships").document(friend.id).update("status", "declined")
-                                .addOnSuccessListener { busyId = ""; feedback = "Request declined." }
-                                .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not decline request." }
-                        }) { Text("Decline", color = CastDooPalette.Danger, fontSize = 11.sp) }
+                }) { Text("Remove", color = CastDooPalette.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Keep friend") } }
+        )
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Surface(
+            color = CastDooPalette.Surface,
+            shape = RoundedCornerShape(24.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Friends", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("${friends.size} of 6 added", color = CastDooPalette.Muted, fontSize = 13.sp)
                     }
-                })
+                    Surface(
+                        color = if (friends.size < 6) CastDooPalette.Accent else CastDooPalette.SurfaceRaised,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.castDooPress(enabled = friends.size < 6, cue = CastDooCue.Select) { showAdd = true }
+                    ) {
+                        Text(
+                            "Add friend", Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                            color = if (friends.size < 6) CastDooPalette.LightSurface else CastDooPalette.Muted,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                LinearProgressIndicator(
+                    progress = { friends.size / 6f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = CastDooPalette.Accent,
+                    trackColor = CastDooPalette.SurfaceRaised
+                )
             }
         }
-        if (publicId.isNotBlank()) Text("Your CastDoo ID: $publicId", color = CastDooPalette.Accent, fontSize = 11.sp)
-        if (feedback.isNotBlank()) Text(feedback, color = CastDooPalette.Muted, fontSize = 11.sp)
+
+        if (incoming.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Requests (${incoming.size})", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                Surface(
+                    color = CastDooPalette.PinkTint,
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        incoming.forEachIndexed { index, friend ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(start = 72.dp), color = CastDooPalette.Rule)
+                            FriendRow(friend, trailing = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(enabled = busyId != friend.id, onClick = {
+                                        busyId = friend.id
+                                        db.collection("friendships").document(friend.id).update("status", "declined")
+                                            .addOnSuccessListener { busyId = ""; feedback = "Request declined." }
+                                            .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not decline request." }
+                                    }) { Text("Decline", color = CastDooPalette.Muted, fontSize = 13.sp) }
+                                    Surface(
+                                        color = CastDooPalette.Accent,
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier.castDooPress(enabled = busyId != friend.id, cue = CastDooCue.Success) {
+                                            busyId = friend.id
+                                            val me = uid
+                                            if (me == null) {
+                                                busyId = ""
+                                                feedback = "Sign in again to accept requests."
+                                            } else {
+                                                db.collection("friendships").whereArrayContains("members", me).get()
+                                                    .addOnSuccessListener { current ->
+                                                        val count = current.documents.count { it.getString("status") == "accepted" }
+                                                        if (count >= 6) {
+                                                            busyId = ""
+                                                            feedback = "Friend limit reached. Remove a friend first."
+                                                        } else {
+                                                            db.collection("friendships").document(friend.id).update("status", "accepted")
+                                                                .addOnSuccessListener { busyId = ""; feedback = "Friend added." }
+                                                                .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not accept request." }
+                                                        }
+                                                    }.addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not check your friend limit." }
+                                            }
+                                        }
+                                    ) { Text("Accept", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = CastDooPalette.LightSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        if (friends.isEmpty()) {
+            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("No friends yet", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Share your CastDoo ID with a friend, or add them with theirs.",
+                        color = CastDooPalette.Muted, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your friends", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                Surface(
+                    color = CastDooPalette.Surface,
+                    shape = RoundedCornerShape(22.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        friends.forEachIndexed { index, friend ->
+                            if (index > 0) HorizontalDivider(Modifier.padding(start = 72.dp), color = CastDooPalette.Rule)
+                            FriendRow(friend, trailing = {
+                                TextButton(enabled = busyId != friend.id, onClick = { removeTarget = friend }) {
+                                    Text("Remove", color = CastDooPalette.Danger, fontSize = 13.sp)
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
+        if (publicId.isNotBlank()) {
+            Surface(
+                color = CastDooPalette.SurfaceRaised,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.align(Alignment.CenterHorizontally).castDooPress(cue = CastDooCue.Success) {
+                    val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
+                    feedback = "ID copied."
+                }
+            ) {
+                Text("Your ID $publicId · tap to copy", Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        if (feedback.isNotBlank()) {
+            Text(feedback, color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
+        }
     }
 }
 
 @Composable
-private fun FriendRowCard(friend: CastDooFriendRow, trailing: @Composable () -> Unit) {
-    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(CastDooPalette.Surface), contentAlignment = Alignment.Center) {
-                if (friend.photoUrl.isNotBlank()) AsyncImage(friend.photoUrl, contentDescription = "Friend profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                else Text(friend.name.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontWeight = FontWeight.Bold)
-            }
-            Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(friend.name, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(friend.publicId, color = CastDooPalette.Muted, fontSize = 10.sp)
-            }
-            trailing()
+private fun FriendRow(friend: CastDooFriendRow, trailing: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(44.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+            if (friend.photoUrl.isNotBlank()) AsyncImage(friend.photoUrl, contentDescription = "Friend profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            else Text(friend.name.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(friend.name, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text("ID ${friend.publicId}", color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1)
+        }
+        trailing()
     }
 }

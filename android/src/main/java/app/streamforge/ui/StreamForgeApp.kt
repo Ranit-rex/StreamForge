@@ -9,6 +9,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -130,7 +135,8 @@ fun StreamForgeApp(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     val releaseTrack by CastDooReleaseChannel.current
-    var server by remember { mutableStateOf("rtmps://a.rtmp.youtube.com/live2") }
+    var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
+    var server by remember { mutableStateOf(prefs.getString("stream_server", null) ?: platformPreset(platform)) }
     var streamKey by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     val lowRamDevice = remember {
@@ -402,6 +408,8 @@ fun StreamForgeApp(
                         ProblemReporterPanel()
                         }
                         else -> {
+                            val serverOk = server.trim().startsWith("rtmp://") || server.trim().startsWith("rtmps://")
+                            val keyOk = streamKey.isNotBlank()
                             StudioPreviewSurface(
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
@@ -409,6 +417,11 @@ fun StreamForgeApp(
                                 onStop = onStopStudioPreview,
                                 onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 sourceMonitorOnly = true
+                            )
+                            Text(
+                                if (isStreaming) "Live · $liveResolution · $liveFps fps · " + (if (bitrate > 0) "$bitrate kbps" else "starting")
+                                else (if (studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · ")) + " · " + (if (studioPreviewReady) liveFps else selectedQuality.fps) + " fps" + (if (studioPreviewReady) " · standby" else ""),
+                                color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp)
                             )
                             if (isStreaming) {
                                 if (showLiveDashboard) LiveDashboard(
@@ -432,23 +445,14 @@ fun StreamForgeApp(
                                 }
                             }
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                InfoTile("Output", if (isStreaming || studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · "), Modifier.weight(1f))
-                                InfoTile("FPS", if (isStreaming || studioPreviewReady) "$liveFps" else "${selectedQuality.fps}", Modifier.weight(1f))
-                                InfoTile("Bitrate", if (isStreaming && bitrate > 0) "$bitrate kbps" else if (studioPreviewReady) "Standby" else "—", Modifier.weight(1f))
-                            }
-
 
                             Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth().castDooEntrance(0)) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    val serverOk = server.trim().startsWith("rtmp://") || server.trim().startsWith("rtmps://")
-                                    val keyOk = streamKey.isNotBlank()
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text(
-                                        if (isStreaming) "You are live" else if (isRecording) "Recording to your device" else if (serverOk && keyOk) "Ready to go live" else "Almost ready",
-                                        color = AppText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold
+                                        if (isStreaming) "You are live on $platform" else if (isRecording) "Recording to your device" else if (serverOk && keyOk) "Ready to go live on $platform" else "Almost ready",
+                                        color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold
                                     )
                                     ReadyChips(serverOk = serverOk, keyOk = keyOk, previewOn = studioPreviewReady)
-                                    StatusLine(isStreaming, status)
                                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                         Button(
                                             onClick = {
@@ -477,7 +481,7 @@ fun StreamForgeApp(
                                         ) { Text(if (isRecording) "Stop" else "Record", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
                                     }
                                     if (!isStreaming && !isRecording && !(serverOk && keyOk)) Text(
-                                        if (!serverOk) "Add your server address in Set up below to enable Go live." else "Paste your stream key in Set up below to enable Go live.",
+                                        if (!serverOk) "Add your server address in Stream platform below to enable Go live." else "Paste your stream key in Stream platform below to enable Go live.",
                                         color = CastDooPalette.Warning, fontSize = 12.sp, fontWeight = FontWeight.Medium
                                     )
                                     if (isRecording) Text("Local MP4 recording is active · ${formatDuration(recordingElapsedSeconds)}", color = LiveRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -525,39 +529,46 @@ fun StreamForgeApp(
                                 isStreaming = isStreaming || isRecording
                             )
 
-                            StudioAccordion("", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
-                                LiveChatPanel(onConfigure = { selectedTab = 10 })
-                            }
 
-                            Text("Set up your stream", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                            StudioAccordion("", "Where you stream", if (streamKey.isBlank()) "YouTube · add your stream key" else "YouTube · key added", destinationExpanded, { destinationExpanded = !destinationExpanded }) {
-                                Surface(color = PanelRaised, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text("▶", color = LiveRed, fontSize = 20.sp)
-                                        Column(Modifier.weight(1f)) {
-                                            Text("YouTube RTMP", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                            Text("Connect with your stream URL and stream key", color = Muted, fontSize = 10.sp)
+                            Text("Set up your stream", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth().castDooEntrance(1)) {
+                                Column {
+                                    SetupRow(
+                                        title = "Stream platform",
+                                        summary = if (streamKey.isBlank()) "$platform · add your stream key" else "$platform · key added",
+                                        ok = serverOk && keyOk,
+                                        expanded = destinationExpanded,
+                                        onToggle = { destinationExpanded = !destinationExpanded }
+                                    ) {
+                                        PlatformChips(platform) { selected ->
+                                            platform = selected
+                                            server = platformPreset(selected)
+                                            prefs.edit().putString("stream_platform", selected).putString("stream_server", server).apply()
                                         }
-                                        Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(20.dp)) {
-                                            Text("RTMP", Modifier.padding(horizontal = 9.dp, vertical = 5.dp), color = Good, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        }
+                                        Text(platformHelp(platform), color = Muted, fontSize = 12.sp)
+                                        OutlinedTextField(
+                                            value = server,
+                                            onValueChange = { server = it; prefs.edit().putString("stream_server", it).apply() },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("Server address (RTMP / RTMPS)") }, singleLine = true
+                                        )
+                                        OutlinedTextField(
+                                            value = streamKey, onValueChange = { streamKey = it.take(200) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            label = { Text("Stream key") }, singleLine = true,
+                                            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                            trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } }
+                                        )
+                                        Text("Your stream key stays on this device.", color = Muted, fontSize = 12.sp)
                                     }
-                                }
-                                OutlinedTextField(
-                                    value = server, onValueChange = { server = it },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("YouTube RTMP server") }, singleLine = true
-                                )
-                                OutlinedTextField(
-                                    value = streamKey, onValueChange = { streamKey = it.take(200) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    label = { Text("YouTube stream key") }, singleLine = true,
-                                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                    trailingIcon = { TextButton(onClick = { showKey = !showKey }) { Text(if (showKey) "Hide" else "Show") } }
-                                )
-                                Text("Only RTMP / RTMPS is used. Your stream key stays on this device.", color = Muted, fontSize = 10.sp)
-                            }
-                            StudioAccordion("", "Video quality", selectedQuality.label, qualityExpanded, { qualityExpanded = !qualityExpanded }) {
+                                    HorizontalDivider(color = CastDooPalette.Rule)
+                                    SetupRow(
+                                        title = "Video quality",
+                                        summary = selectedQuality.label,
+                                        ok = true,
+                                        expanded = qualityExpanded,
+                                        onToggle = { qualityExpanded = !qualityExpanded }
+                                    ) {
                                 QualityPicker(selectedQuality) {
                                     selectedQuality = it
                                     targetBitrateMbps = it.bitrate / 1_000_000f
@@ -571,8 +582,15 @@ fun StreamForgeApp(
                                     InfoTile("Bitrate", "${selectedQuality.bitrate / 1_000_000.0} Mbps", Modifier.weight(1f))
                                 }
                                 Text("4K requires a capable encoder and strong, stable upload speed. Adaptive bitrate responds to network congestion.", color = Muted, fontSize = 10.sp)
-                            }
-                            StudioAccordion("", "Color grading", "Tune the look of your live output", studioColorExpanded, { studioColorExpanded = !studioColorExpanded }) {
+                                    }
+                                    HorizontalDivider(color = CastDooPalette.Rule)
+                                    SetupRow(
+                                        title = "Color grading",
+                                        summary = if (colorBrightness == 1f && colorContrast == 1f && colorSaturation == 1f && colorSharpness == 0f) "Natural" else "Custom",
+                                        ok = true,
+                                        expanded = studioColorExpanded,
+                                        onToggle = { studioColorExpanded = !studioColorExpanded }
+                                    ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     FilterChip(selected = false, onClick = { colorBrightness = 1f; colorContrast = 1f; colorSaturation = 1f; colorSharpness = 0f; applyStudioColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
                                     FilterChip(selected = false, onClick = { colorBrightness = 1.02f; colorContrast = 1.18f; colorSaturation = 1.35f; colorSharpness = 0.18f; applyStudioColor(1.02f, 1.18f, 1.35f, 0.18f) }, label = { Text("Vivid") })
@@ -594,14 +612,20 @@ fun StreamForgeApp(
                                     colorSharpness = value
                                     applyStudioColor(colorBrightness, colorContrast, colorSaturation, value)
                                 }
+                                    }
+                                }
                             }
-                            Text("Shortcuts", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+
+                            Text("Shortcuts", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
                                 QuickTile("▤", "Recordings", "", Modifier.weight(1f)) { selectedTab = 3 }
                                 QuickTile("⚙", "Settings", "", Modifier.weight(1f)) { selectedTab = 4 }
                             }
 
+                            StudioAccordion("", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
+                                LiveChatPanel(onConfigure = { selectedTab = 10 })
+                            }
                         }
                     }
                 }
@@ -1065,32 +1089,32 @@ private fun SoundPanel(
     onNoiseCancellation: (Boolean) -> Unit,
     isStreaming: Boolean
 ) {
-    Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("AUDIO", color = AppText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Audio", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.width(7.dp))
-                Text(if (isStreaming) "ON AIR" else "READY", color = if (isStreaming) LiveRed else Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
+                Text(if (isStreaming) "On air" else "Ready", color = if (isStreaming) LiveRed else Muted, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Noise filter", color = Muted, fontSize = 9.sp)
+                    Text("Noise filter", color = Muted, fontSize = 11.sp)
                     Switch(checked = noiseCancellation, onCheckedChange = onNoiseCancellation, modifier = Modifier.height(28.dp).width(42.dp))
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("MIC", color = AppText, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Mic", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        Text("${(microphoneGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${(microphoneGain * 100).toInt()}%", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Slider(value = microphoneGain, onValueChange = onMicrophoneGain, valueRange = 0f..2f, modifier = Modifier.height(36.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("GAME / APP", color = AppText, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Game or app", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.weight(1f))
-                        Text("${(gameGain * 100).toInt()}%", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${(gameGain * 100).toInt()}%", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     Slider(value = gameGain, onValueChange = onGameGain, valueRange = 0f..2f, modifier = Modifier.height(36.dp))
                 }
@@ -1455,6 +1479,89 @@ private fun ReadyChips(serverOk: Boolean, keyOk: Boolean, previewOn: Boolean) {
                     Surface(color = if (ok) Good else CastDooPalette.Rule, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
                     Text(name, color = if (ok) Good else Muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
+            }
+        }
+    }
+}
+
+private val streamPlatforms = listOf(
+    "YouTube" to Color(0xFFE5352B),
+    "Twitch" to Color(0xFF9146FF),
+    "Kick" to Color(0xFF3DAE12),
+    "Facebook Live" to Color(0xFF1877F2),
+    "TikTok Live" to Color(0xFFFE2C55),
+    "Custom RTMP" to Color(0xFF7A7E92)
+)
+
+private fun platformPreset(name: String): String = when (name) {
+    "YouTube" -> "rtmps://a.rtmp.youtube.com/live2"
+    "Twitch" -> "rtmps://live.twitch.tv/app"
+    "Kick" -> "rtmps://fa723fc1b171.global-contribute.live-video.net/app"
+    "Facebook Live" -> "rtmps://live-api-s.facebook.com:443/rtmp/"
+    else -> ""
+}
+
+private fun platformHelp(name: String): String = when (name) {
+    "YouTube" -> "Find your key in YouTube Studio: Go live, then Stream."
+    "Twitch" -> "Find your key in Creator Dashboard: Settings, then Stream."
+    "Kick" -> "Find your server and key in Creator Dashboard: Settings, then Stream URL and Key."
+    "Facebook Live" -> "Find your key in Live Producer under Streaming software."
+    "TikTok Live" -> "TikTok gives you both the server address and the key in LIVE Studio. Paste both below."
+    else -> "Paste the RTMP or RTMPS server address and the stream key from your platform."
+}
+
+@Composable
+private fun PlatformChips(selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        streamPlatforms.forEach { (name, dot) ->
+            val on = name == selected
+            Surface(
+                color = if (on) CastDooPalette.LavenderTint else CastDooPalette.SurfaceRaised,
+                shape = RoundedCornerShape(50),
+                border = if (on) androidx.compose.foundation.BorderStroke(1.5.dp, Accent) else null,
+                modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onSelect(name) }
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = dot, shape = CircleShape, modifier = Modifier.size(9.dp)) {}
+                    Text(name, color = AppText, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupRow(
+    title: String,
+    summary: String,
+    ok: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val turn by animateFloatAsState(if (expanded) 90f else 0f, tween(220), label = "chevron")
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                .castDooPress(cue = CastDooCue.Select, onClick = onToggle)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(color = if (ok) CastDooPalette.SuccessSurface else CastDooPalette.WarningSurface, shape = CircleShape, modifier = Modifier.size(28.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(if (ok) "✓" else "!", color = if (ok) Good else CastDooPalette.Warning, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(title, color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(summary, color = if (ok) Muted else CastDooPalette.Warning, fontSize = 12.sp, maxLines = 1)
+            }
+            Text("›", color = Accent, fontSize = 24.sp, modifier = Modifier.graphicsLayer { rotationZ = turn })
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                content()
             }
         }
     }

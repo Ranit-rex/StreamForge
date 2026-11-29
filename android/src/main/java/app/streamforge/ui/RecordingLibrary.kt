@@ -8,6 +8,18 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,51 +55,79 @@ fun RecordingLibrary() {
 
     LaunchedEffect(Unit) { refresh() }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("RECORDING LIBRARY", color = CastDooPalette.LightText, fontSize = 17.sp)
-                Text("Play, export or delete your local MP4 videos", color = CastDooPalette.Muted, fontSize = 12.sp)
+    var deleteTarget by remember { mutableStateOf<File?>(null) }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete this recording?") },
+            text = { Text("${target.nameWithoutExtension} will be removed from this phone. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = { target.delete(); deleteTarget = null; refresh() }) { Text("Delete", color = CastDooPalette.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Keep") } }
+        )
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Recordings", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (files.isEmpty()) "Nothing saved yet" else "${files.size} ${if (files.size == 1) "video" else "videos"} on this phone",
+                    color = CastDooPalette.Muted, fontSize = 13.sp
+                )
             }
-            TextButton(onClick = { refresh() }) { Text("Refresh") }
+            IconButton(onClick = { refresh() }) { Icon(Icons.Outlined.Refresh, contentDescription = "Refresh recordings", tint = CastDooPalette.Muted) }
         }
         if (files.isEmpty()) {
-            Text(
-                "No recordings yet. Tap “Record screen” in Studio to capture without going live.",
-                color = CastDooPalette.Muted, fontSize = 12.sp
-            )
+            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Outlined.VideoLibrary, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(34.dp))
+                    Text("No recordings yet", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Tap Record in Studio to capture your screen without going live.",
+                        color = CastDooPalette.Muted, fontSize = 13.sp, textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
         files.forEach { file ->
+            val play = {
+                runCatching {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    val playIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "video/mp4")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(playIntent)
+                }.onFailure {
+                    Toast.makeText(context, "No video player found or file unavailable", Toast.LENGTH_SHORT).show()
+                }
+                Unit
+            }
             Surface(
                 color = CastDooPalette.Surface,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(file.name, color = CastDooPalette.LightText, fontSize = 12.sp)
-                    Text(
-                        "${String.format(Locale.US, "%.1f", file.length() / 1048576.0)} MB  ·  ${SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(Date(file.lastModified()))}",
-                        color = CastDooPalette.Muted, fontSize = 12.sp
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    val uri = FileProvider.getUriForFile(
-                                        context, "${context.packageName}.fileprovider", file
-                                    )
-                                    val playIntent = Intent(Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, "video/mp4")
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(playIntent)
-                                }.onFailure {
-                                    Toast.makeText(context, "No video player found or file unavailable", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("▶ Play") }
-
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(
+                            Modifier.size(58.dp).clip(RoundedCornerShape(18.dp))
+                                .background(Brush.linearGradient(listOf(CastDooPalette.AccentAlt, CastDooPalette.Accent, CastDooPalette.AccentPink)))
+                                .castDooPress(cue = CastDooCue.Select) { play() },
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Outlined.PlayArrow, contentDescription = "Play ${file.nameWithoutExtension}", tint = CastDooPalette.LightSurface, modifier = Modifier.size(32.dp)) }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(file.nameWithoutExtension, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${String.format(Locale.US, "%.1f", file.length() / 1048576.0)} MB · ${SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(file.lastModified()))}",
+                                color = CastDooPalette.Muted, fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedButton(
                             enabled = !busy,
                             onClick = {
@@ -95,20 +135,15 @@ fun RecordingLibrary() {
                                 scope.launch {
                                     val result = withContext(Dispatchers.IO) { exportRecordingToGallery(context, file) }
                                     busy = false
-                                    Toast.makeText(
-                                        context,
-                                        if (result != null) "Saved to Movies / CastDoo" else "Export failed",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
+                                    Toast.makeText(context, if (result != null) "Saved to Movies / CastDoo" else "Export failed", Toast.LENGTH_SHORT).show()
                                 }
                             },
-                            modifier = Modifier.weight(1f)
-                        ) { Text(if (busy) "Exporting…" else "Export") }
-
-                        TextButton(onClick = {
-                            file.delete()
-                            refresh()
-                        }) { Text("Delete") }
+                            modifier = Modifier.weight(1f).height(44.dp),
+                            shape = RoundedCornerShape(22.dp)
+                        ) { Text(if (busy) "Exporting…" else "Save to gallery", fontSize = 13.sp) }
+                        TextButton(onClick = { deleteTarget = file }, modifier = Modifier.height(44.dp)) {
+                            Text("Delete", color = CastDooPalette.Danger, fontSize = 13.sp)
+                        }
                     }
                 }
             }
