@@ -1,4 +1,5 @@
-const ROOM_CODE = /^9\d{5}$/;
+const ROOM_PREFIX_DEFAULT = "9";
+const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
@@ -398,7 +399,7 @@ export default {
     }
     if (url.pathname === "/api/voice/signaling" && request.headers.get("Upgrade") === "websocket") {
       const roomId = url.searchParams.get("roomId") || "";
-      if (!roomIdValid(roomId)) return new Response("Invalid Party room code.", { status: 400 });
+      if (!validRoomCode(env, roomId)) return new Response("Invalid Party room code.", { status: 400 });
       const target = new URL("https://room.internal/signaling");
       target.search = url.search;
       return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch(new Request(target, request));
