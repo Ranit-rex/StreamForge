@@ -172,7 +172,15 @@ fun PartyVoicePanel() {
         ?: firebaseUser?.email?.substringBefore("@")?.trim()?.takeIf { it.isNotBlank() }
         ?: prefs.getString("display_name", null)?.trim()?.takeIf { it.isNotBlank() }
         ?: "Guest"
-    val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
+    // Keep Party transport identity separate for every signed-in Firebase account.
+    // Firebase username/email remains display-only and is never used as a signaling ID.
+    val accountScope = firebaseUser?.uid?.takeIf { it.isNotBlank() } ?: "guest"
+    val memberId = remember(accountScope) {
+        val key = "member_id_" + accountScope
+        prefs.getString(key, null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString(key, it).apply()
+        }
+    }
     var displayName by remember(firebaseUser?.uid) { mutableStateOf(firebaseUsername) }
     LaunchedEffect(firebaseUser?.uid, firebaseUsername) {
         displayName = firebaseUsername
