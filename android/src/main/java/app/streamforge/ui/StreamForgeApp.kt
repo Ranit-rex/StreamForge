@@ -171,7 +171,6 @@ fun StreamForgeApp(
     var audioExpanded by remember { mutableStateOf(false) }
     var studioChatExpanded by remember { mutableStateOf(false) }
     var studioColorExpanded by remember { mutableStateOf(false) }
-    var studioRecordingSettingsExpanded by remember { mutableStateOf(false) }
     var qualityExpanded by remember { mutableStateOf(false) }
     var colorExpanded by remember { mutableStateOf(false) }
     val status by StreamService.status.collectAsState()
@@ -579,43 +578,6 @@ fun StreamForgeApp(
                                     onColor(colorBrightness, colorContrast, colorSaturation, value)
                                 }
                             }
-                            StudioAccordion("04", "Recording settings", "Encoder, bitrate and capture behaviour", studioRecordingSettingsExpanded, { studioRecordingSettingsExpanded = !studioRecordingSettingsExpanded }) {
-                                Text("Video bitrate · ${"%.1f".format(targetBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Slider(value = targetBitrateMbps, onValueChange = {
-                                    targetBitrateMbps = it
-                                    prefs.edit().putFloat("video_bitrate_mbps", it).apply()
-                                }, valueRange = 0.8f..35f, steps = 169)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Adaptive bitrate", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Adjusts output when upload speed changes.", color = Muted, fontSize = 10.sp)
-                                    }
-                                    Switch(checked = adaptiveBitrate, onCheckedChange = {
-                                        adaptiveBitrate = it
-                                        prefs.edit().putBoolean("adaptive_bitrate", it).apply()
-                                    })
-                                }
-                                Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Slider(value = audioBitrateKbps, onValueChange = {
-                                    audioBitrateKbps = it
-                                    prefs.edit().putInt("audio_bitrate_kbps", it.toInt()).apply()
-                                }, valueRange = 64f..320f, steps = 11)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Keep screen awake", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("Keep capture controls available during a session.", color = Muted, fontSize = 10.sp)
-                                    }
-                                    Switch(checked = keepScreenAwake, onCheckedChange = {
-                                        keepScreenAwake = it
-                                        prefs.edit().putBoolean("keep_screen_awake", it).apply()
-                                        (context as? android.app.Activity)?.window?.let { window ->
-                                            if (it) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                            else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                                        }
-                                    })
-                                }
-                            }
-
                             Text("Your tools", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
@@ -1091,7 +1053,7 @@ private fun SettingsPanel(
             ColourSlider("Sharpness", sharpness, 0f..0.8f) { onColor(brightness, contrast, saturation, it) }
         }
     }
-    SectionHeading("APP", "Recording & behaviour")
+    SectionHeading("RECORDING", "Advanced recording settings")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
