@@ -520,10 +520,14 @@ private fun saveSupabaseSession(context: Context, response: JSONObject) {
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
+    val profile = response.optJSONObject("profile") ?: JSONObject()
+    val user = response.optJSONObject("user")
+    user?.optString("email")?.takeIf { it.isNotBlank() }?.let { profile.put("email", it) }
+    user?.optString("created_at")?.takeIf { it.isNotBlank() }?.let { profile.put("created_at", it) }
     prefs.edit()
         .putString("access_token", access)
         .putString("refresh_token", refresh)
-        .putString("profile", response.optJSONObject("profile")?.toString().orEmpty())
+        .putString("profile", profile.toString())
         .putLong("expires_at", session.optLong("expires_at", System.currentTimeMillis() / 1000 + session.optLong("expires_in", 3600)))
         .apply()
 }
