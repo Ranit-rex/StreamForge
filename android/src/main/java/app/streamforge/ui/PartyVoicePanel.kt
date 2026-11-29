@@ -74,7 +74,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
-import org.webrtc.SurfaceViewRenderer
+import org.webrtc.TextureViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
@@ -1009,7 +1009,7 @@ private fun PartyScreenVideo(
     modifier: Modifier = Modifier,
     useSourceAspectRatio: Boolean = false
 ) {
-    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    var renderer by remember { mutableStateOf<TextureViewRenderer?>(null) }
     // Both the lobby preview and viewer use FIT. The preview is always a compact
     // 16:9 viewport; portrait captures are letterboxed, never cropped or stretched.
     val eglContext = PartyVoiceService.rendererEglContext()
