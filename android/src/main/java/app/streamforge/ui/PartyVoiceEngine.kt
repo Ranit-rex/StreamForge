@@ -446,14 +446,14 @@ internal class PartyVoiceEngine(
     fun setRemoteMuted(peerId: String, muted: Boolean) {
         if (peerId.isBlank()) return
         if (muted) locallyMutedPeers.add(peerId) else locallyMutedPeers.remove(peerId)
-        remoteTracks[peerId]?.let { runCatching { it.setEnabled(speakerEnabled && !muted) } }
+        remoteTracks[peerId]?.let { runCatching { it.setEnabled(!muted) } }
     }
 
     fun setSpeakerEnabled(enabled: Boolean) {
         speakerEnabled = enabled
-        remoteTracks.values.forEach { track -> runCatching { track.setEnabled(enabled) } }
+        // Keep incoming audio enabled when switching between speakerphone and earpiece.
         applyAudioRoute(enabled)
-        if (!closed) publish(if (enabled) "Speaker on" else "Speaker off")
+        if (!closed) publish(if (enabled) "Speaker route on" else "Earpiece route on")
     }
 
     private fun handleSignal(message: JSONObject) {
@@ -533,10 +533,16 @@ internal class PartyVoiceEngine(
                 return null
             }
             peers[peerId] = connection
+            val audio = connection.addTransceiver(
+                MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
+                RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+            )
             val track = localTrack
-            if (track == null || connection.addTrack(track, listOf("streamforge-party-audio")) == null) {
-                Log.e(TAG, "Local microphone track attach failed for " + peerId)
+            if (audio == null || track == null || !audio.sender.setTrack(track, false)) {
+                Log.e(TAG, "Local microphone sender/receiver attach failed for " + peerId)
                 publish("Microphone track could not be attached")
+            } else {
+                Log.i(TAG, "Bidirectional audio transceiver ready for peer=" + peerId)
             }
             val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV))
             if (video != null) {
@@ -667,7 +673,8 @@ internal class PartyVoiceEngine(
 
     private fun attachRemoteTrack(peerId: String, track: AudioTrack?) {
         if (track == null || closed) return
-        track.setEnabled(speakerEnabled && peerId !in locallyMutedPeers)
+        // Speaker is an output route (speakerphone/earpiece), not a mute switch.
+        track.setEnabled(peerId !in locallyMutedPeers)
         track.setVolume(remoteVolumes[peerId] ?: 1.0)
         remoteTracks[peerId] = track
         Log.i(TAG, "Remote audio track attached for " + peerId)
@@ -687,7 +694,6 @@ internal class PartyVoiceEngine(
 
     private fun createOffer(peerId: String, pc: PeerConnection) {
         val constraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
         }
         pc.createOffer(object : SdpObserverAdapter("create offer") { 
@@ -801,42 +807,59 @@ internal class PartyVoiceEngine(
         val fallback = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = URL(endpoint.trimEnd('/') + "/api/voice/ice-servers").openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 7000
-            connection.readTimeout = 7000
-            connection.setRequestProperty("Accept", "application/json")
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val array = JSONObject(body).optJSONArray("iceServers")
-                ?: throw IllegalStateException("ICE server list missing")
-            val result = mutableListOf<PeerConnection.IceServer>()
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val rawUrls = item.opt("urls")
-                val urls = when (rawUrls) {
-                    is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
-                    is String -> listOf(rawUrls).filter(String::isNotBlank)
-                    else -> emptyList()
+        val gateway = endpoint.trimEnd('/')
+        // The Cloudflare Worker falls back to STUN-only when its Render TURN source
+        // is unavailable. Retry the TURN source directly before accepting STUN-only.
+        val endpoints = listOf(gateway, "https://streamforge-chat-api.onrender.com").distinct()
+        var stunOnlyResult: List<PeerConnection.IceServer>? = null
+        for (base in endpoints) {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL(base + "/api/voice/ice-servers").openConnection() as HttpURLConnection
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 9000
+                connection.readTimeout = 9000
+                connection.setRequestProperty("Accept", "application/json")
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
+                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val array = JSONObject(body).optJSONArray("iceServers")
+                    ?: throw IllegalStateException("ICE server list missing")
+                val result = mutableListOf<PeerConnection.IceServer>()
+                var hasRelay = false
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val rawUrls = item.opt("urls")
+                    val urls = when (rawUrls) {
+                        is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
+                        is String -> listOf(rawUrls).filter(String::isNotBlank)
+                        else -> emptyList()
+                    }
+                    if (urls.isEmpty()) continue
+                    if (urls.any { it.startsWith("turn:", true) || it.startsWith("turns:", true) }) hasRelay = true
+                    val builder = PeerConnection.IceServer.builder(urls)
+                    item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
+                    item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
+                    result.add(builder.createIceServer())
                 }
-                if (urls.isEmpty()) continue
-                val builder = PeerConnection.IceServer.builder(urls)
-                item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
-                item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
-                result.add(builder.createIceServer())
+                if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
+                Log.i(TAG, "ICE config loaded source=" + (if (base == gateway) "gateway" else "direct-render") + " servers=" + result.size + " relay=" + hasRelay)
+                if (hasRelay) return result
+                if (stunOnlyResult == null) stunOnlyResult = result
+                Log.w(TAG, "ICE source has no TURN relay: " + base)
+            } catch (error: Throwable) {
+                Log.w(TAG, "ICE source failed: " + base, error)
+            } finally {
+                connection?.disconnect()
             }
-            if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
-            result
-        } catch (error: Throwable) {
-            Log.w(TAG, "TURN configuration unavailable; using STUN fallback", error)
-            publish("Using direct voice route · relay unavailable")
-            fallback
-        } finally {
-            connection?.disconnect()
         }
+        if (stunOnlyResult != null) {
+            publish("Direct ICE route only · TURN relay unavailable")
+            return stunOnlyResult!!
+        }
+        Log.w(TAG, "TURN configuration unavailable; using STUN fallback")
+        publish("Direct voice route only · relay unavailable")
+        return fallback
     }
 
     private fun updateLocalAudioLevel(data: ByteArray) {
