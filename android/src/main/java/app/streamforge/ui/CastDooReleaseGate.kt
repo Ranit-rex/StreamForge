@@ -182,10 +182,9 @@ private fun ReleaseGateBackdrop() {
 
 @Composable
 private fun CastDooVerificationScreen(onRetry: () -> Unit) {
-    CastDooBackdrop(base = CastDooNavy) {
-        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center) {
-            CastDooWordmark(fontSize = 30.sp, animated = true)
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(18.dp))
             Text("Can't verify this app version", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
@@ -194,8 +193,6 @@ private fun CastDooVerificationScreen(onRetry: () -> Unit) {
             Button(onClick = onRetry, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Try again") }
         }
     }
-}
-
 }
 
 @Composable
@@ -207,13 +204,12 @@ private fun CastDooUpdateScreen(
     onUpdate: () -> Unit,
     onContinue: (() -> Unit)? = null
 ) {
-    CastDooBackdrop(base = CastDooNavy) {
-        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            CastDooWordmark(fontSize = 30.sp, animated = true)
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(22.dp))
             Spacer(Modifier.height(22.dp))
             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
@@ -282,5 +278,4 @@ private fun CastDooUpdateScreen(
             }
         }
     }
-}
 }
