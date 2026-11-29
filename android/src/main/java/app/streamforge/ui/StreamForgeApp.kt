@@ -223,7 +223,8 @@ fun StreamForgeApp(
             large = RoundedCornerShape(24.dp)
         )
     ) {
-        Surface(Modifier.fillMaxSize(), color = Background) {
+        CastDooBackdrop(base = Background) {
+        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
             if (compactMode) {
                 Row(
                     Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -242,7 +243,7 @@ fun StreamForgeApp(
             }
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize())) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth().background(Background).statusBarsPadding().imePadding()
+                    Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding()
                         .then(if (selectedTab == 2) Modifier else Modifier.verticalScroll(rememberScrollState()))
                          .padding(horizontal = if (selectedTab == 2) 8.dp else 16.dp, vertical = if (selectedTab == 2) 4.dp else 10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2) 4.dp else 12.dp)
@@ -815,12 +816,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Image(
-            painter = painterResource(id = app.streamforge.R.drawable.castdoo_logo),
-            contentDescription = "CastDoo",
-            modifier = Modifier.width(104.dp).height(38.dp),
-            contentScale = ContentScale.Fit
-        )
+        CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 28.sp, animated = true)
         Spacer(Modifier.weight(1f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1431,4 +1427,5 @@ private fun DestinationsPanel() {
         }
         Text("Other destinations will be added after YouTube is working end-to-end.", color = Muted, fontSize = 9.sp)
     }
+}
 }
