@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -207,17 +206,7 @@ fun PlayoviaAiPage(
                 minLines = 1,
                 maxLines = 4,
                 shape = RoundedCornerShape(18.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = {
-                    if (prompt.isNotBlank() && !sending) {
-                        val textToSend = prompt.trim()
-                        prompt = ""
-                        sendPlayoviaMessage(context, deviceId, chatId, appContext, messages, textToSend) { result, provider ->
-                            messages = messages + CastDooAiMessage("user", textToSend) + CastDooAiMessage("assistant", result, provider)
-                            status = provider + " · connected"
-                        }
-                    }
-                })
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
             )
             FilledIconButton(
                 onClick = {
@@ -261,18 +250,6 @@ fun PlayoviaAiPage(
             fontSize = 9.sp
         )
     }
-}
-
-private fun sendPlayoviaMessage(
-    context: Context,
-    deviceId: String,
-    chatId: String,
-    appContext: String,
-    history: List<CastDooAiMessage>,
-    message: String,
-    onResult: (String, String) -> Unit
-) {
-    // Kept for keyboard-send parity; the visible send action owns the coroutine lifecycle.
 }
 
 private suspend fun requestPlayoviaAi(
