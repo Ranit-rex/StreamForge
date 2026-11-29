@@ -29,6 +29,7 @@ object CastDooSupabaseAuth {
     private const val PREFS = "castdoo_supabase_session"
     private const val SESSION_KEY = "encrypted_session"
     private const val KEY_ALIAS = "castdoo_supabase_session_key"
+    var onSessionCleared: (() -> Unit)? = null
 
     fun load(context: Context): CastDooSupabaseSession? = runCatching {
         val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SESSION_KEY, null) ?: return null
@@ -69,6 +70,7 @@ object CastDooSupabaseAuth {
 
     fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+        onSessionCleared?.invoke()
     }
 
     fun login(identifier: String, password: String): CastDooSupabaseSession {
