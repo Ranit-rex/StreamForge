@@ -78,7 +78,9 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             "Hello! I'm your Playovia AI assistant. I can help you create scenes, improve your stream, and make your studio workflow smoother.")))
     }
     var prompt by remember { mutableStateOf("") }
-    var aiPage by remember { mutableStateOf("home") } // home, chat, settings
+    var chatMode by remember { mutableStateOf(false) }
+    var customExpanded by remember { mutableStateOf(false) }
+    var keyMenuExpanded by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var selectedKey by remember { mutableStateOf("auto") }
     var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
@@ -143,11 +145,10 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     Column(
         modifier = Modifier.fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFFFFF7FB), Color(0xFFF8F5FA), Color(0xFFF4F6FB))))
-            .imePadding().navigationBarsPadding().padding(horizontal = 18.dp)
+            .navigationBarsPadding().padding(horizontal = 18.dp)
     ) {
         Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = { if (aiPage == "home") onBack() else aiPage = "home" },
-                color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
+            Surface(onClick = onBack, color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E2EC))) {
                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color(0xFF36313A))
@@ -155,53 +156,71 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(when (aiPage) { "chat" -> "New conversation"; "settings" -> "AI settings"; else -> "Playovia AI" },
-                    color = Color(0xFF29232D), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(if (aiPage == "settings") "Provider & key preferences" else status,
-                    color = Color(0xFF8C818D), fontSize = 10.sp, maxLines = 1)
+                Text("Playovia AI", color = Color(0xFF29232D), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).background(Color(0xFF5FC7A3), CircleShape))
+                    Spacer(Modifier.width(5.dp))
+                    Text(status, color = Color(0xFF8C818D), fontSize = 10.sp, maxLines = 1)
+                }
             }
-            if (aiPage == "chat") {
-                TextButton(onClick = {
-                    chatId = UUID.randomUUID().toString()
-                    messages = listOf(CastDooAiMessage("assistant", "A fresh conversation, just for you. What shall we work on?"))
-                    prompt = ""; aiPage = "home"; status = "Ready to help"
-                }, enabled = !sending) { Text("New", color = Color(0xFFB64E91), fontWeight = FontWeight.Bold) }
-            }
-            TextButton(onClick = { aiPage = if (aiPage == "settings") "home" else "settings" }) {
-                Text(if (aiPage == "settings") "Done" else "Settings", color = Color(0xFFB64E91), fontSize = 11.sp)
+            Box {
+                Surface(modifier = Modifier.clickable { keyMenuExpanded = true }, color = Color.White,
+                    shape = RoundedCornerShape(50), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEFE0EB))) {
+                    Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(when {
+                            selectedKey == "auto" -> "Auto"
+                            selectedKey.startsWith("groq:") -> "Groq ${selectedKey.substringAfter(":")}"
+                            selectedKey.startsWith("openrouter:") -> "Router ${selectedKey.substringAfter(":")}"
+                            else -> "Gemini ${selectedKey.substringAfter(":")}"
+                        }, color = Color(0xFF59465B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.ExpandMore, contentDescription = "Select provider key",
+                            tint = Color(0xFFC45C9D), modifier = Modifier.size(16.dp))
+                    }
+                }
+                DropdownMenu(expanded = keyMenuExpanded, onDismissRequest = { keyMenuExpanded = false }) {
+                    DropdownMenuItem(text = { Text("Smart Auto · recommended") }, onClick = { selectedKey = "auto"; keyMenuExpanded = false })
+                    HorizontalDivider(color = Color(0xFFF0E5ED))
+                    (1..10).forEach { slot -> DropdownMenuItem(text = { Text("Groq · Key $slot") },
+                        onClick = { selectedKey = "groq:$slot"; keyMenuExpanded = false }) }
+                    HorizontalDivider(color = Color(0xFFF0E5ED))
+                    (1..3).forEach { slot -> DropdownMenuItem(text = { Text("Router · Key $slot") },
+                        onClick = { selectedKey = "openrouter:$slot"; keyMenuExpanded = false }) }
+                    HorizontalDivider(color = Color(0xFFF0E5ED))
+                    (1..3).forEach { slot -> DropdownMenuItem(text = { Text("Gemini · Key $slot") },
+                        onClick = { selectedKey = "gemini:$slot"; keyMenuExpanded = false }) }
+                }
             }
         }
-
-        if (aiPage == "settings") {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("CHOOSE AI PROVIDER", color = Color(0xFFB36A9B), fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                val providerOptions = buildList {
-                    add("auto" to "Smart Auto · Recommended")
-                    (1..10).forEach { add("groq:$it" to "Groq · Key $it") }
-                    (1..3).forEach { add("openrouter:$it" to "Router · Key $it") }
-                    (1..3).forEach { add("gemini:$it" to "Gemini · Key $it") }
-                }
-                providerOptions.forEach { (value, label) ->
-                    Row(Modifier.fillMaxWidth().clickable { selectedKey = value }.padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(label, color = Color(0xFF39313B), fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            if (value == "auto") Text("Automatically selects an available provider",
-                                color = Color(0xFF988A98), fontSize = 10.sp)
-                        }
-                        RadioButton(selected = selectedKey == value, onClick = { selectedKey = value },
-                            colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFC45C9D)))
-                    }
-                    HorizontalDivider(color = Color(0xFFEFE5ED))
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("CUSTOM KEY", color = Color(0xFFB36A9B), fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
-                AiAssistantPanel()
+        Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("YOUR AI STUDIO", color = Color(0xFFB36A9B), fontSize = 9.sp,
+                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { customExpanded = !customExpanded },
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                Text(if (customExpanded) "Hide custom key" else "Custom key",
+                    color = Color(0xFF98728F), fontSize = 10.sp)
             }
-        } else if (aiPage == "home") {
+            TextButton(onClick = {
+                chatId = UUID.randomUUID().toString()
+                messages = listOf(CastDooAiMessage("assistant",
+                    "Hello! I'm your Playovia AI assistant. I can help you create scenes, improve your stream, and make your studio workflow smoother."))
+                prompt = ""; chatMode = false; status = "Ready to help"; customExpanded = false
+            }, enabled = !sending, contentPadding = PaddingValues(start = 4.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) {
+                Text("＋ New", color = Color(0xFFB64E91), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (customExpanded) {
+            Surface(Modifier.fillMaxWidth().padding(bottom = 7.dp), color = Color.White.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E0EA))) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Custom provider key", color = Color(0xFF3D3340), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Use your own key for a custom request. Your saved key stays in the app's secure settings.",
+                        color = Color(0xFF958996), fontSize = 10.sp)
+                    AiAssistantPanel()
+                }
+            }
+        }
+        if (!chatMode && messages.size <= 1) {
             Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 PlayoviaAiOrb(Modifier.size(184.dp))
@@ -214,7 +233,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Create a scene", "Improve my stream").forEach { suggestion ->
-                        Surface(onClick = { prompt = suggestion; aiPage = "chat" }, color = Color.White.copy(alpha = 0.92f),
+                        Surface(onClick = { prompt = suggestion; chatMode = true }, color = Color.White.copy(alpha = 0.92f),
                             shape = RoundedCornerShape(50), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0DFEA))) {
                             Text(suggestion, Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                                 color = Color(0xFF775C75), fontSize = 10.sp, fontWeight = FontWeight.Medium)
@@ -222,17 +241,9 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                     }
                 }
             }
-        } else if (aiPage == "chat") {
+        } else {
             LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                if (messages.size <= 1) item {
-                    Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        PlayoviaAiOrb(Modifier.size(88.dp))
-                        Spacer(Modifier.height(10.dp))
-                        Text("What shall we create?", color = Color(0xFF514453), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Type a message below to start chatting.", color = Color(0xFF9A8B99), fontSize = 11.sp)
-                    }
-                }
                 itemsIndexed(messages) { _, message ->
                     Row(Modifier.fillMaxWidth(),
                         horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start,
@@ -259,18 +270,6 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                                         TextButton(onClick = { clipboard.setText(AnnotatedString(message.text)) },
                                             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
                                             Text("COPY", color = Color(0xFFAA91A6), fontSize = 9.sp)
-                                        }
-                                        val directLink = Regex("https?://[^\\\\s<>]+").find(message.text)?.value?.trimEnd('.', ')', ']', ',')
-                                        if (!directLink.isNullOrBlank()) {
-                                            TextButton(onClick = { clipboard.setText(AnnotatedString(directLink)) },
-                                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
-                                                Text("COPY LINK", color = Color(0xFFAA91A6), fontSize = 9.sp)
-                                            }
-                                            TextButton(onClick = {
-                                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(directLink))) }
-                                            }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
-                                                Text("OPEN", color = Color(0xFFC45C9D), fontSize = 9.sp)
-                                            }
                                         }
                                     }
                                 }
@@ -299,7 +298,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             }
         }
 
-        if (aiPage != "settings") Surface(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 7.dp), color = Color.White,
+        Surface(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 7.dp), color = Color.White,
             shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E2EC))) {
             Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 58.dp).padding(horizontal = 8.dp, vertical = 7.dp),
@@ -310,8 +309,8 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                         Text("＋", color = Color(0xFFC45C9D), fontSize = 24.sp, fontWeight = FontWeight.Light)
                     }
                 }
-                BasicTextField(value = prompt, onValueChange = { value -> prompt = value.take(1200); if (value.isNotBlank()) aiPage = "chat" },
-                    modifier = Modifier.weight(1f).padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) aiPage = "chat" },
+                BasicTextField(value = prompt, onValueChange = { value -> prompt = value.take(1200); if (value.isNotBlank()) chatMode = true },
+                    modifier = Modifier.weight(1f).padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) chatMode = true },
                     textStyle = TextStyle(color = Color(0xFF39313B), fontSize = 13.sp, lineHeight = 18.sp),
                     cursorBrush = Brush.verticalGradient(listOf(Color(0xFFCE70AB), Color(0xFF8B83D8))),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default), maxLines = 4,
@@ -333,7 +332,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 }
             }
         }
-        if (aiPage != "settings") Text("Playovia AI · Your ideas, in motion", Modifier.fillMaxWidth().padding(bottom = 5.dp),
+        Text("Playovia AI · Your ideas, in motion", Modifier.fillMaxWidth().padding(bottom = 5.dp),
             color = Color(0xFFB4A5B2), fontSize = 9.sp, textAlign = TextAlign.Center)
     }
 }
