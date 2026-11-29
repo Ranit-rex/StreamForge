@@ -606,11 +606,18 @@ fun PartyVoicePanel() {
                         }
                     }
                 }
+                val hasOtherMembers = joined?.members?.any { it.id != memberId } == true
+                val partyAudioStatus = when {
+                    !voiceState.micEnabled -> "Microphone muted · you're still connected"
+                    hasOtherMembers && voiceState.mediaConnected -> "Party audio connected"
+                    hasOtherMembers && (voiceState.status.contains("failed", true) || voiceState.status.contains("unavailable", true)) -> voiceState.status
+                    hasOtherMembers && voiceState.connected -> "Connecting party audio…"
+                    voiceState.micCapturing -> "Microphone ready · speak to light up your tile"
+                    else -> voiceState.status
+                }
                 Text(
-                    if (!voiceState.micEnabled) "Microphone muted · you're still connected"
-                    else if (voiceState.micCapturing) "Microphone ready · speak to light up your tile"
-                    else voiceState.status,
-                    color = if (voiceState.micCapturing && voiceState.micEnabled) CastDooPalette.Success else if (voiceState.connected) VoiceMuted else CastDooPalette.Danger,
+                    partyAudioStatus,
+                    color = if (voiceState.mediaConnected && hasOtherMembers) CastDooPalette.Success else if (voiceState.connected) VoiceMuted else CastDooPalette.Danger,
                     fontSize = 10.sp
                 )
 
