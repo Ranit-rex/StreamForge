@@ -79,6 +79,7 @@ import java.net.URL
 import java.util.UUID
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
+import com.google.firebase.auth.FirebaseAuth
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
 private suspend fun voiceServerCandidates(preferred: String): List<String> = listOf(CLOUDFLARE_VOICE_API)
@@ -166,8 +167,17 @@ fun PartyVoicePanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
+    val firebaseUser = FirebaseAuth.getInstance().currentUser
+    val firebaseUsername = firebaseUser?.displayName?.trim()?.takeIf { it.isNotBlank() }
+        ?: firebaseUser?.email?.substringBefore("@")?.trim()?.takeIf { it.isNotBlank() }
+        ?: prefs.getString("display_name", null)?.trim()?.takeIf { it.isNotBlank() }
+        ?: "Guest"
     val memberId = remember { prefs.getString("member_id", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id", it).apply() } }
-    var displayName by remember { mutableStateOf(prefs.getString("display_name", "Streamer") ?: "Streamer") }
+    var displayName by remember(firebaseUser?.uid) { mutableStateOf(firebaseUsername) }
+    LaunchedEffect(firebaseUser?.uid, firebaseUsername) {
+        displayName = firebaseUsername
+        prefs.edit().putString("display_name", firebaseUsername).apply()
+    }
     var serverUrl by remember { mutableStateOf(CLOUDFLARE_VOICE_API) }
     var roomName by remember { mutableStateOf("Gaming Party") }
     var roomIdInput by remember { mutableStateOf("") }
