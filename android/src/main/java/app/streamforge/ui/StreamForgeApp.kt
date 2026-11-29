@@ -155,6 +155,27 @@ fun StreamForgeApp(
     var colorContrast by remember { mutableFloatStateOf(prefs.getFloat("color_contrast", 1f)) }
     var colorSaturation by remember { mutableFloatStateOf(prefs.getFloat("color_saturation", 1f)) }
     var colorSharpness by remember { mutableFloatStateOf(prefs.getFloat("color_sharpness", 0f)) }
+    val applyStudioColor: (Float, Float, Float, Float) -> Unit = { brightness, contrast, saturation, sharpness ->
+        colorBrightness = brightness
+        colorContrast = contrast
+        colorSaturation = saturation
+        colorSharpness = sharpness
+        prefs.edit()
+            .putFloat("color_brightness", brightness)
+            .putFloat("color_contrast", contrast)
+            .putFloat("color_saturation", saturation)
+            .putFloat("color_sharpness", sharpness)
+            .apply()
+        if (StreamService.streaming.value) {
+            context.startService(Intent(context, StreamService::class.java).apply {
+                action = StreamService.ACTION_UPDATE_COLOR
+                putExtra(StreamService.EXTRA_COLOR_BRIGHTNESS, brightness)
+                putExtra(StreamService.EXTRA_COLOR_CONTRAST, contrast)
+                putExtra(StreamService.EXTRA_COLOR_SATURATION, saturation)
+                putExtra(StreamService.EXTRA_COLOR_SHARPNESS, sharpness)
+            })
+        }
+    }
     var targetBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("video_bitrate_mbps", 2.5f).coerceIn(0.8f, 35f)) }
     var adaptiveBitrate by remember { mutableStateOf(prefs.getBoolean("adaptive_bitrate", true)) }
     var audioBitrateKbps by remember { mutableFloatStateOf(prefs.getInt("audio_bitrate_kbps", 128).toFloat()) }
@@ -556,25 +577,25 @@ fun StreamForgeApp(
                             }
                             StudioAccordion("03", "Color grading", "Tune the look of your live output", studioColorExpanded, { studioColorExpanded = !studioColorExpanded }) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(selected = false, onClick = { colorBrightness = 1f; colorContrast = 1f; colorSaturation = 1f; colorSharpness = 0f; onColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
-                                    FilterChip(selected = false, onClick = { colorBrightness = 1.02f; colorContrast = 1.18f; colorSaturation = 1.35f; colorSharpness = 0.18f; onColor(1.02f, 1.18f, 1.35f, 0.18f) }, label = { Text("Vivid") })
-                                    FilterChip(selected = false, onClick = { colorBrightness = 0.96f; colorContrast = 1.22f; colorSaturation = 0.82f; colorSharpness = 0.12f; onColor(0.96f, 1.22f, 0.82f, 0.12f) }, label = { Text("Cinema") })
+                                    FilterChip(selected = false, onClick = { colorBrightness = 1f; colorContrast = 1f; colorSaturation = 1f; colorSharpness = 0f; applyStudioColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
+                                    FilterChip(selected = false, onClick = { colorBrightness = 1.02f; colorContrast = 1.18f; colorSaturation = 1.35f; colorSharpness = 0.18f; applyStudioColor(1.02f, 1.18f, 1.35f, 0.18f) }, label = { Text("Vivid") })
+                                    FilterChip(selected = false, onClick = { colorBrightness = 0.96f; colorContrast = 1.22f; colorSaturation = 0.82f; colorSharpness = 0.12f; applyStudioColor(0.96f, 1.22f, 0.82f, 0.12f) }, label = { Text("Cinema") })
                                 }
                                 ColourSlider("Brightness", colorBrightness, 0.8f..1.35f) { value ->
                                     colorBrightness = value
-                                    onColor(value, colorContrast, colorSaturation, colorSharpness)
+                                    applyStudioColor(value, colorContrast, colorSaturation, colorSharpness)
                                 }
                                 ColourSlider("Contrast", colorContrast, 0.8f..1.4f) { value ->
                                     colorContrast = value
-                                    onColor(colorBrightness, value, colorSaturation, colorSharpness)
+                                    applyStudioColor(colorBrightness, value, colorSaturation, colorSharpness)
                                 }
                                 ColourSlider("Saturation", colorSaturation, 0f..2f) { value ->
                                     colorSaturation = value
-                                    onColor(colorBrightness, colorContrast, value, colorSharpness)
+                                    applyStudioColor(colorBrightness, colorContrast, value, colorSharpness)
                                 }
                                 ColourSlider("Sharpness", colorSharpness, 0f..0.8f) { value ->
                                     colorSharpness = value
-                                    onColor(colorBrightness, colorContrast, colorSaturation, value)
+                                    applyStudioColor(colorBrightness, colorContrast, colorSaturation, value)
                                 }
                             }
                             Text("Your tools", color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
