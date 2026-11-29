@@ -570,13 +570,14 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
-                NavigationBar(
-                    containerColor = CastDooPalette.LightBackground,
-                    contentColor = Accent,
-                    tonalElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                if (selectedTab != 5) {
+                    HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
+                    NavigationBar(
+                        containerColor = CastDooPalette.LightBackground,
+                        contentColor = Accent,
+                        tonalElevation = 0.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                     val destinations = listOf(
                         Triple(0, "Studio", Icons.Outlined.Home),
                         Triple(2, "Scenes", Icons.Outlined.ViewQuilt),
@@ -609,6 +610,7 @@ fun StreamForgeApp(
                                 unselectedTextColor = CastDooPalette.LightMuted
                             )
                         )
+                    }
                     }
                 }
             }
