@@ -215,13 +215,14 @@ fun PlayoviaAiPage(
                         prompt = ""
                         sending = true
                         val history = messages
+                        messages = history + CastDooAiMessage("user", textToSend)
                         scope.launch {
                             try {
                                 val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, textToSend)
-                                messages = history + CastDooAiMessage("user", textToSend) + CastDooAiMessage("assistant", result.first, result.second)
+                                messages = messages + CastDooAiMessage("assistant", result.first, result.second)
                                 status = result.second + " · connected"
                             } catch (error: Exception) {
-                                messages = history + CastDooAiMessage("user", textToSend) + CastDooAiMessage(
+                                messages = messages + CastDooAiMessage(
                                     "assistant",
                                     error.message ?: "Playovia AI is temporarily unavailable. Please try again."
                                 )
