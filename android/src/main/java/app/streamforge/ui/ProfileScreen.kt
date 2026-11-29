@@ -247,11 +247,11 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             }
             else -> {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    ProfileFlatRow("CastDoo ID", publicId) {
+                    ProfileFlatRow("CastDoo ID", publicId, onClick = {
                         val manager = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                         manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
                         message = "User ID copied."
-                    }
+                    })
                     HorizontalDivider(color = CastDooPalette.Rule)
                     ProfileFlatRow("Account status", accountStatus, {})
                     HorizontalDivider(color = CastDooPalette.Rule)
