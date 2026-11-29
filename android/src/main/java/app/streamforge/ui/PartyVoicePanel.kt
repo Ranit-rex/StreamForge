@@ -530,7 +530,7 @@ fun PartyVoicePanel() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             PartyMark(Modifier.size(46.dp))
                             Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(room.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
+                                Text(room.name, color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
                                 Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) CastDooPalette.Success else VoiceMuted, fontSize = 10.sp, maxLines = 1)
                             }
                             Surface(color = CastDooPalette.Surface, shape = CircleShape) {
@@ -564,10 +564,10 @@ fun PartyVoicePanel() {
                                     Text("LIVE", color = CastDooPalette.Danger, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                                 }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (localIsSharing) "Your screen" else "${voiceState.remoteScreenOwner ?: "A member"}'s screen", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (localIsSharing) "Your screen" else "${voiceState.remoteScreenOwner ?: "A member"}'s screen", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Text(if (displayedTrack != null) "Tap to open full screen" else voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = VoiceMuted, fontSize = 10.sp)
                                 }
-                                if (displayedTrack != null) PartyGlyph("expand", Modifier.size(20.dp), Color.White)
+                                if (displayedTrack != null) PartyGlyph("expand", Modifier.size(20.dp), CastDooPalette.Text)
                             }
                             if (displayedTrack != null && !showRemoteScreen) {
                                 PartyScreenVideo(displayedTrack, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
