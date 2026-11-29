@@ -1177,16 +1177,15 @@ class StreamService : Service(), ConnectChecker {
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xF7F9FCFF.toInt())
-                setStroke(dp(2), 0xFF9CCBFF.toInt())
-            }
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF526EFF.toInt(), 0xFF253B80.toInt())
+            ).apply { shape = GradientDrawable.OVAL; setStroke(dp(2), 0xFF8EA5FF.toInt()) }
             elevation = dp(10).toFloat()
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        val live = text("● LIVE", 9f, 0xFFE875A8.toInt(), true)
-        val viewers = text("◉ —", 12f, 0xFF26384A.toInt(), true)
+        val live = text("● LIVE", 9f, 0xFFFF777E.toInt(), true)
+        val viewers = text("◉ —", 12f, AndroidColor.WHITE, true)
         bubble.addView(live)
         bubble.addView(viewers)
         val bubbleParams = WindowManager.LayoutParams(
@@ -1198,7 +1197,7 @@ class StreamService : Service(), ConnectChecker {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = shape(0xF2F7FAFF.toInt(), 20).apply { setStroke(dp(1), 0xFFA9C9F2.toInt()) }
+            background = shape(0xF21A2434.toInt(), 20)
             elevation = dp(18).toFloat()
             visibility = View.GONE
         }
@@ -1207,19 +1206,19 @@ class StreamService : Service(), ConnectChecker {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heading.addView(text("CASTDOO  •  LIVE", 12f, 0xFF4F83C2.toInt(), true), LinearLayout.LayoutParams(0, dp(38), 1f))
-        val close = text("×", 23f, 0xFF52677D.toInt(), true)
+        heading.addView(text("STREAMFORGE  •  LIVE", 12f, 0xFF9DB2FF.toInt(), true), LinearLayout.LayoutParams(0, dp(38), 1f))
+        val close = text("×", 23f, 0xFFDDE6F5.toInt(), true)
         close.setOnClickListener { panel.visibility = View.GONE }
         heading.addView(close, LinearLayout.LayoutParams(dp(38), dp(38)))
         panel.addView(heading)
 
-        val timer = text("00:00:00", 22f, 0xFF1C2B3A.toInt(), true)
+        val timer = text("00:00:00", 22f, AndroidColor.WHITE, true)
         overlayTimerLabel = timer
         panel.addView(timer)
-        val stats = text("Viewers —  •  ${streamResolution.value}  •  ${bitrateKbps.value} kbps", 10f, 0xFF627487.toInt())
+        val stats = text("Viewers —  •  ${streamResolution.value}  •  ${bitrateKbps.value} kbps", 10f, 0xFFB9C8DC.toInt())
         overlayStatsLabel = stats
         panel.addView(stats)
-        val chatFeed = text("Connect a chat source in the Chat tab.", 10f, 0xFF40566C.toInt()).apply {
+        val chatFeed = text("Connect a chat source in the Chat tab.", 10f, 0xFFDDE6F5.toInt()).apply {
             gravity = Gravity.START
             maxLines = 5
             visibility = View.GONE
@@ -1234,12 +1233,12 @@ class StreamService : Service(), ConnectChecker {
             setPadding(0, dp(8), 0, 0)
         }
         val mic = text(if (microphoneMuted.value) "MIC OFF" else "MIC ON", 11f, AndroidColor.WHITE, true).apply {
-            background = shape(0xFFDCEBFA.toInt(), 12)
+            background = shape(0xFF344B6A.toInt(), 12)
             setOnClickListener { toggleMicrophone() }
         }
         overlayMicLabel = mic
-        val chat = text("CHAT", 11f, 0xFF9A4C7A.toInt(), true).apply {
-            background = shape(0xFFF8E2EF.toInt(), 12)
+        val chat = text("CHAT", 11f, AndroidColor.WHITE, true).apply {
+            background = shape(0xFF344B6A.toInt(), 12)
             setOnClickListener {
                 chatFeed.visibility = if (chatFeed.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 val recent = YouTubeLiveChat.messages.value.takeLast(4).joinToString("\n")
@@ -1247,8 +1246,8 @@ class StreamService : Service(), ConnectChecker {
                 panel.requestLayout()
             }
         }
-        val stop = text("END LIVE", 11f, 0xFFB83F56.toInt(), true).apply {
-            background = shape(0xFFFFE5E9.toInt(), 12)
+        val stop = text("END LIVE", 11f, AndroidColor.WHITE, true).apply {
+            background = shape(0xFFB83D50.toInt(), 12)
             setOnClickListener { stopStream("Stream stopped") }
         }
         val buttonParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
