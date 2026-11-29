@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,35 +155,27 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     }
 
     if (checking) {
-        Box(
-            Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(76.dp))
-                CircularProgressIndicator(color = CastDooPalette.Accent)
-                Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
+        CastDooBackdrop(base = CastDooPalette.LightBackground) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    CastDooWordmark(fontSize = 42.sp, animated = true)
+                    CircularProgressIndicator(color = CastDooPalette.Accent)
+                    Text("Preparing your studio…", color = CastDooPalette.Muted, fontSize = 13.sp)
+                }
             }
         }
     } else if (authenticated) {
         content()
     } else {
-        Box(
-            Modifier.fillMaxSize().background(CastDooPalette.LightBackground).padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
-                Box(
-                    Modifier.size(78.dp).background(CastDooPalette.SurfaceRaised, RoundedCornerShape(24.dp)),
-                    contentAlignment = Alignment.Center
+        CastDooBackdrop(base = CastDooPalette.LightBackground) {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)
                 ) {
-                    Image(painter = painterResource(app.streamforge.R.drawable.castdoo_logo), contentDescription = "CastDoo logo", modifier = Modifier.size(78.dp))
-                }
-                Text("Welcome to CastDoo", color = CastDooPalette.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+                    CastDooWordmark(fontSize = 42.sp, animated = true)
+                    Text("Welcome", color = CastDooPalette.Text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "Sign in to access your streaming studio, save your account and connect with your community.",
                     color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
@@ -253,6 +243,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp)
                 }
                 Text("Secure sign-in powered by Google", color = CastDooPalette.Muted, fontSize = 11.sp)
+                }
             }
         }
     }
