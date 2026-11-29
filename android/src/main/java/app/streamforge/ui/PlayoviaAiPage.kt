@@ -80,6 +80,8 @@ fun PlayoviaAiPage(
     var prompt by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var customExpanded by remember { mutableStateOf(false) }
+    var keyMenuExpanded by remember { mutableStateOf(false) }
+    var selectedKey by remember { mutableStateOf("auto") }
     var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
     var pendingImageMime by remember { mutableStateOf<String?>(null) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -115,56 +117,94 @@ fun PlayoviaAiPage(
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             IconButton(onClick = onBack) {
                 Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = CastDooPalette.Text)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("PLAYOVIA AI", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Black)
-                Text("Your CastDoo assistant", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(13.dp)) {
+                Text("✦", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), color = CastDooPalette.Accent, fontSize = 19.sp, fontWeight = FontWeight.Black)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text("Playovia AI", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text("Your creative studio assistant", color = CastDooPalette.Muted, fontSize = 10.sp)
             }
             TextButton(onClick = {
                 val transcript = messages.joinToString("\\n\\n") { (if (it.role == "user") "You" else it.assistantName) + ": " + it.text }
                 val shareIntent = Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_TEXT, "CastDoo · Playovia AI\\n\\n" + transcript)
                 context.startActivity(Intent.createChooser(shareIntent, "Share AI chat"))
-            }) { Text("SHARE", fontSize = 10.sp) }
+            }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Share", fontSize = 11.sp) }
         }
 
         Surface(
-            modifier = Modifier.fillMaxWidth().animateContentSize().padding(top = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
             color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(15.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
         ) {
-            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { customExpanded = !customExpanded },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(10.dp)) {
-                        Text("⌘", Modifier.padding(horizontal = 10.dp, vertical = 8.dp), color = CastDooPalette.Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("MODEL", color = CastDooPalette.Muted, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                Box {
+                    Surface(
+                        modifier = Modifier.clickable { keyMenuExpanded = true },
+                        color = CastDooPalette.BlueTint,
+                        shape = RoundedCornerShape(11.dp)
+                    ) {
+                        Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                when {
+                                    selectedKey == "auto" -> "Smart Auto"
+                                    selectedKey.startsWith("groq:") -> "Groq · Key " + selectedKey.substringAfter(":")
+                                    selectedKey.startsWith("openrouter:") -> "Router · Key " + selectedKey.substringAfter(":")
+                                    else -> "Gemini · Key " + selectedKey.substringAfter(":")
+                                },
+                                color = CastDooPalette.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(Icons.Default.ExpandMore, contentDescription = "Choose model key", tint = CastDooPalette.Accent, modifier = Modifier.padding(start = 4.dp).size(16.dp))
+                        }
                     }
-                    Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Custom AI model", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("Use your own provider key and model", color = CastDooPalette.Muted, fontSize = 10.sp)
+                    DropdownMenu(expanded = keyMenuExpanded, onDismissRequest = { keyMenuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Smart Auto · recommended") }, onClick = { selectedKey = "auto"; keyMenuExpanded = false })
+                        HorizontalDivider(color = CastDooPalette.Rule)
+                        (1..10).forEach { slot ->
+                            DropdownMenuItem(text = { Text("Groq · Key $slot") }, onClick = { selectedKey = "groq:$slot"; keyMenuExpanded = false })
+                        }
+                        HorizontalDivider(color = CastDooPalette.Rule)
+                        (1..3).forEach { slot ->
+                            DropdownMenuItem(text = { Text("Router · Key $slot") }, onClick = { selectedKey = "openrouter:$slot"; keyMenuExpanded = false })
+                        }
+                        HorizontalDivider(color = CastDooPalette.Rule)
+                        (1..3).forEach { slot ->
+                            DropdownMenuItem(text = { Text("Gemini · Key $slot") }, onClick = { selectedKey = "gemini:$slot"; keyMenuExpanded = false })
+                        }
                     }
-                    Icon(
-                        if (customExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (customExpanded) "Collapse" else "Expand",
-                        tint = CastDooPalette.Muted
-                    )
                 }
-                if (customExpanded) {
-                    HorizontalDivider(color = CastDooPalette.Rule)
-                    Text(
-                        "Your custom key stays encrypted on this device. Custom chats connect directly to the provider you choose; Playovia's server keys are never stored in the APK.",
-                        color = CastDooPalette.Muted,
-                        fontSize = 10.sp
-                    )
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { customExpanded = !customExpanded },
+                    contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                ) {
+                    Text(if (customExpanded) "Hide custom" else "Custom key", fontSize = 10.sp, color = CastDooPalette.Accent)
+                }
+            }
+        }
+        if (customExpanded) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                color = CastDooPalette.Surface,
+                shape = RoundedCornerShape(15.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Custom provider settings", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Configure a personal provider key for custom requests.", color = CastDooPalette.Muted, fontSize = 10.sp)
                     AiAssistantPanel()
                 }
             }
@@ -295,7 +335,7 @@ fun PlayoviaAiPage(
                         messages = history + CastDooAiMessage("user", displayText.ifBlank { "Please analyse this image." })
                         scope.launch {
                             try {
-                                val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, textToSend.ifBlank { "Please analyse the attached image." }, imageData, imageMime)
+                                val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, textToSend.ifBlank { "Please analyse the attached image." }, selectedKey, imageData, imageMime)
                                 messages = messages + CastDooAiMessage("assistant", result.first, result.second)
                                 status = result.second + " · connected"
                             } catch (error: Exception) {
@@ -337,6 +377,7 @@ private suspend fun requestPlayoviaAi(
     appContext: String,
     history: List<CastDooAiMessage>,
     message: String,
+    selectedKey: String,
     imageData: String? = null,
     imageMime: String? = null
 ): Pair<String, String> = withContext(Dispatchers.IO) {
@@ -353,10 +394,14 @@ private suspend fun requestPlayoviaAi(
     history.takeLast(6).forEach { item ->
         payloadHistory.put(JSONObject().put("role", item.role).put("text", item.text.take(1600)))
     }
+    val keyParts = selectedKey.split(":")
+    val selectedProvider = if (selectedKey == "auto") "auto" else keyParts.first()
+    val selectedSlot = if (selectedKey == "auto") "auto" else keyParts.getOrNull(1) ?: "1"
     val body = JSONObject()
         .put("message", message.take(1200))
         .put("history", payloadHistory)
-        .put("provider", "auto")
+        .put("provider", selectedProvider)
+        .put("keySlot", selectedSlot)
         .put("chatId", chatId)
         .put("clientApp", "castdoo")
         .put("clientContext", appContext.take(500))
