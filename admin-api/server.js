@@ -595,8 +595,25 @@ async function handler(req,res) {
       for (const row of [...telemetry].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))) {
         if (!latestRooms.has(row.server_id)) latestRooms.set(row.server_id, Number(row.active_rooms) || 0);
       }
-      const requests = sum(recentTelemetry, "request_count") + sum(recentSamples.filter(row => row.metadata?.requestsReported !== false), "requests");
-      const errors = sum(recentTelemetry, "error_count") + sum(recentSamples.filter(row => row.metadata?.errorsReported !== false), "errors");
+      const mergedPerServer = (telemetryKey, sampleKey, reportedKey) => {
+        const totals = new Map();
+        for (const row of recentTelemetry) {
+          const id = row.server_id || row.provider || "unknown";
+          const item = totals.get(id) || { telemetry: 0, provider: 0 };
+          item.telemetry += Math.max(0, Number(row[telemetryKey]) || 0);
+          totals.set(id, item);
+        }
+        for (const row of recentSamples) {
+          if (row.metadata?.[reportedKey] === false) continue;
+          const id = row.server_id || row.provider || "unknown";
+          const item = totals.get(id) || { telemetry: 0, provider: 0 };
+          item.provider += Math.max(0, Number(row[sampleKey]) || 0);
+          totals.set(id, item);
+        }
+        return [...totals.values()].reduce((total, item) => total + Math.max(item.telemetry, item.provider), 0);
+      };
+      const requests = mergedPerServer("request_count", "requests", "requestsReported");
+      const errors = mergedPerServer("error_count", "errors", "errorsReported");
       const lat50 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p50_ms)).filter(v => Number.isFinite(v) && v >= 0);
       const lat95 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p95_ms)).filter(v => Number.isFinite(v) && v >= 0);
       const pollCount = sum(recentTelemetry, "room_poll_count");
