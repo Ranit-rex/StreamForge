@@ -702,11 +702,23 @@ async function handler(req,res) {
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
         const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        const params = new URLSearchParams({
+        const telemetryParams = new URLSearchParams({
           select:"provider,server_id,active_rooms,room_poll_count,poll_window_seconds,request_count,error_count,latency_p50_ms,latency_p95_ms,stream_bytes,created_at",
           created_at:"gte." + since,order:"created_at.desc",limit:"2000"
         });
-        const rows = await supabaseRest("castdoo_infra_telemetry_batches?" + params.toString());
+        const [rows,servers] = await Promise.all([
+          supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString()),
+          supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc")
+        ]);
+        const collection = await collectProviderMetrics(servers || []).catch(() => ({status:{render:"collector error",cloudflare1:"collector error",cloudflare2:"collector error"},sampleCount:0}));
+        const range = String(url.searchParams.get("range") || "24h");
+        const rangeMs = ({ "1h":3600000, "24h":86400000, "7d":604800000, "30d":2592000000 })[range] || 86400000;
+        const historySince = new Date(Date.now() - rangeMs).toISOString();
+        const historyParams = new URLSearchParams({
+          select:"server_id,provider,account_slot,captured_at,cpu_percent,cpu_time_p50_us,cpu_time_p99_us,memory_used_bytes,memory_limit_bytes,memory_percent,disk_used_bytes,disk_capacity_bytes,disk_percent,requests,errors,latency_p50_ms,latency_p95_ms,network_in_bytes,network_out_bytes,active_rooms,connected_members,metadata",
+          captured_at:"gte." + historySince,order:"captured_at.asc",limit:"12000"
+        });
+        const history = await supabaseRest("castdoo_infra_metric_samples?" + historyParams.toString());
         const sum = key => (rows||[]).reduce((total,row)=>total + Math.max(0,Number(row[key])||0),0);
         const requests=sum("request_count"), errors=sum("error_count"), polls=sum("room_poll_count");
         const pollSeconds=(rows||[]).reduce((total,row)=>total+Math.max(0,Number(row.poll_window_seconds)||0),0);
@@ -727,20 +739,52 @@ async function handler(req,res) {
           if(Number.isFinite(latency)&&latency>=0)item.latencyP95Ms=Math.max(item.latencyP95Ms,latency);
           grouped.set(name,item);
         }
+        const serverMetrics=(servers||[]).map(server=>{
+          const samples=(history||[]).filter(sample=>sample.server_id===server.id);
+          const latest=samples.at(-1)||null;
+          const peak=key=>{
+            const values=samples.map(sample=>Number(sample[key])).filter(value=>Number.isFinite(value)&&value>=0);
+            return values.length?Math.max(...values):null;
+          };
+          return {
+            ...server,
+            latest,
+            peaks:{
+              cpuPercent:peak("cpu_percent"),
+              memoryPercent:peak("memory_percent"),
+              diskPercent:peak("disk_percent"),
+              requests:peak("requests"),
+              latencyP95Ms:peak("latency_p95_ms"),
+              activeRooms:peak("active_rooms"),
+              memoryBytes:peak("memory_used_bytes")
+            },
+            series:samples
+          };
+        });
+        const currentSamples=serverMetrics.map(server=>server.latest).filter(Boolean);
+        const cpuValues=currentSamples.map(sample=>Number(sample.cpu_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const memoryValues=currentSamples.map(sample=>Number(sample.memory_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const diskValues=currentSamples.map(sample=>Number(sample.disk_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const activeRoomsFromProviders=currentSamples.map(sample=>Number(sample.active_rooms)).filter(value=>Number.isFinite(value)&&value>=0);
         return send(res,200,{
-          status:rows?.length?"Telemetry received from app clients":"Waiting for CastDoo app telemetry",
-          generatedAt:Date.now(),sampleCount:rows?.length||0,
+          status:history?.length?"Provider telemetry received": "Waiting for provider metrics",
+          generatedAt:Date.now(),sampleCount:rows?.length||0,historySampleCount:history?.length||0,
+          collection,providerConnections:collection.status||{},
+          historyRange:range,
           metrics:{
-            activeRooms:[...latestRooms.values()].reduce((a,b)=>a+b,0),
+            activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):[...latestRooms.values()].reduce((a,b)=>a+b,0),
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):0,
             requests5m:requests,errors5m:errors,
             latencyP50Ms:p50.length?Math.round(p50.reduce((a,b)=>a+b,0)/p50.length):-1,
             latencyP95Ms:p95.length?Math.max(...p95):-1,
             streamBytes5m:sum("stream_bytes"),
             errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):0,
-            cpuPercent:-1,ramPercent:-1,storagePercent:-1
+            cpuPercent:cpuValues.length?Number((cpuValues.reduce((a,b)=>a+b,0)/cpuValues.length).toFixed(2)):null,
+            ramPercent:memoryValues.length?Math.max(...memoryValues):null,
+            storagePercent:diskValues.length?Math.max(...diskValues):null
           },
-          providers:[...grouped.values()]
+          providers:[...grouped.values()],
+          serverMetrics
         });
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
