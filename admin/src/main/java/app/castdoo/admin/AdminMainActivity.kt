@@ -1207,20 +1207,27 @@ internal fun adminDownload(token: String, path: String, context: Context, uri: a
         try {
             connection = (URL(ADMIN_API + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 15000
-                readTimeout = 30000
+                connectTimeout = 20000
+                readTimeout = 60000
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "text/csv")
             }
             val code = connection.responseCode
+            val contentType = connection.contentType.orEmpty()
             if (code !in 200..299) {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                throw IllegalStateException(runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty().ifBlank { "Report download failed ($code)" })
+                val message = runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty()
+                throw IllegalStateException(message.ifBlank { "Report download failed (HTTP $code)." })
             }
-            val csv = connection.inputStream.bufferedReader().use { it.readText() }
-            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(csv) }
-                ?: throw IllegalStateException("Could not open the selected file location.")
-            Handler(Looper.getMainLooper()).post { done(true, "Report saved successfully.") }
+            if (!contentType.contains("text/csv", ignoreCase = true)) {
+                val detail = connection.inputStream.bufferedReader().use { it.readText() }
+                throw IllegalStateException(runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty().ifBlank { "Server returned an unexpected report format." })
+            }
+            val bytes = connection.inputStream.use { it.readBytes() }
+            if (bytes.isEmpty()) throw IllegalStateException("Server returned an empty report. No file was saved.")
+            val output = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open the selected file location.")
+            output.use { it.write(bytes); it.flush() }
+            Handler(Looper.getMainLooper()).post { done(true, "Report saved · " + bytes.size + " bytes.") }
         } catch (error: Exception) {
             Handler(Looper.getMainLooper()).post { done(false, error.message ?: "Report download failed.") }
         } finally { connection?.disconnect() }
