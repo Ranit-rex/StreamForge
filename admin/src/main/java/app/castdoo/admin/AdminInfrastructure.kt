@@ -388,7 +388,11 @@ private fun OverviewTab(model: InfraModel, servers: List<JSONObject>, onOpen: (S
     val m = model.metrics
     fun count(key: String) = if (m.isNull(key)) "—" else m.optInt(key).toString()
     val requestsToday = m.optLong("dailyApiRequests", -1L)
-    UsageProgress("Live API usage today", requestsToday, 20_000L, "Monitoring target · refreshes every 15 seconds · resets at midnight IST")
+    val cloudflareDaily = listOf("cf-party-1", "cf-party-2").map { id ->
+        metricFor(model.serverMetrics, id)?.optLong("dailyRequests", -1L) ?: -1L
+    }
+    val cloudflareTotalToday = if (cloudflareDaily.all { it >= 0L }) cloudflareDaily.sum() else -1L
+    UsageProgress("Cloudflare combined daily usage", cloudflareTotalToday, 200_000L, "Combined cap · 100,000 requests per Cloudflare server · UTC day")
     TileRow("Active rooms" to count("activeRooms"), "API requests today" to count("dailyApiRequests"))
     TileRow("Requests, last 5 min" to count("requests5m"), "Errors, last 5 min" to count("errors5m"))
     TileRow(
@@ -459,7 +463,7 @@ private fun ServerRow(model: InfraModel, server: JSONObject, onClick: () -> Unit
             )
             if (dailyRequests >= 0) {
                 Text("Today ${dailyRequests} API requests", color = AdminTheme.Muted, fontSize = 11.sp)
-                UsageProgress("", dailyRequests, 20_000L, compact = true)
+                UsageProgress("", dailyRequests, if (isCloudflare(server)) 100_000L else 20_000L, compact = true)
             }
             if (ram >= 0) Text("RAM ${pct(ram)}", color = AdminTheme.Muted, fontSize = 12.sp)
         }
@@ -561,7 +565,9 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
         "Rooms" to (if (latest.isNull("active_rooms")) "—" else latest.optInt("active_rooms").toString())
     )
     val serverDailyRequests = if (detail?.isNull("dailyRequests") == false) detail.optLong("dailyRequests") else -1L
-    UsageProgress("Live API usage today", serverDailyRequests, 20_000L, "Per-server count · only shown when provider reports it")
+    val requestLimit = if (cloudflare) 100_000L else 20_000L
+    UsageProgress(if (cloudflare) "Cloudflare daily usage" else "Live API usage today", serverDailyRequests, requestLimit,
+        if (cloudflare) "Configured daily cap · 100,000 requests per Cloudflare server · UTC day" else "Per-server count · only shown when provider reports it")
     TileRow(
         "API requests today" to (if (serverDailyRequests >= 0L) serverDailyRequests.toString() else "—"),
         "Requests / min" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—")
