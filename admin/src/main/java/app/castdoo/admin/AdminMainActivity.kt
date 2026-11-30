@@ -1475,7 +1475,7 @@ private fun AdminInfrastructure(token: String) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(server.optString("name", id), color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("${server.optString("provider").uppercase()} · ${id}", color = Color(0xFF53566A), fontSize = 10.sp)
+                                Text("${server.optString("provider").uppercase()} · ${id} · ${server.optDouble("weight", 0.0)}% share", color = Color(0xFF53566A), fontSize = 10.sp)
                             }
                             Text(health, color = if (health == "REACHABLE") Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1571,7 +1571,7 @@ private fun AdminInfrastructure(token: String) {
                 Switch(checked = selected?.optBoolean("drain", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
             }
             var nodeWeight by remember(selectedServerId, selected?.optDouble("weight", 0.0)) { mutableStateOf(selected?.optDouble("weight", 0.0)?.toString()?.removeSuffix(".0") ?: "0") }
-            OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Node weight (relative within provider)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Button(onClick = {
                 val weight = nodeWeight.toDoubleOrNull()
                 if (weight == null || weight !in 0.0..100.0) message = "Weight must be between 0 and 100."
@@ -1581,7 +1581,7 @@ private fun AdminInfrastructure(token: String) {
         }
 
         if (selectedServerId.isBlank()) {
-            AdminCard("Traffic allocation", "Current provider distribution: Render 20% · Cloudflare account 1 30% · Cloudflare account 2 50%.")
+            AdminCard("Traffic allocation", "Current: Render $renderWeight% · Cloudflare account 1 $cf1Weight% · Cloudflare account 2 $cf2Weight%. Provider changes rebalance each provider's nodes.")
             OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(value = cf2Weight, onValueChange = { cf2Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 2 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1610,7 +1610,7 @@ private fun AdminInfrastructure(token: String) {
                     }
                 }
             }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Save routing configuration") }
-            AdminCard("Control behaviour", "Pause blocks new room creation on Render and Cloudflare. Drain stops new rooms on one server while existing rooms remain active. It does not power off the provider service.")
+            AdminCard("Control behaviour", "Changing one server to 80% automatically scales all other Party nodes to the remaining 20%. Pause blocks new rooms; drain leaves existing rooms active. Provider processes are not powered off.")
         }
         if (downloadMessage.isNotBlank()) Text(downloadMessage, color = Color(0xFF53566A), fontSize = 12.sp)
         if (metricsLoading || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
