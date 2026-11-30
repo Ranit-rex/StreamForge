@@ -291,7 +291,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "overview" to "Overview", "analytics" to "Analytics", "infrastructure" to "Infrastructure", "push" to "Push",
+                        "overview" to "Overview", "analytics" to "Analytics", "push" to "Push",
                         "devices" to "Devices", "reports" to "Reports", "campaigns" to "Campaigns", "versions" to "Releases", "audit" to "Audit"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
@@ -300,7 +300,6 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 Spacer(Modifier.height(18.dp))
                 when (section) {
                     "analytics" -> AdminAnalytics(token)
-                    "infrastructure" -> AdminInfrastructure(token)
                     "push" -> PushComposer(token)
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
@@ -308,7 +307,6 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "versions" -> ReleaseManager(token)
                     "audit" -> AdminAudit(token)
                     else -> {
-                        AdminCard("Infrastructure", "Live server health, API requests, errors, latency, room polling, traffic routing and CSV reports.")
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("Push operations", "FCM broadcast to all registered app installs, legacy UnifiedPush delivery, audience targeting and campaign history.")
                         AdminCard("Release control", "Publish Stable and Beta releases and manage the Admin version lock.")
@@ -618,7 +616,7 @@ private fun AdminAnalytics(token: String) {
 }
 
 @Composable
-internal fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(13.dp)) {
             Text(label, color = Color(0xFF9BAABD), fontSize = 11.sp)
@@ -628,7 +626,7 @@ internal fun MetricTile(label: String, value: String, modifier: Modifier = Modif
 }
 
 @Composable
-internal fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
+private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
     val maxValue = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
     Canvas(
         Modifier.fillMaxWidth().height(176.dp).pointerInput(values) {
@@ -831,7 +829,7 @@ private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
     }.start()
 }
 
-internal fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
+private fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -849,39 +847,6 @@ internal fun adminRequest(token: String, method: String, path: String, payload: 
             Handler(Looper.getMainLooper()).post { done(code in 200..299, data) }
         } catch (error: Exception) {
             Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Network request failed")) }
-        } finally { connection?.disconnect() }
-    }.start()
-}
-
-internal fun adminDownload(token: String, path: String, context: android.content.Context, uri: android.net.Uri, done: (Boolean, String) -> Unit) {
-    Thread {
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(ADMIN_API + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 20000
-                readTimeout = 60000
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Accept", "text/csv")
-            }
-            val code = connection.responseCode
-            val contentType = connection.contentType.orEmpty()
-            if (code !in 200..299) {
-                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val message = runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty()
-                throw IllegalStateException(message.ifBlank { "Report download failed (HTTP $code)." })
-            }
-            if (!contentType.contains("text/csv", ignoreCase = true)) {
-                val detail = connection.inputStream.bufferedReader().use { it.readText() }
-                throw IllegalStateException(runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty().ifBlank { "Server returned an unexpected report format." })
-            }
-            val bytes = connection.inputStream.use { it.readBytes() }
-            if (bytes.isEmpty()) throw IllegalStateException("Server returned an empty report. No file was saved.")
-            val output = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open the selected file location.")
-            output.use { it.write(bytes); it.flush() }
-            Handler(Looper.getMainLooper()).post { done(true, "Report saved · " + bytes.size + " bytes.") }
-        } catch (error: Exception) {
-            Handler(Looper.getMainLooper()).post { done(false, error.message ?: "Report download failed.") }
         } finally { connection?.disconnect() }
     }.start()
 }
