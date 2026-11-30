@@ -704,7 +704,7 @@ async function handler(req,res) {
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/config") {
         const rows = await supabaseRest("castdoo_party_routing_config?select=*&id=eq.1");
-        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:false,note:"Saved centrally; worker-side live routing integration is not deployed yet."});
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Live room-admission policy is enforced by all Render Party nodes and both Cloudflare Party Workers."});
       }
       if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
         const input = await body(req);
@@ -717,7 +717,7 @@ async function handler(req,res) {
           body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
         });
         await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],creationPaused:paused,autoMode}})});
-        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:false,note:"Config saved. Live worker routing requires the matching Party Worker rollout."});
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Routing policy is live. Pause blocks new rooms; it does not terminate existing rooms or power off provider services."});
       }
       const serverMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
       if (serverMatch && req.method === "PATCH") {
@@ -738,7 +738,7 @@ async function handler(req,res) {
         const rows=await supabaseRest(`castdoo_infra_servers?id=eq.${encodeURIComponent(serverMatch[1])}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
         if (!rows?.length) return send(res,404,{error:"Server not found."});
         await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:patch})});
-        return send(res,200,{server:rows[0],appliedToProvider:false,note:"Registry updated. Provider-level stop/restart/drain is not wired yet."});
+        return send(res,200,{server:rows[0],appliedToRoomAdmission:true,appliedToProvider:false,note:"New room admission is now enforced on this node. Existing rooms stay active; provider process power controls are separate."});
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
         const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,generated_at,metric_count,telemetry_count,checksum_md5&order=archive_date.desc&limit=90");
