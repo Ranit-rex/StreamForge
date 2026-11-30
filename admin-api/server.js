@@ -43,6 +43,8 @@ const CLOUDFLARE_ACCOUNT_IDS = {
 };
 let infraMetricCollectionAt = 0;
 let infraMetricCollectionPromise = null;
+let publicPartyControlCache = null;
+let publicPartyControlCacheAt = 0;
 const pushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (pushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 let client;
@@ -460,13 +462,21 @@ async function handler(req,res) {
   // It contains routing policy only; admin mutations remain authenticated below.
   if (req.method === "GET" && url.pathname === "/api/public/party/control") {
     try {
-      const [configs, servers] = await Promise.all([
+      if (publicPartyControlCache && Date.now() - publicPartyControlCacheAt < 3000) {
+        return send(res,200,publicPartyControlCache);
+      }
+      const [configs, servers, metricRows] = await Promise.all([
         supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
-        supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc")
+        supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc"),
+        supabaseRest("castdoo_infra_metric_samples?select=server_id,cpu_percent,cpu_time_p99_us,memory_percent,active_rooms,latency_p95_ms,captured_at&order=captured_at.desc&limit=100")
       ]);
       const config = configs?.[0];
       if (!config) return send(res,503,{ok:false,error:"Party routing policy is not initialized"});
-      return send(res,200,{
+      const latestByServer = new Map();
+      for (const sample of metricRows || []) {
+        if (!latestByServer.has(String(sample.server_id))) latestByServer.set(String(sample.server_id),sample);
+      }
+      const payload = {
         ok:true,
         config:{
           render_weight:Number(config.render_weight)||0,
@@ -480,10 +490,13 @@ async function handler(req,res) {
           id:server.id,name:server.name,provider:server.provider,account_slot:server.account_slot,
           role:server.role,endpoint:server.endpoint,enabled:server.enabled!==false,
           paused:Boolean(server.paused),drain:Boolean(server.drain),weight:Number(server.weight)||0,
-          metadata:server.metadata||{}
+          metadata:server.metadata||{},latestMetrics:latestByServer.get(String(server.id))||null
         })),
         generatedAt:Date.now()
-      });
+      };
+      publicPartyControlCache = payload;
+      publicPartyControlCacheAt = Date.now();
+      return send(res,200,payload);
     } catch(error) {
       console.error("public_party_control_unavailable");
       return send(res,503,{ok:false,error:"Party routing control is temporarily unavailable"});
