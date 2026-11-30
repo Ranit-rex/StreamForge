@@ -457,7 +457,10 @@ private fun ServerRow(model: InfraModel, server: JSONObject, onClick: () -> Unit
                 ).joinToString("  ").ifBlank { "No samples" },
                 color = AdminTheme.Text, fontSize = 12.sp
             )
-            if (dailyRequests >= 0) Text("Today ${dailyRequests} API requests", color = AdminTheme.Muted, fontSize = 11.sp)
+            if (dailyRequests >= 0) {
+                Text("Today ${dailyRequests} API requests", color = AdminTheme.Muted, fontSize = 11.sp)
+                UsageProgress("", dailyRequests, 20_000L, compact = true)
+            }
             if (ram >= 0) Text("RAM ${pct(ram)}", color = AdminTheme.Muted, fontSize = 12.sp)
         }
     }
@@ -557,8 +560,10 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
         "Memory" to pct(latest.optDouble("memory_percent", -1.0)),
         "Rooms" to (if (latest.isNull("active_rooms")) "—" else latest.optInt("active_rooms").toString())
     )
+    val serverDailyRequests = if (detail?.isNull("dailyRequests") == false) detail.optLong("dailyRequests") else -1L
+    UsageProgress("Live API usage today", serverDailyRequests, 20_000L, "Per-server count · only shown when provider reports it")
     TileRow(
-        "API requests today" to (if (detail?.isNull("dailyRequests") == false) detail.optLong("dailyRequests").toString() else "—"),
+        "API requests today" to (if (serverDailyRequests >= 0L) serverDailyRequests.toString() else "—"),
         "Requests / min" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—")
     )
     TileRow(
