@@ -10,7 +10,7 @@ val streamforgeAppTrack = providers.gradleProperty("streamforgeAppTrack").orElse
 }
 android {
  namespace = "app.streamforge"
- compileSdk = 35
+ compileSdk = 37
  defaultConfig {
   applicationId = "com.castdoo.app"
   minSdk = 26
