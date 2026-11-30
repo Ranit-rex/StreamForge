@@ -1602,6 +1602,15 @@ private fun AdminInfrastructure(token: String) {
                 AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
             }
             Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
+            Text("Archived server reports", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            for (i in 0 until archives.length()) {
+                val archive = archives.optJSONObject(i) ?: continue
+                val date = archive.optString("archive_date")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(date, color = Color(0xFF53566A), fontSize = 12.sp)
+                    OutlinedButton(onClick = { downloadReport(serverId = selectedServerId, date = date) }) { Text("CSV") }
+                }
+            }
         }
 
         if (selectedServerId.isBlank()) {
