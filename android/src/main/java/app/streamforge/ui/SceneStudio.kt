@@ -908,16 +908,16 @@ private fun SceneVideoPlaybackModeSelector() {
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("VIDEO PREVIEW", color = CastDooPalette.Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+        Text("Video preview", color = CastDooPalette.Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
         FilterChip(
             selected = mode == "decode",
             onClick = { mode = "decode"; prefs.edit().putString("video_preview_mode", "decode").apply() },
-            label = { Text("DECODE", fontSize = 9.sp) }
+            label = { Text("Decode", fontSize = 11.sp) }
         )
         FilterChip(
             selected = mode == "hardware",
             onClick = { mode = "hardware"; prefs.edit().putString("video_preview_mode", "hardware").apply() },
-            label = { Text("HARDWARE", fontSize = 9.sp) }
+            label = { Text("Hardware", fontSize = 11.sp) }
         )
     }
 }
@@ -1384,7 +1384,7 @@ fun SceneStudio(
                             CastDooFeedback.perform(context, CastDooCue.Toggle)
                         }, label = { Text("Safe area", fontSize = 11.sp) })
                     }
-                    Text("Drag a layer near an edge or centre and it snaps with a pink guide. Safe area keeps titles inside what every screen shows.", color = CastDooPalette.Muted, fontSize = 10.sp)
+                    Text("Drag a layer near an edge or centre and it snaps with a pink guide. Safe area keeps titles inside what every screen shows.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 }
             }
         }
@@ -1401,16 +1401,21 @@ fun SceneStudio(
             verticalAlignment = Alignment.CenterVertically
         ) {
             scenes.forEachIndexed { i, item ->
+                val chipColor by androidx.compose.animation.animateColorAsState(
+                    if (i == index) CastDooPalette.Accent else CastDooPalette.Surface,
+                    androidx.compose.animation.core.tween(180), label = "scene-chip"
+                )
                 Surface(
-                    color = if (i == index) CastDooPalette.SurfaceRaised else CastDooPalette.Surface,
-                    shape = RoundedCornerShape(9.dp),
+                    color = chipColor,
+                    shape = RoundedCornerShape(50),
                     onClick = { active = i; selected = NO_SELECTION; CastDooFeedback.perform(context, CastDooCue.Select) }
                 ) {
-                    Text("${i + 1} · ${item.name}", color = if (i == index) CastDooPalette.Accent else CastDooPalette.Text,
-                        fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                    Text(item.name, color = if (i == index) CastDooPalette.LightSurface else CastDooPalette.Text,
+                        fontSize = 12.sp, fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
                 }
             }
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(9.dp), onClick = {
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(50), onClick = {
                 if (canAddScene(scenes.toList())) {
                     replaceScenes(appendScene(scenes.toList(), SceneModel(SceneIds.next(), "Scene ${scenes.size + 1}", emptyList())))
                     active = scenes.lastIndex; selected = NO_SELECTION
@@ -1419,7 +1424,7 @@ fun SceneStudio(
                     sourceMessage = "Scene limit reached ($MAX_SCENES)."
                     CastDooFeedback.perform(context, CastDooCue.Warning)
                 }
-            }) { Text("+", color = CastDooPalette.Accent, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 13.dp, vertical = 5.dp)) }
+            }) { Text("+", color = CastDooPalette.Accent, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
         }
         Row(
             Modifier.fillMaxWidth(),
@@ -1428,16 +1433,16 @@ fun SceneStudio(
         ) {
             Surface(
                 color = CastDooPalette.Surface, shape = RoundedCornerShape(11.dp),
-                modifier = Modifier.weight(1f).height(158.dp)
+                modifier = Modifier.weight(1f).height(176.dp)
             ) {
                 Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Layers", color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 9.sp) }
-                        TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 9.sp) }
+                        TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 11.sp) }
+                        TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 11.sp) }
                     }
                     if (scene.layers.isEmpty()) {
-                        Text("No layers yet", color = CastDooPalette.Muted, fontSize = 10.sp)
+                        Text("No layers yet", color = CastDooPalette.Muted, fontSize = 11.sp)
                     } else {
                         val displayedLayers = scene.layers.asReversed()
                         LazyColumn(
@@ -1480,7 +1485,7 @@ fun SceneStudio(
                                         Text("⠿", color = CastDooPalette.Accent, fontSize = 17.sp)
                                         Column(Modifier.weight(1f)) {
                                             Text(item.name, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1, softWrap = false)
-                                            Text(if (item.visible) "Visible" else "Hidden", color = if (item.visible) CastDooPalette.Success else CastDooPalette.Muted, fontSize = 9.sp)
+                                            Text(if (item.visible) "Visible" else "Hidden", color = if (item.visible) CastDooPalette.Success else CastDooPalette.Muted, fontSize = 11.sp)
                                         }
                                         TextButton(onClick = { CastDooFeedback.perform(context, CastDooCue.Toggle); updateLayer(item.id) { it.copy(visible = !it.visible) } },
                                             contentPadding = PaddingValues(0.dp), modifier = Modifier.size(30.dp)) {
@@ -1503,7 +1508,7 @@ fun SceneStudio(
             }
             Surface(
                 color = CastDooPalette.Surface, shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1f).height(158.dp)
+                modifier = Modifier.weight(1f).height(176.dp)
             ) {
             Column(
                 Modifier.fillMaxSize().padding(5.dp).verticalScroll(rememberScrollState()),
@@ -1511,9 +1516,9 @@ fun SceneStudio(
             ) {
                 Text("Layer settings", color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                 if (layer == null) {
-                    Text("Select a layer to edit its main controls.", color = CastDooPalette.Muted, fontSize = 9.sp)
+                    Text("Select a layer to edit its main controls.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 } else {
-                    Text(layer.name, color = CastDooPalette.Accent, fontSize = 9.sp, maxLines = 1)
+                    Text(layer.name, color = CastDooPalette.Accent, fontSize = 11.sp, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(
                             onClick = {
@@ -1541,7 +1546,7 @@ fun SceneStudio(
                             modifier = Modifier.height(30.dp)
                         ) { Text("Duplicate", fontSize = 11.sp) }
                     }
-                    Text("Stack order", color = CastDooPalette.Muted, fontSize = 10.sp)
+                    Text("Stack order", color = CastDooPalette.Muted, fontSize = 11.sp)
                     listOf(
                         listOf("To back" to LayerOrder.Back, "Down" to LayerOrder.Backward),
                         listOf("Up" to LayerOrder.Forward, "To front" to LayerOrder.Front)
@@ -1555,11 +1560,11 @@ fun SceneStudio(
                                     },
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                     modifier = Modifier.weight(1f).height(30.dp)
-                                ) { Text(label, fontSize = 10.sp, maxLines = 1) }
+                                ) { Text(label, fontSize = 11.sp, maxLines = 1) }
                             }
                         }
                     }
-                    Text("Align", color = CastDooPalette.Muted, fontSize = 10.sp)
+                    Text("Align", color = CastDooPalette.Muted, fontSize = 11.sp)
                     listOf(
                         listOf("Left" to Align.Left, "Centre" to Align.CenterH, "Right" to Align.Right),
                         listOf("Top" to Align.Top, "Middle" to Align.CenterV, "Bottom" to Align.Bottom)
@@ -1574,7 +1579,7 @@ fun SceneStudio(
                                     enabled = !layer.locked,
                                     contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
                                     modifier = Modifier.weight(1f).height(30.dp)
-                                ) { Text(label, fontSize = 10.sp, maxLines = 1) }
+                                ) { Text(label, fontSize = 11.sp, maxLines = 1) }
                             }
                         }
                     }
@@ -1584,13 +1589,13 @@ fun SceneStudio(
                             enabled = !layer.locked,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.weight(1f).height(30.dp)
-                        ) { Text("Rotate 90°", fontSize = 10.sp, maxLines = 1) }
+                        ) { Text("Rotate 90°", fontSize = 11.sp, maxLines = 1) }
                         OutlinedButton(
                             onClick = { CastDooFeedback.perform(context, CastDooCue.Select); updateLayer(layer.id) { resetTransform(it) } },
                             enabled = !layer.locked,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.weight(1f).height(30.dp)
-                        ) { Text("Reset", fontSize = 10.sp, maxLines = 1) }
+                        ) { Text("Reset", fontSize = 11.sp, maxLines = 1) }
                     }
                     if (layer.kind == "text" || layer.kind == "timer") {
                         OutlinedTextField(
@@ -1611,11 +1616,11 @@ fun SceneStudio(
                             onClick = { editingWebsiteLayerId = layer.id; websiteUrl = layer.text; websiteDialog = true },
                             modifier = Modifier.fillMaxWidth(),
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                        ) { Text("Change website URL", fontSize = 9.sp) }
+                        ) { Text("Change website URL", fontSize = 11.sp) }
                         Text("Website runs inside the scene preview.", color = CastDooPalette.Muted, fontSize = 8.sp)
                     }
                     if (layer.kind == "camera") {
-                        Text("Camera", color = CastDooPalette.Muted, fontSize = 10.sp)
+                        Text("Camera", color = CastDooPalette.Muted, fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             listOf("back" to "BACK", "front" to "FRONT").forEach { (facing, label) ->
                                 FilterChip(
@@ -1633,7 +1638,7 @@ fun SceneStudio(
                         OutlinedButton(
                             onClick = { if (layer.kind == "video") videoPicker.launch(arrayOf("video/*")) else imagePicker.launch(arrayOf("image/*")) },
                             enabled = !layer.locked, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
-                        ) { Text("Replace media", fontSize = 9.sp) }
+                        ) { Text("Replace media", fontSize = 11.sp) }
                     }
                     if (layer.kind == "video") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1643,10 +1648,10 @@ fun SceneStudio(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(onClick = { transformDialog = true }, enabled = !layer.locked, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
-                            Text("Size & position", fontSize = 9.sp)
+                            Text("Size & position", fontSize = 11.sp)
                         }
                         OutlinedButton(onClick = { updateLayer(layer.id) { it.copy(locked = !it.locked) } }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
-                            Text(if (layer.locked) "Unlock" else "Lock", fontSize = 9.sp)
+                            Text(if (layer.locked) "Unlock" else "Lock", fontSize = 11.sp)
                         }
                     }
                 }

@@ -1,52 +1,61 @@
 package app.streamforge.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.util.Base64
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,314 +63,495 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 private const val PLAYOVIA_AI_CHAT_URL = "https://streamforge-cloudflare-voice.mranit66.workers.dev/api/ai/chat"
+private const val NOTICE = "Notice"
 
-private data class CastDooAiMessage(
-    val role: String,
-    val text: String,
-    val assistantName: String = "Playovia AI"
-)
+private enum class AiTab(val label: String) { Chat("Chat"), Tools("Tools"), Schedule("Schedule"), History("History") }
 
-@OptIn(ExperimentalLayoutApi::class)
+private val SCENE_PROMPT = "Design a stream scene for: %s\n" +
+    "Reply with ONLY one JSON object, no prose: {\"name\":\"short name\",\"layers\":[{\"kind\":\"background|text|timer|camera|screen|frame\"," +
+    "\"text\":\"label\",\"x\":0.1,\"y\":0.1,\"w\":0.3,\"h\":0.2,\"color\":\"#FFFFFF\"}]}. " +
+    "x,y,w,h are fractions of the canvas (0 to 1). Use at most 6 layers."
+
+private val REMINDER_CHOICES = listOf("15 min" to 15L * 60_000L, "1 hour" to 3_600_000L, "3 hours" to 3L * 3_600_000L, "Tomorrow" to 86_400_000L)
+
 @Composable
 fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
-    var chatId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     val deviceId = remember {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
     }
-    var messages by remember {
-        mutableStateOf(listOf(CastDooAiMessage("assistant",
-            "Hello! I'm your Playovia AI assistant. I can help you create scenes, improve your stream, and make your studio workflow smoother.")))
-    }
+    var chatId by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var messages by remember { mutableStateOf(listOf<AiMsg>()) }
+    var chats by remember { mutableStateOf(CastDooAiStore.loadChats(context)) }
+    var reminders by remember { mutableStateOf(CastDooAiStore.loadReminders(context)) }
+    var tab by remember { mutableStateOf(AiTab.Chat) }
     var prompt by remember { mutableStateOf("") }
-    var chatMode by remember { mutableStateOf(false) }
-    var customExpanded by remember { mutableStateOf(false) }
-    var keyMenuExpanded by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf("") }
     var selectedKey by remember { mutableStateOf("auto") }
-    var pendingImageBase64 by remember { mutableStateOf<String?>(null) }
-    var pendingImageMime by remember { mutableStateOf<String?>(null) }
+    var keyMenu by remember { mutableStateOf(false) }
+    var pendingImage by remember { mutableStateOf<String?>(null) }
+    var pendingMime by remember { mutableStateOf<String?>(null) }
     var imageError by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf("Ready to help") }
+    var sceneIdea by remember { mutableStateOf("") }
+    var customKeyOpen by remember { mutableStateOf(false) }
+    var reminderTitle by remember { mutableStateOf("") }
+    var reminderChoice by remember { mutableStateOf(1) }
+    var reminderCustom by remember { mutableStateOf("") }
+    var historyQuery by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<AiChat?>(null) }
     val listState = rememberLazyListState()
-    val keyboardVisible = WindowInsets.isImeVisible
+
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val mime = context.contentResolver.getType(uri)?.lowercase()
-                    require(mime == "image/jpeg" || mime == "image/png" || mime == "image/webp") {
-                        "Choose a JPG, PNG, or WebP image."
-                    }
+                    require(mime == "image/jpeg" || mime == "image/png" || mime == "image/webp") { "Choose a JPG, PNG, or WebP image." }
                     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                         ?: throw IllegalStateException("Could not read this image.")
                     require(bytes.size <= 1_700_000) { "Image is too large. Choose an image under 1.7 MB." }
                     Base64.encodeToString(bytes, Base64.NO_WRAP) to mime!!
                 }
-            }.onSuccess { encoded ->
-                pendingImageBase64 = encoded.first
-                pendingImageMime = encoded.second
-                imageError = null
-            }.onFailure { imageError = it.message ?: "Could not attach image." }
+            }.onSuccess { pendingImage = it.first; pendingMime = it.second; imageError = null }
+                .onFailure { imageError = it.message ?: "Could not attach image." }
         }
+    }
+
+    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+    fun persist() {
+        val saved = messages.filter { it.who != NOTICE }
+        val pinned = chats.firstOrNull { it.id == chatId }?.pinned == true
+        chats = upsertAiChat(chats, AiChat(chatId, aiChatTitle(saved), System.currentTimeMillis(), pinned, saved))
+        CastDooAiStore.saveChats(context, chats)
+    }
+
+    fun newChat() {
+        chatId = UUID.randomUUID().toString()
+        messages = emptyList()
+        prompt = ""
+        pendingImage = null
+        pendingMime = null
+        tab = AiTab.Chat
+    }
+
+    fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text) }
+        runCatching { context.startActivity(Intent.createChooser(send, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    fun addSceneToStudio(text: String) {
+        val scene = parseAiScene(text)
+        if (scene == null) { toast("No scene found in this reply"); return }
+        val prefs = context.getSharedPreferences("streamforge_studio", Context.MODE_PRIVATE)
+        val current = decodeScenes(prefs.getString("scenes", null)).scenes.ifEmpty { defaultScenes() }
+        if (!canAddScene(current)) { toast("Scene limit reached. Delete one in Scenes first."); return }
+        val next = sanitizeScenes(appendScene(current, scene))
+        prefs.edit().putString("scenes", encodeScenes(next)).commit()
+        CastDooFeedback.perform(context, CastDooCue.Success)
+        toast("Added to your scenes")
+    }
+
+    /** Sends one turn, keeps it in the local chat, and returns the reply (null on failure). */
+    suspend fun ask(shown: String, message: String, image: String? = null, mime: String? = null): String? {
+        val history = messages.filter { it.who != NOTICE }
+        messages = messages + AiMsg("user", shown, System.currentTimeMillis())
+        sending = true
+        return try {
+            val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history, message, selectedKey, image, mime)
+            messages = messages + AiMsg("assistant", result.first, System.currentTimeMillis(), result.second)
+            persist()
+            CastDooFeedback.perform(context, CastDooCue.Success)
+            result.first
+        } catch (error: Exception) {
+            messages = messages + AiMsg("assistant", error.message ?: "Playovia AI is unavailable. Try again.", System.currentTimeMillis(), NOTICE)
+            persist()
+            null
+        } finally {
+            sending = false
+        }
+    }
+
+    fun send() {
+        val text = prompt.trim()
+        if ((text.isEmpty() && pendingImage == null) || sending) return
+        val image = pendingImage
+        val mime = pendingMime
+        prompt = ""
+        pendingImage = null
+        pendingMime = null
+        imageError = null
+        scope.launch {
+            ask((if (image != null) "Image attached\n" else "") + text.ifBlank { "Please look at this image." },
+                text.ifBlank { "Please analyse the attached image." }, image, mime)
+        }
+    }
+
+    fun runWorkflow(flow: AiWorkflow) {
+        if (sending) return
+        newChat()
+        scope.launch {
+            for ((i, step) in flow.steps.withIndex()) {
+                progress = "${flow.title}: step ${i + 1} of ${flow.steps.size}"
+                if (ask(step, step) == null) break
+            }
+            progress = ""
+        }
+    }
+
+    fun buildScene() {
+        val idea = sceneIdea.trim()
+        if (idea.isEmpty() || sending) return
+        sceneIdea = ""
+        newChat()
+        scope.launch {
+            progress = "Building your scene"
+            ask("Build a scene: $idea", SCENE_PROMPT.format(idea.take(300)))
+            progress = ""
+        }
+    }
+
+    fun addReminder() {
+        val title = reminderTitle.trim()
+        if (title.isEmpty()) { toast("Add a title first"); return }
+        val now = System.currentTimeMillis()
+        val at = parseReminderOffset(reminderCustom, now) ?: (now + REMINDER_CHOICES[reminderChoice].second)
+        if (pendingReminders(reminders, now).size >= AI_MAX_REMINDERS) { toast("Reminder list is full"); return }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val item = AiReminder(nextReminderId(reminders, now), title.take(80), at)
+        reminders = (reminders + item).sortedBy { it.atMillis }
+        CastDooAiStore.saveReminders(context, reminders)
+        CastDooReminders.schedule(context, item)
+        reminderTitle = ""
+        reminderCustom = ""
+        CastDooFeedback.perform(context, CastDooCue.Success)
+        toast("Reminder set")
     }
 
     LaunchedEffect(messages.size, sending) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex + if (sending) 1 else 0)
+        if (tab == AiTab.Chat && messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex + if (sending) 1 else 0)
     }
 
-    val sendMessage: () -> Unit = {
-        val textToSend = prompt.trim()
-        if ((textToSend.isNotEmpty() || pendingImageBase64 != null) && !sending) {
-            prompt = ""
-            sending = true
-            val history = messages
-            val imageData = pendingImageBase64
-            val imageMime = pendingImageMime
-            pendingImageBase64 = null
-            pendingImageMime = null
-            imageError = null
-            val displayText = (if (imageData != null) "Image attached\n" else "") + textToSend
-            messages = history + CastDooAiMessage("user", displayText.ifBlank { "Please analyse this image." })
-            scope.launch {
-                try {
-                    val result = requestPlayoviaAi(context, deviceId, chatId, appContext, history,
-                        textToSend.ifBlank { "Please analyse the attached image." },
-                        selectedKey, imageData, imageMime)
-                    messages = messages + CastDooAiMessage("assistant", result.first, result.second)
-                    status = "${result.second} · connected"
-                } catch (error: Exception) {
-                    messages = messages + CastDooAiMessage("assistant",
-                        error.message ?: "Playovia AI is temporarily unavailable. Please try again.")
-                    status = "Connection issue"
-                } finally { sending = false }
-            }
-        }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete this chat?") },
+            text = { Text("“${target.title}” will be removed from this phone. This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    chats = deleteAiChat(chats, target.id)
+                    CastDooAiStore.saveChats(context, chats)
+                    if (target.id == chatId) newChat()
+                    deleteTarget = null
+                }) { Text("Delete", color = CastDooPalette.Danger) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Keep") } }
+        )
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFFFFF7FB), Color(0xFFF8F5FA), Color(0xFFF4F6FB))))
-            .padding(horizontal = 18.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-            Surface(onClick = onBack, color = Color.White.copy(alpha = 0.84f), shape = CircleShape,
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E2EC))) {
-                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = Color(0xFF36313A))
+    Column(Modifier.fillMaxSize().background(CastDooPalette.LightBackground).padding(horizontal = 16.dp)) {
+        // Header
+        Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Surface(onClick = onBack, color = CastDooPalette.Surface, shape = CircleShape, border = BorderStroke(1.dp, CastDooPalette.Rule)) {
+                Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = CastDooPalette.Text, modifier = Modifier.size(20.dp))
                 }
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Playovia AI", color = Color(0xFF29232D), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).background(Color(0xFF5FC7A3), CircleShape))
-                    Spacer(Modifier.width(5.dp))
-                    Text(status, color = Color(0xFF8C818D), fontSize = 10.sp, maxLines = 1)
-                }
+                Text("Playovia AI", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(if (sending) (progress.ifBlank { "Thinking…" }) else "Knows your live stream settings", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box {
-                Surface(modifier = Modifier.clickable { keyMenuExpanded = true }, color = Color.White,
-                    shape = RoundedCornerShape(50), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEFE0EB))) {
-                    Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(Modifier.clickable { keyMenu = true }, color = CastDooPalette.Surface, shape = RoundedCornerShape(50), border = BorderStroke(1.dp, CastDooPalette.Rule)) {
+                    Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(when {
                             selectedKey == "auto" -> "Auto"
                             selectedKey.startsWith("groq:") -> "Groq ${selectedKey.substringAfter(":")}"
                             selectedKey.startsWith("openrouter:") -> "Router ${selectedKey.substringAfter(":")}"
                             else -> "Gemini ${selectedKey.substringAfter(":")}"
-                        }, color = Color(0xFF59465B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        Icon(Icons.Default.ExpandMore, contentDescription = "Select provider key",
-                            tint = Color(0xFFC45C9D), modifier = Modifier.size(16.dp))
+                        }, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Icon(Icons.Default.ExpandMore, contentDescription = "Choose model key", tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp))
                     }
                 }
-                DropdownMenu(expanded = keyMenuExpanded, onDismissRequest = { keyMenuExpanded = false }) {
-                    DropdownMenuItem(text = { Text("Smart Auto · recommended") }, onClick = { selectedKey = "auto"; keyMenuExpanded = false })
-                    HorizontalDivider(color = Color(0xFFF0E5ED))
-                    (1..10).forEach { slot -> DropdownMenuItem(text = { Text("Groq · Key $slot") },
-                        onClick = { selectedKey = "groq:$slot"; keyMenuExpanded = false }) }
-                    HorizontalDivider(color = Color(0xFFF0E5ED))
-                    (1..3).forEach { slot -> DropdownMenuItem(text = { Text("Router · Key $slot") },
-                        onClick = { selectedKey = "openrouter:$slot"; keyMenuExpanded = false }) }
-                    HorizontalDivider(color = Color(0xFFF0E5ED))
-                    (1..3).forEach { slot -> DropdownMenuItem(text = { Text("Gemini · Key $slot") },
-                        onClick = { selectedKey = "gemini:$slot"; keyMenuExpanded = false }) }
+                DropdownMenu(expanded = keyMenu, onDismissRequest = { keyMenu = false }) {
+                    DropdownMenuItem(text = { Text("Smart auto (recommended)") }, onClick = { selectedKey = "auto"; keyMenu = false })
+                    (1..10).forEach { s -> DropdownMenuItem(text = { Text("Groq key $s") }, onClick = { selectedKey = "groq:$s"; keyMenu = false }) }
+                    (1..3).forEach { s -> DropdownMenuItem(text = { Text("Router key $s") }, onClick = { selectedKey = "openrouter:$s"; keyMenu = false }) }
+                    (1..3).forEach { s -> DropdownMenuItem(text = { Text("Gemini key $s") }, onClick = { selectedKey = "gemini:$s"; keyMenu = false }) }
                 }
             }
-        }
-        if (!keyboardVisible) Row(Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("YOUR AI STUDIO", color = Color(0xFFB36A9B), fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { customExpanded = !customExpanded },
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                Text(if (customExpanded) "Hide custom key" else "Custom key",
-                    color = Color(0xFF98728F), fontSize = 10.sp)
-            }
-            TextButton(onClick = {
-                chatId = UUID.randomUUID().toString()
-                messages = listOf(CastDooAiMessage("assistant",
-                    "Hello! I'm your Playovia AI assistant. I can help you create scenes, improve your stream, and make your studio workflow smoother."))
-                prompt = ""; chatMode = false; status = "Ready to help"; customExpanded = false
-            }, enabled = !sending, contentPadding = PaddingValues(start = 4.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) {
-                Text("＋ New", color = Color(0xFFB64E91), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = { newChat() }, enabled = !sending) {
+                Icon(Icons.Outlined.Add, contentDescription = "New chat", tint = CastDooPalette.Accent)
             }
         }
-        if (customExpanded && !keyboardVisible) {
-            Surface(Modifier.fillMaxWidth().padding(bottom = 7.dp), color = Color.White.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E0EA))) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Custom provider key", color = Color(0xFF3D3340), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("Use your own key for a custom request. Your saved key stays in the app's secure settings.",
-                        color = Color(0xFF958996), fontSize = 10.sp)
-                    AiAssistantPanel()
-                }
-            }
-        }
-        if (!chatMode && messages.size <= 1) {
-            Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                PlayoviaAiOrb(Modifier.size(184.dp))
-                Spacer(Modifier.height(12.dp))
-                Text("A smarter way to create", color = Color(0xFF332B36), fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Spacer(Modifier.height(6.dp))
-                Text("Your creative assistant for every stream, scene and idea.", color = Color(0xFF8D808E),
-                    fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 18.sp)
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Create a scene", "Improve my stream").forEach { suggestion ->
-                        Surface(onClick = { prompt = suggestion; chatMode = true }, color = Color.White.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(50), border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0DFEA))) {
-                            Text(suggestion, Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                color = Color(0xFF775C75), fontSize = 10.sp, fontWeight = FontWeight.Medium)
-                        }
+
+        // Tabs
+        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                AiTab.values().forEach { t ->
+                    val on = tab == t
+                    val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(180), label = "ai-tab")
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(19.dp)).background(bg)
+                            .castDooPress(cue = CastDooCue.Select) { tab = t }.padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(t.label, color = if (on) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
             }
-        } else {
-            LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                itemsIndexed(messages) { _, message ->
-                    Row(Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start,
-                        verticalAlignment = Alignment.Bottom) {
-                        if (message.role != "user") {
-                            Surface(color = Color.White, shape = CircleShape,
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF1DCEB))) {
-                                Text("✦", Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                    color = Color(0xFFC75B9F), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Spacer(Modifier.width(7.dp))
-                        }
-                        Surface(Modifier.widthIn(max = 310.dp),
-                            color = if (message.role == "user") Color(0xFFE9B8D8) else Color.White.copy(alpha = 0.96f),
-                            shape = RoundedCornerShape(topStart = 19.dp, topEnd = 19.dp,
-                                bottomStart = if (message.role == "user") 19.dp else 6.dp,
-                                bottomEnd = if (message.role == "user") 6.dp else 19.dp),
-                            shadowElevation = if (message.role == "user") 0.dp else 2.dp,
-                            border = if (message.role == "user") null else androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF3E8F0))) {
-                            Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                                Text(message.text, color = Color(0xFF39313B), fontSize = 13.sp, lineHeight = 20.sp)
-                                if (message.role != "user") {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(onClick = { clipboard.setText(AnnotatedString(message.text)) },
-                                            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)) {
-                                            Text("COPY", color = Color(0xFFAA91A6), fontSize = 9.sp)
-                                        }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                AiTab.Chat -> {
+                    if (messages.isEmpty()) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                            Text("What are we making?", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Ask anything, or start with one of these.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                            Spacer(Modifier.height(14.dp))
+                            listOf(
+                                "Check my stream settings" to "Check my live settings from the app context and tell me what to fix.",
+                                "Write a stream title" to "Write 3 short, catchy titles for my next stream.",
+                                "Plan a stream schedule" to "Plan a simple weekly streaming schedule for a small channel."
+                            ).forEach { (label, text) ->
+                                Surface(
+                                    color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CastDooPalette.Rule),
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).castDooPress(cue = CastDooCue.Select) {
+                                        if (!sending) scope.launch { ask(label, text) }
                                     }
+                                ) { Text(label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), color = CastDooPalette.Text, fontSize = 14.sp) }
+                            }
+                        }
+                    } else {
+                        LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+                            items(messages) { m ->
+                                AiBubble(
+                                    m,
+                                    hasScene = m.role == "assistant" && m.who != NOTICE && parseAiScene(m.text) != null,
+                                    onCopy = { clipboard.setText(AnnotatedString(m.text)); toast("Copied") },
+                                    onShare = { shareText(m.text) },
+                                    onAddScene = { addSceneToStudio(m.text) }
+                                )
+                            }
+                            if (sending) item { Text(progress.ifBlank { "Thinking…" }, color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp)) }
+                        }
+                    }
+                }
+                AiTab.Tools -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AiCard {
+                        Text("Scene builder", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Describe a scene. The AI lays out text, timers and camera spots, and you add it to Scenes in one tap.", color = CastDooPalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                        AiField(sceneIdea, { sceneIdea = it.take(200) }, "e.g. starting soon with a countdown")
+                        AiButton(if (sending) "Working…" else "Build scene", enabled = sceneIdea.isNotBlank() && !sending) { buildScene() }
+                    }
+                    Text("Auto work", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+                    Text("Runs several steps in a row and saves the result as a chat.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                    AI_WORKFLOWS.forEach { flow ->
+                        AiCard {
+                            Text(flow.title, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${flow.summary} ${flow.steps.size} steps.", color = CastDooPalette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+                            AiButton("Run", enabled = !sending, filled = false) { runWorkflow(flow) }
+                        }
+                    }
+                    AiCard {
+                        Row(Modifier.fillMaxWidth().clickable { customKeyOpen = !customKeyOpen }, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Use your own API key", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Chat with another provider. The key stays on this phone.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                            }
+                            Text(if (customKeyOpen) "Hide" else "Open", color = CastDooPalette.Accent, fontSize = 13.sp)
+                        }
+                        AnimatedVisibility(customKeyOpen) { AiAssistantPanel() }
+                    }
+                }
+                AiTab.Schedule -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AiCard {
+                        Text("New reminder", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        AiField(reminderTitle, { reminderTitle = it.take(80) }, "e.g. Go live on YouTube")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            REMINDER_CHOICES.forEachIndexed { i, (label, _) ->
+                                val on = reminderChoice == i && reminderCustom.isBlank()
+                                Surface(
+                                    color = if (on) CastDooPalette.Accent else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(50),
+                                    modifier = Modifier.castDooPress(cue = CastDooCue.Select) { reminderChoice = i; reminderCustom = "" }
+                                ) { Text(label, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = if (on) CastDooPalette.LightSurface else CastDooPalette.Text, fontSize = 12.sp) }
+                            }
+                        }
+                        AiField(reminderCustom, { reminderCustom = it.take(24) }, "Or type: in 45 minutes")
+                        AiButton("Set reminder", enabled = reminderTitle.isNotBlank()) { addReminder() }
+                        Text("Reminders show as a notification. They can arrive a few minutes late when the phone is idle.", color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    val now = System.currentTimeMillis()
+                    val upcoming = pendingReminders(reminders, now)
+                    val past = reminders.filter { it !in upcoming }.sortedByDescending { it.atMillis }.take(5)
+                    if (upcoming.isEmpty()) {
+                        Text("No upcoming reminders.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                    }
+                    (upcoming + past).forEach { r ->
+                        val isPast = r in past
+                        AiCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(r.title, color = if (isPast) CastDooPalette.Muted else CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+                                    Text((if (isPast) "Done · " else "") + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(r.atMillis)), color = CastDooPalette.Muted, fontSize = 12.sp)
+                                }
+                                IconButton(onClick = {
+                                    CastDooReminders.cancel(context, r)
+                                    reminders = reminders.filter { it.id != r.id }
+                                    CastDooAiStore.saveReminders(context, reminders)
+                                }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete reminder", tint = CastDooPalette.Muted) }
+                            }
+                        }
+                    }
+                    AiButton("Ask AI for a weekly stream plan", enabled = !sending, filled = false) {
+                        newChat()
+                        scope.launch { ask("Plan my weekly stream schedule", "Plan a simple weekly streaming schedule for me with start times, and say what to prepare before each stream.") }
+                    }
+                }
+                AiTab.History -> Column(Modifier.fillMaxSize()) {
+                    AiField(historyQuery, { historyQuery = it.take(40) }, "Search your chats", leading = { Icon(Icons.Outlined.Search, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp)) })
+                    Spacer(Modifier.height(8.dp))
+                    val shown = searchAiChats(chats, historyQuery)
+                    if (shown.isEmpty()) {
+                        Text(if (chats.isEmpty()) "Your chats are saved on this phone. Start one in the Chat tab." else "No chats match “${historyQuery.trim()}”.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
+                        items(shown, key = { it.id }) { c ->
+                            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CastDooPalette.Rule),
+                                modifier = Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                                    if (!sending) { chatId = c.id; messages = c.messages; tab = AiTab.Chat }
+                                }) {
+                                Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(c.title, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${c.messages.size} messages · " + SimpleDateFormat("d MMM, HH:mm", Locale.getDefault()).format(Date(c.updatedAt)), color = CastDooPalette.Muted, fontSize = 12.sp)
+                                    }
+                                    IconButton(onClick = {
+                                        chats = sortAiChats(chats.map { if (it.id == c.id) it.copy(pinned = !it.pinned) else it })
+                                        CastDooAiStore.saveChats(context, chats)
+                                    }) { Icon(Icons.Outlined.PushPin, contentDescription = if (c.pinned) "Unpin chat" else "Pin chat", tint = if (c.pinned) CastDooPalette.Accent else CastDooPalette.Muted, modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { shareText(aiChatAsText(c)) }) { Icon(Icons.Outlined.Share, contentDescription = "Share chat", tint = CastDooPalette.Muted, modifier = Modifier.size(19.dp)) }
+                                    IconButton(onClick = { deleteTarget = c }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete chat", tint = CastDooPalette.Muted, modifier = Modifier.size(19.dp)) }
                                 }
                             }
                         }
                     }
                 }
-                if (sending) item {
-                    Surface(color = Color.White, shape = RoundedCornerShape(18.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF3E8F0))) {
-                        Text("Thinking…", Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                            color = Color(0xFF987E94), fontSize = 11.sp)
-                    }
-                }
             }
         }
 
-        if (pendingImageBase64 != null || imageError != null) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(imageError ?: "Image attached · ready for analysis",
-                    color = if (imageError != null) Color(0xFFCE5479) else Color(0xFF8E7189),
-                    fontSize = 10.sp, modifier = Modifier.weight(1f))
-                TextButton(onClick = { pendingImageBase64 = null; pendingImageMime = null; imageError = null }) {
-                    Text("REMOVE", color = Color(0xFFBD659A), fontSize = 9.sp)
+        if (tab == AiTab.Chat) {
+            if (pendingImage != null || imageError != null) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(imageError ?: "Image attached", color = if (imageError != null) CastDooPalette.Danger else CastDooPalette.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { pendingImage = null; pendingMime = null; imageError = null }) { Text("Remove", fontSize = 12.sp) }
                 }
             }
-        }
-
-        Surface(Modifier.fillMaxWidth().padding(top = if (keyboardVisible) 2.dp else 7.dp, bottom = if (keyboardVisible) 2.dp else 7.dp), color = Color.White,
-            shape = RoundedCornerShape(30.dp), shadowElevation = 8.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF0E2EC))) {
-            Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 58.dp).padding(horizontal = 8.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Surface(onClick = { imagePicker.launch("image/*") }, enabled = !sending,
-                    color = Color(0xFFFFF1F8), shape = CircleShape) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        Text("＋", color = Color(0xFFC45C9D), fontSize = 24.sp, fontWeight = FontWeight.Light)
+            Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = CastDooPalette.Surface, shape = RoundedCornerShape(28.dp), border = BorderStroke(1.dp, CastDooPalette.Rule)) {
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 52.dp).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { imagePicker.launch("image/*") }, enabled = !sending) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = "Attach image", tint = CastDooPalette.Muted)
                     }
-                }
-                BasicTextField(value = prompt, onValueChange = { value -> prompt = value.take(1200); if (value.isNotBlank()) chatMode = true },
-                    modifier = Modifier.weight(1f).padding(vertical = 8.dp).onFocusChanged { if (it.isFocused) chatMode = true },
-                    textStyle = TextStyle(color = Color(0xFF39313B), fontSize = 13.sp, lineHeight = 18.sp),
-                    cursorBrush = Brush.verticalGradient(listOf(Color(0xFFCE70AB), Color(0xFF8B83D8))),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default), maxLines = 4,
-                    decorationBox = { innerTextField ->
-                        Box {
-                            if (prompt.isEmpty()) Text("Ask me anything…", color = Color(0xFFB3A6B1), fontSize = 13.sp)
-                            innerTextField()
+                    BasicTextField(
+                        value = prompt, onValueChange = { prompt = it.take(1200) },
+                        modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                        textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 19.sp),
+                        cursorBrush = Brush.verticalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)),
+                        keyboardOptions = KeyboardOptions(), maxLines = 4,
+                        decorationBox = { inner -> Box { if (prompt.isEmpty()) Text("Message Playovia AI", color = CastDooPalette.Muted, fontSize = 14.sp); inner() } }
+                    )
+                    val ready = (prompt.isNotBlank() || pendingImage != null) && !sending
+                    Surface(onClick = { send() }, enabled = ready, color = if (ready) CastDooPalette.Accent else CastDooPalette.SurfaceRaised, shape = CircleShape) {
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CastDooPalette.Accent)
+                            else Icon(Icons.Default.Send, contentDescription = "Send message", tint = if (ready) CastDooPalette.LightSurface else CastDooPalette.Muted, modifier = Modifier.size(18.dp))
                         }
-                    })
-                Surface(onClick = sendMessage, enabled = (prompt.isNotBlank() || pendingImageBase64 != null) && !sending,
-                    color = if ((prompt.isNotBlank() || pendingImageBase64 != null) && !sending) Color(0xFFC85FA2) else Color(0xFFE9E1E8),
-                    shape = CircleShape) {
-                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                        if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                        else Icon(Icons.Default.Send, contentDescription = "Send message",
-                            tint = if (prompt.isNotBlank() || pendingImageBase64 != null) Color.White else Color(0xFFB7AAB6),
-                            modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-        if (!keyboardVisible) Text("Playovia AI · Your ideas, in motion", Modifier.fillMaxWidth().padding(bottom = 5.dp),
-            color = Color(0xFFB4A5B2), fontSize = 9.sp, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun PlayoviaAiOrb(modifier: Modifier = Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(brush = Brush.radialGradient(
-                listOf(Color(0x66F4A7D4), Color(0x22B5B5F3), Color.Transparent),
-                center = center, radius = size.minDimension * 0.49f),
-                radius = size.minDimension * 0.49f, center = center)
-            drawCircle(brush = Brush.linearGradient(
-                listOf(Color(0xFFF5B4DC), Color(0xFFC8B9F4), Color(0xFF8EDCE5))),
-                radius = size.minDimension * 0.31f, center = center)
-            drawCircle(brush = Brush.radialGradient(
-                listOf(Color(0xFFFFFDFE), Color(0xFFEBD6F3), Color(0xFFCEB2E8)),
-                center = Offset(center.x - size.width * 0.09f, center.y - size.height * 0.11f),
-                radius = size.minDimension * 0.30f),
-                radius = size.minDimension * 0.275f,
-                center = Offset(center.x - size.width * 0.025f, center.y - size.height * 0.025f))
-            drawCircle(Color.White.copy(alpha = 0.88f), size.minDimension * 0.045f,
-                Offset(center.x - size.width * 0.13f, center.y - size.height * 0.16f))
-            drawCircle(Color(0xFF8DE1E7).copy(alpha = 0.72f), size.minDimension * 0.035f,
-                Offset(center.x + size.width * 0.19f, center.y + size.height * 0.13f))
+private fun AiCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    }
+}
+
+@Composable
+private fun AiField(value: String, onChange: (String) -> Unit, hint: String, leading: (@Composable () -> Unit)? = null) {
+    Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            leading?.invoke()
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true, modifier = Modifier.weight(1f),
+                textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 14.sp),
+                cursorBrush = Brush.verticalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)),
+                decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = CastDooPalette.Muted, fontSize = 14.sp); inner() } }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AiButton(label: String, enabled: Boolean = true, filled: Boolean = true, onClick: () -> Unit) {
+    Surface(
+        color = if (filled) (if (enabled) CastDooPalette.Accent else CastDooPalette.SurfaceRaised) else Color.Transparent,
+        shape = RoundedCornerShape(50),
+        border = if (filled) null else BorderStroke(1.dp, if (enabled) CastDooPalette.Accent else CastDooPalette.Rule),
+        modifier = Modifier.fillMaxWidth().castDooPress(enabled = enabled, cue = CastDooCue.Tap, onClick = onClick)
+    ) {
+        Box(Modifier.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                color = if (filled && enabled) CastDooPalette.LightSurface else if (enabled) CastDooPalette.Accent else CastDooPalette.Muted)
+        }
+    }
+}
+
+@Composable
+private fun AiBubble(m: AiMsg, hasScene: Boolean, onCopy: () -> Unit, onShare: () -> Unit, onAddScene: () -> Unit) {
+    if (m.role == "user") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Surface(color = CastDooPalette.Accent, shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp), modifier = Modifier.widthIn(max = 300.dp)) {
+                Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.LightSurface, fontSize = 14.sp, lineHeight = 20.sp)
+            }
+        }
+        return
+    }
+    val notice = m.who == NOTICE
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!notice) Text(m.who, color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
+        Surface(
+            color = if (notice) CastDooPalette.WarningSurface else CastDooPalette.Surface,
+            shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp),
+            border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.widthIn(max = 320.dp)
+        ) {
+            Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 21.sp)
+        }
+        if (!notice) Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onCopy, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text("Copy", fontSize = 12.sp, color = CastDooPalette.Muted) }
+            TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text("Share", fontSize = 12.sp, color = CastDooPalette.Muted) }
+            if (hasScene) TextButton(onClick = onAddScene, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text("Add to scenes", fontSize = 12.sp, color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold) }
         }
     }
 }
@@ -371,7 +561,7 @@ private suspend fun requestPlayoviaAi(
     deviceId: String,
     chatId: String,
     appContext: String,
-    history: List<CastDooAiMessage>,
+    history: List<AiMsg>,
     message: String,
     selectedKey: String,
     imageData: String? = null,

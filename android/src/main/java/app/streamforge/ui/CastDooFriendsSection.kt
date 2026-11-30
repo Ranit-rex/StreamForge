@@ -306,7 +306,7 @@ fun CastDooFriendsSection() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Summary: how many friends and your own ID.
+        // Summary: friend, request and sent counts. Own ID is never shown here.
         Surface(
             color = CastDooPalette.Surface,
             shape = RoundedCornerShape(24.dp),
@@ -329,17 +329,16 @@ fun CastDooFriendsSection() {
                     color = CastDooPalette.Accent,
                     trackColor = CastDooPalette.SurfaceRaised
                 )
-                myProfile?.let { me ->
-                    Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Your CastDoo ID", color = CastDooPalette.Muted, fontSize = 12.sp)
-                                Text(me.publicId, color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1)
-                            }
-                            FriendPill("Copy", filled = true, cue = CastDooCue.Success) {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", me.publicId))
-                                feedback = "Your CastDoo ID is copied."
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("Friends", friends.size, CastDooPalette.BlueTint),
+                        Triple("Requests", incoming.size, CastDooPalette.PinkTint),
+                        Triple("Sent", outgoing.size, CastDooPalette.LavenderTint)
+                    ).forEachIndexed { i, (label, count, tint) ->
+                        Surface(color = tint, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).castDooPress(cue = CastDooCue.Select) { tab = i }) {
+                            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("$count", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text(label, color = CastDooPalette.Muted, fontSize = 12.sp)
                             }
                         }
                     }
@@ -397,7 +396,7 @@ fun CastDooFriendsSection() {
                 }
             } else if (query.isBlank()) {
                 Text(
-                    "A CastDoo ID has 5, 6 or 7 characters. Ask your friend to copy it from their profile.",
+                    "Search by a friend's CastDoo ID or @username.",
                     color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
