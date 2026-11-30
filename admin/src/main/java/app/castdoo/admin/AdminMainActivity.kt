@@ -1550,7 +1550,13 @@ private fun AdminInfrastructure(token: String) {
             if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, requestSeries.indices.maxByOrNull { requestSeries[it] } ?: -1, {}) else AdminCard("Request history", "Waiting for provider metrics.")
             Text("p95 latency · ms", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, latencySeries.indices.maxByOrNull { latencySeries[it] } ?: -1, {}) else AdminCard("Latency history", "Waiting for provider metrics.")
-            AdminCard("Storage", latest.optDouble("disk_percent", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()}% used" } ?: "No persistent disk metric is available for this service.")
+            val storageBytes = latest.optLong("disk_used_bytes", -1L)
+            val storageLabel = when {
+                isCloudflare && storageBytes >= 0L -> "Account R2 usage: ${formatInfraBytes(storageBytes)}"
+                latest.optDouble("disk_percent", -1.0) >= 0.0 -> "${latest.optDouble("disk_percent").toInt()}% persistent disk used"
+                else -> "No persistent disk metric is available for this service."
+            }
+            AdminCard("Storage", storageLabel)
             Text("Server policy", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Accept new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
