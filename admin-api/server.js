@@ -362,6 +362,268 @@ async function handler(req,res) {
   }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+  const infraSupabase = async (table, params = {}, method = "GET", payload = null) => {
+    const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+    const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+    if (!base || !key) throw Object.assign(new Error("Supabase infrastructure storage is not configured"), { status: 503 });
+    const query = new URLSearchParams(params);
+    const response = await fetch(base + "/rest/v1/" + table + (query.size ? "?" + query.toString() : ""), {
+      method,
+      headers: {
+        apikey: key,
+        Authorization: "Bearer " + key,
+        Accept: "application/json",
+        ...(payload ? { "Content-Type": "application/json", Prefer: "return=representation" } : {})
+      },
+      ...(payload ? { body: JSON.stringify(payload) } : {})
+    });
+    const raw = await response.text();
+    if (!response.ok) throw Object.assign(new Error("Supabase " + table + " request failed (" + response.status + "): " + raw.slice(0, 240)), { status: 502 });
+    return raw ? JSON.parse(raw) : [];
+  };
+  const infraError = (res, error, fallback) => send(res, error.status || 500, { error: error.status ? error.message : fallback });
+  const infraRange = value => ({ "1h": 60, "24h": 1440, "7d": 10080, "30d": 43200 }[value] || 1440);
+
+  if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
+    try {
+      const [servers, configs, samples] = await Promise.all([
+        infraSupabase("castdoo_infra_servers", { select: "*", order: "provider.asc,id.asc", limit: "100" }),
+        infraSupabase("castdoo_party_routing_config", { select: "*", id: "eq.1", limit: "1" }),
+        infraSupabase("castdoo_infra_metric_samples", { select: "server_id,captured_at,active_rooms,metadata", order: "captured_at.desc", limit: "200" })
+      ]);
+      const latest = new Map();
+      for (const sample of samples) if (!latest.has(sample.server_id)) latest.set(sample.server_id, sample);
+      const now = Date.now();
+      const hydrated = servers.map(server => {
+        const sample = latest.get(server.id);
+        const stamp = sample ? Date.parse(sample.captured_at) : 0;
+        const fresh = stamp > 0 && now - stamp < 180000;
+        return {
+          ...server,
+          health: fresh ? "healthy" : "unknown",
+          roomCount: sample && sample.active_rooms != null ? Number(sample.active_rooms) : -1,
+          lastMetricAt: sample?.captured_at || null
+        };
+      });
+      const c = configs[0] || {};
+      return send(res, 200, {
+        servers: hydrated,
+        config: {
+          render_weight: Number(c.render_weight ?? 20),
+          cloudflare_1_weight: Number(c.cloudflare_1_weight ?? 30),
+          cloudflare_2_weight: Number(c.cloudflare_2_weight ?? 50),
+          creation_paused: Boolean(c.creation_paused),
+          auto_mode: Boolean(c.auto_mode)
+        }
+      });
+    } catch (error) { return infraError(res, error, "Could not load infrastructure overview"); }
+  }
+
+  if (req.method === "PATCH" && url.pathname.startsWith("/api/admin/infrastructure/servers/")) {
+    try {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/infrastructure/servers/".length));
+      if (!id || id.length > 120) return send(res, 400, { error: "Invalid server ID" });
+      const input = await body(req);
+      const patch = {};
+      for (const key of ["enabled", "paused", "drain"]) if (typeof input[key] === "boolean") patch[key] = input[key];
+      if (input.weight !== undefined) {
+        const weight = Number(input.weight);
+        if (!Number.isFinite(weight) || weight < 0 || weight > 100) return send(res, 400, { error: "Server weight must be between 0 and 100" });
+        patch.weight = weight;
+      }
+      if (!Object.keys(patch).length) return send(res, 400, { error: "No supported server settings supplied" });
+      patch.updated_at = new Date().toISOString();
+      const rows = await infraSupabase("castdoo_infra_servers", { id: "eq." + id, select: "id,name,enabled,paused,drain,weight", limit: "1" }, "PATCH", patch);
+      if (!rows.length) return send(res, 404, { error: "Server not found" });
+      await infraSupabase("castdoo_infra_audit_logs", {}, "POST", {
+        actor: "admin", action: "server.policy.updated", target_id: id, details: patch
+      });
+      return send(res, 200, { server: rows[0], note: "Server policy saved. New rooms follow it from now on." });
+    } catch (error) { return infraError(res, error, "Could not update server policy"); }
+  }
+
+  if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
+    try {
+      const input = await body(req);
+      const render = Number(input.render_weight), cf1 = Number(input.cloudflare_1_weight), cf2 = Number(input.cloudflare_2_weight);
+      if (![render, cf1, cf2].every(Number.isFinite) || [render, cf1, cf2].some(v => v < 0 || v > 100) || Math.abs(render + cf1 + cf2 - 100) > 0.001) {
+        return send(res, 400, { error: "Provider weights must be between 0 and 100 and total exactly 100." });
+      }
+      const patch = {
+        render_weight: render, cloudflare_1_weight: cf1, cloudflare_2_weight: cf2,
+        creation_paused: Boolean(input.creation_paused), auto_mode: Boolean(input.auto_mode),
+        updated_by: "admin", updated_at: new Date().toISOString()
+      };
+      const rows = await infraSupabase("castdoo_party_routing_config", { id: "eq.1", select: "*", limit: "1" }, "PATCH", patch);
+      if (!rows.length) return send(res, 409, { error: "Routing config row is missing; initialize castdoo_party_routing_config first." });
+      await infraSupabase("castdoo_infra_audit_logs", {}, "POST", {
+        actor: "admin", action: "routing.config.updated", target_id: "party", details: patch
+      });
+      return send(res, 200, { config: rows[0], note: "Routing policy saved." });
+    } catch (error) { return infraError(res, error, "Could not save routing policy"); }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
+    try {
+      const archives = await infraSupabase("castdoo_infra_daily_archives", {
+        select: "archive_date,generated_at,metric_count,telemetry_count,checksum_md5",
+        order: "archive_date.desc", limit: "60"
+      });
+      return send(res, 200, { archives });
+    } catch (error) { return infraError(res, error, "Could not load infrastructure archives"); }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/export") {
+    try {
+      const day = String(url.searchParams.get("date") || new Date().toISOString().slice(0, 10));
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day + "T00:00:00Z"))) return send(res, 400, { error: "A valid YYYY-MM-DD date is required" });
+      const serverId = String(url.searchParams.get("serverId") || "").slice(0, 120);
+      const archiveRows = await infraSupabase("castdoo_infra_daily_archives", {
+        select: "metric_rows,telemetry_rows", archive_date: "eq." + day, limit: "1"
+      });
+      let metricRows = [], telemetryRows = [];
+      if (archiveRows.length) {
+        metricRows = Array.isArray(archiveRows[0].metric_rows) ? archiveRows[0].metric_rows : [];
+        telemetryRows = Array.isArray(archiveRows[0].telemetry_rows) ? archiveRows[0].telemetry_rows : [];
+      } else {
+        const start = new Date(day + "T00:00:00+05:30").toISOString();
+        const end = new Date(new Date(day + "T00:00:00+05:30").getTime() + 86400000).toISOString();
+        const metricParams = { select: "*", captured_at: "gte." + start, order: "captured_at.asc", limit: "10000" };
+        const telemetryParams = { select: "*", created_at: "gte." + start, order: "created_at.asc", limit: "10000" };
+        // PostgREST supports one range condition per column; apply the exclusive upper bound in memory.
+        metricRows = await infraSupabase("castdoo_infra_metric_samples", metricParams);
+        telemetryRows = await infraSupabase("castdoo_infra_telemetry_batches", telemetryParams);
+        metricRows = metricRows.filter(row => row.captured_at < end);
+        telemetryRows = telemetryRows.filter(row => row.created_at < end);
+      }
+      if (serverId) {
+        metricRows = metricRows.filter(row => row.server_id === serverId);
+        telemetryRows = telemetryRows.filter(row => row.server_id === serverId);
+      }
+      const columns = [
+        "record_type","server_id","provider","account_slot","timestamp","cpu_percent","cpu_time_p50_us","cpu_time_p99_us",
+        "memory_used_bytes","memory_limit_bytes","memory_percent","disk_used_bytes","disk_capacity_bytes","disk_percent",
+        "requests","errors","latency_p50_ms","latency_p95_ms","network_in_bytes","network_out_bytes",
+        "active_rooms","connected_members","room_poll_count","poll_window_seconds","stream_bytes","source","app_version","metadata"
+      ];
+      const csvCell = value => {
+        const text = value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+        return '"' + text.replace(/"/g, '""') + '"';
+      };
+      const records = [
+        ...metricRows.map(row => ({
+          record_type: "provider_metric", ...row, timestamp: row.captured_at
+        })),
+        ...telemetryRows.map(row => ({
+          record_type: "app_telemetry", ...row, timestamp: row.created_at
+        }))
+      ].sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")));
+      const lines = [columns.join(",")];
+      if (!records.length) {
+        lines.push(csvCell("NO_DATA") + "," + columns.slice(1).map(() => '""').join(","));
+      } else {
+        for (const row of records) lines.push(columns.map(key => csvCell(row[key])).join(","));
+      }
+      const csv = "\uFEFF" + lines.join("\r\n") + "\r\n";
+      const filename = "castdoo-infra-" + day + "-" + (serverId || "all-servers") + ".csv";
+      res.writeHead(200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": 'attachment; filename="' + filename + '"',
+        "content-length": Buffer.byteLength(csv, "utf8"),
+        "cache-control": "no-store",
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "content-type,authorization,x-admin-key",
+        "access-control-allow-methods": "GET,POST,PATCH,PUT,DELETE,OPTIONS"
+      });
+      return res.end(csv);
+    } catch (error) { return infraError(res, error, "Could not export infrastructure report"); }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
+    try {
+      const minutes = infraRange(url.searchParams.get("range"));
+      const since = new Date(Date.now() - minutes * 60000).toISOString();
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60000).toISOString();
+      const [servers, samples, telemetry] = await Promise.all([
+        infraSupabase("castdoo_infra_servers", { select: "id,name,provider,account_slot,role,weight,enabled,paused,drain,metadata", order: "provider.asc,id.asc", limit: "100" }),
+        infraSupabase("castdoo_infra_metric_samples", { select: "*", captured_at: "gte." + since, order: "captured_at.asc", limit: "10000" }),
+        infraSupabase("castdoo_infra_telemetry_batches", { select: "*", created_at: "gte." + since, order: "created_at.asc", limit: "10000" })
+      ]);
+      const byServer = new Map();
+      const getGroup = (id, provider, accountSlot) => {
+        const key = id || provider || "unknown";
+        if (!byServer.has(key)) byServer.set(key, { id: key, provider: provider || "unknown", account_slot: accountSlot || "", series: [], latest: {}, peaks: {} });
+        return byServer.get(key);
+      };
+      for (const row of samples) {
+        const group = getGroup(row.server_id, row.provider, row.account_slot);
+        const metadata = row.metadata || {};
+        group.series.push({ ...row, requests: metadata.requestsReported === false ? -1 : Number(row.requests || 0), errors: metadata.errorsReported === false ? -1 : Number(row.errors || 0) });
+      }
+      for (const row of telemetry) {
+        const group = getGroup(row.server_id, row.provider, "");
+        group.series.push({
+          captured_at: row.created_at, requests: Number(row.request_count || 0), errors: Number(row.error_count || 0),
+          latency_p50_ms: row.latency_p50_ms, latency_p95_ms: row.latency_p95_ms,
+          active_rooms: row.active_rooms, room_poll_count: row.room_poll_count, stream_bytes: row.stream_bytes,
+          metadata: { source: row.source || "app-telemetry", requestsReported: true, errorsReported: true }
+        });
+      }
+      const serverMetrics = servers.map(server => {
+        const group = byServer.get(server.id) || { series: [] };
+        const series = group.series.sort((a, b) => String(a.captured_at || "").localeCompare(String(b.captured_at || "")));
+        const latest = series[series.length - 1] || {};
+        const valid = key => series.map(s => Number(s[key])).filter(v => Number.isFinite(v) && v >= 0);
+        const peak = key => valid(key).length ? Math.max(...valid(key)) : -1;
+        return {
+          id: server.id, provider: server.provider, account_slot: server.account_slot,
+          latest, series,
+          peaks: {
+            cpuPercent: peak("cpu_percent"), memoryPercent: peak("memory_percent"),
+            activeRooms: peak("active_rooms")
+          }
+        };
+      });
+      const recentTelemetry = telemetry.filter(row => row.created_at >= fiveMinutesAgo);
+      const recentSamples = samples.filter(row => row.captured_at >= fiveMinutesAgo);
+      const sum = (rows, key) => rows.reduce((total, row) => total + Math.max(0, Number(row[key]) || 0), 0);
+      const latestRooms = new Map();
+      for (const row of [...samples].sort((a,b)=>String(b.captured_at).localeCompare(String(a.captured_at)))) {
+        if (!latestRooms.has(row.server_id) && row.active_rooms != null) latestRooms.set(row.server_id, Number(row.active_rooms) || 0);
+      }
+      for (const row of [...telemetry].sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at)))) {
+        if (!latestRooms.has(row.server_id)) latestRooms.set(row.server_id, Number(row.active_rooms) || 0);
+      }
+      const requests = sum(recentTelemetry, "request_count") + sum(recentSamples.filter(row => row.metadata?.requestsReported !== false), "requests");
+      const errors = sum(recentTelemetry, "error_count") + sum(recentSamples.filter(row => row.metadata?.errorsReported !== false), "errors");
+      const lat50 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p50_ms)).filter(v => Number.isFinite(v) && v >= 0);
+      const lat95 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p95_ms)).filter(v => Number.isFinite(v) && v >= 0);
+      const pollCount = sum(recentTelemetry, "room_poll_count");
+      const pollSeconds = recentTelemetry.reduce((total, row) => total + Math.max(1, Number(row.poll_window_seconds) || 60), 0);
+      const providerConnections = {
+        render: process.env.RENDER_API_KEY ? "API key configured · provider samples depend on collector" : "Add RENDER_API_KEY to enable Render metrics collection",
+        cloudflare1: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_1 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_1",
+        cloudflare2: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_2 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_2"
+      };
+      return send(res, 200, {
+        status: samples.length || telemetry.length ? "Stored provider samples and app telemetry loaded" : "Waiting for provider samples and CastDoo app telemetry",
+        generatedAt: Date.now(), sampleCount: samples.length + telemetry.length,
+        metrics: {
+          activeRooms: [...latestRooms.values()].reduce((a,b)=>a+b,0),
+          requests5m: requests, errors5m: errors,
+          pollsPerMinute: pollSeconds > 0 ? Math.round(pollCount / (pollSeconds / 60)) : 0,
+          latencyP50Ms: lat50.length ? Math.round(lat50.reduce((a,b)=>a+b,0)/lat50.length) : -1,
+          latencyP95Ms: lat95.length ? Math.max(...lat95) : -1,
+          streamBytes5m: sum(recentTelemetry, "stream_bytes"),
+          errorRatePercent: requests > 0 ? Number((errors / requests * 100).toFixed(2)) : 0,
+          cpuPercent: -1, ramPercent: -1, storagePercent: -1
+        },
+        serverMetrics, providerConnections
+      });
+    } catch (error) { return infraError(res, error, "Could not load live infrastructure metrics"); }
+  }
+
   if (!URI) {
     const defaults={versionName:"1.0.0",versionCode:1,minimumVersionCode:1,forceUpdate:false,maintenanceMode:false,maintenanceMessage:"",features:{announcements:true}};
     if (req.method==="GET" && url.pathname==="/api/overview") return send(res,200,{announcements:0,events24h:0,config:defaults,storageConfigured:false});
