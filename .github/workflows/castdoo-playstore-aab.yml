@@ -60,7 +60,7 @@ jobs:
           VERSION_NAME: ${{ inputs.version_name }}
         run: |
           set -euo pipefail
-          VERSION_CODE=$((1073 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Build signed Play Store AAB
