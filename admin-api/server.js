@@ -906,11 +906,11 @@ async function handler(req,res) {
         const range = String(url.searchParams.get("range") || "24h");
         const rangeMs = ({ "1h":3600000, "24h":86400000, "7d":604800000, "30d":2592000000 })[range] || 86400000;
         const historySince = new Date(Date.now() - rangeMs).toISOString();
-        const historyParams = new URLSearchParams({
-          select:"server_id,provider,account_slot,captured_at,cpu_percent,cpu_time_p50_us,cpu_time_p99_us,memory_used_bytes,memory_limit_bytes,memory_percent,disk_used_bytes,disk_capacity_bytes,disk_percent,requests,errors,latency_p50_ms,latency_p95_ms,network_in_bytes,network_out_bytes,active_rooms,connected_members,metadata",
-          captured_at:"gte." + historySince,order:"captured_at.asc",limit:"12000"
+        const bucketSeconds = range === "1h" ? 30 : range === "24h" ? 120 : range === "7d" ? 900 : 3600;
+        const history = await supabaseRest("rpc/castdoo_infra_metric_history",{
+          method:"POST",headers:{"content-type":"application/json"},
+          body:JSON.stringify({p_since:historySince,p_until:new Date().toISOString(),p_bucket_seconds:bucketSeconds})
         });
-        const history = await supabaseRest("castdoo_infra_metric_samples?" + historyParams.toString());
         const sum = key => (rows||[]).reduce((total,row)=>total + Math.max(0,Number(row[key])||0),0);
         const requests=sum("request_count"), errors=sum("error_count"), polls=sum("room_poll_count");
         const pollSeconds=(rows||[]).reduce((total,row)=>total+Math.max(0,Number(row.poll_window_seconds)||0),0);
