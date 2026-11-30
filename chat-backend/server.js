@@ -25,6 +25,47 @@ const SERVICE_SLOT = Math.min(7, Math.max(1, configuredSlot || detectedSlot || 1
 const ROOM_QUOTAS = [0, 72, 72, 72, 71, 71, 71, 71];
 const MAX_ROOMS_PER_SERVICE = ROOM_QUOTAS[SERVICE_SLOT];
 const MAX_ROOM_MEMBERS = 6;
+
+const PARTY_CONTROL_URL = (process.env.PARTY_CONTROL_URL || "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control").trim();
+const RENDER_SERVER_IDS = ["", "render-chat-api", "render-signal-a", "render-signal-b", "render-signal-c", "render-signal-d", "render-signal-e", "render-signal-f"];
+const PARTY_SERVER_ID = RENDER_SERVER_IDS[SERVICE_SLOT] || "render-signal-" + String.fromCharCode(96 + SERVICE_SLOT);
+
+async function checkPartyRoomAdmission() {
+  let response;
+  try {
+    response = await fetch(PARTY_CONTROL_URL, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(12000)
+    });
+  } catch {
+    const error = new Error("Party routing control is temporarily unavailable. Please retry.");
+    error.status = 503;
+    throw error;
+  }
+  if (!response.ok) {
+    const error = new Error("Party routing control is temporarily unavailable. Please retry.");
+    error.status = 503;
+    throw error;
+  }
+  const control = await response.json().catch(() => null);
+  if (!control?.ok || !control.config || !Array.isArray(control.servers)) {
+    const error = new Error("Party routing control returned an invalid policy.");
+    error.status = 503;
+    throw error;
+  }
+  if (control.config.creation_paused) {
+    const error = new Error("Party room creation is paused by the administrator.");
+    error.status = 423;
+    throw error;
+  }
+  const server = control.servers.find(item => item.id === PARTY_SERVER_ID);
+  if (!server || !server.enabled || server.paused || server.drain || Number(server.weight) <= 0) {
+    const error = new Error("This Party server is not accepting new rooms.");
+    error.status = 503;
+    throw error;
+  }
+  return control;
+}
 const voiceSockets = new Map();
 const memberDisconnectTimers = new Map();
 const MEMBER_RECONNECT_GRACE_MS = 10000;
@@ -197,6 +238,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { rooms: [...voiceRooms.values()].filter(r => r.visibility === "public").map(publicRoom) });
       }
       if (req.method === "POST" && url.pathname === "/api/voice/rooms") {
+        await checkPartyRoomAdmission();
         const body = await readJson(req);
         const visibility = body.visibility === "private" ? "private" : "public";
         const name = String(body.name || "Voice Room").trim().slice(0, 32) || "Voice Room";
@@ -250,7 +292,7 @@ const server = http.createServer(async (req, res) => {
       }
       return send(res, 404, { error: "Not found" });
     } catch (error) {
-      return send(res, 400, { error: error.message || "Invalid voice room request" });
+      return send(res, Number(error.status) || 400, { error: error.message || "Invalid voice room request" });
     }
   }
   const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "unknown").split(",")[0].trim();
