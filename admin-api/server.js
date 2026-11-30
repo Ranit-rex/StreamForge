@@ -34,6 +34,15 @@ const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\/+$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
+const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
+const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
+const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
+const CLOUDFLARE_ACCOUNT_IDS = {
+  "cloudflare-account-1": "fe793a2f83a4e897558b6d5b025d646b",
+  "cloudflare-account-2": "d12c9617e118ee79bda2c9d3dc6936df"
+};
+let infraMetricCollectionAt = 0;
+let infraMetricCollectionPromise = null;
 const pushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (pushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 let client;
@@ -95,6 +104,192 @@ async function supabaseRest(path, options = {}) {
   if (!response.ok) throw Object.assign(new Error(`Supabase request failed (${response.status})`), { status: 502 });
   return data;
 }
+function metricSeriesMap(series) {
+  const result = new Map();
+  for (const item of Array.isArray(series) ? series : []) {
+    const labels = Array.isArray(item.labels) ? item.labels : [];
+    const resourceId = labels.find(label => ["service", "resource"].includes(label.field))?.value;
+    const values = Array.isArray(item.values) ? item.values : [];
+    const latest = values.filter(point => Number.isFinite(Number(point.value))).sort((a,b) => Date.parse(a.timestamp)-Date.parse(b.timestamp)).at(-1);
+    if (resourceId && latest) result.set(String(resourceId), { value:Number(latest.value), unit:String(latest.unit || item.unit || ""), timestamp:latest.timestamp });
+  }
+  return result;
+}
+
+async function renderMetricSeries(metric, resourceIds, start, end, extra = {}) {
+  if (!RENDER_API_KEY || !resourceIds.length) return [];
+  const params = new URLSearchParams({
+    resource: resourceIds.join(","),
+    startTime: start,
+    endTime: end,
+    resolutionSeconds: "60",
+    ...extra
+  });
+  const response = await fetch("https://api.render.com/v1/metrics/" + metric + "?" + params.toString(), {
+    headers: { authorization: "Bearer " + RENDER_API_KEY, accept: "application/json" },
+    signal: AbortSignal.timeout(12000)
+  });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) throw new Error("Render metrics API returned " + response.status);
+  return Array.isArray(data) ? data : data?.items || [];
+}
+
+async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
+  const token = accountSlot === "cloudflare-account-1" ? CLOUDFLARE_API_TOKEN_1 : CLOUDFLARE_API_TOKEN_2;
+  const accountId = CLOUDFLARE_ACCOUNT_IDS[accountSlot];
+  if (!token || !accountId || !scriptName) return null;
+  const query = `query {
+    viewer {
+      accounts(filter: { accountTag: "${accountId}" }) {
+        workersInvocationsAdaptive(limit: 100, filter: {
+          scriptName: "${String(scriptName).replace(/"/g, "")}",
+          datetime_geq: "${start}",
+          datetime_leq: "${end}"
+        }) {
+          sum { requests errors responseBodySize }
+          quantiles { cpuTimeP50 cpuTimeP99 memoryUsageBytesP50 memoryUsageBytesP99 }
+          dimensions { datetime }
+        }
+      }
+    }
+  }`;
+  const response = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(12000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.errors?.length) throw new Error("Cloudflare analytics query failed");
+  return data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive || [];
+}
+
+async function readServerHealth(server) {
+  const isParty = ["party-signaling", "chat-api"].includes(String(server.role || ""));
+  const path = isParty ? "/api/voice/health" : (server.health_path || "/health");
+  try {
+    const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + path, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) return {};
+    const data = await response.json().catch(() => ({}));
+    return {
+      active_rooms: Number(data.roomCount ?? data.activeRooms ?? data.activeRoomCount ?? 0),
+      connected_members: Number(data.connectedMembers ?? data.connectedUsers ?? 0)
+    };
+  } catch { return {}; }
+}
+
+async function collectProviderMetrics(servers) {
+  if (infraMetricCollectionPromise) return infraMetricCollectionPromise;
+  if (Date.now() - infraMetricCollectionAt < 60000) return { throttled: true };
+  infraMetricCollectionPromise = (async () => {
+    const now = new Date();
+    const end = now.toISOString();
+    const start = new Date(now.getTime() - 5 * 60000).toISOString();
+    const samples = [];
+    const renderServers = (servers || []).filter(server => server.provider === "render" && server.metadata?.renderServiceId);
+    const cloudflareServers = (servers || []).filter(server => server.provider === "cloudflare" && server.metadata?.worker);
+    const status = {
+      render: RENDER_API_KEY ? "connected" : "missing RENDER_API_KEY",
+      cloudflare1: CLOUDFLARE_API_TOKEN_1 ? "connected" : "missing CLOUDFLARE_API_TOKEN_1",
+      cloudflare2: CLOUDFLARE_API_TOKEN_2 ? "connected" : "missing CLOUDFLARE_API_TOKEN_2"
+    };
+
+    if (RENDER_API_KEY && renderServers.length) {
+      const ids = renderServers.map(server => String(server.metadata.renderServiceId));
+      try {
+        const [cpu, memory, memoryLimit, requests, latency, bandwidth, disk, diskCapacity] = await Promise.all([
+          renderMetricSeries("cpu", ids, start, end),
+          renderMetricSeries("memory", ids, start, end),
+          renderMetricSeries("memory-limit", ids, start, end),
+          renderMetricSeries("http-requests", ids, start, end),
+          renderMetricSeries("http-latency", ids, start, end, { quantile: "0.95" }),
+          renderMetricSeries("bandwidth", ids, start, end),
+          renderMetricSeries("disk-usage", ids, start, end),
+          renderMetricSeries("disk-capacity", ids, start, end)
+        ]);
+        const maps = [cpu,memory,memoryLimit,requests,latency,bandwidth,disk,diskCapacity].map(metricSeriesMap);
+        for (const server of renderServers) {
+          const id = String(server.metadata.renderServiceId);
+          const health = await readServerHealth(server);
+          const cpuValue = maps[0].get(id);
+          const memoryValue = maps[1].get(id);
+          const memoryLimitValue = maps[2].get(id);
+          const bandwidthValue = maps[5].get(id);
+          const diskValue = maps[6].get(id);
+          const diskCapacityValue = maps[7].get(id);
+          const memoryBytes = memoryValue ? Math.round(memoryValue.value) : null;
+          const memoryLimitBytes = memoryLimitValue ? Math.round(memoryLimitValue.value) : null;
+          const diskBytes = diskValue ? Math.round(diskValue.value) : null;
+          const diskLimitBytes = diskCapacityValue ? Math.round(diskCapacityValue.value) : null;
+          const networkValue = bandwidthValue ? (bandwidthValue.unit.toLowerCase().includes("gb") ? bandwidthValue.value * 1e9 : bandwidthValue.value) : null;
+          samples.push({
+            server_id: server.id, provider: "render", account_slot: "render", captured_at: end,
+            cpu_percent: cpuValue?.value ?? null,
+            memory_used_bytes: memoryBytes, memory_limit_bytes: memoryLimitBytes,
+            memory_percent: memoryBytes !== null && memoryLimitBytes > 0 ? Number((memoryBytes / memoryLimitBytes * 100).toFixed(2)) : null,
+            disk_used_bytes: diskBytes, disk_capacity_bytes: diskLimitBytes,
+            disk_percent: diskBytes !== null && diskLimitBytes > 0 ? Number((diskBytes / diskLimitBytes * 100).toFixed(2)) : null,
+            requests: Math.round(maps[3].get(id)?.value || 0), errors: 0,
+            latency_p95_ms: maps[4].get(id)?.value ?? null,
+            network_out_bytes: networkValue === null ? null : Math.round(networkValue),
+            active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
+            connected_members: Number.isFinite(health.connected_members) ? health.connected_members : null,
+            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", diskReported:Boolean(diskValue), metricWindow:"5m" }
+          });
+        }
+      } catch {
+        status.render = "metrics API error";
+      }
+    }
+
+    for (const server of cloudflareServers) {
+      const accountSlot = String(server.account_slot || "");
+      const cfStatusKey = accountSlot === "cloudflare-account-1" ? "cloudflare1" : "cloudflare2";
+      const rows = await cloudflareWorkerMetrics(accountSlot, server.metadata.worker, start, end).catch(() => {
+        status[cfStatusKey] = "metrics API error";
+        return null;
+      });
+      if (!rows) continue;
+      const latest = rows.slice().sort((a,b)=>Date.parse(a.dimensions?.datetime||0)-Date.parse(b.dimensions?.datetime||0)).at(-1) || {};
+      const sums = rows.reduce((acc,row)=>({
+        requests:acc.requests + Number(row.sum?.requests || 0),
+        errors:acc.errors + Number(row.sum?.errors || 0),
+        responseBytes:acc.responseBytes + Number(row.sum?.responseBodySize || 0)
+      }),{requests:0,errors:0,responseBytes:0});
+      const q = latest.quantiles || {};
+      let health = {};
+      try {
+        const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + "/api/voice/monitor/rooms", { signal:AbortSignal.timeout(5000) });
+        const data = response.ok ? await response.json() : {};
+        const rooms = Array.isArray(data.rooms) ? data.rooms : [];
+        health = { active_rooms:rooms.length, connected_members:rooms.reduce((n,room)=>n+Number(room.memberCount||0),0) };
+      } catch {}
+      const memoryBytes = Number(q.memoryUsageBytesP99);
+      samples.push({
+        server_id:server.id, provider:"cloudflare", account_slot:accountSlot, captured_at:end,
+        cpu_percent:null, cpu_time_p50_us:Number(q.cpuTimeP50)||null, cpu_time_p99_us:Number(q.cpuTimeP99)||null,
+        memory_used_bytes:Number.isFinite(memoryBytes)?Math.round(memoryBytes):null,
+        memory_limit_bytes:128*1024*1024,
+        memory_percent:Number.isFinite(memoryBytes)?Number((memoryBytes/(128*1024*1024)*100).toFixed(2)):null,
+        requests:sums.requests, errors:sums.errors, network_out_bytes:sums.responseBytes,
+        active_rooms:health.active_rooms ?? null, connected_members:health.connected_members ?? null,
+        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory" }
+      });
+    }
+    if (samples.length) {
+      await supabaseRest("castdoo_infra_metric_samples", {
+        method:"POST", headers:{Prefer:"return=minimal"}, body:JSON.stringify(samples)
+      });
+    }
+    infraMetricCollectionAt = Date.now();
+    return { status, sampleCount:samples.length, capturedAt:end };
+  })().finally(() => { infraMetricCollectionPromise = null; });
+  return infraMetricCollectionPromise;
+}
+
 async function supabaseProfiles(query = "") {
   if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase server key is not configured on Render. Set SUPABASE_SERVICE_ROLE_KEY (server-side only)."), { status: 503 });
   const params = new URLSearchParams({ select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at", order: "created_at.desc", limit: "500" });
