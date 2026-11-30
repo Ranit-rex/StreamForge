@@ -77,7 +77,14 @@ async function body(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) throw Object.assign(new Error("Request too large"), { status: 413 }); }
   return raw ? JSON.parse(raw) : {};
 }
-async function supabaseProfiles(query = "") {\n  if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase server key is not configured on Render. Set SUPABASE_SERVICE_ROLE_KEY (server-side only)."), { status: 503 });\n  const params = new URLSearchParams({ select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at", order: "created_at.desc", limit: "500" });\n  if (query) params.set("or", `(public_id.ilike.*${query}*,firebase_uid.ilike.*${query}*,username.ilike.*${query}*,display_name.ilike.*${query}*)`);\n  const response = await fetch(`${SUPABASE_URL}/rest/v1/profiles?${params}`, { headers: { apikey: SUPABASE_SERVICE_KEY, authorization: `Bearer ${SUPABASE_SERVICE_KEY}` }, signal: AbortSignal.timeout(12000) });\n  const data = await response.json().catch(() => []);\n  if (!response.ok) throw Object.assign(new Error(`Supabase profiles query failed (${response.status})`), { status: 502 });\n  return Array.isArray(data) ? data : [];\n}\nasync function firebaseUser(req) {
+async function supabaseProfiles(query = "") {
+  if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase server key is not configured on Render. Set SUPABASE_SERVICE_ROLE_KEY (server-side only)."), { status: 503 });
+  const params = new URLSearchParams({ select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at", order: "created_at.desc", limit: "500" });
+  if (query) params.set("or", `(public_id.ilike.*${query}*,firebase_uid.ilike.*${query}*,username.ilike.*${query}*,display_name.ilike.*${query}*)`);
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/profiles?${params}`, { headers: { apikey: SUPABASE_SERVICE_KEY, authorization: `Bearer ${SUPABASE_SERVICE_KEY}` }, signal: AbortSignal.timeout(12000) });
+  const data = await response.json().catch(() => []);
+  if (!response.ok) throw Object.assign(new Error(`Supabase profiles query failed (${response.status})`), { status: 502 });
+  return Array.isArray(data) ? data : [];\n}\nasync function firebaseUser(req) {
   if (!SERVICE_ACCOUNT || !getApps().length) throw Object.assign(new Error("CastDoo Firebase Admin service-account credentials are missing on the server."), {status:503});
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
