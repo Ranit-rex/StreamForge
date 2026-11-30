@@ -346,9 +346,36 @@ internal fun AdminInfrastructure(token: String) {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
+private fun UsageProgress(title: String, current: Long, target: Long, hint: String = "", compact: Boolean = false) {
+    val progress = if (current < 0L || target <= 0L) 0f else (current.toFloat() / target.toFloat()).coerceIn(0f, 1f)
+    if (!compact) {
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = AdminTheme.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (current >= 0L) (current * 100L / target).toString() + "%" else "—", color = Color(0xFFD6B46A), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(if (current >= 0L) String.format(Locale.US, "%,d", current) else "No data", color = AdminTheme.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text(" / " + String.format(Locale.US, "%,d", target) + " requests", color = AdminTheme.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 5.dp, bottom = 3.dp))
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().height(14.dp).background(Color(0xFFD8DDE7), RoundedCornerShape(20.dp))) {
+                if (current >= 0L && progress > 0f) Box(Modifier.width(maxWidth * progress).fillMaxHeight().background(Color(0xFFD6B46A), RoundedCornerShape(20.dp)))
+            }
+            if (hint.isNotBlank()) Text(hint, color = AdminTheme.Muted, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+    } else {
+        BoxWithConstraints(Modifier.width(116.dp).height(7.dp).background(Color(0xFFD8DDE7), RoundedCornerShape(20.dp))) {
+            if (current >= 0L && progress > 0f) Box(Modifier.width(maxWidth * progress).fillMaxHeight().background(Color(0xFFD6B46A), RoundedCornerShape(20.dp)))
+        }
+    }
+}
+
+@Composable
 private fun OverviewTab(model: InfraModel, servers: List<JSONObject>, onOpen: (String) -> Unit) {
     val m = model.metrics
     fun count(key: String) = if (m.isNull(key)) "—" else m.optInt(key).toString()
+    val requestsToday = m.optLong("dailyApiRequests", -1L)
+    UsageProgress("Live API usage today", requestsToday, 20_000L, "Monitoring target · refreshes every 15 seconds · resets at midnight IST")
     TileRow("Active rooms" to count("activeRooms"), "API requests today" to count("dailyApiRequests"))
     TileRow("Requests, last 5 min" to count("requests5m"), "Errors, last 5 min" to count("errors5m"))
     TileRow(
