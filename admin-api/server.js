@@ -118,6 +118,31 @@ function metricSeriesMap(series) {
   return result;
 }
 
+function metricBytes(metric) {
+  if (!metric || !Number.isFinite(Number(metric.value))) return null;
+  const unit = String(metric.unit || "").toLowerCase();
+  const value = Number(metric.value);
+  if (unit.includes("gb")) return Math.round(value * 1e9);
+  if (unit.includes("mb")) return Math.round(value * 1e6);
+  if (unit.includes("kb")) return Math.round(value * 1e3);
+  if (unit.includes("byte") || unit === "b") return Math.round(value);
+  return null;
+}
+
+function render5xxByService(series) {
+  const result = new Map();
+  for (const item of Array.isArray(series) ? series : []) {
+    const labels = Array.isArray(item.labels) ? item.labels : [];
+    const resourceId = labels.find(label => ["service", "resource"].includes(label.field))?.value;
+    const status = Number(labels.find(label => label.field === "statusCode")?.value || 0);
+    if (!resourceId || status < 500) continue;
+    const values = Array.isArray(item.values) ? item.values : [];
+    const latest = values.filter(point => Number.isFinite(Number(point.value))).sort((a,b) => Date.parse(a.timestamp)-Date.parse(b.timestamp)).at(-1);
+    if (latest) result.set(String(resourceId),(result.get(String(resourceId))||0)+Math.max(0,Number(latest.value)||0));
+  }
+  return result;
+}
+
 async function renderMetricSeries(metric, resourceIds, start, end, extra = {}) {
   if (!RENDER_API_KEY || !resourceIds.length) return [];
   const params = new URLSearchParams({
