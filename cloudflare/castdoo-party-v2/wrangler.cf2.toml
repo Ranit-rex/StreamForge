@@ -4,7 +4,7 @@ compatibility_date = "2026-11-29"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-SERVER_ID = "cloudflare-2"
+SERVER_ID = "cf-party-2"
 ROOM_PREFIX = "9"
 
 [[durable_objects.bindings]]
