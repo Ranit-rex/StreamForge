@@ -240,11 +240,21 @@ private fun TrendBlock(title: String, unit: String, points: List<Pair<String, Fl
         val peak = points.indices.maxByOrNull { points[it].second } ?: 0
         var selected by remember(points.size, title) { mutableIntStateOf(peak) }
         val shown = points.getOrNull(selected) ?: points[peak]
+        val low = points.minOf { it.second }
+        val high = points.maxOf { it.second }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Max ${String.format(Locale.US, "%.1f", high)}$unit", color = AdminTheme.Muted, fontSize = 10.sp)
+            Text("Min ${String.format(Locale.US, "%.1f", low)}$unit", color = AdminTheme.Muted, fontSize = 10.sp)
+        }
         InteractiveActivityGraph(points.map { it.second }, selected, { selected = it })
         Text(
-            "${String.format(Locale.US, "%.1f", shown.second)}$unit at ${cleanTime(shown.first)}" + if (selected == peak) " (peak)" else "",
+            "${String.format(Locale.US, "%.1f", shown.second)}$unit · ${cleanTime(shown.first)} · point ${selected + 1}/${points.size}" + if (selected == peak) " · peak" else "",
             color = AdminTheme.Muted, fontSize = 12.sp
         )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(cleanTime(points.first().first), color = AdminTheme.Muted, fontSize = 10.sp)
+            Text(cleanTime(points.last().first), color = AdminTheme.Muted, fontSize = 10.sp)
+        }
     }
 }
 
@@ -336,9 +346,10 @@ internal fun AdminInfrastructure(token: String) {
 private fun OverviewTab(model: InfraModel, servers: List<JSONObject>, onOpen: (String) -> Unit) {
     val m = model.metrics
     fun count(key: String) = if (m.isNull(key)) "—" else m.optInt(key).toString()
-    TileRow("Active rooms" to count("activeRooms"), "Requests, 5 min" to count("requests5m"))
+    TileRow("Active rooms" to count("activeRooms"), "API requests today" to count("dailyApiRequests"))
+    TileRow("Requests, last 5 min" to count("requests5m"), "Errors, last 5 min" to count("errors5m"))
     TileRow(
-        "Errors, 5 min" to (if (m.isNull("errors5m")) "—" else m.optInt("errors5m").toString() + (if (m.isNull("errorRatePercent")) "" else " (${m.optDouble("errorRatePercent")}%)")),
+        "Error rate" to (if (m.isNull("errorRatePercent")) "—" else "${m.optDouble("errorRatePercent")}%"),
         "Latency p95" to (if (m.optInt("latencyP95Ms", -1) >= 0) "${m.optInt("latencyP95Ms")} ms" else "—")
     )
     var more by remember { mutableStateOf(false) }
@@ -380,7 +391,9 @@ private fun OverviewTab(model: InfraModel, servers: List<JSONObject>, onOpen: (S
 @Composable
 private fun ServerRow(model: InfraModel, server: JSONObject, onClick: () -> Unit) {
     val id = server.optString("id")
-    val sample = metricFor(model.serverMetrics, id)?.optJSONObject("latest") ?: JSONObject()
+    val detail = metricFor(model.serverMetrics, id)
+    val dailyRequests = detail?.optLong("dailyRequests", -1L) ?: -1L
+    val sample = detail?.optJSONObject("latest") ?: JSONObject()
     val cpu = sample.optDouble("cpu_percent", -1.0)
     val p99 = sample.optDouble("cpu_time_p99_us", -1.0)
     val ram = sample.optDouble("memory_percent", -1.0)
@@ -401,6 +414,7 @@ private fun ServerRow(model: InfraModel, server: JSONObject, onClick: () -> Unit
                 ).joinToString("  ").ifBlank { "No samples" },
                 color = AdminTheme.Text, fontSize = 12.sp
             )
+            if (dailyRequests >= 0) Text("Today ${dailyRequests} API requests", color = AdminTheme.Muted, fontSize = 11.sp)
             if (ram >= 0) Text("RAM ${pct(ram)}", color = AdminTheme.Muted, fontSize = 12.sp)
         }
     }
@@ -501,7 +515,8 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
         "Rooms" to (if (latest.isNull("active_rooms")) "—" else latest.optInt("active_rooms").toString())
     )
     TileRow(
-        "Requests" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—"),
+        "API requests today" to (if (detail?.isNull("dailyRequests") == false) detail.optLong("dailyRequests").toString() else "—"),
+        "Requests / min" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—"),
         "Errors" to (if (meta.optBoolean("errorsReported", true)) latest.optLong("errors", 0L).toString() else "—"),
         "Latency p95" to (latest.optDouble("latency_p95_ms", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()} ms" } ?: "—")
     )
