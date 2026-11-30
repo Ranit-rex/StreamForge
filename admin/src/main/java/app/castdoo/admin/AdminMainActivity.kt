@@ -1526,7 +1526,7 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("Peak RAM", peaks.optDouble("memoryPercent", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()}%" } ?: "—", Modifier.weight(1f))
                 MetricTile("Peak rooms", peaks.optInt("activeRooms", 0).toString(), Modifier.weight(1f))
             }
-            Text("CPU peak at ${peakTime(series, cpuKey)} · RAM peak at ${peakTime(series, "memory_percent")}", color = Color(0xFF53566A), fontSize = 10.sp)
+            Text("CPU peak at ${peakTime(series, if (isCloudflare) "cpu_time_p99_us" else "cpu_percent")} · RAM peak at ${peakTime(series, "memory_percent")}", color = Color(0xFF53566A), fontSize = 10.sp)
             Text(if (isCloudflare) "CPU p99 is per-invocation CPU time; RAM is V8 isolate memory." else "CPU and RAM are measured from Render service metrics.", color = Color(0xFF53566A), fontSize = 11.sp)
             val cpuKey = if (isCloudflare) "cpu_time_p99_us" else "cpu_percent"
             val cpuSeries = (0 until series.length()).mapNotNull { index ->
