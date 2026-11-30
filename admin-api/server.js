@@ -435,6 +435,49 @@ async function handler(req,res) {
         await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:patch})});
         return send(res,200,{server:rows[0],appliedToProvider:false,note:"Registry updated. Provider-level stop/restart/drain is not wired yet."});
       }
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
+        const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const params = new URLSearchParams({
+          select:"provider,server_id,active_rooms,room_poll_count,poll_window_seconds,request_count,error_count,latency_p50_ms,latency_p95_ms,stream_bytes,created_at",
+          created_at:"gte." + since,order:"created_at.desc",limit:"2000"
+        });
+        const rows = await supabaseRest("castdoo_infra_telemetry_batches?" + params.toString());
+        const sum = key => (rows||[]).reduce((total,row)=>total + Math.max(0,Number(row[key])||0),0);
+        const requests=sum("request_count"), errors=sum("error_count"), polls=sum("room_poll_count");
+        const pollSeconds=(rows||[]).reduce((total,row)=>total+Math.max(0,Number(row.poll_window_seconds)||0),0);
+        const latestRooms=new Map();
+        for (const row of rows||[]) {
+          const key=String(row.server_id||row.provider||"unknown");
+          if (!latestRooms.has(key)) latestRooms.set(key,Math.max(0,Number(row.active_rooms)||0));
+        }
+        const p50=(rows||[]).map(row=>Number(row.latency_p50_ms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const p95=(rows||[]).map(row=>Number(row.latency_p95_ms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const grouped=new Map();
+        for (const row of rows||[]) {
+          const name=String(row.provider||"unknown");
+          const item=grouped.get(name)||{provider:name,requests:0,errors:0,latencyP95Ms:-1};
+          item.requests+=Math.max(0,Number(row.request_count)||0);
+          item.errors+=Math.max(0,Number(row.error_count)||0);
+          const latency=Number(row.latency_p95_ms);
+          if(Number.isFinite(latency)&&latency>=0)item.latencyP95Ms=Math.max(item.latencyP95Ms,latency);
+          grouped.set(name,item);
+        }
+        return send(res,200,{
+          status:rows?.length?"Telemetry received from app clients":"Waiting for CastDoo app telemetry",
+          generatedAt:Date.now(),sampleCount:rows?.length||0,
+          metrics:{
+            activeRooms:[...latestRooms.values()].reduce((a,b)=>a+b,0),
+            pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):0,
+            requests5m:requests,errors5m:errors,
+            latencyP50Ms:p50.length?Math.round(p50.reduce((a,b)=>a+b,0)/p50.length):-1,
+            latencyP95Ms:p95.length?Math.max(...p95):-1,
+            streamBytes5m:sum("stream_bytes"),
+            errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):0,
+            cpuPercent:-1,ramPercent:-1,storagePercent:-1
+          },
+          providers:[...grouped.values()]
+        });
+      }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
         const [servers,configs]=await Promise.all([
           supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
