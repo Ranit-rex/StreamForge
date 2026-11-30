@@ -79,7 +79,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var errorText by remember { mutableStateOf("") }
     var legalPage by remember { mutableStateOf("") }
     var authMode by remember { mutableStateOf("login") }
-    var providerMode by remember { mutableStateOf("google") }
+    var showEmailForm by remember { mutableStateOf(false) }
     var identifier by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -253,70 +253,86 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
                     )
 
-                    Row(
-                        Modifier.fillMaxWidth().background(CastDooPalette.Surface, RoundedCornerShape(14.dp)).padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        AuthChoice("Sign in", authMode == "login", Modifier.weight(1f)) {
-                            authMode = "login"; providerMode = "email"; acceptedTerms = false; errorText = ""
+                    if (showEmailForm) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                showEmailForm = false
+                                authMode = "login"
+                                acceptedTerms = false
+                                errorText = ""
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("‹", color = CastDooPalette.Accent, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Back to sign in", color = CastDooPalette.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
-                        AuthChoice("Create account", authMode == "signup", Modifier.weight(1f)) {
-                            authMode = "signup"; providerMode = "email"; acceptedTerms = false; errorText = ""
-                        }
-                    }
 
-                    if (authMode == "signup") {
-                        AuthField("Your name", displayName, { displayName = it.take(60) }, "Name shown on your profile")
-                        AuthField("Username", username, { username = it.take(24) }, "Choose a unique username")
-                        AuthField("Email", email, { email = it.trim().take(254) }, "Your email address", KeyboardType.Email)
-                    } else {
-                        AuthField("Email or username", identifier, { identifier = it.trim().take(254) }, "Enter your email or username")
-                    }
-
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text("Password") },
-                        placeholder = { Text("Enter password") },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Text(if (passwordVisible) "Hide" else "Show", color = CastDooPalette.Accent)
+                        Row(
+                            Modifier.fillMaxWidth().background(CastDooPalette.Surface, RoundedCornerShape(14.dp)).padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            AuthChoice("Sign in", authMode == "login", Modifier.weight(1f)) {
+                                authMode = "login"; acceptedTerms = false; errorText = ""
                             }
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CastDooPalette.Accent,
-                            unfocusedBorderColor = CastDooPalette.Muted,
-                            focusedLabelColor = CastDooPalette.Accent
-                        )
-                    )
-                    if (authMode == "signup") PasswordRules(password)
-
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = acceptedTerms,
-                            onCheckedChange = { acceptedTerms = it },
-                            modifier = Modifier.size(28.dp),
-                            colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
-                                    modifier = Modifier.clickable { legalPage = "terms" })
+                            AuthChoice("Create account", authMode == "signup", Modifier.weight(1f)) {
+                                authMode = "signup"; acceptedTerms = false; errorText = ""
                             }
-                            Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
-                                modifier = Modifier.clickable { legalPage = "privacy" })
                         }
-                    }
+
+                        if (authMode == "signup") {
+                            AuthField("Your name", displayName, { displayName = it.take(60) }, "Name shown on your profile")
+                            AuthField("Username", username, { username = it.take(24) }, "Choose a unique username")
+                            AuthField("Email", email, { email = it.trim().take(254) }, "Your email address", KeyboardType.Email)
+                        } else {
+                            AuthField("Email or username", identifier, { identifier = it.trim().take(254) }, "Enter your email or username")
+                        }
+
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = { password = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Password") },
+                            placeholder = { Text("Enter password") },
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                                    Text(if (passwordVisible) "Hide" else "Show", color = CastDooPalette.Accent)
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CastDooPalette.Accent,
+                                unfocusedBorderColor = CastDooPalette.Muted,
+                                focusedLabelColor = CastDooPalette.Accent
+                            )
+                        )
+                        if (authMode == "signup") {
+                            PasswordRules(password)
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = acceptedTerms,
+                                    onCheckedChange = { acceptedTerms = it },
+                                    modifier = Modifier.size(28.dp),
+                                    colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
+                                )
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                        Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
+                                            modifier = Modifier.clickable { legalPage = "terms" })
+                                    }
+                                    Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
+                                        modifier = Modifier.clickable { legalPage = "privacy" })
+                                }
+                            }
+                        }
 
                     Button(
                         onClick = {
@@ -390,9 +406,43 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                             fontSize = 15.sp, fontWeight = FontWeight.Bold
                         )
                     }
+                    } else {
+                        Text(
+                            "Welcome to CastDoo",
+                            color = CastDooPalette.Text,
+                            fontSize = 29.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Your studio is ready. Sign in to stream, record and connect.",
+                            color = CastDooPalette.Muted,
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp
+                        )
 
-                    if (authMode == "login") {
-                        OutlinedButton(
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = acceptedTerms,
+                                onCheckedChange = { acceptedTerms = it },
+                                modifier = Modifier.size(26.dp),
+                                colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                    Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
+                                        modifier = Modifier.clickable { legalPage = "terms" })
+                                }
+                                Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
+                                    modifier = Modifier.clickable { legalPage = "privacy" })
+                            }
+                        }
+
+                        Button(
                             onClick = {
                                 if (!acceptedTerms) {
                                     errorText = "Please accept the Terms & Conditions and Privacy Policy first."
@@ -407,13 +457,44 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 }
                             },
                             enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(14.dp)
+                            modifier = Modifier.fillMaxWidth().height(54.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CastDooPalette.Accent,
+                                contentColor = Color.White
+                            )
                         ) {
-                            Text("Continue with Google", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            if (busy) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("G", color = Color(0xFF4285F4), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                    Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
                         }
-                    }
 
+                        OutlinedButton(
+                            onClick = {
+                                showEmailForm = true
+                                authMode = "login"
+                                acceptedTerms = false
+                                errorText = ""
+                            },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth().height(50.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Text)
+                        ) {
+                            Text("Continue with Email", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(
+                            "Google is the quickest way to get started. Email is also available.",
+                            color = CastDooPalette.Muted,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
                     if (errorText.isNotBlank()) {
                         Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
                     }
