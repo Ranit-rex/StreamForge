@@ -16,12 +16,12 @@ function readServiceAccount() {
   try {
     const parsed = JSON.parse(raw);
     if (parsed.project_id && parsed.project_id !== "castdoo") {
-      console.error("firebase_admin_project_mismatch", parsed.project_id);
+      console.error("firebase_admin_project_mismatch");
       return null;
     }
     return parsed;
   } catch (error) {
-    console.error("firebase_admin_credentials_invalid_json", error.message);
+    console.error("firebase_admin_credentials_invalid_json");
     return null;
   }
 }
@@ -39,7 +39,6 @@ if (pushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, V
 let client;
 let db;
 let connecting;
-const pairingFailures = new Map();
 
 async function database() {
   if (!URI) throw Object.assign(new Error("MongoDB connection is not configured on the admin service."), { status: 503 });
@@ -62,7 +61,9 @@ async function database() {
       db.collection("castdoo_profiles").createIndex({ email: 1 }, { unique: true }),
       db.collection("castdoo_friend_requests").createIndex({ requestId: 1 }, { unique: true }),
       db.collection("castdoo_friend_requests").createIndex({ recipientEmail: 1, status: 1, createdAt: -1 }),
-      db.collection("castdoo_friend_requests").createIndex({ senderUid: 1, status: 1, createdAt: -1 })
+      db.collection("castdoo_friend_requests").createIndex({ senderUid: 1, status: 1, createdAt: -1 }),
+      db.collection("admin_pairing_attempts").createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("admin_pairing_attempts").createIndex({ ipHash: 1 }, { unique: true })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -246,7 +247,7 @@ async function handler(req,res) {
   if (url.pathname === "/api/friends" || url.pathname.startsWith("/api/friends/")) {
     try { return await friendRoutes(req, res, url); }
     catch (error) {
-      console.error("castdoo_friends_request_failed", error.message);
+      console.error("castdoo_friends_request_failed");
       return send(res, Number(error.status) || 500, { error: error.message || "Friends service is temporarily unavailable." });
     }
   }
@@ -265,17 +266,25 @@ async function handler(req,res) {
       const input = await body(req);
       const supplied = String(input.code || "").trim();
       const ip = String(req.socket.remoteAddress || "unknown");
-      const attempt = pairingFailures.get(ip) || {count:0,startedAt:Date.now()};
-      if (Date.now() - attempt.startedAt > 10 * 60 * 1000) { attempt.count = 0; attempt.startedAt = Date.now(); }
+      const ipHash = crypto.createHash("sha256").update(ip).digest("hex");
+      const d = await database();
+      const attempts = d.collection("admin_pairing_attempts");
+      const now = new Date();
+      let attempt = await attempts.findOne({ ipHash });
+      if (!attempt || !attempt.expireAt || attempt.expireAt <= now) {
+        attempt = { ipHash, count: 0, expireAt: new Date(now.getTime() + 10 * 60 * 1000) };
+      }
       if (attempt.count >= 8) return send(res,429,{error:"Too many pairing attempts. Try again in 10 minutes."});
       if (!supplied || supplied.length !== PAIRING_CODE.length ||
           !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(PAIRING_CODE))) {
-        attempt.count += 1;
-        pairingFailures.set(ip, attempt);
+        await attempts.updateOne(
+          { ipHash },
+          { $set: { count: attempt.count + 1, expireAt: attempt.expireAt, updatedAt: now } },
+          { upsert: true }
+        );
         return send(res,401,{error:"Invalid pairing code"});
       }
-      pairingFailures.delete(ip);
-      const d = await database();
+      await attempts.deleteOne({ ipHash });
       const token = crypto.randomBytes(32).toString("base64url");
       const now = new Date();
       await d.collection("admin_devices").insertOne({
@@ -329,7 +338,7 @@ async function handler(req,res) {
       );
       await d.collection("admin_events").insertOne({type:"push.fcm_device_registered",uid:identity.uid,platform:"android",createdAt:now});
       return send(res,200,{registered:true,transport:"FCM",tracked:true});
-    } catch(error) { console.error("fcm_device_registration_failed",error.message); return send(res,error.status||500,{error:error.status?error.message:"FCM device registration failed"}); }
+    } catch(error) { console.error("fcm_device_registration_failed"); return send(res,error.status||500,{error:error.status?error.message:"FCM device registration failed"}); }
   }
   if (req.method === "POST" && url.pathname === "/api/devices/register") {
     try {
@@ -382,7 +391,7 @@ async function handler(req,res) {
       let totalUsersSource = "unavailable";
       if (SERVICE_ACCOUNT) {
         try { const count = await getFirestore().collection("users").count().get(); totalUsers = count.data().count; totalUsersSource = "firebase_firestore"; }
-        catch (error) { console.error("firebase_user_count_failed",error.message); }
+        catch (error) { console.error("firebase_user_count_failed"); }
       }
       if (totalUsers === null) {
         totalUsers = await d.collection("app_users").countDocuments();
@@ -418,7 +427,7 @@ async function handler(req,res) {
           await d.collection("notifications").insertOne({uid:device.uid,...notification,read:false,createdAt:new Date(),deliveryStatus:"sent"});
           if (SERVICE_ACCOUNT && device.uid) {
             try { await getFirestore().collection("users").doc(device.uid).collection("notifications").add({title:notification.title,body:notification.body,read:false,createdAt:new Date(),campaignId,actionUrl:notification.actionUrl}); }
-            catch (firestoreError) { console.error("push_inbox_write_failed",firestoreError.message); }
+            catch (firestoreError) { console.error("push_inbox_write_failed"); }
           }
         } catch (error) {
           failed++;
@@ -435,7 +444,7 @@ async function handler(req,res) {
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(200).toArray();
       let profiles = [];
-      try { profiles = await supabaseProfiles(""); } catch (error) { console.error("admin_device_profile_join_failed", error.message); }
+      try { profiles = await supabaseProfiles(""); } catch (error) { console.error("admin_device_profile_join_failed"); }
       const byFirebase = new Map(profiles.filter(p=>p.firebase_uid).map(p=>[p.firebase_uid,p]));
       const bySupabaseAuth = new Map(profiles.filter(p=>p.auth_user_id).map(p=>[p.auth_user_id,p]));
       return send(res,200,{devices:devices.map(device=>{
@@ -624,7 +633,7 @@ async function handler(req,res) {
           totalUsers = count.data().count;
           totalUsersSource = "firebase_firestore_users";
         } catch (error) {
-          console.error("analytics_firestore_user_count_failed", error.message);
+          console.error("analytics_firestore_user_count_failed");
         }
       }
       if (!totalUsers) {
@@ -671,7 +680,7 @@ async function handler(req,res) {
     }
     return send(res,404,{error:"Route not found"});
   } catch(error) {
-    console.error("admin_api_error",error.message);
+    console.error("admin_api_error");
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
