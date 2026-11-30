@@ -1305,9 +1305,11 @@ private fun AdminInfrastructure(token: String) {
             Text("PROVIDER ACTIVITY · LAST 5 MIN", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             for (i in 0 until providers.length()) {
                 val item = providers.optJSONObject(i) ?: continue
+                val p95Value = item.optInt("latencyP95Ms", -1)
+                val p95Label = if (p95Value >= 0) "$p95Value ms" else "—"
                 AdminCard(
                     item.optString("provider", "Unknown").uppercase(),
-                    "${item.optInt("requests")} requests · ${item.optInt("errors")} errors · p95 ${item.optInt("latencyP95Ms", -1).let { if (it >= 0) "$it ms" else "—" }"
+                    "${item.optInt("requests")} requests · ${item.optInt("errors")} errors · p95 $p95Label"
                 )
             }
         }
