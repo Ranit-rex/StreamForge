@@ -1,5 +1,10 @@
 name: CastDoo Play Store AAB
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
       version_name:
@@ -16,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: feature/castdoo-playstore-aab
       - name: Validate Play upload signing secrets
         shell: bash
         env:
@@ -57,7 +64,7 @@ jobs:
       - name: Calculate Play Store version code
         shell: bash
         env:
-          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
           set -euo pipefail
           VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
@@ -89,7 +96,7 @@ jobs:
       - name: Upload Play Store AAB
         uses: actions/upload-artifact@v7
         with:
-          name: CastDoo-Play-Store-AAB-v${{ inputs.version_name }}-${{ github.run_number }}
+          name: CastDoo-Play-Store-AAB-v${{ github.event.inputs.version_name || '1.0.0' }}-${{ github.run_number }}
           path: android/build/outputs/bundle/release/android-release.aab
           if-no-files-found: error
           archive: false
