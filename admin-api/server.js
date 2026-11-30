@@ -297,7 +297,7 @@ async function handler(req,res) {
 
   const infraSupabase = async (table, params = {}, method = "GET", payload = null) => {
     const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
-    const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+    const key = String(process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
     if (!base || !key) throw Object.assign(new Error("Supabase infrastructure storage is not configured"), { status: 503 });
     const query = new URLSearchParams(params);
     const response = await fetch(base + "/rest/v1/" + table + (query.size ? "?" + query.toString() : ""), {
