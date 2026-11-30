@@ -960,9 +960,14 @@ async function handler(req,res) {
           select:"provider,server_id,active_rooms,room_poll_count,poll_window_seconds,request_count,error_count,latency_p50_ms,latency_p95_ms,stream_bytes,created_at",
           created_at:"gte." + since,order:"created_at.desc",limit:"2000"
         });
-        const [rows,servers] = await Promise.all([
+        const todayIst = new Date(Date.now() + 19800000).toISOString().slice(0,10);
+        const dayStart = new Date(Date.parse(todayIst + "T00:00:00+05:30")).toISOString();
+        const dailyParams = new URLSearchParams({select:"server_id,requests,errors,metadata,captured_at",order:"captured_at.asc",limit:"20000"});
+        dailyParams.append("captured_at","gte." + dayStart);
+        const [rows,servers,dailySamples] = await Promise.all([
           supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString()),
-          supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc")
+          supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
+          supabaseRest("castdoo_infra_metric_samples?" + dailyParams.toString())
         ]);
         const collection = await collectProviderMetrics(servers || []).catch(() => ({status:{render:"collector error",cloudflare1:"collector error",cloudflare2:"collector error"},sampleCount:0}));
         const range = String(url.searchParams.get("range") || "24h");
@@ -993,7 +998,20 @@ async function handler(req,res) {
           if(Number.isFinite(latency)&&latency>=0)item.latencyP95Ms=Math.max(item.latencyP95Ms,latency);
           grouped.set(name,item);
         }
+        const dailyByServer = new Map();
+        for (const sample of dailySamples || []) {
+          const meta = sample.metadata || {};
+          if (meta.metricWindow !== "1m" || meta.requestsReported === false) continue;
+          const key = String(sample.server_id || "");
+          const current = dailyByServer.get(key) || { requests:0, errors:0, samples:0 };
+          current.requests += Math.max(0, Number(sample.requests) || 0);
+          if (meta.errorsReported !== false) current.errors += Math.max(0, Number(sample.errors) || 0);
+          current.samples += 1;
+          dailyByServer.set(key, current);
+        }
+        const dailyTotal = [...dailyByServer.values()].reduce((acc,item)=>({requests:acc.requests+item.requests,errors:acc.errors+item.errors}),{requests:0,errors:0});
         const serverMetrics=(servers||[]).map(server=>{
+          const daily = dailyByServer.get(String(server.id)) || null;
           const samples=(history||[]).filter(sample=>sample.server_id===server.id);
           let latest=samples.length ? {...samples[samples.length-1]} : null;
           if(latest) {
@@ -1018,6 +1036,9 @@ async function handler(req,res) {
           };
           return {
             ...server,
+            dailyRequests:daily?.requests ?? null,
+            dailyErrors:daily?.errors ?? null,
+            dailySamples:daily?.samples ?? 0,
             latest,
             peaks:{
               cpuPercent:peak("cpu_percent"),
@@ -1055,6 +1076,8 @@ async function handler(req,res) {
             activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):(latestRooms.size?[...latestRooms.values()].reduce((a,b)=>a+b,0):null),
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
             requests5m:requestTotal,errors5m:errorTotal,
+            dailyApiRequests:dailyByServer.size?dailyTotal.requests:null,
+            dailyApiErrors:dailyByServer.size?dailyTotal.errors:null,
             latencyP50Ms:p50All.length?Math.round(p50All.reduce((a,b)=>a+b,0)/p50All.length):-1,
             latencyP95Ms:p95All.length?Math.max(...p95All):-1,
             streamBytes5m:telemetryBytes>0?telemetryBytes:(providerNetworkBytes>0?providerNetworkBytes:null),
