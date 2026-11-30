@@ -1203,13 +1203,33 @@ private fun adminRequest(token: String, method: String, path: String, payload: J
 @Composable
 private fun AdminInfrastructure(token: String) {
     var servers by remember { mutableStateOf(org.json.JSONArray()) }
+    var metrics by remember { mutableStateOf(JSONObject()) }
+    var providers by remember { mutableStateOf(org.json.JSONArray()) }
     var renderWeight by remember { mutableStateOf("20") }
     var cf1Weight by remember { mutableStateOf("30") }
     var cf2Weight by remember { mutableStateOf("50") }
     var creationPaused by remember { mutableStateOf(false) }
     var autoMode by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var metricsLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Loading infrastructure…") }
+    var metricsMessage by remember { mutableStateOf("Waiting for telemetry…") }
+    var lastMetricsAt by remember { mutableLongStateOf(0L) }
+
+    fun refreshMetrics() {
+        metricsLoading = true
+        adminRequest(token, "GET", "/api/admin/infrastructure/metrics", JSONObject()) { ok, data ->
+            metricsLoading = false
+            if (ok) {
+                metrics = data.optJSONObject("metrics") ?: JSONObject()
+                providers = data.optJSONArray("providers") ?: org.json.JSONArray()
+                lastMetricsAt = data.optLong("generatedAt", System.currentTimeMillis())
+                metricsMessage = data.optString("status", "Live telemetry received")
+            } else {
+                metricsMessage = data.optString("error", "Live telemetry is not available")
+            }
+        }
+    }
     fun refresh() {
         loading = true
         adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
@@ -1224,20 +1244,74 @@ private fun AdminInfrastructure(token: String) {
                     creationPaused = config.optBoolean("creation_paused", false)
                     autoMode = config.optBoolean("auto_mode", false)
                 }
-                message = "Live health probes updated. CPU, RAM and storage metrics are not connected yet."
+                message = "Server health probes refreshed."
             } else message = data.optString("error", "Infrastructure could not be loaded.")
         }
+        refreshMetrics()
     }
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) {
+        refresh()
+        while (true) {
+            delay(15_000)
+            refreshMetrics()
+        }
+    }
+    val ageSeconds = if (lastMetricsAt > 0L) ((System.currentTimeMillis() - lastMetricsAt).coerceAtLeast(0L) / 1000L) else -1L
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
                 Text("Infrastructure", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("All registered CastDoo servers", color = Color(0xFF53566A), fontSize = 12.sp)
+                Text("Live CastDoo server telemetry", color = Color(0xFF53566A), fontSize = 12.sp)
             }
-            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading" else "Refresh") }
+            OutlinedButton(onClick = { refresh(); }, enabled = !loading) { Text(if (loading) "Loading" else "Refresh") }
         }
-        AdminCard("Live health checks", message)
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F2FF)), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(if (ageSeconds in 0..90) Color(0xFF16865C) else Color(0xFFD18A24), RoundedCornerShape(50)))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (ageSeconds in 0..90) "LIVE TELEMETRY" else "TELEMETRY DELAYED", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (ageSeconds >= 0) "${ageSeconds}s ago" else "No data", color = Color(0xFF53566A), fontSize = 11.sp)
+                }
+                Text(metricsMessage, color = Color(0xFF53566A), fontSize = 12.sp)
+                Text("Auto refresh every 15 seconds", color = Color(0xFF53566A), fontSize = 11.sp)
+            }
+        }
+        Text("LIVE PLATFORM METRICS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Active rooms", metrics.optInt("activeRooms", 0).toString(), Modifier.weight(1f))
+            MetricTile("Polls / min", metrics.optInt("pollsPerMinute", 0).toString(), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("API requests", metrics.optInt("requests5m", 0).toString(), Modifier.weight(1f))
+            MetricTile("Errors", metrics.optInt("errors5m", 0).toString(), Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("p50 latency", if (metrics.optInt("latencyP50Ms", -1) >= 0) "${metrics.optInt("latencyP50Ms")} ms" else "—", Modifier.weight(1f))
+            MetricTile("p95 latency", if (metrics.optInt("latencyP95Ms", -1) >= 0) "${metrics.optInt("latencyP95Ms")} ms" else "—", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Stream traffic", formatInfraBytes(metrics.optLong("streamBytes5m", 0L)), Modifier.weight(1f))
+            MetricTile("Error rate", "${metrics.optDouble("errorRatePercent", 0.0)}%", Modifier.weight(1f))
+        }
+        Text("RESOURCE USAGE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("CPU", metrics.optInt("cpuPercent", -1).takeIf { it >= 0 }?.let { "$it%" } ?: "Not reported", Modifier.weight(1f))
+            MetricTile("RAM", metrics.optInt("ramPercent", -1).takeIf { it >= 0 }?.let { "$it%" } ?: "Not reported", Modifier.weight(1f))
+            MetricTile("Storage", metrics.optInt("storagePercent", -1).takeIf { it >= 0 }?.let { "$it%" } ?: "Not reported", Modifier.weight(1f))
+        }
+        if (providers.length() > 0) {
+            Text("PROVIDER ACTIVITY · LAST 5 MIN", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            for (i in 0 until providers.length()) {
+                val item = providers.optJSONObject(i) ?: continue
+                AdminCard(
+                    item.optString("provider", "Unknown").uppercase(),
+                    "${item.optInt("requests")} requests · ${item.optInt("errors")} errors · p95 ${item.optInt("latencyP95Ms", -1).let { if (it >= 0) "$it ms" else "—" }"
+                )
+            }
+        }
+        if (metricsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
         AdminCard("Traffic allocation", "Default: Render 20% · Cloudflare 1 30% · Cloudflare 2 50%. Total must equal 100%.")
         OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1288,6 +1362,13 @@ private fun AdminInfrastructure(token: String) {
                 }
             }
         }
-        Text("Storage cleanup and historical charts need provider metrics and archive verification. No data is deleted by this screen.", color = Color(0xFF53566A), fontSize = 12.sp, lineHeight = 18.sp)
+        Text("Historical charts and automated CPU/RAM/storage collection are separate telemetry sources. No values are fabricated and no data is deleted here.", color = Color(0xFF53566A), fontSize = 12.sp, lineHeight = 18.sp)
     }
+}
+
+private fun formatInfraBytes(bytes: Long): String = when {
+    bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
+    bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
+    else -> "$bytes B"
 }
