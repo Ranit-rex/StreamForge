@@ -78,6 +78,23 @@ async function body(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) throw Object.assign(new Error("Request too large"), { status: 413 }); }
   return raw ? JSON.parse(raw) : {};
 }
+async function supabaseRest(path, options = {}) {
+  if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase service key is not configured."), { status: 503 });
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options,
+    headers: {
+      apikey: SUPABASE_SERVICE_KEY,
+      authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      "content-type": "application/json",
+      ...(options.headers || {})
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  const raw = await response.text();
+  const data = raw ? JSON.parse(raw) : null;
+  if (!response.ok) throw Object.assign(new Error(`Supabase request failed (${response.status})`), { status: 502 });
+  return data;
+}
 async function supabaseProfiles(query = "") {
   if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase server key is not configured on Render. Set SUPABASE_SERVICE_ROLE_KEY (server-side only)."), { status: 503 });
   const params = new URLSearchParams({ select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at", order: "created_at.desc", limit: "500" });
@@ -372,6 +389,76 @@ async function handler(req,res) {
   }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+  // Infrastructure control-plane data lives in Supabase, not MongoDB.
+  if (url.pathname.startsWith("/api/admin/infrastructure/")) {
+    try {
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/servers") {
+        const servers = await supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc");
+        return send(res,200,{servers});
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/config") {
+        const rows = await supabaseRest("castdoo_party_routing_config?select=*&id=eq.1");
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:false,note:"Saved centrally; worker-side live routing integration is not deployed yet."});
+      }
+      if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
+        const input = await body(req);
+        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight)];
+        if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
+        const paused = typeof input.creation_paused === "boolean" ? input.creation_paused : false;
+        const autoMode = typeof input.auto_mode === "boolean" ? input.auto_mode : false;
+        const rows = await supabaseRest("castdoo_party_routing_config?on_conflict=id",{
+          method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},
+          body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
+        });
+        const d=await database();
+        await d.collection("admin_audit_logs").insertOne({action:"party.routing_config.updated",weights:{render:values[0],cloudflare1:values[1],cloudflare2:values[2]},creationPaused:paused,autoMode,createdAt:new Date()});
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:false,note:"Config saved. Live worker routing requires the matching Party Worker rollout."});
+      }
+      const serverMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
+      if (serverMatch && req.method === "PATCH") {
+        const input=await body(req);
+        const patch={updated_at:new Date().toISOString()};
+        for (const key of ["enabled","paused","drain"]) if (typeof input[key]==="boolean") patch[key]=input[key];
+        if (input.weight!==undefined) {
+          const weight=Number(input.weight);
+          if (!Number.isFinite(weight)||weight<0||weight>100) return send(res,400,{error:"Weight must be between 0 and 100."});
+          patch.weight=weight;
+        }
+        if (input.name!==undefined) patch.name=String(input.name).trim().slice(0,80);
+        if (input.endpoint!==undefined) {
+          const endpoint=String(input.endpoint);
+          if (!endpoint.startsWith("https://")) return send(res,400,{error:"Server endpoint must use HTTPS."});
+          patch.endpoint=endpoint.slice(0,500);
+        }
+        const rows=await supabaseRest(`castdoo_infra_servers?id=eq.${encodeURIComponent(serverMatch[1])}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
+        if (!rows?.length) return send(res,404,{error:"Server not found."});
+        const d=await database();
+        await d.collection("admin_audit_logs").insertOne({action:"infrastructure.server.updated",serverId:serverMatch[1],changes:patch,createdAt:new Date()});
+        return send(res,200,{server:rows[0],appliedToProvider:false,note:"Registry updated. Provider-level stop/restart/drain is not wired yet."});
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
+        const [servers,configs]=await Promise.all([
+          supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
+          supabaseRest("castdoo_party_routing_config?select=*&id=eq.1")
+        ]);
+        const health=await Promise.all((servers||[]).map(async server=>{
+          const started=Date.now();
+          try {
+            const response=await fetch(server.endpoint.replace(/\/+$/,"")+server.health_path,{signal:AbortSignal.timeout(4500),headers:{accept:"application/json"}});
+            return {...server,health:response.ok?"reachable":"unhealthy",httpStatus:response.status,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
+          } catch {
+            return {...server,health:"unreachable",httpStatus:0,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
+          }
+        }));
+        return send(res,200,{servers:health,config:configs?.[0]||null,metrics:{source:"active health probes",persisted:false},limitations:["CPU/RAM/storage metrics require provider API credentials and are not yet connected.","Party traffic weights are stored centrally but are not yet applied to live Workers."]});
+      }
+      return send(res,404,{error:"Infrastructure endpoint not found."});
+    } catch(error) {
+      console.error("admin_infrastructure_request_failed");
+      return send(res,Number(error.status)||500,{error:error.status?error.message:"Infrastructure service unavailable."});
+    }
+  }
   if (!URI) {
     const defaults={maintenanceMode:false,maintenanceMessage:"",features:{announcements:true}};
     if (req.method==="GET" && url.pathname==="/api/overview") return send(res,200,{announcements:0,events24h:0,config:defaults,storageConfigured:false});
