@@ -84,7 +84,9 @@ async function supabaseProfiles(query = "") {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/profiles?${params}`, { headers: { apikey: SUPABASE_SERVICE_KEY, authorization: `Bearer ${SUPABASE_SERVICE_KEY}` }, signal: AbortSignal.timeout(12000) });
   const data = await response.json().catch(() => []);
   if (!response.ok) throw Object.assign(new Error(`Supabase profiles query failed (${response.status})`), { status: 502 });
-  return Array.isArray(data) ? data : [];\n}\nasync function firebaseUser(req) {
+  return Array.isArray(data) ? data : [];
+}
+async function firebaseUser(req) {
   if (!SERVICE_ACCOUNT || !getApps().length) throw Object.assign(new Error("CastDoo Firebase Admin service-account credentials are missing on the server."), {status:503});
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
