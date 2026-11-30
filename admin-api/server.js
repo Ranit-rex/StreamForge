@@ -33,7 +33,7 @@ const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\/+$/, "");
-const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
 const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
 const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
 const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
@@ -235,7 +235,7 @@ async function collectProviderMetrics(servers) {
   infraMetricCollectionPromise = (async () => {
     const now = new Date();
     const end = now.toISOString();
-    const start = new Date(now.getTime() - 5 * 60000).toISOString();
+    const start = new Date(now.getTime() - 60000).toISOString();
     const samples = [];
     const renderServers = (servers || []).filter(server => server.provider === "render" && server.metadata?.renderServiceId);
     const cloudflareServers = (servers || []).filter(server => server.provider === "cloudflare" && server.metadata?.worker);
@@ -248,18 +248,25 @@ async function collectProviderMetrics(servers) {
 
     if (RENDER_API_KEY && renderServers.length) {
       const ids = renderServers.map(server => String(server.metadata.renderServiceId));
+      const safeRenderMetric = async (name, extra = {}) => {
+        try { return await renderMetricSeries(name, ids, start, end, extra); }
+        catch (error) {
+          status.render = "partial metrics: " + name + " unavailable (" + String(error?.message || "provider error").slice(0, 100) + ")";
+          return [];
+        }
+      };
       try {
         const [cpu, cpuLimit, memory, memoryLimit, requests, requestStatuses, latency, bandwidth, disk, diskCapacity] = await Promise.all([
-          renderMetricSeries("cpu", ids, start, end),
-          renderMetricSeries("cpu-limit", ids, start, end),
-          renderMetricSeries("memory", ids, start, end),
-          renderMetricSeries("memory-limit", ids, start, end),
-          renderMetricSeries("http-requests", ids, start, end),
-          renderMetricSeries("http-requests", ids, start, end, { aggregateBy:"statusCode" }),
-          renderMetricSeries("http-latency", ids, start, end, { quantile: "0.95" }),
-          renderMetricSeries("bandwidth", ids, start, end),
-          renderMetricSeries("disk-usage", ids, start, end),
-          renderMetricSeries("disk-capacity", ids, start, end)
+          safeRenderMetric("cpu"),
+          safeRenderMetric("cpu-limit"),
+          safeRenderMetric("memory"),
+          safeRenderMetric("memory-limit"),
+          safeRenderMetric("http-requests"),
+          safeRenderMetric("http-requests", { aggregateBy:"statusCode" }),
+          safeRenderMetric("http-latency", { quantile: "0.95" }),
+          safeRenderMetric("bandwidth"),
+          safeRenderMetric("disk-usage"),
+          safeRenderMetric("disk-capacity")
         ]);
         const maps = [cpu,cpuLimit,memory,memoryLimit,requests,latency,bandwidth,disk,diskCapacity].map(metricSeriesMap);
         const errorCounts = render5xxByService(requestStatuses);
@@ -292,7 +299,7 @@ async function collectProviderMetrics(servers) {
             network_out_bytes: networkValue === null ? null : Math.round(networkValue),
             active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
             connected_members: Number.isFinite(health.connected_members) ? health.connected_members : null,
-            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", cpuReported:Boolean(cpuPercent!==null), memoryReported:Boolean(memoryBytes!==null), diskReported:Boolean(diskValue), requestsReported:Boolean(maps[4].get(id)), errorsReported:(requestStatuses||[]).some(item=>(item.labels||[]).some(label=>label.field==="statusCode")), metricWindow:"5m" }
+            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", cpuReported:Boolean(cpuPercent!==null), memoryReported:Boolean(memoryBytes!==null), diskReported:Boolean(diskValue), requestsReported:Boolean(maps[4].get(id)), errorsReported:(requestStatuses||[]).some(item=>(item.labels||[]).some(label=>label.field==="statusCode")), metricWindow:"1m" }
           });
         }
       } catch {
@@ -323,8 +330,8 @@ async function collectProviderMetrics(servers) {
       const accountSlot = String(server.account_slot || "");
       const cfStatusKey = accountSlot === "cloudflare-account-1" ? "cloudflare1" : "cloudflare2";
       const health = healthByServer.get(server.id) || {};
-      const rows = await cloudflareWorkerMetrics(accountSlot, server.metadata.worker, start, end).catch(() => {
-        status[cfStatusKey] = "metrics API error";
+      const rows = await cloudflareWorkerMetrics(accountSlot, server.metadata.worker, start, end).catch(error => {
+        status[cfStatusKey] = "metrics API error: " + String(error?.message || "provider error").slice(0, 100);
         return null;
       });
       if (!rows) {
@@ -356,13 +363,17 @@ async function collectProviderMetrics(servers) {
         disk_used_bytes:r2 ? Math.round(r2.storageBytes) : null,
         requests:sums.requests, errors:sums.errors, network_out_bytes:sums.responseBytes,
         active_rooms:health.active_rooms ?? null, connected_members:health.connected_members ?? null,
-        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory", requestsReported:true, errorsReported:true, r2StorageBytes:r2?.storageBytes??null, r2ObjectCount:r2?.objectCount??null, storageStatus:r2?"R2 usage available":"R2 metrics unavailable; enable R2 in Cloudflare Dashboard" }
+        metadata:{ worker:server.metadata.worker, metricWindow:"1m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory", requestsReported:true, errorsReported:true, r2StorageBytes:r2?.storageBytes??null, r2ObjectCount:r2?.objectCount??null, storageStatus:r2?"R2 usage available":"R2 metrics unavailable; enable R2 in Cloudflare Dashboard" }
       });
     }
     if (samples.length) {
-      await supabaseRest("castdoo_infra_metric_samples", {
-        method:"POST", headers:{Prefer:"return=minimal"}, body:JSON.stringify(samples)
-      });
+      try {
+        await supabaseRest("castdoo_infra_metric_samples", {
+          method:"POST", headers:{Prefer:"return=minimal"}, body:JSON.stringify(samples)
+        });
+      } catch (error) {
+        status.supabase = "sample write failed: " + String(error?.message || "database error").slice(0, 100);
+      }
     }
     infraMetricCollectionAt = Date.now();
     return { status, sampleCount:samples.length, capturedAt:end };
