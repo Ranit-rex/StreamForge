@@ -6,7 +6,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.foundation.text.KeyboardActions
@@ -285,6 +287,8 @@ fun CastDooFriendsSection() {
     val outgoing = requests.filter { it.status == "pending" && it.fromId == myProfile?.id }
     val atLimit = friends.size >= 6
     var tab by remember { mutableIntStateOf(0) }
+    var adding by remember { mutableStateOf(false) }
+    var showChat by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SocialProfile?>(null) }
     LaunchedEffect(feedback) {
         if (feedback.isNotBlank()) {
@@ -296,57 +300,36 @@ fun CastDooFriendsSection() {
     removeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { removeTarget = null },
-            title = { Text("Remove ${target.displayName}?") },
+            title = { Text("Unfriend ${target.displayName}?") },
             text = { Text("They will be removed from your friends. You can add them again later.") },
             confirmButton = {
-                TextButton(onClick = { removeTarget = null; removeFriend(target) }) { Text("Remove", color = CastDooPalette.Danger) }
+                TextButton(onClick = { removeTarget = null; removeFriend(target) }) { Text("Unfriend", color = CastDooPalette.Danger) }
             },
             dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Keep friend") } }
         )
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Summary: friend, request and sent counts. Own ID is never shown here.
-        Surface(
-            color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(24.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-            modifier = Modifier.fillMaxWidth().castDooEntrance(0)
-        ) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text(if (atLimit) "Friend list is full (6 of 6)" else "${friends.size} of 6 added", color = CastDooPalette.Muted, fontSize = 13.sp)
-                    }
-                    IconButton(onClick = { refresh() }, enabled = !busy) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
-                    }
-                }
-                LinearProgressIndicator(
-                    progress = { (friends.size / 6f).coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                    color = CastDooPalette.Accent,
-                    trackColor = CastDooPalette.SurfaceRaised
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(
-                        Triple("Friends", friends.size, CastDooPalette.BlueTint),
-                        Triple("Requests", incoming.size, CastDooPalette.PinkTint),
-                        Triple("Sent", outgoing.size, CastDooPalette.LavenderTint)
-                    ).forEachIndexed { i, (label, count, tint) ->
-                        Surface(color = tint, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f).castDooPress(cue = CastDooCue.Select) { tab = i }) {
-                            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text("$count", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                Text(label, color = CastDooPalette.Muted, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
+        if (showChat) CastDooChatDialog(friends.map { it.displayName }) { showChat = false }
+        Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(if (atLimit) "Friend list is full (6 of 6)" else "${friends.size} of 6 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
+            }
+            IconButton(onClick = { showChat = true }) {
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chats", tint = CastDooPalette.Accent)
+            }
+            IconButton(onClick = { refresh() }, enabled = !busy) {
+                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
+            }
+            FriendPill(if (adding) "Close" else "Add friend", filled = !adding, enabled = adding || !atLimit, cue = CastDooCue.Select) {
+                adding = !adding
+                if (!adding) { query = ""; results = emptyList() }
             }
         }
 
-        // Search is always visible: it is the main way to add someone.
+        // Search only appears after tapping Add friend.
+        AnimatedVisibility(visible = adding) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
                 color = CastDooPalette.Surface,
@@ -402,6 +385,8 @@ fun CastDooFriendsSection() {
             }
         }
 
+        }
+
         AnimatedVisibility(visible = feedback.isNotBlank()) {
             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(feedback, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.Text, fontSize = 13.sp)
@@ -435,13 +420,21 @@ fun CastDooFriendsSection() {
 
         when (tab) {
             0 -> if (friends.isEmpty()) {
-                FriendEmpty("Your circle starts here", "Search above to add someone with their CastDoo ID or @username.")
+                FriendEmpty("Your circle starts here", "Tap Add friend to find someone with their CastDoo ID or @username.")
             } else {
                 FriendList {
                     friends.forEachIndexed { index, friend ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
                         FriendRow(friend, trailing = {
-                            FriendPill("Remove", filled = false, enabled = !busy, danger = true) { removeTarget = friend }
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(onClick = { menu = true }, enabled = !busy) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More options for ${friend.displayName}", tint = CastDooPalette.Muted)
+                                }
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text("Unfriend", color = CastDooPalette.Danger) }, onClick = { menu = false; removeTarget = friend })
+                                }
+                            }
                         })
                     }
                 }

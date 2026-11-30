@@ -629,7 +629,8 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                if (selectedTab >= 0) {
+                val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+                if (selectedTab >= 0 && !keyboardOpen) {
                     HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
                     NavigationBar(
                         containerColor = CastDooPalette.LightBackground,

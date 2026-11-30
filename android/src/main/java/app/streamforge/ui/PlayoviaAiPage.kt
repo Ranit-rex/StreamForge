@@ -89,9 +89,12 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
     }
-    var chatId by remember { mutableStateOf(UUID.randomUUID().toString()) }
-    var messages by remember { mutableStateOf(listOf<AiMsg>()) }
-    var chats by remember { mutableStateOf(CastDooAiStore.loadChats(context)) }
+    val savedChats = remember { CastDooAiStore.loadChats(context) }
+    val savedId = remember { CastDooAiStore.currentChatId(context) }
+    val restored = remember { savedChats.firstOrNull { it.id == savedId } }
+    var chatId by remember { mutableStateOf(restored?.id ?: savedId ?: UUID.randomUUID().toString()) }
+    var messages by remember { mutableStateOf(restored?.messages ?: listOf<AiMsg>()) }
+    var chats by remember { mutableStateOf(savedChats) }
     var reminders by remember { mutableStateOf(CastDooAiStore.loadReminders(context)) }
     var tab by remember { mutableStateOf(AiTab.Chat) }
     var prompt by remember { mutableStateOf("") }
@@ -131,6 +134,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
     fun persist() {
+        CastDooAiStore.setCurrentChatId(context, chatId)
         val saved = messages.filter { it.who != NOTICE }
         val pinned = chats.firstOrNull { it.id == chatId }?.pinned == true
         chats = upsertAiChat(chats, AiChat(chatId, aiChatTitle(saved), System.currentTimeMillis(), pinned, saved))
@@ -139,6 +143,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
 
     fun newChat() {
         chatId = UUID.randomUUID().toString()
+        CastDooAiStore.setCurrentChatId(context, chatId)
         messages = emptyList()
         prompt = ""
         pendingImage = null
@@ -263,7 +268,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
         )
     }
 
-    Column(Modifier.fillMaxSize().background(CastDooPalette.LightBackground).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(CastDooPalette.PinkTint.copy(alpha = .6f), CastDooPalette.LightBackground, CastDooPalette.BlueTint.copy(alpha = .55f)))).padding(horizontal = 16.dp)) {
         // Header
         Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(onClick = onBack, color = CastDooPalette.Surface, shape = CircleShape, border = BorderStroke(1.dp, CastDooPalette.Rule)) {
@@ -271,7 +276,9 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = CastDooPalette.Text, modifier = Modifier.size(20.dp))
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
+            AiOrb(34)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("Playovia AI", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(if (sending) (progress.ifBlank { "Thinking…" }) else "Knows your live stream settings", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -323,21 +330,33 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 AiTab.Chat -> {
                     if (messages.isEmpty()) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                            Text("What are we making?", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.height(4.dp))
-                            Text("Ask anything, or start with one of these.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                            AiOrb(56)
                             Spacer(Modifier.height(14.dp))
+                            Text("What are we making?", color = CastDooPalette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(4.dp))
+                            Text("Ask anything, or pick a quick start.", color = CastDooPalette.Muted, fontSize = 14.sp)
+                            Spacer(Modifier.height(16.dp))
                             listOf(
-                                "Check my stream settings" to "Check my live settings from the app context and tell me what to fix.",
-                                "Write a stream title" to "Write 3 short, catchy titles for my next stream.",
-                                "Plan a stream schedule" to "Plan a simple weekly streaming schedule for a small channel."
-                            ).forEach { (label, text) ->
+                                Triple("Check my stream settings", "Reads your live bitrate and fps", CastDooPalette.BlueTint),
+                                Triple("Write a stream title", "Three short options", CastDooPalette.PinkTint),
+                                Triple("Plan a stream schedule", "A simple week to start with", CastDooPalette.LavenderTint)
+                            ).forEachIndexed { i, (label, hint, tint) ->
+                                val text = listOf(
+                                    "Check my live settings from the app context and tell me what to fix.",
+                                    "Write 3 short, catchy titles for my next stream.",
+                                    "Plan a simple weekly streaming schedule for a small channel."
+                                )[i]
                                 Surface(
-                                    color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CastDooPalette.Rule),
+                                    color = tint, shape = RoundedCornerShape(18.dp),
                                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).castDooPress(cue = CastDooCue.Select) {
                                         if (!sending) scope.launch { ask(label, text) }
                                     }
-                                ) { Text(label, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), color = CastDooPalette.Text, fontSize = 14.sp) }
+                                ) {
+                                    Column(Modifier.padding(horizontal = 16.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(label, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(hint, color = CastDooPalette.Muted, fontSize = 12.sp)
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -437,7 +456,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                         items(shown, key = { it.id }) { c ->
                             Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CastDooPalette.Rule),
                                 modifier = Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
-                                    if (!sending) { chatId = c.id; messages = c.messages; tab = AiTab.Chat }
+                                    if (!sending) { chatId = c.id; CastDooAiStore.setCurrentChatId(context, c.id); messages = c.messages; tab = AiTab.Chat }
                                 }) {
                                 Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
@@ -479,8 +498,11 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                         decorationBox = { inner -> Box { if (prompt.isEmpty()) Text("Message Playovia AI", color = CastDooPalette.Muted, fontSize = 14.sp); inner() } }
                     )
                     val ready = (prompt.isNotBlank() || pendingImage != null) && !sending
-                    Surface(onClick = { send() }, enabled = ready, color = if (ready) CastDooPalette.Accent else CastDooPalette.SurfaceRaised, shape = CircleShape) {
-                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Surface(onClick = { send() }, enabled = ready, color = Color.Transparent, shape = CircleShape) {
+                        Box(
+                            Modifier.size(40.dp).background(if (ready) Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt)) else Brush.linearGradient(listOf(CastDooPalette.SurfaceRaised, CastDooPalette.SurfaceRaised)), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
                             if (sending) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = CastDooPalette.Accent)
                             else Icon(Icons.Default.Send, contentDescription = "Send message", tint = if (ready) CastDooPalette.LightSurface else CastDooPalette.Muted, modifier = Modifier.size(18.dp))
                         }
@@ -532,14 +554,16 @@ private fun AiButton(label: String, enabled: Boolean = true, filled: Boolean = t
 private fun AiBubble(m: AiMsg, hasScene: Boolean, onCopy: () -> Unit, onShare: () -> Unit, onAddScene: () -> Unit) {
     if (m.role == "user") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(color = CastDooPalette.Accent, shape = RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp), modifier = Modifier.widthIn(max = 300.dp)) {
+            Box(Modifier.widthIn(max = 300.dp).background(Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt)), RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp))) {
                 Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.LightSurface, fontSize = 14.sp, lineHeight = 20.sp)
             }
         }
         return
     }
     val notice = m.who == NOTICE
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+    if (!notice) AiOrb(26) else Spacer(Modifier.width(26.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         if (!notice) Text(m.who, color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 4.dp))
         Surface(
             color = if (notice) CastDooPalette.WarningSurface else CastDooPalette.Surface,
@@ -553,6 +577,17 @@ private fun AiBubble(m: AiMsg, hasScene: Boolean, onCopy: () -> Unit, onShare: (
             TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text("Share", fontSize = 12.sp, color = CastDooPalette.Muted) }
             if (hasScene) TextButton(onClick = onAddScene, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) { Text("Add to scenes", fontSize = 12.sp, color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold) }
         }
+    }
+    }
+}
+
+@Composable
+private fun AiOrb(size: Int) {
+    Box(
+        Modifier.size(size.dp).background(Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size((size * 0.34f).dp).background(CastDooPalette.LightSurface.copy(alpha = .9f), CircleShape))
     }
 }
 

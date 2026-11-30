@@ -227,6 +227,9 @@ internal object CastDooAiStore {
     private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun loadChats(c: Context): List<AiChat> = decodeAiChats(prefs(c).getString("chats", null))
     fun saveChats(c: Context, chats: List<AiChat>) { prefs(c).edit().putString("chats", encodeAiChats(chats)).apply() }
+    /** The chat the user last had open, so leaving and returning never starts a fresh one. */
+    fun currentChatId(c: Context): String? = prefs(c).getString("current_chat", null)
+    fun setCurrentChatId(c: Context, id: String) { prefs(c).edit().putString("current_chat", id).apply() }
     fun loadReminders(c: Context): List<AiReminder> = decodeAiReminders(prefs(c).getString("reminders", null))
     fun saveReminders(c: Context, items: List<AiReminder>) { prefs(c).edit().putString("reminders", encodeAiReminders(items)).apply() }
 }
