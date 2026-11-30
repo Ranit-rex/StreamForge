@@ -5,7 +5,7 @@
 <section id="login" class="panel login"><h1>Admin access</h1><p>Connect securely to your CastDoo admin API.</p><input id="key" type="password" placeholder="Admin API key" autocomplete="current-password"><input id="api" type="url" value="https://streamforge-admin-api-y6ie.onrender.com" placeholder="Admin API URL"><button class="primary" id="connect">Connect dashboard</button><div id="loginmsg" class="notice">Your key stays in this browser session only.</div></section>
 <section id="app" class="hidden"><div class="top"><div><h1>Control center</h1><p>Manage announcements and app release settings.</p></div><div id="dbstatus" class="status">Connecting…</div></div>
 <div class="grid"><div class="stat"><small>App users</small><div class="num" id="countU">—</div></div><div class="stat"><small>Announcements</small><div class="num" id="countA">—</div></div><div class="stat"><small>Events · 24 hours</small><div class="num" id="countE">—</div></div><div class="stat"><small>App version</small><div class="num" id="countV">—</div></div></div>
-<nav class="tabs"><button class="tab active" data-tab="ann">Announcements</button><button class="tab" data-tab="push">Push notifications</button><button class="tab" data-tab="version">Version & config</button><button class="tab" data-tab="about">System</button></nav>
+<nav class="tabs"><button class="tab active" data-tab="ann">Announcements</button><button class="tab" data-tab="push">Push notifications</button><button class="tab" data-tab="version">Version & config</button><button class="tab" data-tab="about">System</button><button class="tab" data-tab="infra">Infrastructure</button></nav>
 <section id="ann" class="panel"><h2>Send in-app announcement</h2><div class="field"><label>Title</label><input id="title" maxlength="100" placeholder="Maintenance update"></div><div class="field"><label>Message</label><textarea id="message" maxlength="2000" placeholder="Write a message for your users…"></textarea></div><div class="row"><div class="field"><label>Audience</label><select id="audience"><option value="all">All users</option><option value="android">Android users</option></select></div><div class="field"><label>Status</label><select id="active"><option value="true">Active</option><option value="false">Draft / inactive</option></select></div></div><button class="primary" id="publish">Save announcement</button><div id="annmsg" class="notice">Saved announcements appear here and can be fetched by the main app after its integration.</div><div id="annlist"></div></section>
 <section id="push" class="panel hidden"><h2>Push notifications</h2><p>Send a phone notification to registered CastDoo devices.</p><div class="grid" style="margin:14px 0"><div class="stat"><small>FCM status</small><div class="num" id="fcmStatus">—</div></div><div class="stat"><small>Registered devices</small><div class="num" id="deviceCount">—</div></div></div><div class="field"><label>Notification title</label><input id="pushTitle" maxlength="100" placeholder="StreamForge update"></div><div class="field"><label>Notification message</label><textarea id="pushMessage" maxlength="2000" placeholder="Write your notification…"></textarea></div><button class="primary" id="sendPush">Send push notification</button><div id="pushMsg" class="notice">Push delivery needs Firebase service-account credentials and app devices registered with FCM.</div></section>
 <section id="version" class="panel hidden">
@@ -32,13 +32,35 @@
 <button class="primary" id="saveConfig">Save app configuration</button>
 <div id="cfgmsg" class="notice">Remote config is separate from Stable/Beta release publishing.</div>
 </section>
-<section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push notifications require Firebase setup; announcements are currently stored for in-app delivery.</p></section></section></main>
+<section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push notifications require Firebase setup; announcements are currently stored for in-app delivery.</p>
+<section id="infra" class="panel hidden">
+ <div class="top"><div><h2>Infrastructure & API telemetry</h2><p>Live provider samples, API requests, errors, latency, room polling, traffic and routing.</p></div><div class="actions"><select id="infraRange"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select><button id="infraRefresh">Refresh</button></div></div>
+ <div id="infraStatus" class="notice">Loading provider and app telemetry…</div>
+ <div class="grid">
+  <div class="stat"><small>Active rooms</small><div class="num" id="infraRooms">—</div></div>
+  <div class="stat"><small>API requests · 5 min</small><div class="num" id="infraRequests">—</div></div>
+  <div class="stat"><small>API errors · 5 min</small><div class="num" id="infraErrors">—</div></div>
+  <div class="stat"><small>Room polls / min</small><div class="num" id="infraPolls">—</div></div>
+  <div class="stat"><small>Latency p50 / p95</small><div class="num" id="infraLatency">—</div></div>
+  <div class="stat"><small>Stream traffic · 5 min</small><div class="num" id="infraTraffic">—</div></div>
+  <div class="stat"><small>CPU average</small><div class="num" id="infraCpu">—</div></div>
+  <div class="stat"><small>RAM peak</small><div class="num" id="infraRam">—</div></div>
+ </div>
+ <div class="panel" style="margin-top:14px"><h2>Provider API connections</h2><div id="infraConnections" class="notice">Checking Render and Cloudflare tokens…</div></div>
+ <div class="panel" style="margin-top:14px"><h2>Server-by-server requests & health</h2><div id="infraServers" class="notice">Waiting for server samples…</div></div>
+ <div class="panel" style="margin-top:14px"><h2>Traffic routing</h2><p>Weights must total 100%. Pause blocks new rooms; existing rooms continue.</p>
+  <div class="row"><div class="field"><label>Render (%)</label><input id="infraRenderWeight" type="number" min="0" max="100" value="20"></div><div class="field"><label>Cloudflare account 1 (%)</label><input id="infraCf1Weight" type="number" min="0" max="100" value="30"></div><div class="field"><label>Cloudflare account 2 (%)</label><input id="infraCf2Weight" type="number" min="0" max="100" value="50"></div></div>
+  <label class="check"><input id="infraPaused" type="checkbox"> Pause all new rooms</label><label class="check"><input id="infraAuto" type="checkbox"> Automatic balancing</label>
+  <button class="primary" id="infraSaveRouting">Save routing</button><div id="infraRouteMsg" class="notice">Routing policy is loaded from Supabase.</div>
+ </div>
+ <div class="panel" style="margin-top:14px"><h2>Server stats export</h2><p>Export provider metrics and app telemetry to CSV.</p><div class="row"><button class="primary" id="infraDownloadToday">Download today's CSV</button><select id="infraServerFilter"><option value="">All servers</option></select></div><div id="infraArchives" class="notice">Loading archived reports…</div></div>
+</section></section></section></main>
 <script>
-const $=id=>document.getElementById(id);let API="",KEY="";
+const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null;
 async function call(path,options={}){const r=await fetch(API+path,{...options,headers:{"content-type":"application/json","x-admin-key":KEY,...options.headers}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Request failed");return data}
 function showLogin(msg){$("login").classList.remove("hidden");$("app").classList.add("hidden");$("logout").classList.add("hidden");$("loginmsg").textContent=msg||"Your key stays in this browser session only."}
-async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden")}catch(e){$("loginmsg").textContent=e.message}}
-async function refresh(){const [h,o,a,c,s]=await Promise.all([fetch(API+"/health").then(r=>r.json()),call("/api/overview"),call("/api/announcements"),call("/api/config"),call("/api/analytics/summary")]);$("dbstatus").textContent=h.databaseConfigured?"Database connected":"Database not configured";$("countU").textContent=s.totalUsers??0;$("countA").textContent=o.announcements;$("countE").textContent=o.events24h;$("countV").textContent=c.versionName;renderAnnouncements(a);fillConfig(c);loadRelease();loadPushStatus();$("systeminfo").textContent="API online · MongoDB "+(h.databaseConfigured?"configured":"not configured")+" · Users: "+(s.totalUsers??0)+" ("+(s.totalUsersSource||"unknown")+") · Analytics events: "+o.events24h+" in the last 24 hours."}
+async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");if(infraTimer)clearInterval(infraTimer);infraTimer=setInterval(()=>{if(!$("infra").classList.contains("hidden"))loadInfra()},15000)}catch(e){$("loginmsg").textContent=e.message}}
+async function refresh(){const [h,o,a,c,s]=await Promise.all([fetch(API+"/health").then(r=>r.json()),call("/api/overview"),call("/api/announcements"),call("/api/config"),call("/api/analytics/summary")]);$("dbstatus").textContent=h.databaseConfigured?"Database connected":"Database not configured";$("countU").textContent=s.totalUsers??0;$("countA").textContent=o.announcements;$("countE").textContent=o.events24h;$("countV").textContent=c.versionName;renderAnnouncements(a);fillConfig(c);loadRelease();loadPushStatus();loadInfra();$("systeminfo").textContent="API online · MongoDB "+(h.databaseConfigured?"configured":"not configured")+" · Users: "+(s.totalUsers??0)+" ("+(s.totalUsersSource||"unknown")+") · Analytics events: "+o.events24h+" in the last 24 hours."}
 function renderAnnouncements(items){$("annlist").innerHTML=items.length?items.map(x=>'<div class="item"><div><b>'+esc(x.title)+'</b><small>'+esc(x.message)+' · '+esc(x.audience)+' · '+(x.active?"Active":"Draft")+'</small></div><div class="actions"><button data-del="'+x._id+'" class="danger">Delete</button></div></div>').join(""):'<div class="notice">No announcements yet.</div>'}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function fillConfig(c){$("versionName").value=c.versionName||"1.0.0";$("versionCode").value=c.versionCode||1;$("minimumVersionCode").value=c.minimumVersionCode||1;$("forceUpdate").checked=!!c.forceUpdate;$("maintenanceMode").checked=!!c.maintenanceMode;$("maintenanceMessage").value=c.maintenanceMessage||"";$("featureAnnouncements").checked=c.features?.announcements!==false}
@@ -48,13 +70,66 @@ async function loadRelease(){const track=$("releaseTrack").value;$("releaseMsg")
 
 async function loadPushStatus(){try{const p=await call("/api/push/status");$("fcmStatus").textContent=p.configured?"Ready":"Setup needed";$("deviceCount").textContent=p.registeredDevices??0;}catch(e){$("fcmStatus").textContent="Unavailable";$("deviceCount").textContent="—";}}
 $("sendPush").onclick=async()=>{const title=$("pushTitle").value.trim(),message=$("pushMessage").value.trim();if(!title||!message){$("pushMsg").textContent="Enter both title and message.";return;}if(!confirm("Send this push notification to all registered devices?"))return;$("sendPush").disabled=true;$("pushMsg").textContent="Sending…";try{const r=await call("/api/push/send",{method:"POST",body:JSON.stringify({title,message})});$("pushMsg").textContent=r.configured?("Sent to "+r.sent+" device(s). Failed: "+r.failed+"."):"Firebase is not configured yet. Add the Firebase service account in Render.";await loadPushStatus();}catch(e){$("pushMsg").textContent=e.message;}finally{$("sendPush").disabled=false;}};
-$("connect").onclick=connect;$("key").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("logout").onclick=()=>{KEY="";API="";$("key").value="";showLogin("Locked. Enter your admin key to reconnect.")};
-document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["ann","push","version","about"].forEach(id=>$(id).classList.toggle("hidden",id!==b.dataset.tab))});
+$("connect").onclick=connect;$("key").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("logout").onclick=()=>{if(infraTimer)clearInterval(infraTimer);infraTimer=null;KEY="";API="";$("key").value="";showLogin("Locked. Enter your admin key to reconnect.")};
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["ann","push","version","about","infra"].forEach(id=>$(id).classList.toggle("hidden",id!==b.dataset.tab))});
 $("publish").onclick=async()=>{try{await call("/api/announcements",{method:"POST",body:JSON.stringify({title:$("title").value,message:$("message").value,audience:$("audience").value,active:$("active").value==="true"})});$("title").value="";$("message").value="";$("annmsg").textContent="Announcement saved in MongoDB. Main-app integration is still required for delivery.";await refresh()}catch(e){$("annmsg").textContent=e.message}};
 $("annlist").onclick=async e=>{const id=e.target.dataset.del;if(id&&confirm("Delete this announcement?")){try{await call("/api/announcements/"+id,{method:"DELETE"});await refresh()}catch(err){alert(err.message)}}};
 $("saveConfig").onclick=async()=>{try{await call("/api/config",{method:"PATCH",body:JSON.stringify({versionName:$("versionName").value,versionCode:$("versionCode").value,minimumVersionCode:$("minimumVersionCode").value,forceUpdate:$("forceUpdate").checked,maintenanceMode:$("maintenanceMode").checked,maintenanceMessage:$("maintenanceMessage").value,features:{announcements:$("featureAnnouncements").checked}})});$("cfgmsg").textContent="Configuration saved to MongoDB. Main-app integration is required for enforcement.";await refresh()}catch(e){$("cfgmsg").textContent=e.message}};
 $("releaseTrack").onchange=loadRelease;
 $("publishRelease").onclick=async()=>{const track=$("releaseTrack").value,updateUrl=$("releaseUpdateUrl").value.trim(),versionCode=Number($("releaseVersionCode").value),minimumVersionCode=Number($("releaseMinimumVersionCode").value);if(!/^https:\/\//i.test(updateUrl)){$("releaseMsg").textContent="Enter a valid HTTPS APK download URL.";return;}if(!Number.isInteger(versionCode)||versionCode<1||!Number.isInteger(minimumVersionCode)||minimumVersionCode<1){$("releaseMsg").textContent="Version codes must be positive whole numbers.";return;}if(!confirm("Publish "+track.toUpperCase()+" "+$("releaseVersionName").value+" as a "+$("releaseType").value+" release?"))return;$("publishRelease").disabled=true;$("releaseMsg").textContent="Publishing…";try{const r=await call("/api/releases/"+track,{method:"POST",body:JSON.stringify({versionName:$("releaseVersionName").value,versionCode,minimumVersionCode,updateType:$("releaseType").value,updateUrl,releaseNotes:$("releaseNotes").value})});$("releaseMsg").textContent="Published "+track.toUpperCase()+" · "+r.versionName+" (code "+r.versionCode+").";$("countV").textContent=r.versionName;}catch(e){$("releaseMsg").textContent=e.message;}finally{$("publishRelease").disabled=false;}};
+
+
+async function loadInfra(){
+ try{
+  const range=$("infraRange")?.value||"24h";
+  const [o,m,a]=await Promise.all([call("/api/admin/infrastructure/overview"),call("/api/admin/infrastructure/metrics?range="+encodeURIComponent(range)),call("/api/admin/infrastructure/archives")]);
+  const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString();
+  const fmtBytes=v=>{if(v==null||Number(v)<0)return "—";const b=Number(v);return b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B"};
+  $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);
+  $("infraErrors").textContent=n(x.errors5m)+(x.errorRatePercent==null?"":" · "+x.errorRatePercent+"%");
+  $("infraPolls").textContent=n(x.pollsPerMinute);
+  $("infraLatency").textContent=(Number(x.latencyP50Ms)>=0?x.latencyP50Ms+" / ":"— / ")+(Number(x.latencyP95Ms)>=0?x.latencyP95Ms+" ms":"—");
+  $("infraTraffic").textContent=fmtBytes(x.streamBytes5m);$("infraCpu").textContent=x.cpuPercent==null?"—":Number(x.cpuPercent).toFixed(1)+"%";$("infraRam").textContent=x.ramPercent==null?"—":Number(x.ramPercent).toFixed(1)+"%";
+  $("infraStatus").textContent=(m.status||"Metrics loaded")+" · "+(m.sampleCount||0)+" telemetry batches · "+(m.historySampleCount||0)+" provider samples · refreshed "+new Date(m.generatedAt||Date.now()).toLocaleTimeString();
+  const con=m.providerConnections||{};
+  $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
+  const stats=new Map((m.serverMetrics||[]).map(v=>[v.id,v]));
+  const servers=o.servers||[];
+  $("infraServers").innerHTML=servers.length?servers.map(s=>{
+   const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
+   const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
+   const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
+   const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";
+   return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+'</small></div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">CSV</button></div></div>';
+  }).join(""):'No server records returned.';
+  const select=$("infraServerFilter"),old=select.value;
+  select.innerHTML='<option value="">All servers</option>'+servers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join("");
+  select.value=servers.some(s=>s.id===old)?old:"";
+  const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
+  const archives=a.archives||[];$("infraArchives").innerHTML=archives.length?archives.map(v=>'<div class="item"><div><b>'+esc(v.archive_date)+'</b><small>'+n(v.metric_count)+' provider samples · '+n(v.telemetry_count)+' app batches</small></div><button data-infra-date="'+esc(v.archive_date)+'">Download</button></div>').join(""):'No daily archives yet. Current-day export reads from live telemetry tables.';
+ }catch(e){$("infraStatus").textContent=e.message;$("infraServers").textContent="Could not load server metrics."}
+}
+async function downloadInfraCsv(date="",serverId=""){
+ try{
+  const q=new URLSearchParams();if(date)q.set("date",date);if(serverId)q.set("serverId",serverId);
+  const response=await fetch(API+"/api/admin/infrastructure/export?"+q.toString(),{headers:{"x-admin-key":KEY,"accept":"text/csv"}});
+  const blob=await response.blob();
+  if(!response.ok){const message=await blob.text();throw Error((JSON.parse(message||"{}").error)||"CSV export failed ("+response.status+")")}
+  if(!blob.size)throw Error("Server returned an empty CSV; no file was downloaded.");
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="castdoo-infra-"+(date||new Date().toISOString().slice(0,10))+"-"+(serverId||"all-servers")+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
+ }catch(e){$("infraStatus").textContent=e.message}
+}
+$("infraRefresh").onclick=loadInfra;$("infraRange").onchange=loadInfra;
+$("infraDownloadToday").onclick=()=>downloadInfra("",$("infraServerFilter").value);
+$("infraServers").onclick=e=>{const id=e.target.dataset.infraExport;if(id)downloadInfra("",id)};
+$("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfra(day,$("infraServerFilter").value)};
+$("infraSaveRouting").onclick=async()=>{
+ const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value);
+ if(![r,a,b].every(Number.isFinite)||Math.abs(r+a+b-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
+ $("infraSaveRouting").disabled=true;
+ try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=d.note||"Routing saved.";await loadInfra()}
+ catch(e){$("infraRouteMsg").textContent=e.message}finally{$("infraSaveRouting").disabled=false}
+};
 
 if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
