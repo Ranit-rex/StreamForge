@@ -11,7 +11,7 @@ async function readPartyControl(env) {
   const endpoint = String(env.PARTY_CONTROL_URL || PARTY_CONTROL_URL);
   const response = await fetch(endpoint, {
     headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(2500)
+    signal: AbortSignal.timeout(10000)
   });
   if (!response.ok) throw new Error("Party routing control unavailable");
   const control = await response.json();
