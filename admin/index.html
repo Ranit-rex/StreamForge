@@ -35,7 +35,7 @@
 <section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push notifications require Firebase setup; announcements are currently stored for in-app delivery.</p></section>
 <section id="infra" class="panel hidden">
  <div class="top"><div><h2>Infrastructure & API telemetry</h2><p>Live provider samples, API requests, errors, latency, room polling, traffic and routing.</p></div><div class="actions"><select id="infraRange"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select><button id="infraRefresh">Refresh</button></div></div>
- <div id="infraStatus" class="notice">Loading provider and app telemetry…</div>
+ <div id="infraStatus" class="notice" role="status" aria-live="polite">Loading provider and app telemetry…</div>
  <div class="grid">
   <div class="stat"><small>Active rooms</small><div class="num" id="infraRooms">—</div></div>
   <div class="stat"><small>API requests · today</small><div class="num" id="infraDailyRequests">—</div></div>
