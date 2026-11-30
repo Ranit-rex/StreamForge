@@ -99,5 +99,6 @@ $("infraSaveRouting").onclick=async()=>{
  try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=d.note||"Routing saved.";await loadInfra()}
  catch(e){$("infraRouteMsg").textContent=e.message}finally{$("infraSaveRouting").disabled=false}
 };
-\nif("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
+
+if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});
 </script></body></html>
