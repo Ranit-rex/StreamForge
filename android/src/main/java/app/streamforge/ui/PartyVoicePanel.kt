@@ -334,27 +334,6 @@ fun PartyVoicePanel() {
             if (!server.optString("endpoint").startsWith("https://")) continue
             eligible.add(server)
         }
-        val providerWeights = mapOf(
-            "render" to config.optDouble("render_weight", 0.0),
-            "cloudflare-account-1" to config.optDouble("cloudflare_1_weight", 0.0),
-            "cloudflare-account-2" to config.optDouble("cloudflare_2_weight", 0.0)
-        )
-        fun providerKey(server: JSONObject): String = when (server.optString("provider").lowercase()) {
-            "render" -> "render"
-            "cloudflare" -> server.optString("account_slot")
-            else -> ""
-        }
-        val activeProviders = eligible.map { providerKey(it) }.distinct()
-            .filter { (providerWeights[it] ?: 0.0) > 0.0 }
-        if (activeProviders.isEmpty()) throw IllegalStateException("No Party server is currently accepting new rooms.")
-        val totalProviderWeight = activeProviders.sumOf { providerWeights[it] ?: 0.0 }
-        var providerRoll = kotlin.random.Random.nextDouble() * totalProviderWeight
-        var selectedProvider = activeProviders.last()
-        for (provider in activeProviders) {
-            providerRoll -= providerWeights[provider] ?: 0.0
-            if (providerRoll < 0.0) { selectedProvider = provider; break }
-        }
-        val providerServers = eligible.filter { providerKey(it) == selectedProvider }
         val autoMode = config.optBoolean("auto_mode", false)
         val maxRooms = eligible.mapNotNull { it.optJSONObject("latestMetrics")?.optInt("active_rooms") }
             .maxOrNull()?.coerceAtLeast(1) ?: 1
@@ -371,11 +350,11 @@ fun PartyVoicePanel() {
             val factor = (1.0 - loadScore / 100.0 * 0.8).coerceIn(0.15, 1.0)
             return base * factor
         }
-        val totalServerWeight = providerServers.sumOf { effectiveWeight(it) }
-        if (totalServerWeight <= 0.0) throw IllegalStateException("The selected Party provider has no weighted servers.")
+        val totalServerWeight = eligible.sumOf { effectiveWeight(it) }
+        if (totalServerWeight <= 0.0) throw IllegalStateException("No Party server is currently accepting new rooms.")
         var serverRoll = kotlin.random.Random.nextDouble() * totalServerWeight
-        var selected = providerServers.last()
-        for (server in providerServers) {
+        var selected = eligible.last()
+        for (server in eligible) {
             serverRoll -= effectiveWeight(server)
             if (serverRoll < 0.0) { selected = server; break }
         }
