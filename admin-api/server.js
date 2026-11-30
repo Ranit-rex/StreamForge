@@ -721,8 +721,12 @@ async function handler(req,res) {
         } else {
           const start = new Date(Date.parse(archiveDate + "T00:00:00+05:30")).toISOString();
           const end = new Date(Date.parse(archiveDate + "T00:00:00+05:30") + 86400000).toISOString();
-          const metricParams = new URLSearchParams({select:"*",captured_at:"gte."+start,captured_at:"lt."+end,order:"captured_at.asc",limit:"20000"});
-          const telemetryParams = new URLSearchParams({select:"*",created_at:"gte."+start,order:"created_at.asc",limit:"20000"});
+          const metricParams = new URLSearchParams({select:"*",order:"captured_at.asc",limit:"20000"});
+          metricParams.append("captured_at","gte."+start);
+          metricParams.append("captured_at","lt."+end);
+          const telemetryParams = new URLSearchParams({select:"*",order:"created_at.asc",limit:"20000"});
+          telemetryParams.append("created_at","gte."+start);
+          telemetryParams.append("created_at","lt."+end);
           metricRows = await supabaseRest("castdoo_infra_metric_samples?" + metricParams.toString());
           telemetryRows = await supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString());
         }
