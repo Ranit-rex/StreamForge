@@ -59,9 +59,10 @@
   <button class="primary" id="infraSaveRouting">Save routing</button><div id="infraRouteMsg" class="notice">Routing policy is loaded from Supabase.</div>
  </div>
  <div class="panel" style="margin-top:14px"><h2>Server stats export</h2><p>Download a polished PNG report with provider metrics and app telemetry.</p><div class="row"><button class="primary" id="infraDownloadToday">Download today's image report</button><select id="infraServerFilter"><option value="">All servers</option></select></div><div id="infraArchives" class="notice">Loading archived reports…</div></div>
+ <div id="infraReportPreview" class="panel hidden" style="margin-top:14px"><h2>Report preview</h2><img id="infraReportImage" alt="CastDoo infrastructure report preview" style="display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)"><button class="primary" id="infraReportDownload" style="margin-top:12px">Download PNG report</button></div>
 </section></section></main>
 <script>
-const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null;
+const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null,infraReportUrl="";
 async function call(path,options={}){const r=await fetch(API+path,{...options,headers:{"content-type":"application/json","x-admin-key":KEY,...options.headers}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Request failed");return data}
 function showLogin(msg){$("login").classList.remove("hidden");$("app").classList.add("hidden");$("logout").classList.add("hidden");$("loginmsg").textContent=msg||"Your key stays in this browser session only."}
 async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");if(infraTimer)clearInterval(infraTimer);infraTimer=setInterval(()=>{if(!$("infra").classList.contains("hidden"))loadInfra()},15000)}catch(e){$("loginmsg").textContent=e.message}}
@@ -165,11 +166,12 @@ async function downloadInfraImageReport(date="",serverId=""){
   ctx.fillStyle="#8998b1";ctx.font="16px Manrope, system-ui, sans-serif";ctx.fillText("Generated from recorded CastDoo provider metrics and app telemetry. Missing provider request metrics are not estimated.",90,1140);
   ctx.fillStyle="#c9a65b";ctx.fillRect(88,1165,1424,3);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));if(!blob||!blob.size)throw Error("Image generation returned an empty file. Please refresh and retry.");
-  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="castdoo-infrastructure-"+(date||new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))+"-"+(serverId||"all-servers")+".png";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  if(infraReportUrl)URL.revokeObjectURL(infraReportUrl);infraReportUrl=URL.createObjectURL(blob);$("infraReportImage").src=infraReportUrl;$("infraReportPreview").classList.remove("hidden");$("infraReportPreview").scrollIntoView({behavior:"smooth",block:"start"});
   $("infraStatus").textContent="PNG report ready · "+rows.length+" telemetry rows included"+(rows.length?"":" · no data rows were available for this selection")+".";
  }catch(e){$("infraStatus").textContent="Image report failed: "+e.message;}
 }
 $("infraRefresh").onclick=loadInfra;$("infraRange").onchange=loadInfra;
+$("infraReportDownload").onclick=()=>{if(!infraReportUrl)return;const a=document.createElement("a");a.href=infraReportUrl;a.download="castdoo-infrastructure-"+new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"})+".png";document.body.appendChild(a);a.click();a.remove();};
 $("infraDownloadToday").onclick=()=>downloadInfraImageReport("",$("infraServerFilter").value);
 $("infraServers").onclick=async e=>{
  const id=e.target.dataset.infraExport;if(id){downloadInfraImageReport("",id);return}
