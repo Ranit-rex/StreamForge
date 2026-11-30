@@ -1456,9 +1456,15 @@ private fun AdminInfrastructure(token: String) {
             AdminCard("Cloudflare account 1", providerConnections.optString("cloudflare1", "Not checked"))
             AdminCard("Cloudflare account 2", providerConnections.optString("cloudflare2", "Not checked"))
             Text("SERVER INVENTORY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            var currentProvider = ""
             for (i in 0 until servers.length()) {
                 val server = servers.optJSONObject(i) ?: continue
                 val id = server.optString("id")
+                val providerName = server.optString("provider").lowercase()
+                if (providerName != currentProvider) {
+                    Text(if (providerName == "cloudflare") "CLOUDFLARE SERVERS" else "RENDER SERVERS", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    currentProvider = providerName
+                }
                 val sample = metricFor(id)?.optJSONObject("latest") ?: JSONObject()
                 val cpu = sample.optDouble("cpu_percent", -1.0)
                 val ram = sample.optDouble("memory_percent", -1.0)
