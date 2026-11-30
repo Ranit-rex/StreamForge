@@ -1025,6 +1025,16 @@ async function handler(req,res) {
         const memoryValues=currentSamples.filter(sample=>sample.memory_percent!==null&&sample.memory_percent!==undefined).map(sample=>Number(sample.memory_percent)).filter(value=>Number.isFinite(value)&&value>=0);
         const diskValues=currentSamples.filter(sample=>sample.disk_percent!==null&&sample.disk_percent!==undefined).map(sample=>Number(sample.disk_percent)).filter(value=>Number.isFinite(value)&&value>=0);
         const activeRoomsFromProviders=currentSamples.filter(sample=>sample.active_rooms!==null&&sample.active_rooms!==undefined).map(sample=>Number(sample.active_rooms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const providerRequestValues=currentSamples.filter(sample=>sample.metadata?.requestsReported!==false&&sample.requests!==null&&sample.requests!==undefined).map(sample=>Math.max(0,Number(sample.requests)||0));
+        const providerErrorValues=currentSamples.filter(sample=>sample.metadata?.errorsReported!==false&&sample.errors!==null&&sample.errors!==undefined).map(sample=>Math.max(0,Number(sample.errors)||0));
+        const providerRequests=providerRequestValues.reduce((a,b)=>a+b,0),providerErrors=providerErrorValues.reduce((a,b)=>a+b,0);
+        const hasProviderRequests=providerRequestValues.length>0,hasProviderErrors=providerErrorValues.length>0;
+        const p50All=[...p50,...currentSamples.map(sample=>Number(sample.latency_p50_ms)).filter(value=>Number.isFinite(value)&&value>=0)];
+        const p95All=[...p95,...currentSamples.map(sample=>Number(sample.latency_p95_ms)).filter(value=>Number.isFinite(value)&&value>=0)];
+        const telemetryBytes=rows?.length?sum("stream_bytes"):0;
+        const providerNetworkBytes=currentSamples.reduce((total,sample)=>total+Math.max(0,Number(sample.network_in_bytes)||0)+Math.max(0,Number(sample.network_out_bytes)||0),0);
+        const requestTotal=hasProviderRequests?providerRequests:(rows?.length?requests:null);
+        const errorTotal=hasProviderErrors?providerErrors:(rows?.length?errors:null);
         return send(res,200,{
           status:history?.length?"Provider telemetry received": "Waiting for provider metrics",
           generatedAt:Date.now(),sampleCount:rows?.length||0,historySampleCount:history?.length||0,
@@ -1033,11 +1043,11 @@ async function handler(req,res) {
           metrics:{
             activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):(latestRooms.size?[...latestRooms.values()].reduce((a,b)=>a+b,0):null),
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
-            requests5m:rows?.length?requests:null,errors5m:rows?.length?errors:null,
-            latencyP50Ms:p50.length?Math.round(p50.reduce((a,b)=>a+b,0)/p50.length):-1,
-            latencyP95Ms:p95.length?Math.max(...p95):-1,
-            streamBytes5m:rows?.length?sum("stream_bytes"):null,
-            errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):null,
+            requests5m:requestTotal,errors5m:errorTotal,
+            latencyP50Ms:p50All.length?Math.round(p50All.reduce((a,b)=>a+b,0)/p50All.length):-1,
+            latencyP95Ms:p95All.length?Math.max(...p95All):-1,
+            streamBytes5m:telemetryBytes>0?telemetryBytes:(providerNetworkBytes>0?providerNetworkBytes:null),
+            errorRatePercent:requestTotal>0&&errorTotal!==null?Number((errorTotal/requestTotal*100).toFixed(2)):null,
             cpuPercent:cpuValues.length?Number((cpuValues.reduce((a,b)=>a+b,0)/cpuValues.length).toFixed(2)):null,
             ramPercent:memoryValues.length?Math.max(...memoryValues):null,
             storagePercent:diskValues.length?Math.max(...diskValues):null
