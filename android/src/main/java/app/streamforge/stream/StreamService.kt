@@ -279,7 +279,7 @@ class StreamService : Service(), ConnectChecker {
                 val caps = encoders.firstNotNullOfOrNull { info ->
                     runCatching {
                         val videoCaps = info.getCapabilitiesForType("video/avc").videoCapabilities
-                        if (videoCaps.areSizeAndRateSupported(width, height, fps.toDouble())) videoCaps else null
+                        videoCaps?.takeIf { it.areSizeAndRateSupported(width, height, fps.toDouble()) }
                     }.getOrNull()
                 }
                 if (caps != null) return EncoderProfile(width, height, fps, caps.bitrateRange.lower, caps.bitrateRange.upper)
