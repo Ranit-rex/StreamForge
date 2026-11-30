@@ -263,25 +263,28 @@ async function collectProviderMetrics(servers) {
           const id = String(server.metadata.renderServiceId);
           const health = await readServerHealth(server);
           const cpuValue = maps[0].get(id);
-          const memoryValue = maps[1].get(id);
-          const memoryLimitValue = maps[2].get(id);
-          const bandwidthValue = maps[5].get(id);
-          const diskValue = maps[6].get(id);
-          const diskCapacityValue = maps[7].get(id);
+          const cpuLimitValue = maps[1].get(id);
+          const memoryValue = maps[2].get(id);
+          const memoryLimitValue = maps[3].get(id);
+          const bandwidthValue = maps[6].get(id);
+          const diskValue = maps[7].get(id);
+          const diskCapacityValue = maps[8].get(id);
           const memoryBytes = metricBytes(memoryValue);
           const memoryLimitBytes = metricBytes(memoryLimitValue);
           const diskBytes = metricBytes(diskValue);
           const diskLimitBytes = metricBytes(diskCapacityValue);
           const networkValue = metricBytes(bandwidthValue);
+          const cpuPercent = cpuValue && cpuLimitValue && cpuLimitValue.value > 0
+            ? Number((cpuValue.value / cpuLimitValue.value * 100).toFixed(2)) : null;
           samples.push({
             server_id: server.id, provider: "render", account_slot: "render", captured_at: end,
-            cpu_percent: cpuValue?.value ?? null,
+            cpu_percent: cpuPercent,
             memory_used_bytes: memoryBytes, memory_limit_bytes: memoryLimitBytes,
             memory_percent: memoryBytes !== null && memoryLimitBytes > 0 ? Number((memoryBytes / memoryLimitBytes * 100).toFixed(2)) : null,
             disk_used_bytes: diskBytes, disk_capacity_bytes: diskLimitBytes,
             disk_percent: diskBytes !== null && diskLimitBytes > 0 ? Number((diskBytes / diskLimitBytes * 100).toFixed(2)) : null,
-            requests: Math.round(maps[3].get(id)?.value || 0), errors: errorCounts.get(id) || 0,
-            latency_p95_ms: maps[4].get(id)?.value ?? null,
+            requests: Math.round(maps[4].get(id)?.value || 0), errors: errorCounts.get(id) || 0,
+            latency_p95_ms: maps[5].get(id)?.value ?? null,
             network_out_bytes: networkValue === null ? null : Math.round(networkValue),
             active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
             connected_members: Number.isFinite(health.connected_members) ? health.connected_members : null,
