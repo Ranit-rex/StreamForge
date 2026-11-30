@@ -341,15 +341,18 @@ fun PartyVoicePanel() {
             val base = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
             if (!autoMode) return base
             val latest = server.optJSONObject("latestMetrics") ?: return base
-            val capturedAt = latest.optString("captured_at")
-            val sampleTime = runCatching {
-                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
-                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-                    .parse(capturedAt.take(19))?.time
-            }.getOrNull() ?: return base
-            if (System.currentTimeMillis() - sampleTime > 5 * 60 * 1000L) return base
-            val cpuLoad = latest.optDouble("cpu_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0
-            val memoryLoad = latest.optDouble("memory_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0
+            fun freshMetricTime(field: String): Boolean {
+                val capturedAt = latest.optString(field).ifBlank { latest.optString("captured_at") }
+                val sampleTime = runCatching {
+                    java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                        .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                        .parse(capturedAt.take(19))?.time
+                }.getOrNull() ?: return false
+                return System.currentTimeMillis() - sampleTime <= 5 * 60 * 1000L
+            }
+            val cpuField = if (server.optString("provider") == "cloudflare") "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at"
+            val cpuLoad = if (freshMetricTime(cpuField)) latest.optDouble("cpu_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0 else -1.0
+            val memoryLoad = if (freshMetricTime("memory_percent_captured_at")) latest.optDouble("memory_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0 else -1.0
             val roomLoad = latest.optInt("active_rooms", -1).takeIf { it >= 0 }?.let { it.toDouble() / maxRooms * 100.0 } ?: -1.0
             val observedLoads = listOf(cpuLoad, memoryLoad, roomLoad).filter { it >= 0.0 }
             if (observedLoads.isEmpty()) return base
