@@ -32,7 +32,7 @@ const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
-const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\\/$/, "");
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\/+$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
 const pushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (pushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
