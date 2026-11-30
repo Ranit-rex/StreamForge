@@ -933,7 +933,23 @@ async function handler(req,res) {
         }
         const serverMetrics=(servers||[]).map(server=>{
           const samples=(history||[]).filter(sample=>sample.server_id===server.id);
-          const latest=samples.at(-1)||null;
+          let latest=samples.length ? {...samples[samples.length-1]} : null;
+          if(latest) {
+            const metricFields=["cpu_percent","cpu_time_p50_us","cpu_time_p99_us","memory_used_bytes","memory_limit_bytes","memory_percent","disk_used_bytes","disk_capacity_bytes","disk_percent","requests","errors","latency_p50_ms","latency_p95_ms","network_in_bytes","network_out_bytes","active_rooms","connected_members"];
+            const mergedMetadata={...(latest.metadata||{})};
+            for(const field of metricFields) {
+              const source=[...samples].reverse().find(sample=>sample[field]!==null && sample[field]!==undefined);
+              if(source) {
+                latest[field]=source[field];
+                latest[field+"_captured_at"]=source.captured_at;
+                if(field==="cpu_percent"||field==="cpu_time_p99_us")mergedMetadata.cpuReported=true;
+                if(field==="memory_percent"||field==="memory_used_bytes")mergedMetadata.memoryReported=true;
+                if(field==="requests")mergedMetadata.requestsReported=source.metadata?.requestsReported!==false;
+                if(field==="errors")mergedMetadata.errorsReported=source.metadata?.errorsReported!==false;
+              }
+            }
+            latest.metadata=mergedMetadata;
+          }
           const peak=key=>{
             const values=samples.map(sample=>Number(sample[key])).filter(value=>Number.isFinite(value)&&value>=0);
             return values.length?Math.max(...values):null;
