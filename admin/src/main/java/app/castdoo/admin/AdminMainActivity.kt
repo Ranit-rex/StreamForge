@@ -1561,6 +1561,8 @@ private fun AdminInfrastructure(token: String) {
             val storageBytes = latest.optLong("disk_used_bytes", -1L)
             val storageLabel = when {
                 isCloudflare && storageBytes >= 0L -> "Account R2 usage: ${formatInfraBytes(storageBytes)}"
+                isCloudflare -> latest.optJSONObject("metadata")?.optString("storageStatus")?.takeIf { it.isNotBlank() }
+                    ?: "R2 usage unavailable. Enable R2 in this Cloudflare account."
                 latest.optDouble("disk_percent", -1.0) >= 0.0 -> "${latest.optDouble("disk_percent").toInt()}% persistent disk used"
                 else -> "No persistent disk metric is available for this service."
             }
