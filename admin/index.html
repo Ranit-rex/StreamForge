@@ -32,7 +32,7 @@
 <button class="primary" id="saveConfig">Save app configuration</button>
 <div id="cfgmsg" class="notice">Remote config is separate from Stable/Beta release publishing.</div>
 </section>
-<section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push notifications require Firebase setup; announcements are currently stored for in-app delivery.</p>
+<section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push notifications require Firebase setup; announcements are currently stored for in-app delivery.</p></section>
 <section id="infra" class="panel hidden">
  <div class="top"><div><h2>Infrastructure & API telemetry</h2><p>Live provider samples, API requests, errors, latency, room polling, traffic and routing.</p></div><div class="actions"><select id="infraRange"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select><button id="infraRefresh">Refresh</button></div></div>
  <div id="infraStatus" class="notice">Loading provider and app telemetry…</div>
@@ -48,8 +48,8 @@
   <div class="stat"><small>RAM peak</small><div class="num" id="infraRam">—</div></div>
  </div>
  <div class="panel" style="margin-top:14px">
-  <h2>Daily API request budget</h2>
-  <div class="item"><div><b id="infraDailyBudgetLabel">— / 200,000 requests</b><small>Observed app + provider requests · 200,000 is a monitoring target, not a hard provider limit · resets at midnight IST</small><div class="quota-track"><div id="infraDailyBudgetFill" class="quota-fill" style="width:0%"></div></div></div><b id="infraDailyBudgetPct">0%</b></div>
+  <h2>Live API usage today</h2>
+  <div class="item"><div><b id="infraDailyBudgetLabel">— / 20,000 requests</b><small>Live observed requests · 20,000 is a monitoring target, not a hard provider limit · refreshes every 15 seconds · resets at midnight IST</small><div class="quota-track"><div id="infraDailyBudgetFill" class="quota-fill" style="width:0%"></div></div></div><b id="infraDailyBudgetPct">0%</b></div>
  </div>
  <div class="panel" style="margin-top:14px"><h2>Provider API connections</h2><div id="infraConnections" class="notice">Checking Render and Cloudflare tokens…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Server-by-server requests & health</h2><div id="infraServers" class="notice">Waiting for server samples…</div></div>
@@ -58,8 +58,8 @@
   <label class="check"><input id="infraPaused" type="checkbox"> Pause all new rooms</label><label class="check"><input id="infraAuto" type="checkbox"> Automatic balancing</label>
   <button class="primary" id="infraSaveRouting">Save routing</button><div id="infraRouteMsg" class="notice">Routing policy is loaded from Supabase.</div>
  </div>
- <div class="panel" style="margin-top:14px"><h2>Server stats export</h2><p>Export provider metrics and app telemetry to CSV.</p><div class="row"><button class="primary" id="infraDownloadToday">Download today's CSV</button><select id="infraServerFilter"><option value="">All servers</option></select></div><div id="infraArchives" class="notice">Loading archived reports…</div></div>
-</section></section></section></main>
+ <div class="panel" style="margin-top:14px"><h2>Server stats export</h2><p>Download a polished PNG report with provider metrics and app telemetry.</p><div class="row"><button class="primary" id="infraDownloadToday">Download today's image report</button><select id="infraServerFilter"><option value="">All servers</option></select></div><div id="infraArchives" class="notice">Loading archived reports…</div></div>
+</section></section></main>
 <script>
 const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null;
 async function call(path,options={}){const r=await fetch(API+path,{...options,headers:{"content-type":"application/json","x-admin-key":KEY,...options.headers}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Request failed");return data}
@@ -91,8 +91,8 @@ async function loadInfra(){
   const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString();
   const fmtBytes=v=>{if(v==null||Number(v)<0)return "—";const b=Number(v);return b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B"};
   $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);$("infraDailyRequests").textContent=n(x.dailyApiRequests);
-  const dailyCap=200000,dailyUsed=Math.max(0,Number(x.dailyApiRequests)||0),dailyPct=Math.min(100,dailyUsed/dailyCap*100);
-  $("infraDailyBudgetLabel").textContent=n(x.dailyApiRequests)+" / 200,000 requests";
+  const dailyCap=20000,dailyUsed=Math.max(0,Number(x.dailyApiRequests)||0),dailyPct=Math.min(100,dailyUsed/dailyCap*100);
+  $("infraDailyBudgetLabel").textContent=n(x.dailyApiRequests)+" / 20,000 requests";
   $("infraDailyBudgetPct").textContent=dailyPct.toFixed(1)+"%";
   $("infraDailyBudgetFill").style.width=dailyPct+"%";
   $("infraErrors").textContent=n(x.errors5m)+(x.errorRatePercent==null?"":" · "+x.errorRatePercent+"%");
@@ -108,33 +108,71 @@ async function loadInfra(){
    const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
    const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
    const dailyReq=v.dailyRequests==null?"—":n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
-   const serverPct=v.dailyRequests==null?0:Math.min(100,Math.max(0,Number(v.dailyRequests)||0)/200000*100);
+   const serverPct=v.dailyRequests==null?0:Math.min(100,Math.max(0,Number(v.dailyRequests)||0)/20000*100);
    const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
    const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
    const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
-   return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Disk '+disk+' · Net '+net+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+' · '+(s.paused?"paused":s.drain?"draining":s.enabled?"accepting new rooms":"disabled")+'</small>'+controls+'</div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>Today '+dailyReq+' / 200,000 API req · '+dailyErr+' errors</small><div class="quota-mini"><i style="width:'+serverPct+'%"></i></div><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">CSV</button></div></div>';
+   return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Disk '+disk+' · Net '+net+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+' · '+(s.paused?"paused":s.drain?"draining":s.enabled?"accepting new rooms":"disabled")+'</small>'+controls+'</div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>Today '+dailyReq+' / 20,000 API req · '+dailyErr+' errors</small><div class="quota-mini"><i style="width:'+serverPct+'%"></i></div><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">Image</button></div></div>';
   }).join(""):'No server records returned.';
   const select=$("infraServerFilter"),old=select.value;
   select.innerHTML='<option value="">All servers</option>'+servers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join("");
   select.value=servers.some(s=>s.id===old)?old:"";
   const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
-  const archives=a.archives||[];$("infraArchives").innerHTML=archives.length?archives.map(v=>'<div class="item"><div><b>'+esc(v.archive_date)+'</b><small>'+n(v.metric_count)+' provider samples · '+n(v.telemetry_count)+' app batches</small></div><button data-infra-date="'+esc(v.archive_date)+'">Download</button></div>').join(""):'No daily archives yet. Current-day export reads from live telemetry tables.';
+  const archives=a.archives||[];$("infraArchives").innerHTML=archives.length?archives.map(v=>'<div class="item"><div><b>'+esc(v.archive_date)+'</b><small>'+n(v.metric_count)+' provider samples · '+n(v.telemetry_count)+' app batches</small></div><button data-infra-date="'+esc(v.archive_date)+'">Image</button></div>').join(""):'No daily archives yet. Current-day export reads from live telemetry tables.';
  }catch(e){$("infraStatus").textContent=e.message;$("infraServers").textContent="Could not load server metrics."}
 }
-async function downloadInfraCsv(date="",serverId=""){
+function parseInfraCsv(text){
+ const lines=String(text||"").replace(/^\uFEFF/,"").split(/\r?\n/).filter(Boolean);
+ if(lines.length<2)return [];
+ const parseLine=line=>{const out=[];let value="",quoted=false;for(let i=0;i<line.length;i++){const ch=line[i];if(ch==='"'&&quoted&&line[i+1]==='"'){value+='"';i++;}else if(ch==='"'){quoted=!quoted;}else if(ch===","&&!quoted){out.push(value);value="";}else value+=ch;}out.push(value);return out;};
+ const headers=parseLine(lines[0]);
+ return lines.slice(1).map(line=>{const values=parseLine(line);return Object.fromEntries(headers.map((h,i)=>[h,values[i]??""]));}).filter(row=>row.source&&row.source!=="NO_DATA");
+}
+function reportNumber(value){const n=Number(value);return Number.isFinite(n)?n:0;}
+function roundedRect(ctx,x,y,w,h,r,fill,stroke){
+ ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();
+ if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke();}
+}
+async function downloadInfraImageReport(date="",serverId=""){
  try{
+  $("infraStatus").textContent="Preparing image report…";
   const q=new URLSearchParams();if(date)q.set("date",date);if(serverId)q.set("serverId",serverId);
   const response=await fetch(API+"/api/admin/infrastructure/export?"+q.toString(),{headers:{"x-admin-key":KEY,"accept":"text/csv"}});
-  const blob=await response.blob();
-  if(!response.ok){const message=await blob.text();throw Error((JSON.parse(message||"{}").error)||"CSV export failed ("+response.status+")")}
-  if(!blob.size)throw Error("Server returned an empty CSV; no file was downloaded.");
-  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="castdoo-infra-"+(date||new Date().toISOString().slice(0,10))+"-"+(serverId||"all-servers")+".csv";document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);
- }catch(e){$("infraStatus").textContent=e.message}
+  const raw=await response.text();
+  if(!response.ok){let message="Report data request failed ("+response.status+")";try{message=JSON.parse(raw).error||message}catch{}throw Error(message);}
+  const rows=parseInfraCsv(raw);
+  const canvas=document.createElement("canvas");canvas.width=1600;canvas.height=1200;
+  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Image renderer is unavailable in this browser.");
+  ctx.fillStyle="#080d18";ctx.fillRect(0,0,1600,1200);ctx.fillStyle="#c9a65b";ctx.fillRect(0,0,1600,12);
+  ctx.fillStyle="#f4f0e6";ctx.font="700 48px Manrope, system-ui, sans-serif";ctx.fillText("CASTDOO",88,112);
+  ctx.fillStyle="#c9a65b";ctx.font="600 20px Manrope, system-ui, sans-serif";ctx.fillText("INFRASTRUCTURE REPORT",90,151);
+  ctx.fillStyle="#aebbd0";ctx.font="24px Manrope, system-ui, sans-serif";ctx.fillText("Date: "+(date||new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))+"  ·  "+(serverId||"All servers"),90,205);
+  roundedRect(ctx,88,246,1424,2,1,"#29364a");
+  const appRows=rows.filter(r=>r.source==="app-telemetry"),providerRows=rows.filter(r=>r.source==="provider");
+  const sum=(list,key)=>list.reduce((total,r)=>total+reportNumber(r[key]),0);
+  const appRequests=sum(appRows,"requests"),appErrors=sum(appRows,"errors"),polls=sum(appRows,"room_poll_count");
+  const maxCpu=providerRows.reduce((v,r)=>Math.max(v,reportNumber(r.cpu_percent)),0),maxRam=providerRows.reduce((v,r)=>Math.max(v,reportNumber(r.memory_percent)),0);
+  const cards=[["APP API REQUESTS",appRequests.toLocaleString(),"Recorded telemetry"],["REPORTED ERRORS",appErrors.toLocaleString(),"App telemetry batches"],["PROVIDER SAMPLES",providerRows.length.toLocaleString(),"Render and Cloudflare"],["ROOM POLLS",polls.toLocaleString(),"Reported poll events"],["PEAK CPU",maxCpu.toFixed(1)+"%","Provider sample maximum"],["PEAK RAM",maxRam.toFixed(1)+"%","Provider sample maximum"]];
+  cards.forEach((card,i)=>{const col=i%3,row=Math.floor(i/3),x=88+col*480,y=286+row*174;roundedRect(ctx,x,y,440,142,18,"#111a2b","#29364a");ctx.fillStyle="#aebbd0";ctx.font="600 18px Manrope, system-ui, sans-serif";ctx.fillText(card[0],x+24,y+36);ctx.fillStyle="#f4f0e6";ctx.font="700 42px Manrope, system-ui, sans-serif";ctx.fillText(card[1],x+24,y+88);ctx.fillStyle="#8998b1";ctx.font="18px Manrope, system-ui, sans-serif";ctx.fillText(card[2],x+24,y+119);});
+  roundedRect(ctx,88,654,1424,430,18,"#111a2b","#29364a");
+  ctx.fillStyle="#c9a65b";ctx.font="700 24px Manrope, system-ui, sans-serif";ctx.fillText("SERVER ACTIVITY",120,704);
+  ctx.fillStyle="#aebbd0";ctx.font="600 18px Manrope, system-ui, sans-serif";ctx.fillText("Server ID",120,752);ctx.fillText("Samples",540,752);ctx.fillText("Requests",850,752);ctx.fillText("Errors",1080,752);ctx.fillText("CPU / RAM",1260,752);
+  const groups=new Map();
+  rows.forEach(r=>{const id=r.server_id||"App wide";if(!groups.has(id))groups.set(id,{id,provider:0,batches:0,requests:0,errors:0,cpu:0,ram:0});const g=groups.get(id);if(r.source==="provider")g.provider++;if(r.source==="app-telemetry"){g.batches++;g.requests+=reportNumber(r.requests);g.errors+=reportNumber(r.errors);}g.cpu=Math.max(g.cpu,reportNumber(r.cpu_percent));g.ram=Math.max(g.ram,reportNumber(r.memory_percent));});
+  const entries=[...groups.values()].slice(0,8);
+  if(!entries.length){ctx.fillStyle="#e8d7aa";ctx.font="24px Manrope, system-ui, sans-serif";ctx.fillText("No telemetry rows were returned for this selection.",120,820);ctx.fillStyle="#8998b1";ctx.font="18px Manrope, system-ui, sans-serif";ctx.fillText("The image is valid, but the selected date or server has no recorded rows.",120,860);}
+  entries.forEach((g,i)=>{const y=800+i*34;ctx.fillStyle=i%2?"#d9e1ef":"#f4f0e6";ctx.font="18px Manrope, system-ui, sans-serif";ctx.fillText(String(g.id).slice(0,34),120,y);ctx.fillText(g.provider+" provider / "+g.batches+" app",540,y);ctx.fillText(g.requests.toLocaleString(),850,y);ctx.fillText(g.errors.toLocaleString(),1080,y);ctx.fillText(g.cpu.toFixed(1)+"% / "+g.ram.toFixed(1)+"%",1260,y);});
+  ctx.fillStyle="#8998b1";ctx.font="16px Manrope, system-ui, sans-serif";ctx.fillText("Generated from recorded CastDoo provider metrics and app telemetry. Missing provider request metrics are not estimated.",90,1140);
+  ctx.fillStyle="#c9a65b";ctx.fillRect(88,1165,1424,3);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));if(!blob||!blob.size)throw Error("Image generation returned an empty file. Please refresh and retry.");
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="castdoo-infrastructure-"+(date||new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"}))+"-"+(serverId||"all-servers")+".png";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  $("infraStatus").textContent="PNG report ready · "+rows.length+" telemetry rows included"+(rows.length?"":" · no data rows were available for this selection")+".";
+ }catch(e){$("infraStatus").textContent="Image report failed: "+e.message;}
 }
 $("infraRefresh").onclick=loadInfra;$("infraRange").onchange=loadInfra;
-$("infraDownloadToday").onclick=()=>downloadInfra("",$("infraServerFilter").value);
+$("infraDownloadToday").onclick=()=>downloadInfraImageReport("",$("infraServerFilter").value);
 $("infraServers").onclick=async e=>{
- const id=e.target.dataset.infraExport;if(id){downloadInfra("",id);return}
+ const id=e.target.dataset.infraExport;if(id){downloadInfraImageReport("",id);return}
  const pauseId=e.target.dataset.infraPause,drainId=e.target.dataset.infraDrain;
  if(!pauseId&&!drainId)return;
  const target=pauseId||drainId,key=pauseId?"paused":"drain",value=e.target.dataset.value==="true";
@@ -143,7 +181,7 @@ $("infraServers").onclick=async e=>{
  try{await call("/api/admin/infrastructure/servers/"+encodeURIComponent(target),{method:"PATCH",body:JSON.stringify({[key]:value})});await loadInfra()}
  catch(err){$("infraStatus").textContent=err.message}
 };
-$("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfra(day,$("infraServerFilter").value)};
+$("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfraImageReport(day,$("infraServerFilter").value)};
 $("infraSaveRouting").onclick=async()=>{
  const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value);
  if(![r,a,b].every(Number.isFinite)||Math.abs(r+a+b-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
