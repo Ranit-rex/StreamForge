@@ -764,7 +764,7 @@ async function handler(req,res) {
         publicPartyControlCache = null;
         return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Global traffic shares updated. The Main APK now selects servers using these per-server percentages."});
       }
-      const serverMatch=url.pathname.match(/^\\/api\\/admin\\/infrastructure\\/servers\\/([a-zA-Z0-9_-]+)$/);
+      const serverMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
       if (serverMatch && req.method === "PATCH") {
         const input=await body(req);
         const patch={updated_at:new Date().toISOString()};
@@ -800,7 +800,10 @@ async function handler(req,res) {
             ...otherUpdates.map(row=>supabaseRest("castdoo_infra_servers?id=eq."+encodeURIComponent(row.id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({weight:row.weight,updated_at:new Date().toISOString()})}))
           ]);
           updatedServer=targetRows?.[0]||null;
-          const updatedWeights=partyRows.map(row=>({ ...row,weight:row.id===target.id?weight:(otherUpdates.find(item=>item.id===row.id)?.weight??Number(row.weight)||0) }));
+          const updatedWeights=partyRows.map(row=>{
+            const nextWeight=row.id===target.id ? weight : (otherUpdates.find(item=>item.id===row.id)?.weight ?? (Number(row.weight)||0));
+            return {...row,weight:nextWeight};
+          });
           const totals=updatedWeights.reduce((acc,row)=>{
             const value=Math.max(0,Number(row.weight)||0);
             if(row.provider==="render")acc.render_weight+=value;
