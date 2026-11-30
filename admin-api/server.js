@@ -299,6 +299,7 @@ async function collectProviderMetrics(servers) {
         status.render = "metrics API error";
         for (const server of renderServers) {
           const health = healthByServer.get(server.id) || {};
+          if (health.active_rooms === null && health.connected_members === null) continue;
           samples.push({
             server_id:server.id,provider:"render",account_slot:"render",captured_at:end,
             active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
@@ -309,6 +310,7 @@ async function collectProviderMetrics(servers) {
     } else {
       for (const server of renderServers) {
         const health = healthByServer.get(server.id) || {};
+        if (health.active_rooms === null && health.connected_members === null) continue;
         samples.push({
           server_id:server.id,provider:"render",account_slot:"render",captured_at:end,
           active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
@@ -326,11 +328,13 @@ async function collectProviderMetrics(servers) {
         return null;
       });
       if (!rows) {
-        samples.push({
-          server_id:server.id,provider:"cloudflare",account_slot:accountSlot,captured_at:end,
-          active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
-          metadata:{worker:server.metadata.worker,source:"health-only",cpuReported:false,memoryReported:false,requestsReported:false,errorsReported:false,storageStatus:"R2 metrics unavailable; enable R2 in Cloudflare Dashboard"}
-        });
+        if (health.active_rooms !== null || health.connected_members !== null) {
+          samples.push({
+            server_id:server.id,provider:"cloudflare",account_slot:accountSlot,captured_at:end,
+            active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
+            metadata:{worker:server.metadata.worker,source:"health-only",cpuReported:false,memoryReported:false,requestsReported:false,errorsReported:false,storageStatus:"R2 metrics unavailable; enable R2 in Cloudflare Dashboard"}
+          });
+        }
         continue;
       }
       const latest = rows.slice().sort((a,b)=>Date.parse(a.dimensions?.datetime||0)-Date.parse(b.dimensions?.datetime||0)).at(-1) || {};
