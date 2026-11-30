@@ -766,16 +766,32 @@ private fun AdminDevices(token: String) {
 private fun AdminReports(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var status by remember { mutableStateOf("Loading reports…") }
+    var busyId by remember { mutableStateOf("") }
+
+    fun refresh() {
+        adminRequest(token, "GET", "/api/admin/reports", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("reports")
+                rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
+                status = "${rows.size} report(s) · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+            } else status = data.optString("error", "Report inbox unavailable")
+        }
+    }
+
+    fun updateReport(id: String, nextStatus: String) {
+        if (id.isBlank()) return
+        busyId = id
+        adminRequest(token, "PATCH", "/api/admin/reports/$id", JSONObject().put("status", nextStatus)) { ok, data ->
+            busyId = ""
+            if (ok) refresh() else status = data.optString("error", "Report update failed")
+        }
+    }
+
     LaunchedEffect(token) {
+        refresh()
         while (true) {
-            adminRequest(token, "GET", "/api/admin/reports", JSONObject()) { ok, data ->
-                if (ok) {
-                    val array = data.optJSONArray("reports")
-                    rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                    status = "${rows.size} report(s) · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-                } else status = data.optString("error", "Report inbox unavailable")
-            }
             delay(30_000)
+            refresh()
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -784,11 +800,22 @@ private fun AdminReports(token: String) {
         if (rows.isEmpty()) {
             AdminCard("No reports yet", "User submitted problem reports will appear here. No GitHub account or public issue tracker is exposed in the app.")
         } else rows.forEach { row ->
+            val id = row.optString("reportId")
+            val currentStatus = row.optString("status", "open")
             val created = row.optString("createdAt", "")
-            AdminCard(
-                row.optString("category", "General").uppercase() + " · " + row.optString("status", "open").uppercase(),
-                row.optString("description", "No description") + "\n\nUser: " + row.optString("email", row.optString("uid", "—")) + "\nReceived: " + created
-            )
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(row.optString("category", "General").uppercase() + " · " + currentStatus.uppercase(), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text(row.optString("description", "No description") + "\n\nUser: " + row.optString("email", row.optString("uid", "—")) + "\nReceived: " + created, color = Color(0xFF53566A), fontSize = 12.sp)
+                    if (id.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (currentStatus != "in_review") OutlinedButton(onClick = { updateReport(id, "in_review") }, enabled = busyId != id) { Text("Review") }
+                            if (currentStatus != "resolved") Button(onClick = { updateReport(id, "resolved") }, enabled = busyId != id) { Text(if (busyId == id) "Saving…" else "Resolve") }
+                            if (currentStatus != "rejected") TextButton(onClick = { updateReport(id, "rejected") }, enabled = busyId != id) { Text("Reject", color = Color(0xFFB0384A)) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
