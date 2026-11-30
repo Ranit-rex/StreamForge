@@ -4,6 +4,11 @@ plugins {
  id("com.google.gms.google-services")
 }
 val streamforgeBuildNumber = providers.gradleProperty("streamforgeBuildNumber").orElse("1073").get().toInt()
+val streamforgeVersionName = providers.gradleProperty("streamforgeVersionName").orElse("1.0.0").get()
+val playStoreKeystore = providers.gradleProperty("playStoreKeystore").orNull
+val playStoreStorePassword = providers.gradleProperty("playStoreStorePassword").orNull
+val playStoreKeyAlias = providers.gradleProperty("playStoreKeyAlias").orNull
+val playStoreKeyPassword = providers.gradleProperty("playStoreKeyPassword").orNull
 val streamforgeAppTrack = providers.gradleProperty("streamforgeAppTrack").orElse("stable").get().lowercase().also {
  require(it == "stable" || it == "beta") { "streamforgeAppTrack must be stable or beta" }
 }
@@ -15,7 +20,7 @@ android {
   minSdk = 26
   targetSdk = 37
   versionCode = streamforgeBuildNumber
-  versionName = "Alpha ${streamforgeAppTrack.replaceFirstChar { it.uppercase() }} build $streamforgeBuildNumber"
+  versionName = streamforgeVersionName
   buildConfigField("String", "APP_TRACK", "\"$streamforgeAppTrack\"")
  }
 
@@ -27,9 +32,19 @@ android {
    keyPassword = "android"
   }
  }
+ if (playStoreKeystore != null) {
+  require(playStoreStorePassword != null && playStoreKeyAlias != null && playStoreKeyPassword != null) { "All Play Store signing properties must be supplied together" }
+  signingConfigs.create("playStore") {
+   storeFile = file(playStoreKeystore)
+   storePassword = playStoreStorePassword
+   keyAlias = playStoreKeyAlias
+   keyPassword = playStoreKeyPassword
+  }
+ }
  buildTypes {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
+   if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
    isMinifyEnabled = true
    isShrinkResources = true
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
