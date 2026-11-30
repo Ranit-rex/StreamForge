@@ -977,9 +977,6 @@ private fun AdminSystemSettings(token: String) {
     var maintenance by remember { mutableStateOf(false) }
     var maintenanceMessage by remember { mutableStateOf("") }
     var announcementsEnabled by remember { mutableStateOf(true) }
-    var forceUpdate by remember { mutableStateOf(false) }
-    var versionName by remember { mutableStateOf("1.0.0") }
-    var minimumVersion by remember { mutableStateOf("1") }
     var status by remember { mutableStateOf("Loading system settings…") }
     var saving by remember { mutableStateOf(false) }
 
@@ -989,9 +986,6 @@ private fun AdminSystemSettings(token: String) {
                 maintenance = data.optBoolean("maintenanceMode")
                 maintenanceMessage = data.optString("maintenanceMessage")
                 announcementsEnabled = data.optJSONObject("features")?.optBoolean("announcements", true) ?: true
-                forceUpdate = data.optBoolean("forceUpdate")
-                versionName = data.optString("versionName", "1.0.0")
-                minimumVersion = data.optInt("minimumVersionCode", 1).toString()
                 status = "Settings loaded"
                 loaded = true
             } else status = data.optString("error", "System settings unavailable")
@@ -1003,33 +997,26 @@ private fun AdminSystemSettings(token: String) {
         if (loaded) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
-                    Text("Maintenance mode", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
-                    Text("Stores the platform maintenance flag and message.", color = Color(0xFF53566A), fontSize = 11.sp)
+                    Text("Maintenance mode flag", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                    Text("Save the central maintenance state and message.", color = Color(0xFF53566A), fontSize = 11.sp)
                 }
                 Switch(maintenance, { maintenance = it })
             }
             OutlinedTextField(maintenanceMessage, { maintenanceMessage = it }, label = { Text("Maintenance message") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Announcements feature", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                Column(Modifier.weight(1f)) {
+                    Text("Announcements feature flag", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                    Text("Stored in central config for app rollout.", color = Color(0xFF53566A), fontSize = 11.sp)
+                }
                 Switch(announcementsEnabled, { announcementsEnabled = it })
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Force update policy", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
-                Switch(forceUpdate, { forceUpdate = it })
-            }
-            OutlinedTextField(versionName, { versionName = it }, label = { Text("Current version name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(minimumVersion, { minimumVersion = it }, label = { Text("Minimum supported build") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Button(
-                enabled = !saving && minimumVersion.toIntOrNull()?.let { it > 0 } == true,
+                enabled = !saving,
                 onClick = {
                     saving = true
                     val payload = JSONObject()
                         .put("maintenanceMode", maintenance)
                         .put("maintenanceMessage", maintenanceMessage.trim())
-                        .put("forceUpdate", forceUpdate)
-                        .put("versionName", versionName.trim())
-                        .put("versionCode", 1)
-                        .put("minimumVersionCode", minimumVersion.toIntOrNull() ?: 1)
                         .put("features", JSONObject().put("announcements", announcementsEnabled))
                     adminRequest(token, "PATCH", "/api/config", payload) { ok, data ->
                         status = if (ok) "Settings saved" else data.optString("error", "Settings could not be saved")
@@ -1038,7 +1025,8 @@ private fun AdminSystemSettings(token: String) {
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (saving) "Saving…" else "Save system settings") }
-            AdminCard("Important", "These values are stored in the admin configuration. Main app enforcement requires the matching runtime checks to be enabled in the CastDoo app.")
+            AdminCard("Runtime note", "These settings are stored centrally. The main CastDoo app still needs matching runtime checks before maintenance mode or feature flags can affect users.")
+            AdminCard("Security roadmap", "Sub admin roles, granular permissions, MFA and IP allowlists are not enabled yet. The current private device pairing remains the only admin entry path.")
         }
     }
 }
