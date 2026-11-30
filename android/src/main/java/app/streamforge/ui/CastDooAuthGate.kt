@@ -568,6 +568,19 @@ private fun saveSupabaseSession(context: Context, response: JSONObject) {
     setCastDooAuthProvider(context, "supabase")
 }
 
+internal fun getCastDooSupabaseAccessToken(context: Context): String? {
+    if (!restoreSupabaseSession(context)) return null
+    return runCatching {
+        val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
+        val prefs = EncryptedSharedPreferences.create(
+            context, "castdoo_supabase_session", masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+        prefs.getString("access_token", null)?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+}
+
 private fun restoreSupabaseSession(context: Context): Boolean {
     return runCatching {
         val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
