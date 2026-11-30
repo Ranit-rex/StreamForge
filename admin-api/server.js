@@ -730,35 +730,98 @@ async function handler(req,res) {
         const input = await body(req);
         const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight)];
         if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
-        const paused = typeof input.creation_paused === "boolean" ? input.creation_paused : false;
-        const autoMode = typeof input.auto_mode === "boolean" ? input.auto_mode : false;
+        const currentConfigRows = await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode&id=eq.1");
+        const currentConfig = currentConfigRows?.[0] || {};
+        const paused = typeof input.creation_paused === "boolean" ? input.creation_paused : Boolean(currentConfig.creation_paused);
+        const autoMode = typeof input.auto_mode === "boolean" ? input.auto_mode : Boolean(currentConfig.auto_mode);
+        const partyRows = (await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,weight&id=neq.render-admin-api")) || [];
+        const groups = [
+          {provider:"render",accountSlot:null,target:values[0]},
+          {provider:"cloudflare",accountSlot:"cloudflare-account-1",target:values[1]},
+          {provider:"cloudflare",accountSlot:"cloudflare-account-2",target:values[2]}
+        ];
+        for (const group of groups) {
+          const members = partyRows.filter(row=>row.provider===group.provider && (!group.accountSlot || row.account_slot===group.accountSlot));
+          if (!members.length && group.target > 0) return send(res,400,{error:"Cannot allocate traffic to a provider with no registered Party servers."});
+          const currentTotal = members.reduce((sum,row)=>sum+Math.max(0,Number(row.weight)||0),0);
+          let allocated = 0;
+          for (let i=0;i<members.length;i++) {
+            const row=members[i];
+            const share = i===members.length-1
+              ? Math.round((group.target-allocated)*100)/100
+              : Math.round(((currentTotal>0 ? group.target*(Math.max(0,Number(row.weight)||0)/currentTotal) : group.target/members.length))*100)/100;
+            allocated += share;
+            await supabaseRest("castdoo_infra_servers?id=eq."+encodeURIComponent(row.id),{
+              method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({weight:share,updated_at:new Date().toISOString()})
+            });
+          }
+        }
         const rows = await supabaseRest("castdoo_party_routing_config?on_conflict=id",{
           method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},
           body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
         });
-        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],creationPaused:paused,autoMode}})});
-        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Routing policy is live. Pause blocks new rooms; it does not terminate existing rooms or power off provider services."});
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],creationPaused:paused,autoMode,allocationMode:"global-per-server"}})});
+        publicPartyControlCache = null;
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Global traffic shares updated. The Main APK now selects servers using these per-server percentages."});
       }
-      const serverMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
+      const serverMatch=url.pathname.match(/^\\/api\\/admin\\/infrastructure\\/servers\\/([a-zA-Z0-9_-]+)$/);
       if (serverMatch && req.method === "PATCH") {
         const input=await body(req);
         const patch={updated_at:new Date().toISOString()};
         for (const key of ["enabled","paused","drain"]) if (typeof input[key]==="boolean") patch[key]=input[key];
-        if (input.weight!==undefined) {
-          const weight=Number(input.weight);
-          if (!Number.isFinite(weight)||weight<0||weight>100) return send(res,400,{error:"Weight must be between 0 and 100."});
-          patch.weight=weight;
-        }
         if (input.name!==undefined) patch.name=String(input.name).trim().slice(0,80);
         if (input.endpoint!==undefined) {
           const endpoint=String(input.endpoint);
           if (!endpoint.startsWith("https://")) return send(res,400,{error:"Server endpoint must use HTTPS."});
           patch.endpoint=endpoint.slice(0,500);
         }
-        const rows=await supabaseRest(`castdoo_infra_servers?id=eq.${encodeURIComponent(serverMatch[1])}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
-        if (!rows?.length) return send(res,404,{error:"Server not found."});
-        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:patch})});
-        return send(res,200,{server:rows[0],appliedToRoomAdmission:true,appliedToProvider:false,note:"New room admission is now enforced on this node. Existing rooms stay active; provider process power controls are separate."});
+        let updatedServer = null;
+        if (input.weight!==undefined) {
+          const weight=Number(input.weight);
+          if (!Number.isFinite(weight)||weight<0||weight>100) return send(res,400,{error:"Global traffic share must be between 0 and 100."});
+          if (serverMatch[1] === "render-admin-api") return send(res,400,{error:"The Admin API is not a Party traffic node."});
+          const partyRows=(await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,weight&id=neq.render-admin-api"))||[];
+          const target=partyRows.find(row=>row.id===serverMatch[1]);
+          if(!target)return send(res,404,{error:"Party server not found."});
+          const others=partyRows.filter(row=>row.id!==target.id);
+          const remaining=Math.max(0,100-weight);
+          if(!others.length && remaining>0)return send(res,400,{error:"No other Party nodes are available to receive the remaining share."});
+          const otherTotal=others.reduce((sum,row)=>sum+Math.max(0,Number(row.weight)||0),0);
+          let allocated=0;
+          const otherUpdates=others.map((row,index)=>{
+            const share=index===others.length-1
+              ? Math.round((remaining-allocated)*100)/100
+              : Math.round(((otherTotal>0 ? remaining*(Math.max(0,Number(row.weight)||0)/otherTotal) : remaining/others.length))*100)/100;
+            allocated+=share;
+            return {id:row.id,weight:share};
+          });
+          const [targetRows] = await Promise.all([
+            supabaseRest("castdoo_infra_servers?id=eq."+encodeURIComponent(target.id),{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({...patch,weight})}),
+            ...otherUpdates.map(row=>supabaseRest("castdoo_infra_servers?id=eq."+encodeURIComponent(row.id),{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({weight:row.weight,updated_at:new Date().toISOString()})}))
+          ]);
+          updatedServer=targetRows?.[0]||null;
+          const updatedWeights=partyRows.map(row=>({ ...row,weight:row.id===target.id?weight:(otherUpdates.find(item=>item.id===row.id)?.weight??Number(row.weight)||0) }));
+          const totals=updatedWeights.reduce((acc,row)=>{
+            const value=Math.max(0,Number(row.weight)||0);
+            if(row.provider==="render")acc.render_weight+=value;
+            else if(row.provider==="cloudflare"&&row.account_slot==="cloudflare-account-1")acc.cloudflare_1_weight+=value;
+            else if(row.provider==="cloudflare"&&row.account_slot==="cloudflare-account-2")acc.cloudflare_2_weight+=value;
+            return acc;
+          },{render_weight:0,cloudflare_1_weight:0,cloudflare_2_weight:0});
+          const currentConfigRows=await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode&id=eq.1");
+          const currentConfig=currentConfigRows?.[0]||{};
+          await supabaseRest("castdoo_party_routing_config?on_conflict=id",{
+            method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=minimal"},
+            body:JSON.stringify({id:1,...totals,creation_paused:Boolean(currentConfig.creation_paused),auto_mode:Boolean(currentConfig.auto_mode),updated_by:"admin",updated_at:new Date().toISOString()})
+          });
+        } else {
+          const rows=await supabaseRest("castdoo_infra_servers?id=eq."+encodeURIComponent(serverMatch[1]),{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
+          updatedServer=rows?.[0]||null;
+        }
+        if(!updatedServer)return send(res,404,{error:"Server not found."});
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:{...patch,globalTrafficShare:updatedServer.weight}})});
+        publicPartyControlCache = null;
+        return send(res,200,{server:updatedServer,appliedToRoomAdmission:true,appliedToProvider:false,note:"Global server share is live in Main APK routing. New room admission is enforced on this node; existing rooms stay active."});
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
         const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,generated_at,metric_count,telemetry_count,checksum_md5&order=archive_date.desc&limit=90");
