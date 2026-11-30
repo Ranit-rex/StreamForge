@@ -239,6 +239,7 @@ async function collectProviderMetrics(servers) {
     const samples = [];
     const renderServers = (servers || []).filter(server => server.provider === "render" && server.metadata?.renderServiceId);
     const cloudflareServers = (servers || []).filter(server => server.provider === "cloudflare" && server.metadata?.worker);
+    const healthByServer = new Map(await Promise.all((servers || []).map(async server => [server.id, await readServerHealth(server)])));
     const status = {
       render: RENDER_API_KEY ? "connected" : "missing RENDER_API_KEY",
       cloudflare1: CLOUDFLARE_API_TOKEN_1 ? "connected" : "missing CLOUDFLARE_API_TOKEN_1",
@@ -264,7 +265,7 @@ async function collectProviderMetrics(servers) {
         const errorCounts = render5xxByService(requestStatuses);
         for (const server of renderServers) {
           const id = String(server.metadata.renderServiceId);
-          const health = await readServerHealth(server);
+          const health = healthByServer.get(server.id) || {};
           const cpuValue = maps[0].get(id);
           const cpuLimitValue = maps[1].get(id);
           const memoryValue = maps[2].get(id);
@@ -296,17 +297,42 @@ async function collectProviderMetrics(servers) {
         }
       } catch {
         status.render = "metrics API error";
+        for (const server of renderServers) {
+          const health = healthByServer.get(server.id) || {};
+          samples.push({
+            server_id:server.id,provider:"render",account_slot:"render",captured_at:end,
+            active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
+            metadata:{source:"health-only",cpuReported:false,memoryReported:false,requestsReported:false,errorsReported:false}
+          });
+        }
+      }
+    } else {
+      for (const server of renderServers) {
+        const health = healthByServer.get(server.id) || {};
+        samples.push({
+          server_id:server.id,provider:"render",account_slot:"render",captured_at:end,
+          active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
+          metadata:{source:"health-only",cpuReported:false,memoryReported:false,requestsReported:false,errorsReported:false}
+        });
       }
     }
 
     for (const server of cloudflareServers) {
       const accountSlot = String(server.account_slot || "");
       const cfStatusKey = accountSlot === "cloudflare-account-1" ? "cloudflare1" : "cloudflare2";
+      const health = healthByServer.get(server.id) || {};
       const rows = await cloudflareWorkerMetrics(accountSlot, server.metadata.worker, start, end).catch(() => {
         status[cfStatusKey] = "metrics API error";
         return null;
       });
-      if (!rows) continue;
+      if (!rows) {
+        samples.push({
+          server_id:server.id,provider:"cloudflare",account_slot:accountSlot,captured_at:end,
+          active_rooms:health.active_rooms??null,connected_members:health.connected_members??null,
+          metadata:{worker:server.metadata.worker,source:"health-only",cpuReported:false,memoryReported:false,requestsReported:false,errorsReported:false,storageStatus:"R2 metrics unavailable; enable R2 in Cloudflare Dashboard"}
+        });
+        continue;
+      }
       const latest = rows.slice().sort((a,b)=>Date.parse(a.dimensions?.datetime||0)-Date.parse(b.dimensions?.datetime||0)).at(-1) || {};
       const sums = rows.reduce((acc,row)=>({
         requests:acc.requests + Number(row.sum?.requests || 0),
@@ -315,13 +341,7 @@ async function collectProviderMetrics(servers) {
       }),{requests:0,errors:0,responseBytes:0});
       const q = latest.quantiles || {};
       const r2 = await cloudflareR2Metrics(accountSlot).catch(() => null);
-      let health = {};
-      try {
-        const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + "/api/voice/monitor/rooms", { signal:AbortSignal.timeout(5000) });
-        const data = response.ok ? await response.json() : {};
-        const rooms = Array.isArray(data.rooms) ? data.rooms : [];
-        health = { active_rooms:rooms.length, connected_members:rooms.reduce((n,room)=>n+Number(room.memberCount||0),0) };
-      } catch {}
+      // Health-only room/member counts were fetched for every provider above, even when metrics credentials are absent.
       const memoryBytes = Number(q.memoryUsageBytesP99);
       samples.push({
         server_id:server.id, provider:"cloudflare", account_slot:accountSlot, captured_at:end,
