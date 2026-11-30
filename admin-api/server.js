@@ -304,7 +304,7 @@ async function handler(req,res) {
       method,
       headers: {
         apikey: key,
-        Authorization: "Bearer " + key,
+        ...(key.startsWith("sb_secret_") ? {} : { Authorization: "Bearer " + key }),
         Accept: "application/json",
         ...(payload ? { "Content-Type": "application/json", Prefer: "return=representation" } : {})
       },
