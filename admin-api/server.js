@@ -286,7 +286,6 @@ async function handler(req,res) {
       }
       await attempts.deleteOne({ ipHash });
       const token = crypto.randomBytes(32).toString("base64url");
-      const now = new Date();
       await d.collection("admin_devices").insertOne({
         tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
         label: String(input.label || "CastDoo Admin Android").slice(0,80),
