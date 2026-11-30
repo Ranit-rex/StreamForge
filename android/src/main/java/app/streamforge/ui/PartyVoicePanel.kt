@@ -318,7 +318,7 @@ fun PartyVoicePanel() {
     }
 
     suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        val control = voiceRequest("https://streamforge-admin-api-y6ie.onrender.com", "/api/public/party/control")
+        val control = voiceRequest(PARTY_CONTROL_API.substringBefore("/api/public"), "/api/public/party/control")
         val config = control.optJSONObject("config") ?: throw IllegalStateException("Party routing policy is unavailable.")
         if (config.optBoolean("creation_paused")) {
             throw IllegalStateException("Party room creation is paused by the administrator.")
