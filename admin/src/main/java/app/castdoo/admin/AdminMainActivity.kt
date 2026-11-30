@@ -341,7 +341,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
-                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops")
+                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure")
                     else -> emptyList()
                 }
                 if (subItems.isNotEmpty()) {
@@ -367,6 +367,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "audit" -> AdminAudit(token)
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
+                    "infrastructure" -> AdminInfrastructure(token)
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
@@ -1196,4 +1197,97 @@ private fun adminRequest(token: String, method: String, path: String, payload: J
             Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Network request failed")) }
         } finally { connection?.disconnect() }
     }.start()
+}
+
+
+@Composable
+private fun AdminInfrastructure(token: String) {
+    var servers by remember { mutableStateOf(org.json.JSONArray()) }
+    var renderWeight by remember { mutableStateOf("20") }
+    var cf1Weight by remember { mutableStateOf("30") }
+    var cf2Weight by remember { mutableStateOf("50") }
+    var creationPaused by remember { mutableStateOf(false) }
+    var autoMode by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("Loading infrastructure…") }
+    fun refresh() {
+        loading = true
+        adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
+            loading = false
+            if (ok) {
+                servers = data.optJSONArray("servers") ?: org.json.JSONArray()
+                val config = data.optJSONObject("config")
+                if (config != null) {
+                    renderWeight = config.optDouble("render_weight", 20.0).toString().removeSuffix(".0")
+                    cf1Weight = config.optDouble("cloudflare_1_weight", 30.0).toString().removeSuffix(".0")
+                    cf2Weight = config.optDouble("cloudflare_2_weight", 50.0).toString().removeSuffix(".0")
+                    creationPaused = config.optBoolean("creation_paused", false)
+                    autoMode = config.optBoolean("auto_mode", false)
+                }
+                message = "Live health probes updated. CPU, RAM and storage metrics are not connected yet."
+            } else message = data.optString("error", "Infrastructure could not be loaded.")
+        }
+    }
+    LaunchedEffect(Unit) { refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Infrastructure", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("All registered CastDoo servers", color = Color(0xFF53566A), fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading" else "Refresh") }
+        }
+        AdminCard("Live health checks", message)
+        AdminCard("Traffic allocation", "Default: Render 20% · Cloudflare 1 30% · Cloudflare 2 50%. Total must equal 100%.")
+        OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(value = cf2Weight, onValueChange = { cf2Weight = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("Cloudflare account 2 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Pause new Party room creation", color = Color(0xFF1E1F27), fontSize = 13.sp)
+            Switch(checked = creationPaused, onCheckedChange = { creationPaused = it })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Automatic load balancing", color = Color(0xFF1E1F27), fontSize = 13.sp)
+            Switch(checked = autoMode, onCheckedChange = { autoMode = it })
+        }
+        Button(onClick = {
+            val rw = renderWeight.toDoubleOrNull()
+            val c1 = cf1Weight.toDoubleOrNull()
+            val c2 = cf2Weight.toDoubleOrNull()
+            if (rw == null || c1 == null || c2 == null || kotlin.math.abs(rw + c1 + c2 - 100.0) > 0.001) {
+                message = "Enter valid percentages that total exactly 100."
+            } else {
+                loading = true
+                val payload = JSONObject().put("render_weight", rw).put("cloudflare_1_weight", c1)
+                    .put("cloudflare_2_weight", c2).put("creation_paused", creationPaused).put("auto_mode", autoMode)
+                adminRequest(token, "PUT", "/api/admin/infrastructure/config", payload) { ok, data ->
+                    loading = false
+                    message = if (ok) data.optString("note", "Saved.") else data.optString("error", "Save failed.")
+                    refresh()
+                }
+            }
+        }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Save routing configuration") }
+        AdminCard("Important", "Settings are stored centrally in Supabase. Live Worker traffic rotation, room-creation pause and provider stop/restart are NOT active until Party Workers are updated. Existing rooms are not affected.")
+        Text("REGISTERED SERVERS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val id = server.optString("id")
+            val title = server.optString("name", id)
+            val provider = server.optString("provider").uppercase()
+            val state = server.optString("health", "unknown").uppercase()
+            val latency = server.optInt("latencyMs", -1)
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(title, color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(state, color = if (state == "REACHABLE") Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("$provider · $id", color = Color(0xFF53566A), fontSize = 11.sp)
+                    Text("Probe latency: " + if (latency >= 0) latency.toString() + " ms" else "unavailable", color = Color(0xFF53566A), fontSize = 11.sp)
+                    Text("Enabled: " + server.optBoolean("enabled", true) + " · Paused: " + server.optBoolean("paused", false) + " · Drain: " + server.optBoolean("drain", false), color = Color(0xFF53566A), fontSize = 11.sp)
+                }
+            }
+        }
+        Text("Storage cleanup and historical charts need provider metrics and archive verification. No data is deleted by this screen.", color = Color(0xFF53566A), fontSize = 12.sp, lineHeight = 18.sp)
+    }
 }
