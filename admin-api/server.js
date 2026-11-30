@@ -227,17 +227,19 @@ async function collectProviderMetrics(servers) {
     if (RENDER_API_KEY && renderServers.length) {
       const ids = renderServers.map(server => String(server.metadata.renderServiceId));
       try {
-        const [cpu, memory, memoryLimit, requests, latency, bandwidth, disk, diskCapacity] = await Promise.all([
+        const [cpu, memory, memoryLimit, requests, requestStatuses, latency, bandwidth, disk, diskCapacity] = await Promise.all([
           renderMetricSeries("cpu", ids, start, end),
           renderMetricSeries("memory", ids, start, end),
           renderMetricSeries("memory-limit", ids, start, end),
           renderMetricSeries("http-requests", ids, start, end),
+          renderMetricSeries("http-requests", ids, start, end, { aggregateBy:"statusCode" }),
           renderMetricSeries("http-latency", ids, start, end, { quantile: "0.95" }),
           renderMetricSeries("bandwidth", ids, start, end),
           renderMetricSeries("disk-usage", ids, start, end),
           renderMetricSeries("disk-capacity", ids, start, end)
         ]);
         const maps = [cpu,memory,memoryLimit,requests,latency,bandwidth,disk,diskCapacity].map(metricSeriesMap);
+        const errorCounts = render5xxByService(requestStatuses);
         for (const server of renderServers) {
           const id = String(server.metadata.renderServiceId);
           const health = await readServerHealth(server);
@@ -247,11 +249,11 @@ async function collectProviderMetrics(servers) {
           const bandwidthValue = maps[5].get(id);
           const diskValue = maps[6].get(id);
           const diskCapacityValue = maps[7].get(id);
-          const memoryBytes = memoryValue ? Math.round(memoryValue.value) : null;
-          const memoryLimitBytes = memoryLimitValue ? Math.round(memoryLimitValue.value) : null;
-          const diskBytes = diskValue ? Math.round(diskValue.value) : null;
-          const diskLimitBytes = diskCapacityValue ? Math.round(diskCapacityValue.value) : null;
-          const networkValue = bandwidthValue ? (bandwidthValue.unit.toLowerCase().includes("gb") ? bandwidthValue.value * 1e9 : bandwidthValue.value) : null;
+          const memoryBytes = metricBytes(memoryValue);
+          const memoryLimitBytes = metricBytes(memoryLimitValue);
+          const diskBytes = metricBytes(diskValue);
+          const diskLimitBytes = metricBytes(diskCapacityValue);
+          const networkValue = metricBytes(bandwidthValue);
           samples.push({
             server_id: server.id, provider: "render", account_slot: "render", captured_at: end,
             cpu_percent: cpuValue?.value ?? null,
@@ -259,7 +261,7 @@ async function collectProviderMetrics(servers) {
             memory_percent: memoryBytes !== null && memoryLimitBytes > 0 ? Number((memoryBytes / memoryLimitBytes * 100).toFixed(2)) : null,
             disk_used_bytes: diskBytes, disk_capacity_bytes: diskLimitBytes,
             disk_percent: diskBytes !== null && diskLimitBytes > 0 ? Number((diskBytes / diskLimitBytes * 100).toFixed(2)) : null,
-            requests: Math.round(maps[3].get(id)?.value || 0), errors: 0,
+            requests: Math.round(maps[3].get(id)?.value || 0), errors: errorCounts.get(id) || 0,
             latency_p95_ms: maps[4].get(id)?.value ?? null,
             network_out_bytes: networkValue === null ? null : Math.round(networkValue),
             active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
