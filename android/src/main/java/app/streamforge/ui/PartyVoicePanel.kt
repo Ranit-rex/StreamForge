@@ -82,6 +82,7 @@ private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.m
 private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
 private const val CLOUDFLARE_CF2_API = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
 private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
+private const val PARTY_CONTROL_API = "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control"
 private val RENDER_VOICE_POOL = listOf(
     VOICE_API,
     "https://streamforge-signal-a.onrender.com",
@@ -316,23 +317,70 @@ fun PartyVoicePanel() {
         throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
     }
 
-    fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        // Stable 10-slot weighted distribution: Render 20%, CF1 30%, CF2 50%.
-        // Existing rooms never move; each provider receives its own room-code prefix.
-        val schedule = listOf("render", "cf1", "cf2", "cf2", "render",
-            "cf1", "cf2", "cf1", "cf2", "cf2")
-        // Randomize each room allocation globally across installs. A local counter
-        // would send every fresh install's first room to Render and skew the split.
-        val slot = kotlin.random.Random.nextInt(schedule.size)
-        return when (schedule[slot]) {
-            "cf1" -> CLOUDFLARE_CF1_API to ("8" + (10000..99999).random().toString())
-            "cf2" -> CLOUDFLARE_CF2_API to ("9" + (10000..99999).random().toString())
-            else -> {
-                val renderSlot = (prefs.getInt("next_render_server_slot", 0) % RENDER_VOICE_POOL.size).coerceAtLeast(0)
-                prefs.edit().putInt("next_render_server_slot", (renderSlot + 1) % RENDER_VOICE_POOL.size).apply()
-                RENDER_VOICE_POOL[renderSlot] to ((renderSlot + 1).toString() + (10000..99999).random().toString())
+    suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
+        val control = voiceRequest("https://streamforge-admin-api-y6ie.onrender.com", "/api/public/party/control")
+        val config = control.optJSONObject("config") ?: throw IllegalStateException("Party routing policy is unavailable.")
+        if (config.optBoolean("creation_paused")) {
+            throw IllegalStateException("Party room creation is paused by the administrator.")
+        }
+        val allServers = control.optJSONArray("servers") ?: throw IllegalStateException("No Party servers are registered.")
+        val eligible = mutableListOf<JSONObject>()
+        for (i in 0 until allServers.length()) {
+            val server = allServers.optJSONObject(i) ?: continue
+            val provider = server.optString("provider").lowercase()
+            if (provider !in setOf("render", "cloudflare")) continue
+            if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
+            if (server.optDouble("weight", 0.0) <= 0.0) continue
+            if (!server.optString("endpoint").startsWith("https://")) continue
+            eligible.add(server)
+        }
+        val providerWeights = mapOf(
+            "render" to config.optDouble("render_weight", 0.0),
+            "cloudflare-account-1" to config.optDouble("cloudflare_1_weight", 0.0),
+            "cloudflare-account-2" to config.optDouble("cloudflare_2_weight", 0.0)
+        )
+        fun providerKey(server: JSONObject): String = when (server.optString("provider").lowercase()) {
+            "render" -> "render"
+            "cloudflare" -> server.optString("account_slot")
+            else -> ""
+        }
+        val activeProviders = eligible.map { providerKey(it) }.distinct()
+            .filter { (providerWeights[it] ?: 0.0) > 0.0 }
+        if (activeProviders.isEmpty()) throw IllegalStateException("No Party server is currently accepting new rooms.")
+        val totalProviderWeight = activeProviders.sumOf { providerWeights[it] ?: 0.0 }
+        var providerRoll = kotlin.random.Random.nextDouble() * totalProviderWeight
+        var selectedProvider = activeProviders.last()
+        for (provider in activeProviders) {
+            providerRoll -= providerWeights[provider] ?: 0.0
+            if (providerRoll < 0.0) { selectedProvider = provider; break }
+        }
+        val providerServers = eligible.filter { providerKey(it) == selectedProvider }
+        val totalServerWeight = providerServers.sumOf { it.optDouble("weight", 0.0).coerceAtLeast(0.0) }
+        if (totalServerWeight <= 0.0) throw IllegalStateException("The selected Party provider has no weighted servers.")
+        var serverRoll = kotlin.random.Random.nextDouble() * totalServerWeight
+        var selected = providerServers.last()
+        for (server in providerServers) {
+            serverRoll -= server.optDouble("weight", 0.0).coerceAtLeast(0.0)
+            if (serverRoll < 0.0) { selected = server; break }
+        }
+        val serverId = selected.optString("id")
+        val prefix = if (selected.optString("provider") == "cloudflare") {
+            selected.optJSONObject("metadata")?.optString("roomPrefix")?.takeIf { it.matches(Regex("\\d")) }
+                ?: if (serverId == "cf-party-1") "8" else "9"
+        } else {
+            when (serverId) {
+                "render-chat-api" -> "1"
+                "render-signal-a" -> "2"
+                "render-signal-b" -> "3"
+                "render-signal-c" -> "4"
+                "render-signal-d" -> "5"
+                "render-signal-e" -> "6"
+                "render-signal-f" -> "7"
+                else -> throw IllegalStateException("The selected Render server has no room-code slot.")
             }
         }
+        val roomCode = prefix + (10000..99999).random().toString()
+        return selected.optString("endpoint").trim().trimEnd('/') to roomCode
     }
 
     suspend fun refreshRooms() {
