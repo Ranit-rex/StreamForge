@@ -929,9 +929,17 @@ async function handler(req,res) {
           const textValue = String(value);
           return /[",\r\n]/.test(textValue) ? '"' + textValue.replace(/"/g,'""') + '"' : textValue;
         };
-        const csv = [columns.join(","),...exportRows.map(row=>columns.map(column=>escapeCsv(row[column])).join(","))].join("\r\n");
+        const csvRows = exportRows.length
+          ? exportRows.map(row=>columns.map(column=>escapeCsv(row[column])).join(","))
+          : ["NO_DATA,,,,,,,,,,,,,,,,,,,,,,,,,"];
+        const csv = "\uFEFF" + [columns.join(","),...csvRows].join("\r\n") + "\r\n";
         const suffix = serverId ? "-" + serverId : "-all-servers";
-        res.writeHead(200,{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="castdoo-infra-'+archiveDate+suffix+'.csv"',"cache-control":"no-store"});
+        res.writeHead(200,{
+          "content-type":"text/csv; charset=utf-8",
+          "content-disposition":'attachment; filename="castdoo-infra-'+archiveDate+suffix+'.csv"',
+          "content-length":Buffer.byteLength(csv,"utf8"),
+          "cache-control":"no-store"
+        });
         res.end(csv);
         return;
       }
