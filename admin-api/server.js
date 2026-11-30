@@ -1009,7 +1009,7 @@ async function handler(req,res) {
         const dailyByServer = new Map();
         for (const sample of dailySamples || []) {
           const meta = sample.metadata || {};
-          if (meta.metricWindow !== "1m" || meta.requestsReported === false) continue;
+          if (meta.requestsReported === false || sample.requests === null || sample.requests === undefined) continue;
           const key = String(sample.server_id || "");
           const current = dailyByServer.get(key) || { requests:0, errors:0, samples:0 };
           current.requests += Math.max(0, Number(sample.requests) || 0);
