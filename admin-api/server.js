@@ -251,7 +251,12 @@ async function collectProviderMetrics(servers) {
       const safeRenderMetric = async (name, extra = {}) => {
         try { return await renderMetricSeries(name, ids, start, end, extra); }
         catch (error) {
-          status.render = "partial metrics: " + name + " unavailable (" + String(error?.message || "provider error").slice(0, 100) + ")";
+          const detail = String(error?.message || "provider error");
+          if (detail.includes("returned 400") && (name === "http-latency" || name === "http-requests")) {
+            status.render = "connected · HTTP request/latency metrics restricted by current Render plan; CPU, memory and bandwidth continue";
+          } else {
+            status.render = "partial metrics: " + name + " unavailable (" + detail.slice(0, 100) + ")";
+          }
           return [];
         }
       };
@@ -964,10 +969,13 @@ async function handler(req,res) {
         const dayStart = new Date(Date.parse(todayIst + "T00:00:00+05:30")).toISOString();
         const dailyParams = new URLSearchParams({select:"server_id,requests,errors,metadata,captured_at",order:"captured_at.asc",limit:"20000"});
         dailyParams.append("captured_at","gte." + dayStart);
-        const [rows,servers,dailySamples] = await Promise.all([
+        const dailyTelemetryParams = new URLSearchParams({select:"request_count,error_count,created_at",order:"created_at.asc",limit:"20000"});
+        dailyTelemetryParams.append("created_at","gte." + dayStart);
+        const [rows,servers,dailySamples,dailyTelemetry] = await Promise.all([
           supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString()),
           supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
-          supabaseRest("castdoo_infra_metric_samples?" + dailyParams.toString())
+          supabaseRest("castdoo_infra_metric_samples?" + dailyParams.toString()),
+          supabaseRest("castdoo_infra_telemetry_batches?" + dailyTelemetryParams.toString())
         ]);
         const collection = await collectProviderMetrics(servers || []).catch(() => ({status:{render:"collector error",cloudflare1:"collector error",cloudflare2:"collector error"},sampleCount:0}));
         const range = String(url.searchParams.get("range") || "24h");
@@ -1009,7 +1017,13 @@ async function handler(req,res) {
           current.samples += 1;
           dailyByServer.set(key, current);
         }
-        const dailyTotal = [...dailyByServer.values()].reduce((acc,item)=>({requests:acc.requests+item.requests,errors:acc.errors+item.errors}),{requests:0,errors:0});
+        const dailyProviderTotal = [...dailyByServer.values()].reduce((acc,item)=>({requests:acc.requests+item.requests,errors:acc.errors+item.errors}),{requests:0,errors:0});
+        const dailyAppRequests = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.request_count)||0),0);
+        const dailyAppErrors = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.error_count)||0),0);
+        const dailyTotal = {
+          requests: Math.max(dailyProviderTotal.requests, dailyAppRequests),
+          errors: Math.max(dailyProviderTotal.errors, dailyAppErrors)
+        };
         const serverMetrics=(servers||[]).map(server=>{
           const daily = dailyByServer.get(String(server.id)) || null;
           const samples=(history||[]).filter(sample=>sample.server_id===server.id);
@@ -1076,8 +1090,8 @@ async function handler(req,res) {
             activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):(latestRooms.size?[...latestRooms.values()].reduce((a,b)=>a+b,0):null),
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
             requests5m:requestTotal,errors5m:errorTotal,
-            dailyApiRequests:dailyByServer.size?dailyTotal.requests:null,
-            dailyApiErrors:dailyByServer.size?dailyTotal.errors:null,
+            dailyApiRequests:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.requests:null,
+            dailyApiErrors:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.errors:null,
             latencyP50Ms:p50All.length?Math.round(p50All.reduce((a,b)=>a+b,0)/p50All.length):-1,
             latencyP95Ms:p95All.length?Math.max(...p95All):-1,
             streamBytes5m:telemetryBytes>0?telemetryBytes:(providerNetworkBytes>0?providerNetworkBytes:null),
