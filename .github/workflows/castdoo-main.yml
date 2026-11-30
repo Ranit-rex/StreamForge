@@ -14,6 +14,7 @@ on:
     branches: [feature/castdoo-auth-foundation, 'feature/**']
     paths:
       - "android/**"
+      - "admin/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle/**"
