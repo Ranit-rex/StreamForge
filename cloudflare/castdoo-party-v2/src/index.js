@@ -367,6 +367,29 @@ export class PartyDirectory {
   }
 }
 
+/** Atomic UTC-day request cap, isolated per Cloudflare Party Worker. */
+export class CloudflareDailyRequestLimit {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS daily_usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL)");
+    });
+  }
+  async fetch(request) {
+    if (request.method !== "POST") return json(405, { error: "Method not allowed" });
+    const day = new Date().toISOString().slice(0, 10);
+    const limit = 100000;
+    const result = await this.ctx.storage.transaction(async txn => {
+      const row = await txn.get(day);
+      const current = Number(row || 0);
+      if (current >= limit) return { allowed: false, used: current, limit, remaining: 0, day };
+      const used = current + 1;
+      await txn.put(day, used);
+      return { allowed: true, used, limit, remaining: limit - used, day };
+    });
+    return json(result.allowed ? 200 : 429, result);
+  }
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -379,6 +402,16 @@ export default {
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const send = (status, data) => new Response(JSON.stringify(data), { status, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
+    // Count all real requests (polls, joins, chat, monitoring and WebSocket handshakes).
+    // OPTIONS preflight is excluded. Fail closed if quota protection is unavailable.
+    try {
+      const limiter = env.USAGE_LIMIT.get(env.USAGE_LIMIT.idFromName("cloudflare-party-daily"));
+      const usageResponse = await limiter.fetch("https://usage.internal/consume", { method: "POST" });
+      const usage = await usageResponse.json();
+      if (!usageResponse.ok || !usage.allowed) return send(429, { error: "This Cloudflare Party server has reached its 100,000-request daily limit.", code: "SERVER_DAILY_LIMIT_REACHED", usage });
+    } catch {
+      return send(503, { error: "Request quota protection is temporarily unavailable. Please retry.", code: "QUOTA_GUARD_UNAVAILABLE" });
+    }
     const directory = roomDirectory(env, String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT));
     if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-v2", provider: "cloudflare", serverId: String(env.SERVER_ID || "cloudflare-party"), roomCodePrefix: String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT), maxMembers: MAX_MEMBERS });
     if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: String(env.SERVER_ID || "cloudflare-party"), provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
