@@ -18,3 +18,11 @@ class_name = "PartyDirectory"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PartyRoom", "PartyDirectory"]
+
+[[durable_objects.bindings]]
+name = "USAGE_LIMIT"
+class_name = "CloudflareDailyRequestLimit"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CloudflareDailyRequestLimit"]
