@@ -102,6 +102,38 @@ async function authorized(req) {
   const decoded = await firebaseUser(req);
   return decoded?.admin === true;
 }
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
+const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+async function verifiedAppIdentity(req) {
+  const firebase = await firebaseUser(req).catch(() => null);
+  if (firebase?.uid) return { id: firebase.uid, provider: "firebase" };
+  const bearer = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
+  try {
+    const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
+      headers: { apikey: SUPABASE_SERVICE_KEY, authorization: "Bearer " + bearer },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    return user?.id ? { id: user.id, provider: "supabase" } : null;
+  } catch { return null; }
+}
+async function insertInfraTelemetry(row) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Infrastructure telemetry storage is not configured."), { status: 503 });
+  const response = await fetch(SUPABASE_URL + "/rest/v1/castdoo_infra_telemetry_batches", {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_KEY,
+      authorization: "Bearer " + SUPABASE_SERVICE_KEY,
+      "content-type": "application/json",
+      prefer: "return=minimal"
+    },
+    body: JSON.stringify(row),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw Object.assign(new Error("Infrastructure telemetry could not be stored."), { status: 502 });
+}
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
@@ -253,6 +285,49 @@ async function handler(req,res) {
       return send(res,200,{tracked:true,source:"authenticated_app_session"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
   }
+  if (req.method === "POST" && url.pathname === "/api/infra/telemetry") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity) return send(res, 401, { error: "Sign in required" });
+      const input = await body(req);
+      const integer = (value, max = 1000000000) => Number.isSafeInteger(Number(value)) && Number(value) >= 0 && Number(value) <= max ? Number(value) : null;
+      const activeRooms = integer(input.activeRooms, 1000000);
+      const roomPollCount = integer(input.roomPollCount, 100000000);
+      const pollWindowSeconds = integer(input.pollWindowSeconds, 3600);
+      const requestCount = integer(input.requestCount, 100000000);
+      const errorCount = integer(input.errorCount, 100000000);
+      const streamBytes = integer(input.streamBytes, Number.MAX_SAFE_INTEGER);
+      if ([activeRooms, roomPollCount, pollWindowSeconds, requestCount, errorCount, streamBytes].some(value => value === null) || pollWindowSeconds < 1 || errorCount > requestCount) {
+        return send(res, 400, { error: "Invalid telemetry batch" });
+      }
+      const latencyP50 = input.latencyP50Ms == null ? null : integer(input.latencyP50Ms, 600000);
+      const latencyP95 = input.latencyP95Ms == null ? null : integer(input.latencyP95Ms, 600000);
+      if ((input.latencyP50Ms != null && latencyP50 === null) || (input.latencyP95Ms != null && latencyP95 === null)) {
+        return send(res, 400, { error: "Invalid latency values" });
+      }
+      await insertInfraTelemetry({
+        source: "android",
+        actor_id: identity.id,
+        identity_provider: identity.provider,
+        app_version: String(input.appVersion || "").slice(0, 40) || null,
+        provider: String(input.provider || "").slice(0, 40) || null,
+        server_id: String(input.serverId || "").slice(0, 120) || null,
+        active_rooms: activeRooms,
+        room_poll_count: roomPollCount,
+        poll_window_seconds: pollWindowSeconds,
+        request_count: requestCount,
+        error_count: errorCount,
+        latency_p50_ms: latencyP50,
+        latency_p95_ms: latencyP95,
+        stream_bytes: streamBytes,
+        metadata: input.metadata && typeof input.metadata === "object" && !Array.isArray(input.metadata) ? input.metadata : {}
+      });
+      return send(res, 202, { accepted: true });
+    } catch (error) {
+      return send(res, error.status || 500, { error: error.status ? error.message : "Telemetry ingestion failed" });
+    }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/reports") {
     try {
       const identity = await firebaseUser(req);
