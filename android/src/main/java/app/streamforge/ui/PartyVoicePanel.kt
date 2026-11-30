@@ -336,6 +336,7 @@ fun PartyVoicePanel() {
     }
 
     suspend fun refreshRooms() {
+        val pollStartedAt = System.currentTimeMillis()
         // Each Cloudflare deployment publishes its own lobby index independently.
         // The legacy directory is queried only for Render's seven-node pool.
         val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API)
@@ -408,6 +409,12 @@ fun PartyVoicePanel() {
         } else if (rooms.isEmpty()) {
             error = "Public rooms are temporarily unavailable. Retrying automatically…"
         }
+        val provider = when {
+            rooms.any { it.serverUrl == CLOUDFLARE_CF1_API } -> "cloudflare_cf1"
+            rooms.any { it.serverUrl == CLOUDFLARE_CF2_API } -> "cloudflare_cf2"
+            else -> "render_or_aggregate"
+        }
+        InfraTelemetry.recordLobbyPoll(result.isSuccess, System.currentTimeMillis() - pollStartedAt)
     }
 
     suspend fun joinRoom(id: String) {
@@ -475,6 +482,14 @@ fun PartyVoicePanel() {
         if (!voiceActive && voiceState.status == "Left voice room") {
             joined = null
             prefs.edit().remove("room_id").remove("voice_token").remove("room_name").apply()
+        }
+    }
+
+    // Flush one compact telemetry batch per minute; never emit an event per poll.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            InfraTelemetry.flush(if (joined != null) 1 else rooms.size, "party")
         }
     }
 
