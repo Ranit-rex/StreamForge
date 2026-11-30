@@ -341,7 +341,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
-                    "settings" -> listOf("versions" to "Releases", "settings" to "System")
+                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops")
                     else -> emptyList()
                 }
                 if (subItems.isNotEmpty()) {
@@ -366,6 +366,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "versions" -> ReleaseManager(token)
                     "audit" -> AdminAudit(token)
                     "settings" -> AdminSystemSettings(token)
+                    "ai_ops" -> AdminAiOps(token)
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
@@ -387,6 +388,78 @@ private fun AdminCard(title: String, body: String) {
             Spacer(Modifier.height(5.dp))
             Text(body, color = Color(0xFF53566A), fontSize = 13.sp)
         }
+    }
+}
+
+@Composable
+private fun AdminAiOps(token: String) {
+    var provider by remember { mutableStateOf("openai") }
+    var baseUrl by remember { mutableStateOf("https://api.openai.com/v1") }
+    var model by remember { mutableStateOf("gpt-4o-mini") }
+    var apiKey by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var reply by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Configure a provider to begin.") }
+    var busy by remember { mutableStateOf(false) }
+    var providers by remember { mutableStateOf("No providers configured") }
+    var history by remember { mutableStateOf(org.json.JSONArray()) }
+    val providerOptions = listOf("openai","gemini","anthropic","groq","openrouter","custom")
+    LaunchedEffect(token) {
+        adminRequest(token,"GET","/api/ai/providers",JSONObject()) { ok,data ->
+            if(ok) {
+                val rows=data.optJSONArray("providers") ?: org.json.JSONArray()
+                providers=if(rows.length()==0) "No providers configured" else (0 until rows.length()).map { rows.getJSONObject(it).optString("provider")+" · "+rows.getJSONObject(it).optString("model") }.joinToString("\n")
+            } else status=data.optString("error","Could not load providers")
+        }
+    }
+    Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        Text("AI Operations Assistant",fontSize=21.sp,fontWeight=FontWeight.Bold,color=Color(0xFF1E1F27))
+        Text("Connect your own AI provider. API keys are encrypted on the server and never stored in this APK.",fontSize=12.sp,color=Color(0xFF53566A))
+        AdminCard("Provider vault", "Configured: $providers")
+        Text("Provider",fontWeight=FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            providerOptions.forEach { p -> FilterChip(selected=provider==p,onClick={
+                provider=p
+                when(p) {
+                    "openai" -> {baseUrl="https://api.openai.com/v1";model="gpt-4o-mini"}
+                    "gemini" -> {baseUrl="https://generativelanguage.googleapis.com/v1beta/openai";model="gemini-2.5-flash"}
+                    "anthropic" -> {baseUrl="https://api.anthropic.com/v1";model="claude-3-5-haiku-latest"}
+                    "groq" -> {baseUrl="https://api.groq.com/openai/v1";model="llama-3.3-70b-versatile"}
+                    "openrouter" -> {baseUrl="https://openrouter.ai/api/v1";model="openai/gpt-4o-mini"}
+                }
+            },label={Text(p.replaceFirstChar { it.uppercase() })}) }
+        }
+        OutlinedTextField(baseUrl,{baseUrl=it},label={Text("API base URL (HTTPS)")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        OutlinedTextField(model,{model=it},label={Text("Model ID")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+        OutlinedTextField(apiKey,{apiKey=it},label={Text("API key (leave blank to keep saved key)")},modifier=Modifier.fillMaxWidth(),singleLine=true,visualTransformation=PasswordVisualTransformation())
+        Button(enabled=!busy && baseUrl.startsWith("https://") && model.isNotBlank() && (apiKey.isNotBlank() || providers.contains(provider)),onClick={
+            busy=true; status="Saving provider securely…"
+            adminRequest(token,"POST","/api/ai/providers",JSONObject().put("provider",provider).put("baseUrl",baseUrl).put("model",model).put("apiKey",apiKey).put("keepExistingKey",apiKey.isBlank())) { ok,data ->
+                busy=false; status=if(ok) "Provider saved. Test the connection next." else data.optString("error","Save failed")
+                if(ok) { apiKey=""; providers="$provider · $model" }
+            }
+        },modifier=Modifier.fillMaxWidth()) { Text(if(busy) "Please wait…" else "Save provider") }
+        OutlinedButton(enabled=!busy && providers.contains(provider),onClick={
+            busy=true;status="Testing provider connection…"
+            adminRequest(token,"POST","/api/ai/test",JSONObject().put("provider",provider)) { ok,data ->
+                busy=false;status=if(ok) "Connection successful · HTTP "+data.optInt("status") else data.optString("error","Connection test failed")
+            }
+        },modifier=Modifier.fillMaxWidth()) { Text("Test connection") }
+        Divider(color=Color(0xFFBDCEE3))
+        Text("Operations chat",fontSize=18.sp,fontWeight=FontWeight.Bold)
+        Text("Read-only assistant chat is enabled. Infrastructure actions are not yet wired to live service controls.",fontSize=12.sp,color=Color(0xFF93551F))
+        OutlinedTextField(message,{message=it},label={Text("Ask about CastDoo operations…")},modifier=Modifier.fillMaxWidth(),minLines=3)
+        Button(enabled=!busy && message.isNotBlank(),onClick={
+            val prompt=message.trim();message="";busy=true;reply="Thinking…"
+            adminRequest(token,"POST","/api/ai/chat",JSONObject().put("provider",provider).put("message",prompt).put("history",history)) { ok,data ->
+                busy=false
+                reply=if(ok) data.optString("answer","No response") else data.optString("error","AI request failed")
+                if(ok) { history.put(JSONObject().put("role","user").put("content",prompt));history.put(JSONObject().put("role","assistant").put("content",reply)) }
+            }
+        },modifier=Modifier.fillMaxWidth()) { Text(if(busy) "Working…" else "Send message") }
+        if(reply.isNotBlank()) AdminCard("Assistant",reply)
+        Text(status,fontSize=12.sp,color=Color(0xFF53566A))
+        Text("Security: keys are AES-256-GCM encrypted at rest. Do not paste passwords or unrelated secrets.",fontSize=11.sp,color=Color(0xFF53566A))
     }
 }
 
