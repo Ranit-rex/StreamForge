@@ -1366,6 +1366,30 @@ private fun AdminInfrastructure(token: String) {
         }.getOrDefault(bestTime)
     }
 
+    fun trendPoints(key: String, providerFilter: String = "", divisor: Double = 1.0, sumValues: Boolean = false): List<Pair<String, Float>> {
+        val buckets = sortedMapOf<String, MutableList<Double>>()
+        for (i in 0 until serverMetrics.length()) {
+            val server = serverMetrics.optJSONObject(i) ?: continue
+            if (providerFilter.isNotBlank() && server.optString("provider") != providerFilter) continue
+            val series = server.optJSONArray("series") ?: continue
+            for (j in 0 until series.length()) {
+                val sample = series.optJSONObject(j) ?: continue
+                val value = sample.optDouble(key, -1.0)
+                if (value < 0 || !value.isFinite()) continue
+                val timestamp = sample.optString("captured_at")
+                if (timestamp.isBlank()) continue
+                buckets.getOrPut(timestamp) { mutableListOf() }.add(value / divisor)
+            }
+        }
+        return buckets.map { (time, values) ->
+            time to (if (sumValues) values.sum() else values.average()).toFloat()
+        }
+    }
+    fun peakSummary(points: List<Pair<String, Float>>, suffix: String): String {
+        val peak = points.maxByOrNull { it.second } ?: return "Waiting for samples"
+        return "Peak ${String.format(java.util.Locale.US, "%.1f", peak.second)}$suffix at ${peak.first.take(16).replace("T", " ")} UTC"
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -1417,6 +1441,19 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("Stream traffic", formatInfraBytes(metrics.optLong("streamBytes5m", 0L)), Modifier.weight(1f))
                 MetricTile("Error rate", "${metrics.optDouble("errorRatePercent", 0.0)}%", Modifier.weight(1f))
             }
+            Text("COMBINED LOAD TRENDS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+            val renderCpuTrend = trendPoints("cpu_percent", "render")
+            val cloudflareCpuTrend = trendPoints("cpu_time_p99_us", "cloudflare", 1000.0)
+            val ramTrend = trendPoints("memory_percent")
+            val requestTrend = trendPoints("requests", sumValues = true)
+            Text("Render CPU usage · ${peakSummary(renderCpuTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (renderCpuTrend.isNotEmpty()) InteractiveActivityGraph(renderCpuTrend.map { it.second }, renderCpuTrend.indices.maxByOrNull { renderCpuTrend[it].second } ?: -1, {}) else AdminCard("Render CPU trend", "Waiting for the Render metrics connection.")
+            Text("Cloudflare CPU time p99 · ${peakSummary(cloudflareCpuTrend, " ms")}", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (cloudflareCpuTrend.isNotEmpty()) InteractiveActivityGraph(cloudflareCpuTrend.map { it.second }, cloudflareCpuTrend.indices.maxByOrNull { cloudflareCpuTrend[it].second } ?: -1, {}) else AdminCard("Cloudflare CPU trend", "Waiting for the Cloudflare Analytics API connection.")
+            Text("Average RAM usage · ${peakSummary(ramTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (ramTrend.isNotEmpty()) InteractiveActivityGraph(ramTrend.map { it.second }, ramTrend.indices.maxByOrNull { ramTrend[it].second } ?: -1, {}) else AdminCard("RAM trend", "Waiting for provider memory samples.")
+            Text("Combined requests per sample · ${peakSummary(requestTrend, " req")}", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (requestTrend.isNotEmpty()) InteractiveActivityGraph(requestTrend.map { it.second }, requestTrend.indices.maxByOrNull { requestTrend[it].second } ?: -1, {}) else AdminCard("Request trend", "Waiting for provider request samples.")
             Text("PROVIDER CONNECTIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             AdminCard("Render metrics", providerConnections.optString("render", "Not checked"))
             AdminCard("Cloudflare account 1", providerConnections.optString("cloudflare1", "Not checked"))
