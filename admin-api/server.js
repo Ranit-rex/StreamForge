@@ -387,6 +387,43 @@ async function handler(req,res) {
       return send(res,result.modifiedCount ? 200 : 404,{revoked:Boolean(result.modifiedCount)});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device unpair failed"}); }
   }
+  if (req.method === "POST" && url.pathname === "/api/infra/telemetry") {
+    try {
+      const identity = await firebaseUser(req).catch(() => null);
+      if (!identity?.uid) return send(res,401,{error:"Sign in required"});
+      const input = await body(req);
+      const integer = (value,max=1000000000) => Number.isSafeInteger(Number(value)) && Number(value)>=0 && Number(value)<=max ? Number(value) : null;
+      const activeRooms=integer(input.activeRooms,1000000);
+      const roomPollCount=integer(input.roomPollCount,100000000);
+      const pollWindowSeconds=integer(input.pollWindowSeconds,3600);
+      const requestCount=integer(input.requestCount,100000000);
+      const errorCount=integer(input.errorCount,100000000);
+      const streamBytes=integer(input.streamBytes,Number.MAX_SAFE_INTEGER);
+      if([activeRooms,roomPollCount,pollWindowSeconds,requestCount,errorCount,streamBytes].some(value=>value===null)||pollWindowSeconds<1||errorCount>requestCount) {
+        return send(res,400,{error:"Invalid telemetry batch"});
+      }
+      const latencyP50=input.latencyP50Ms==null?null:integer(input.latencyP50Ms,600000);
+      const latencyP95=input.latencyP95Ms==null?null:integer(input.latencyP95Ms,600000);
+      if((input.latencyP50Ms!=null&&latencyP50===null)||(input.latencyP95Ms!=null&&latencyP95===null)) return send(res,400,{error:"Invalid latency values"});
+      await supabaseRest("castdoo_infra_telemetry_batches",{
+        method:"POST",headers:{Prefer:"return=minimal"},
+        body:JSON.stringify({
+          source:"android",actor_id:identity.uid,identity_provider:"firebase",
+          app_version:String(input.appVersion||"").slice(0,40)||null,
+          provider:String(input.provider||"").slice(0,40)||null,
+          server_id:String(input.serverId||"").slice(0,120)||null,
+          active_rooms:activeRooms,room_poll_count:roomPollCount,poll_window_seconds:pollWindowSeconds,
+          request_count:requestCount,error_count:errorCount,latency_p50_ms:latencyP50,
+          latency_p95_ms:latencyP95,stream_bytes:streamBytes,
+          metadata:input.metadata&&typeof input.metadata==="object"&&!Array.isArray(input.metadata)?input.metadata:{}
+        })
+      });
+      return send(res,202,{accepted:true});
+    } catch(error) {
+      return send(res,error.status||500,{error:error.status?error.message:"Telemetry ingestion failed"});
+    }
+  }
+
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
