@@ -288,7 +288,7 @@ async function collectProviderMetrics(servers) {
             network_out_bytes: networkValue === null ? null : Math.round(networkValue),
             active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
             connected_members: Number.isFinite(health.connected_members) ? health.connected_members : null,
-            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", diskReported:Boolean(diskValue), metricWindow:"5m" }
+            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", diskReported:Boolean(diskValue), requestsReported:Boolean(maps[4].get(id)), errorsReported:Boolean(requestStatuses.length), metricWindow:"5m" }
           });
         }
       } catch {
@@ -329,7 +329,7 @@ async function collectProviderMetrics(servers) {
         disk_used_bytes:r2 ? Math.round(r2.storageBytes) : null,
         requests:sums.requests, errors:sums.errors, network_out_bytes:sums.responseBytes,
         active_rooms:health.active_rooms ?? null, connected_members:health.connected_members ?? null,
-        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory", r2StorageBytes:r2?.storageBytes??null, r2ObjectCount:r2?.objectCount??null, storageStatus:r2?"R2 usage available":"R2 metrics unavailable; enable R2 in Cloudflare Dashboard" }
+        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory", requestsReported:true, errorsReported:true, r2StorageBytes:r2?.storageBytes??null, r2ObjectCount:r2?.objectCount??null, storageStatus:r2?"R2 usage available":"R2 metrics unavailable; enable R2 in Cloudflare Dashboard" }
       });
     }
     if (samples.length) {
