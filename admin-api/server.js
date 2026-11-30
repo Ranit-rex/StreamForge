@@ -210,8 +210,9 @@ async function cloudflareR2Metrics(accountSlot) {
 }
 
 async function readServerHealth(server) {
+  const isCloudflare = server.provider === "cloudflare";
   const isParty = ["party-signaling", "chat-api"].includes(String(server.role || ""));
-  const path = isParty ? "/api/voice/health" : (server.health_path || "/health");
+  const path = isCloudflare ? "/api/voice/monitor/stats" : (isParty ? "/api/voice/health" : (server.health_path || "/health"));
   try {
     const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + path, {
       headers: { accept: "application/json" },
@@ -219,9 +220,11 @@ async function readServerHealth(server) {
     });
     if (!response.ok) return {};
     const data = await response.json().catch(() => ({}));
+    const rooms = data.roomCount ?? data.activeRooms ?? data.activeRoomCount;
+    const members = data.connectedMembers ?? data.connectedUsers;
     return {
-      active_rooms: Number(data.roomCount ?? data.activeRooms ?? data.activeRoomCount ?? 0),
-      connected_members: Number(data.connectedMembers ?? data.connectedUsers ?? 0)
+      active_rooms: rooms === undefined || rooms === null ? null : Math.max(0,Number(rooms)||0),
+      connected_members: members === undefined || members === null ? null : Math.max(0,Number(members)||0)
     };
   } catch { return {}; }
 }
