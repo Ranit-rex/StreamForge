@@ -14,7 +14,7 @@ android {
  defaultConfig {
   applicationId = "com.castdoo.app"
   minSdk = 26
-  targetSdk = 35
+  targetSdk = 37
   versionCode = streamforgeBuildNumber
   versionName = "Alpha ${streamforgeAppTrack.replaceFirstChar { it.uppercase() }} build $streamforgeBuildNumber"
   buildConfigField("String", "APP_TRACK", "\"$streamforgeAppTrack\"")
