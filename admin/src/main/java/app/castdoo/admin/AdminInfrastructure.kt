@@ -455,7 +455,7 @@ private fun ReportsTab(model: InfraModel, onDownload: (String?) -> Unit) {
     Button(onClick = { onDownload(null) }, modifier = Modifier.fillMaxWidth()) { Text("Download today's report") }
     SectionTitle("Earlier days")
     val archives = model.archives.objects()
-    if (archives.isEmpty()) Text("No archived days yet. Each day is archived automatically.", color = AdminTheme.Muted, fontSize = 13.sp)
+    if (archives.isEmpty()) Text("No archived days yet. Today’s report is exported directly from live telemetry.", color = AdminTheme.Muted, fontSize = 13.sp)
     else Panel {
         archives.forEachIndexed { i, a ->
             if (i > 0) HorizontalDivider(color = Color(0x22000000))
@@ -529,6 +529,14 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
             latest.optDouble("disk_percent", -1.0) >= 0.0 -> "${latest.optDouble("disk_percent").toInt()}% of persistent disk used"
             else -> "This service has no persistent disk metric."
         },
+        color = AdminTheme.Muted, fontSize = 13.sp
+    )
+    val networkIn = latest.optLong("network_in_bytes", -1L)
+    val networkOut = latest.optLong("network_out_bytes", -1L)
+    SectionTitle("Network")
+    Text(
+        if (networkIn < 0L && networkOut < 0L) "Network byte metrics are not available for this server yet."
+        else "Inbound: ${if (networkIn >= 0L) formatInfraBytes(networkIn) else "—"} · Outbound: ${if (networkOut >= 0L) formatInfraBytes(networkOut) else "—"}",
         color = AdminTheme.Muted, fontSize = 13.sp
     )
 
