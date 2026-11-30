@@ -1288,7 +1288,15 @@ private fun AdminInfrastructure(token: String) {
                 providers = data.optJSONArray("providers") ?: org.json.JSONArray()
                 serverMetrics = data.optJSONArray("serverMetrics") ?: org.json.JSONArray()
                 providerConnections = data.optJSONObject("providerConnections") ?: JSONObject()
-                lastMetricsAt = data.optLong("generatedAt", System.currentTimeMillis())
+                val sampleTimes = (0 until serverMetrics.length()).mapNotNull { index ->
+                    val timestamp = serverMetrics.optJSONObject(index)?.optJSONObject("latest")?.optString("captured_at").orEmpty()
+                    runCatching {
+                        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+                            .parse(timestamp.take(19))?.time
+                    }.getOrNull()
+                }
+                lastMetricsAt = sampleTimes.maxOrNull() ?: 0L
                 metricsMessage = data.optString("status", "Provider metrics received")
             } else {
                 metricsMessage = data.optString("error", "Live provider metrics are not available")
