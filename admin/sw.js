@@ -1,4 +1,4 @@
-const CACHE="castdoo-admin-v4";
+const CACHE="castdoo-admin-v5";
 self.addEventListener("install",event=>event.waitUntil((async()=>{
   const cache=await caches.open(CACHE);
   await cache.addAll(["./","./index.html","./manifest.webmanifest"]);
