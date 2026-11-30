@@ -806,7 +806,7 @@ private fun AdminDevices(token: String) {
                 if (ok) {
                     val array = data.optJSONArray("devices")
                     rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                    status = "${rows.size} device record(s) · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    status = "${rows.size} device record(s) · Firebase + Supabase ID mapping · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
                 } else status = data.optString("error", "Device list unavailable")
             }
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
@@ -828,7 +828,7 @@ private fun AdminDevices(token: String) {
         rows.forEach { row ->
             AdminCard(
                 row.optString("platform", "Android").uppercase() + " · " + if (row.optBoolean("enabled")) "Enabled" else "Disabled",
-                "User ${row.optString("uid", "—").take(12)} · ${row.optString("transport", "UnifiedPush")} · Updated ${row.optString("updatedAt", "—")}"
+                "${row.optString("displayName").ifBlank { "User" }} · Firebase: ${row.optString("firebaseUid").ifBlank { "—" }} · Supabase: ${row.optString("supabaseId").ifBlank { "—" }} · ${row.optString("transport", "UnifiedPush")} · Updated ${row.optString("updatedAt", "—")}"
             )
         }
         if (rows.isEmpty()) Text("No device token has reached the server yet. Open the signed-in CastDoo app with internet and Firebase Cloud Messaging enabled. This list refreshes every 20 seconds.", color = Color(0xFF93551F), fontSize = 12.sp)
@@ -933,7 +933,7 @@ private fun AdminUsers(token: String) {
             if (ok) {
                 val array = data.optJSONArray("users")
                 rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "${rows.size} account(s) · Firebase Auth"
+                status = "${rows.size} account(s) · Firebase + Supabase directory" + (data.optJSONObject("errors")?.let { errors -> listOf("firebase" to "Firebase", "supabase" to "Supabase").filter { errors.optString(it.first).isNotBlank() }.joinToString(" · ") { "${it.second}: ${errors.optString(it.first)}" } }?.let { if (it.isNotBlank()) " · $it" else "" } ?: "")
             } else status = data.optString("error", "User directory unavailable")
             loading = false
         }
@@ -945,7 +945,7 @@ private fun AdminUsers(token: String) {
         Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
         OutlinedTextField(
             query, { query = it },
-            label = { Text("Search by UID, email or name") },
+            label = { Text("Search Firebase ID, Supabase ID, email, username or name") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -954,7 +954,7 @@ private fun AdminUsers(token: String) {
             OutlinedButton(onClick = { query = ""; loadUsers("") }, enabled = !loading) { Text("Reset") }
         }
         if (rows.isEmpty() && !loading) {
-            AdminCard("No matching accounts", "Try a Firebase UID, email address or display name.")
+            AdminCard("No matching accounts", "Check the Firebase/Supabase connection status above, then search by Firebase ID, 7-character Supabase ID, username or display name.")
         }
         rows.forEach { user ->
             val uid = user.optString("uid")
@@ -967,7 +967,7 @@ private fun AdminUsers(token: String) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(user.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
                     Text(user.optString("email").ifBlank { "No email address" }, color = Color(0xFF53566A), fontSize = 12.sp)
-                    Text("UID: $uid", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Firebase ID: ${user.optString("firebaseUid").ifBlank { "—" }}\nSupabase ID: ${user.optString("supabaseId").ifBlank { "—" }}\nProvider: ${user.optString("authProvider", "firebase").uppercase()}${if (user.optString("username").isNotBlank()) "\nUsername: @${user.optString("username")}" else ""}", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text(if (disabled) "Suspended" else "Active", color = if (disabled) Color(0xFFB0384A) else Color(0xFF1F7157), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Button(
                         enabled = actionUid != uid,
