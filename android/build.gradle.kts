@@ -36,6 +36,7 @@ android {
   require(playStoreStorePassword != null && playStoreKeyAlias != null && playStoreKeyPassword != null) { "All Play Store signing properties must be supplied together" }
   signingConfigs.create("playStore") {
    storeFile = file(playStoreKeystore)
+   storeType = "JKS"
    storePassword = playStoreStorePassword
    keyAlias = playStoreKeyAlias
    keyPassword = playStoreKeyPassword
