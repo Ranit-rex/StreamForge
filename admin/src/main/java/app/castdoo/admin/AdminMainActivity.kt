@@ -1485,7 +1485,7 @@ private fun AdminInfrastructure(token: String) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text(server.optString("name", id), color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("${server.optString("provider").uppercase()} · ${id} · ${server.optDouble("weight", 0.0)}% share", color = Color(0xFF53566A), fontSize = 10.sp)
+                                Text(if (id == "render-admin-api") "RENDER · CONTROL PLANE" else "${server.optString("provider").uppercase()} · ${id} · ${server.optDouble("weight", 0.0)}% share", color = Color(0xFF53566A), fontSize = 10.sp)
                             }
                             Text(health, color = if (health == "REACHABLE") Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
@@ -1575,26 +1575,31 @@ private fun AdminInfrastructure(token: String) {
                 else -> "No persistent disk metric is available for this service."
             }
             AdminCard("Storage", storageLabel)
-            Text("Server policy", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Accept new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = selected?.optBoolean("enabled", true) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("enabled", it)) })
+            val isTrafficNode = selected?.optString("id") != "render-admin-api" && selected?.optString("role") != "admin-api"
+            if (isTrafficNode) {
+                Text("Server policy", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Accept new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
+                    Switch(checked = selected?.optBoolean("enabled", true) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("enabled", it)) })
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Pause this server", color = Color(0xFF1E1F27), fontSize = 13.sp)
+                    Switch(checked = selected?.optBoolean("paused", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("paused", it)) })
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Drain new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
+                    Switch(checked = selected?.optBoolean("drain", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
+                }
+                var nodeWeight by remember(selectedServerId, selected?.optDouble("weight", 0.0)) { mutableStateOf(selected?.optDouble("weight", 0.0)?.toString()?.removeSuffix(".0") ?: "0") }
+                OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(onClick = {
+                    val weight = nodeWeight.toDoubleOrNull()
+                    if (weight == null || weight !in 0.0..100.0) message = "Weight must be between 0 and 100."
+                    else updateServer(selectedServerId, JSONObject().put("weight", weight))
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
+            } else {
+                AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Pause this server", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = selected?.optBoolean("paused", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("paused", it)) })
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Drain new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = selected?.optBoolean("drain", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
-            }
-            var nodeWeight by remember(selectedServerId, selected?.optDouble("weight", 0.0)) { mutableStateOf(selected?.optDouble("weight", 0.0)?.toString()?.removeSuffix(".0") ?: "0") }
-            OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Button(onClick = {
-                val weight = nodeWeight.toDoubleOrNull()
-                if (weight == null || weight !in 0.0..100.0) message = "Weight must be between 0 and 100."
-                else updateServer(selectedServerId, JSONObject().put("weight", weight))
-            }, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
             Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
         }
 
