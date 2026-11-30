@@ -479,7 +479,7 @@ async function handler(req,res) {
         }));
       return send(res,200,{users,nextPageToken:result.pageToken || null});
     }
-    const adminUserMatch = url.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)$/);
+    const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
     if (req.method === "PATCH" && adminUserMatch) {
       if (!SERVICE_ACCOUNT) return send(res,503,{error:"Firebase Admin is not configured on the server"});
       const uid = decodeURIComponent(adminUserMatch[1]);
@@ -504,7 +504,7 @@ async function handler(req,res) {
       await d.collection("admin_audit_logs").insertOne({action:"announcement.created",targetId:String(inserted.insertedId),createdAt:new Date()});
       return send(res,201,{...doc,id:String(inserted.insertedId)});
     }
-    const adminAnnouncementMatch = url.pathname.match(/^\\/api\\/admin\\/announcements\\/([a-f0-9]{24})$/);
+    const adminAnnouncementMatch = url.pathname.match(/^\/api\/admin\/announcements\/([a-f0-9]{24})$/);
     if (req.method === "DELETE" && adminAnnouncementMatch) {
       const result = await d.collection("admin_announcements").deleteOne({_id:new ObjectId(adminAnnouncementMatch[1])});
       if (!result.deletedCount) return send(res,404,{error:"Announcement not found"});
@@ -515,7 +515,7 @@ async function handler(req,res) {
       const reports = await d.collection("support_reports").find({}).sort({createdAt:-1}).limit(100).toArray();
       return send(res,200,{reports:reports.map(({_id,...report})=>({...report,reportId:String(_id)}))});
     }
-    const reportUpdateMatch = url.pathname.match(/^\\/api\\/admin\\/reports\\/([a-f0-9]{24})$/);
+    const reportUpdateMatch = url.pathname.match(/^\/api\/admin\/reports\/([a-f0-9]{24})$/);
     if (req.method === "PATCH" && reportUpdateMatch) {
       const input = await body(req);
       const status = String(input.status || "").toLowerCase();
