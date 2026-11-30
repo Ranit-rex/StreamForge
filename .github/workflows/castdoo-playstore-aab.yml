@@ -1,0 +1,96 @@
+name: CastDoo Play Store AAB
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Play Store version name"
+        required: true
+        default: "1.0.0"
+permissions:
+  contents: read
+concurrency:
+  group: castdoo-playstore-aab-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Play upload signing secrets
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_STORE_PASSWORD repository secret"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_ALIAS repository secret"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_PASSWORD repository secret"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/castdoo-signing"
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/castdoo-signing/upload.jks"
+          test -s "$RUNNER_TEMP/castdoo-signing/upload.jks"
+          echo "CASTDOO_KEYSTORE=$RUNNER_TEMP/castdoo-signing/upload.jks" >> "$GITHUB_ENV"
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"; fi
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
+      - name: Calculate Play Store version code
+        shell: bash
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+      - name: Build signed Play Store AAB
+        env:
+          STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          gradle --no-daemon --stacktrace :android:bundleRelease \
+            -PstreamforgeBuildNumber="$VERSION_CODE" \
+            -PstreamforgeVersionName="$VERSION_NAME" \
+            -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
+            -PplayStoreStorePassword="$STORE_PASSWORD" \
+            -PplayStoreKeyAlias="$KEY_ALIAS" \
+            -PplayStoreKeyPassword="$KEY_PASSWORD"
+      - name: Verify AAB package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="android/build/outputs/bundle/release/android-release.aab"
+          test -s "$AAB"
+          echo "AAB ready: $AAB"
+          echo "Version: $VERSION_NAME ($VERSION_CODE)"
+          unzip -t "$AAB" >/dev/null
+          jarsigner -verify "$AAB" >/dev/null
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: CastDoo-Play-Store-AAB-v${{ inputs.version_name }}-${{ github.run_number }}
+          path: android/build/outputs/bundle/release/android-release.aab
+          if-no-files-found: error
+          archive: false
+          retention-days: 30
