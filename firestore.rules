@@ -24,7 +24,7 @@ service cloud.firestore {
         ])
         && request.resource.data.uid == uid
         && request.resource.data.publicId is string
-        && request.resource.data.publicId.matches('^[A-Z0-9]{5}$')
+        && request.resource.data.publicId.matches('^[A-Z0-9]{6}$')
         && request.resource.data.displayName is string
         && request.resource.data.displayName.size() <= 60
         && request.resource.data.termsVersion is string
@@ -50,7 +50,7 @@ service cloud.firestore {
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn()
-        && publicId.matches('^[A-Z0-9]{5}$')
+        && publicId.matches('^[A-Z0-9]{6}$')
         && request.resource.data.keys().hasOnly(['uid','createdAt'])
         && request.resource.data.keys().hasAll(['uid','createdAt'])
         && request.resource.data.uid == request.auth.uid
