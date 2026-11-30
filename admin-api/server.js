@@ -32,6 +32,8 @@ const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\\/$/, "");
+const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
 const pushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
 if (pushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
 let client;
@@ -75,7 +77,7 @@ async function body(req) {
   for await (const chunk of req) { raw += chunk; if (raw.length > 20000) throw Object.assign(new Error("Request too large"), { status: 413 }); }
   return raw ? JSON.parse(raw) : {};
 }
-async function firebaseUser(req) {
+async function supabaseProfiles(query = "") {\n  if (!SUPABASE_SERVICE_KEY) throw Object.assign(new Error("Supabase server key is not configured on Render. Set SUPABASE_SERVICE_ROLE_KEY (server-side only)."), { status: 503 });\n  const params = new URLSearchParams({ select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at", order: "created_at.desc", limit: "500" });\n  if (query) params.set("or", `(public_id.ilike.*${query}*,firebase_uid.ilike.*${query}*,username.ilike.*${query}*,display_name.ilike.*${query}*)`);\n  const response = await fetch(`${SUPABASE_URL}/rest/v1/profiles?${params}`, { headers: { apikey: SUPABASE_SERVICE_KEY, authorization: `Bearer ${SUPABASE_SERVICE_KEY}` }, signal: AbortSignal.timeout(12000) });\n  const data = await response.json().catch(() => []);\n  if (!response.ok) throw Object.assign(new Error(`Supabase profiles query failed (${response.status})`), { status: 502 });\n  return Array.isArray(data) ? data : [];\n}\nasync function firebaseUser(req) {
   if (!SERVICE_ACCOUNT || !getApps().length) throw Object.assign(new Error("CastDoo Firebase Admin service-account credentials are missing on the server."), {status:503});
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -423,31 +425,65 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(200).toArray();
-      return send(res,200,{devices:devices.map(device=>({
-        uid:device.uid || null,
-        platform:device.platform || "android",
-        transport:device.fcmToken ? "FCM" : "UnifiedPush",
-        enabled:device.enabled === true,
-        createdAt:device.createdAt || null,
-        updatedAt:device.updatedAt || null,
-        lastSeenAt:device.lastSeenAt || null
-      }))});
+      let profiles = [];
+      try { profiles = await supabaseProfiles(""); } catch (error) { console.error("admin_device_profile_join_failed", error.message); }
+      const byFirebase = new Map(profiles.filter(p=>p.firebase_uid).map(p=>[p.firebase_uid,p]));
+      const bySupabaseAuth = new Map(profiles.filter(p=>p.auth_user_id).map(p=>[p.auth_user_id,p]));
+      return send(res,200,{devices:devices.map(device=>{
+        const profile = byFirebase.get(String(device.uid || "")) || bySupabaseAuth.get(String(device.uid || ""));
+        return {
+          uid:device.uid || null,
+          firebaseUid:profile?.firebase_uid || device.uid || "",
+          supabaseId:profile?.public_id || "",
+          authProvider:profile?.auth_provider || "firebase",
+          displayName:profile?.display_name || "",
+          username:profile?.username || "",
+          platform:device.platform || "Android",
+          transport:device.fcmToken ? "FCM" : "UnifiedPush",
+          enabled:device.enabled === true,
+          createdAt:device.createdAt || null,
+          updatedAt:device.updatedAt || null,
+          lastSeenAt:device.lastSeenAt || null
+        };
+      })});
     }
     if (req.method === "GET" && url.pathname === "/api/admin/users") {
-      if (!SERVICE_ACCOUNT) return send(res,503,{error:"Firebase Admin is not configured on the server"});
-      const pageToken = String(url.searchParams.get("pageToken") || "");
-      const query = String(url.searchParams.get("q") || "").trim().toLowerCase();
-      const result = await getAuth().listUsers(1000, pageToken || undefined);
-      const users = result.users
-        .filter(user => !query || [user.uid,user.email || "",user.displayName || "",user.phoneNumber || ""]
-          .some(value => value.toLowerCase().includes(query)))
-        .slice(0,100)
-        .map(user => ({
-          uid:user.uid,email:user.email || "",displayName:user.displayName || "",
-          disabled:user.disabled === true,createdAt:user.metadata.creationTime || "",
-          lastSignInAt:user.metadata.lastSignInTime || ""
-        }));
-      return send(res,200,{users,nextPageToken:result.pageToken || null,provider:"firebase"});
+      const query = String(url.searchParams.get("q") || "").trim().slice(0,80);
+      const provider = String(url.searchParams.get("provider") || "all").toLowerCase();
+      const users = [];
+      let firebaseError = null, supabaseError = null;
+      if (provider !== "supabase" && SERVICE_ACCOUNT) {
+        try {
+          const result = await getAuth().listUsers(1000);
+          users.push(...result.users.filter(user => !query || [user.uid,user.email || "",user.displayName || "",user.phoneNumber || ""].some(value => value.toLowerCase().includes(query.toLowerCase()))).slice(0,100).map(user => ({
+            uid:user.uid,firebaseUid:user.uid,supabaseId:"",authProvider:"firebase",email:user.email || "",displayName:user.displayName || "",
+            disabled:user.disabled === true,createdAt:user.metadata.creationTime || "",lastSignInAt:user.metadata.lastSignInTime || ""
+          })));
+        } catch (error) { firebaseError = error.message; }
+      }
+      if (provider !== "firebase") {
+        try {
+          const profiles = await supabaseProfiles(query);
+          users.push(...profiles.map(profile => ({
+            uid:profile.firebase_uid || profile.auth_user_id || profile.id,
+            firebaseUid:profile.firebase_uid || "",
+            supabaseId:profile.public_id || "",
+            supabaseAuthUid:profile.auth_user_id || "",
+            profileId:profile.id,
+            authProvider:profile.auth_provider || "supabase",
+            email:"",
+            displayName:profile.display_name || profile.username || "CastDoo user",
+            username:profile.username || "",
+            avatarUrl:profile.avatar_url || "",
+            online:profile.is_online === true,
+            lastSeenAt:profile.last_seen_at || "",
+            createdAt:profile.created_at || "",
+            disabled:false
+          })));
+        } catch (error) { supabaseError = error.message; }
+      }
+      const deduped = [...new Map(users.map(user => [user.supabaseId ? "s:" + user.supabaseId : "f:" + user.uid, user])).values()].slice(0,200);
+      return send(res,200,{users:deduped,providers:{firebase:!firebaseError && Boolean(SERVICE_ACCOUNT),supabase:!supabaseError},errors:{firebase:firebaseError,supabase:supabaseError},count:deduped.length});
     }
     const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
     if (req.method === "PATCH" && adminUserMatch) {
