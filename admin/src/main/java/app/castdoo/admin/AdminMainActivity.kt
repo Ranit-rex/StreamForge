@@ -239,6 +239,14 @@ private fun AdminGateScreen(
     }
 }
 
+private fun adminRootOf(section: String): String = when (section) {
+    "overview", "analytics" -> "overview"
+    "users" -> "users"
+    "push", "announcements", "campaigns", "versions" -> "push"
+    "reports", "devices", "audit" -> "reports"
+    else -> "system"
+}
+
 @Composable
 private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToken: () -> Unit) {
     var token by remember { mutableStateOf(savedToken) }
@@ -302,21 +310,15 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                             Triple("users", "Users", Icons.Filled.People),
                             Triple("push", "Growth", Icons.Filled.Campaign),
                             Triple("reports", "Safety", Icons.Filled.Shield),
-                            Triple("settings", "Settings", Icons.Filled.Settings)
+                            Triple("infrastructure", "System", Icons.Filled.Settings)
                         )
-                        val activeRoot = when (section) {
-                            "overview", "analytics" -> "overview"
-                            "users" -> "users"
-                            "push", "announcements", "campaigns" -> "push"
-                            "reports", "devices", "audit" -> "reports"
-                            else -> "settings"
-                        }
+                        val activeRoot = adminRootOf(section)
                         rootItems.forEach { (key, label, icon) ->
                             NavigationBarItem(
-                                selected = activeRoot == key,
+                                selected = activeRoot == if (key == "infrastructure") "system" else key,
                                 onClick = { section = key },
                                 icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label, fontSize = 10.sp) },
+                                label = { Text(label, fontSize = 11.sp) },
                                 alwaysShowLabel = true
                             )
                         }
@@ -324,29 +326,22 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 }
             ) { navPadding ->
             Column(Modifier.fillMaxSize().padding(navPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AdminBrandMark()
-                        Column {
-                            Text("CASTDOO ADMIN", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                            Text("Control Center", color = Color(0xFF1E1F27), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    AdminBrandMark()
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Control center", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("CastDoo admin", color = Color(0xFF53566A), fontSize = 12.sp)
                     }
-                    Text("PRIVATE DEVICE", color = Color(0xFF1F7157), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("Private device", color = Color(0xFF1F7157), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-                Spacer(Modifier.height(18.dp))
-                val activeRoot = when (section) {
-                    "overview", "analytics" -> "overview"
-                    "users" -> "users"
-                    "push", "announcements", "campaigns" -> "push"
-                    "reports", "devices", "audit" -> "reports"
-                    else -> "settings"
-                }
+                Spacer(Modifier.height(14.dp))
+                val activeRoot = adminRootOf(section)
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
-                    "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
-                    "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
-                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure")
+                    "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns", "versions" to "Releases")
+                    "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit log")
+                    "system" -> listOf("infrastructure" to "Infrastructure", "ai_ops" to "AI", "settings" to "Settings")
                     else -> emptyList()
                 }
                 if (subItems.isNotEmpty()) {
@@ -374,10 +369,11 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
                     else -> {
-                        AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
-                        AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
-                        AdminCard("Growth and notifications", "Manage announcements, push campaigns and app releases.")
-                        AdminCard("Safety and security", "Review reports, inspect registered devices and trace admin actions.")
+                        AdminCard("Infrastructure", "Server health, load, traffic routing and daily reports.") { section = "infrastructure" }
+                        AdminCard("Live analytics", "24-hour usage, active users, registered devices and delivery trends.") { section = "analytics" }
+                        AdminCard("Users", "Search accounts and suspend or restore access. Every action is logged.") { section = "users" }
+                        AdminCard("Growth", "Push messages, announcements, campaigns and app releases.") { section = "push" }
+                        AdminCard("Safety", "Reports, registered devices and the admin audit log.") { section = "reports" }
                     }
                 }
             }
@@ -387,8 +383,8 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
 }
 
 @Composable
-private fun AdminCard(title: String, body: String) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+internal fun AdminCard(title: String, body: String, onClick: (() -> Unit)? = null) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(title, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(5.dp))
@@ -756,17 +752,17 @@ private fun AdminAnalytics(token: String) {
 }
 
 @Composable
-private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+internal fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(13.dp)) {
             Text(label, color = Color(0xFF53566A), fontSize = 11.sp)
-            Text(value, color = Color(0xFF1E1F27), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
 
 @Composable
-private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
     val maxValue = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
     Canvas(
         Modifier.fillMaxWidth().height(176.dp).pointerInput(values) {
@@ -1182,7 +1178,7 @@ private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
     }.start()
 }
 
-private fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
+internal fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -1205,7 +1201,7 @@ private fun adminRequest(token: String, method: String, path: String, payload: J
 }
 
 
-private fun adminDownload(token: String, path: String, context: Context, uri: android.net.Uri, done: (Boolean, String) -> Unit) {
+internal fun adminDownload(token: String, path: String, context: Context, uri: android.net.Uri, done: (Boolean, String) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -1231,430 +1227,3 @@ private fun adminDownload(token: String, path: String, context: Context, uri: an
     }.start()
 }
 
-@Composable
-private fun AdminInfrastructure(token: String) {
-    val context = LocalContext.current
-    var servers by remember { mutableStateOf(org.json.JSONArray()) }
-    var serverMetrics by remember { mutableStateOf(org.json.JSONArray()) }
-    var metrics by remember { mutableStateOf(JSONObject()) }
-    var providers by remember { mutableStateOf(org.json.JSONArray()) }
-    var archives by remember { mutableStateOf(org.json.JSONArray()) }
-    var providerConnections by remember { mutableStateOf(JSONObject()) }
-    var renderWeight by remember { mutableStateOf("20") }
-    var cf1Weight by remember { mutableStateOf("30") }
-    var cf2Weight by remember { mutableStateOf("50") }
-    var creationPaused by remember { mutableStateOf(false) }
-    var autoMode by remember { mutableStateOf(false) }
-    var selectedServerId by remember { mutableStateOf("") }
-    var selectedRange by remember { mutableStateOf("24h") }
-    var loading by remember { mutableStateOf(false) }
-    var metricsLoading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Loading infrastructure…") }
-    var metricsMessage by remember { mutableStateOf("Waiting for provider metrics…") }
-    var downloadMessage by remember { mutableStateOf("") }
-    var downloadPath by remember { mutableStateOf("") }
-    var lastMetricsAt by remember { mutableLongStateOf(0L) }
-    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null && downloadPath.isNotBlank()) {
-            adminDownload(token, downloadPath, context, uri) { ok, result ->
-                downloadMessage = result
-            }
-        }
-    }
-
-    fun downloadReport(serverId: String? = null, date: String? = null) {
-        val dateValue = date ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
-            timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
-        }.format(java.util.Date())
-        val query = buildString {
-            append("/api/admin/infrastructure/export?date=")
-            append(java.net.URLEncoder.encode(dateValue, "UTF-8"))
-            if (!serverId.isNullOrBlank()) {
-                append("&serverId=")
-                append(java.net.URLEncoder.encode(serverId, "UTF-8"))
-            }
-        }
-        downloadPath = query
-        val suffix = if (serverId.isNullOrBlank()) "all-servers" else serverId
-        downloadLauncher.launch("castdoo-infra-$dateValue-$suffix.csv")
-    }
-
-    fun refreshMetrics() {
-        metricsLoading = true
-        adminRequest(token, "GET", "/api/admin/infrastructure/metrics?range=$selectedRange", JSONObject()) { ok, data ->
-            metricsLoading = false
-            if (ok) {
-                metrics = data.optJSONObject("metrics") ?: JSONObject()
-                providers = data.optJSONArray("providers") ?: org.json.JSONArray()
-                serverMetrics = data.optJSONArray("serverMetrics") ?: org.json.JSONArray()
-                providerConnections = data.optJSONObject("providerConnections") ?: JSONObject()
-                val sampleTimes = (0 until serverMetrics.length()).mapNotNull { index ->
-                    val timestamp = serverMetrics.optJSONObject(index)?.optJSONObject("latest")?.optString("captured_at").orEmpty()
-                    runCatching {
-                        java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
-                            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
-                            .parse(timestamp.take(19))?.time
-                    }.getOrNull()
-                }
-                lastMetricsAt = sampleTimes.maxOrNull() ?: 0L
-                metricsMessage = data.optString("status", "Provider metrics received")
-            } else {
-                metricsMessage = data.optString("error", "Live provider metrics are not available")
-            }
-        }
-    }
-
-    fun refreshArchives() {
-        adminRequest(token, "GET", "/api/admin/infrastructure/archives", JSONObject()) { ok, data ->
-            if (ok) archives = data.optJSONArray("archives") ?: org.json.JSONArray()
-        }
-    }
-
-    fun refresh() {
-        loading = true
-        adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
-            loading = false
-            if (ok) {
-                servers = data.optJSONArray("servers") ?: org.json.JSONArray()
-                val config = data.optJSONObject("config")
-                if (config != null) {
-                    renderWeight = config.optDouble("render_weight", 20.0).toString().removeSuffix(".0")
-                    cf1Weight = config.optDouble("cloudflare_1_weight", 30.0).toString().removeSuffix(".0")
-                    cf2Weight = config.optDouble("cloudflare_2_weight", 50.0).toString().removeSuffix(".0")
-                    creationPaused = config.optBoolean("creation_paused", false)
-                    autoMode = config.optBoolean("auto_mode", false)
-                }
-                message = "Server health probes refreshed."
-            } else message = data.optString("error", "Infrastructure could not be loaded.")
-        }
-        refreshMetrics()
-        refreshArchives()
-    }
-
-    fun updateServer(serverId: String, patch: JSONObject) {
-        adminRequest(token, "PATCH", "/api/admin/infrastructure/servers/$serverId", patch) { ok, data ->
-            message = if (ok) "Server policy updated. New room creation will follow this policy." else data.optString("error", "Server update failed.")
-            refresh()
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        refresh()
-        while (true) {
-            delay(15000)
-            refreshMetrics()
-        }
-    }
-
-    val ageSeconds = if (lastMetricsAt > 0L) ((System.currentTimeMillis() - lastMetricsAt).coerceAtLeast(0L) / 1000L) else -1L
-    fun metricFor(id: String): JSONObject? {
-        for (i in 0 until serverMetrics.length()) {
-            val item = serverMetrics.optJSONObject(i) ?: continue
-            if (item.optString("id") == id) return item
-        }
-        return null
-    }
-    fun numberText(value: Double?, suffix: String = ""): String =
-        if (value == null || !value.isFinite() || value < 0) "—" else String.format(java.util.Locale.US, "%.1f%s", value, suffix)
-    fun peakTime(series: org.json.JSONArray, key: String): String {
-        var bestValue = -1.0
-        var bestTime = ""
-        for (i in 0 until series.length()) {
-            val item = series.optJSONObject(i) ?: continue
-            val value = item.optDouble(key, -1.0)
-            if (value > bestValue) {
-                bestValue = value
-                bestTime = item.optString("captured_at")
-            }
-        }
-        if (bestTime.isBlank()) return "No sample yet"
-        return bestTime.take(16).replace("T", " ") + " UTC"
-    }
-
-    fun trendPoints(key: String, providerFilter: String = "", divisor: Double = 1.0, sumValues: Boolean = false): List<Pair<String, Float>> {
-        val buckets = sortedMapOf<String, MutableList<Double>>()
-        for (i in 0 until serverMetrics.length()) {
-            val server = serverMetrics.optJSONObject(i) ?: continue
-            if (providerFilter.isNotBlank() && server.optString("provider") != providerFilter) continue
-            val series = server.optJSONArray("series") ?: continue
-            for (j in 0 until series.length()) {
-                val sample = series.optJSONObject(j) ?: continue
-                if (key == "requests" && sample.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false) continue
-                val value = sample.optDouble(key, -1.0)
-                if (value < 0 || !value.isFinite()) continue
-                val timestamp = sample.optString("captured_at")
-                if (timestamp.isBlank()) continue
-                buckets.getOrPut(timestamp) { mutableListOf() }.add(value / divisor)
-            }
-        }
-        return buckets.map { (time, values) ->
-            time to (if (sumValues) values.sum() else values.average()).toFloat()
-        }
-    }
-    fun peakSummary(points: List<Pair<String, Float>>, suffix: String): String {
-        val peak = points.maxByOrNull { it.second } ?: return "Waiting for samples"
-        return "Peak ${String.format(java.util.Locale.US, "%.1f", peak.second)}$suffix at ${peak.first.take(16).replace("T", " ")} UTC"
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text(if (selectedServerId.isBlank()) "All servers" else "Server details", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("CastDoo infrastructure · live provider telemetry", color = Color(0xFF53566A), fontSize = 12.sp)
-            }
-            if (selectedServerId.isNotBlank()) {
-                OutlinedButton(onClick = { selectedServerId = "" }) { Text("Back") }
-            } else {
-                OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading" else "Refresh") }
-            }
-        }
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F2FF)), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).background(if (ageSeconds in 0..90) Color(0xFF16865C) else Color(0xFFD18A24), RoundedCornerShape(50)))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (ageSeconds in 0..90) "LIVE TELEMETRY" else "TELEMETRY DELAYED", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                    Spacer(Modifier.weight(1f))
-                    Text(if (ageSeconds >= 0) "${ageSeconds}s ago" else "No data", color = Color(0xFF53566A), fontSize = 11.sp)
-                }
-                Text(metricsMessage, color = Color(0xFF53566A), fontSize = 12.sp)
-                Text("Provider metrics are sampled every 60 seconds · dashboard refreshes every 15 seconds", color = Color(0xFF53566A), fontSize = 11.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("1h", "24h", "7d", "30d").forEach { range ->
-                val selected = selectedRange == range
-                if (selected) Button(onClick = { selectedRange = range; refreshMetrics() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) { Text(range.uppercase()) }
-                else OutlinedButton(onClick = { selectedRange = range; refreshMetrics() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) { Text(range.uppercase()) }
-            }
-        }
-
-        if (selectedServerId.isBlank()) {
-            Text("PLATFORM OVERVIEW", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Active rooms", if (metrics.isNull("activeRooms")) "—" else metrics.optInt("activeRooms").toString(), Modifier.weight(1f))
-                MetricTile("Polls / min", if (metrics.isNull("pollsPerMinute")) "—" else metrics.optInt("pollsPerMinute").toString(), Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Requests / 5m", if (metrics.isNull("requests5m")) "—" else metrics.optInt("requests5m").toString(), Modifier.weight(1f))
-                MetricTile("Errors / 5m", if (metrics.isNull("errors5m")) "—" else metrics.optInt("errors5m").toString(), Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("p50 latency", if (metrics.optInt("latencyP50Ms", -1) >= 0) "${metrics.optInt("latencyP50Ms")} ms" else "—", Modifier.weight(1f))
-                MetricTile("p95 latency", if (metrics.optInt("latencyP95Ms", -1) >= 0) "${metrics.optInt("latencyP95Ms")} ms" else "—", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Stream traffic", if (metrics.isNull("streamBytes5m")) "—" else formatInfraBytes(metrics.optLong("streamBytes5m")), Modifier.weight(1f))
-                MetricTile("Error rate", if (metrics.isNull("errorRatePercent")) "—" else "${metrics.optDouble("errorRatePercent")}%", Modifier.weight(1f))
-            }
-            Text("COMBINED LOAD TRENDS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            val renderCpuTrend = trendPoints("cpu_percent", "render")
-            val cloudflareCpuTrend = trendPoints("cpu_time_p99_us", "cloudflare", 1000.0)
-            val ramTrend = trendPoints("memory_percent")
-            val requestTrend = trendPoints("requests", sumValues = true)
-            Text("Render CPU usage · ${peakSummary(renderCpuTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (renderCpuTrend.isNotEmpty()) InteractiveActivityGraph(renderCpuTrend.map { it.second }, renderCpuTrend.indices.maxByOrNull { renderCpuTrend[it].second } ?: -1, {}) else AdminCard("Render CPU trend", "Waiting for the Render metrics connection.")
-            Text("Cloudflare CPU time p99 · ${peakSummary(cloudflareCpuTrend, " ms")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (cloudflareCpuTrend.isNotEmpty()) InteractiveActivityGraph(cloudflareCpuTrend.map { it.second }, cloudflareCpuTrend.indices.maxByOrNull { cloudflareCpuTrend[it].second } ?: -1, {}) else AdminCard("Cloudflare CPU trend", "Waiting for the Cloudflare Analytics API connection.")
-            Text("Average RAM usage · ${peakSummary(ramTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (ramTrend.isNotEmpty()) InteractiveActivityGraph(ramTrend.map { it.second }, ramTrend.indices.maxByOrNull { ramTrend[it].second } ?: -1, {}) else AdminCard("RAM trend", "Waiting for provider memory samples.")
-            Text("Combined requests per sample · ${peakSummary(requestTrend, " req")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (requestTrend.isNotEmpty()) InteractiveActivityGraph(requestTrend.map { it.second }, requestTrend.indices.maxByOrNull { requestTrend[it].second } ?: -1, {}) else AdminCard("Request trend", "Waiting for provider request samples.")
-            Text("PROVIDER CONNECTIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            AdminCard("Render metrics", providerConnections.optString("render", "Not checked"))
-            AdminCard("Cloudflare account 1", providerConnections.optString("cloudflare1", "Not checked"))
-            AdminCard("Cloudflare account 2", providerConnections.optString("cloudflare2", "Not checked"))
-            Text("SERVER INVENTORY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            var currentProvider = ""
-            for (i in 0 until servers.length()) {
-                val server = servers.optJSONObject(i) ?: continue
-                val id = server.optString("id")
-                val providerName = server.optString("provider").lowercase()
-                if (providerName != currentProvider) {
-                    Text(if (providerName == "cloudflare") "CLOUDFLARE SERVERS" else "RENDER SERVERS", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    currentProvider = providerName
-                }
-                val sample = metricFor(id)?.optJSONObject("latest") ?: JSONObject()
-                val cpu = sample.optDouble("cpu_percent", -1.0)
-                val ram = sample.optDouble("memory_percent", -1.0)
-                val sampleRooms = if (sample.isNull("active_rooms")) -1 else sample.optInt("active_rooms", -1)
-                val rooms = if (sampleRooms >= 0) sampleRooms else server.optInt("roomCount", -1)
-                val health = server.optString("health", "unknown").uppercase()
-                val isHealthy = health in setOf("REACHABLE", "HEALTHY", "OK", "LIVE")
-                Card(Modifier.fillMaxWidth().clickable { selectedServerId = id }, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column(Modifier.weight(1f)) {
-                                Text(server.optString("name", id), color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text(if (id == "render-admin-api") "RENDER · CONTROL PLANE" else "${server.optString("provider").uppercase()} · ${id} · ${server.optDouble("weight", 0.0)}% share", color = Color(0xFF53566A), fontSize = 10.sp)
-                            }
-                            Text(health, color = if (isHealthy) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Rooms", if (rooms >= 0) rooms.toString() else "—", Modifier.weight(1f))
-                            MetricTile("CPU", if (cpu >= 0) "${cpu.toInt()}%" else if (sample.optDouble("cpu_time_p99_us", -1.0) >= 0) "${(sample.optDouble("cpu_time_p99_us")/1000.0).toInt()} ms p99" else "—", Modifier.weight(1f))
-                            MetricTile("RAM", if (ram >= 0) "${ram.toInt()}%" else "—", Modifier.weight(1f))
-                        }
-                        Text("Tap for full metrics, peak charts and server controls", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            AdminCard("Download today's report", "Export every server's live samples and app telemetry as a CSV file.")
-            Button(onClick = { downloadReport() }, modifier = Modifier.fillMaxWidth()) { Text("Download all servers CSV") }
-            Text("DAILY ARCHIVES", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-            for (i in 0 until archives.length()) {
-                val archive = archives.optJSONObject(i) ?: continue
-                val date = archive.optString("archive_date")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(date, color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text("${archive.optInt("metric_count")} provider samples · ${archive.optInt("telemetry_count")} app batches", color = Color(0xFF53566A), fontSize = 11.sp)
-                    }
-                    OutlinedButton(onClick = { downloadReport(date = date) }) { Text("CSV") }
-                }
-            }
-        } else {
-            val selected = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }.firstOrNull { it.optString("id") == selectedServerId }
-            val detail = metricFor(selectedServerId)
-            val latest = detail?.optJSONObject("latest") ?: JSONObject()
-            val peaks = detail?.optJSONObject("peaks") ?: JSONObject()
-            val series = detail?.optJSONArray("series") ?: org.json.JSONArray()
-            val isCloudflare = selected?.optString("provider") == "cloudflare"
-            val cpuValue = if (isCloudflare) latest.optDouble("cpu_time_p99_us", -1.0) / 1000.0 else latest.optDouble("cpu_percent", -1.0)
-            val cpuPeak = if (isCloudflare) {
-                var max = -1.0
-                for (i in 0 until series.length()) max = maxOf(max, (series.optJSONObject(i)?.optDouble("cpu_time_p99_us", -1.0) ?: -1.0) / 1000.0)
-                max
-            } else peaks.optDouble("cpuPercent", -1.0)
-            Text(selected?.optString("name", selectedServerId) ?: selectedServerId, color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            Text("${selected?.optString("provider")?.uppercase() ?: "SERVER"} · ${selected?.optString("endpoint").orEmpty()}", color = Color(0xFF53566A), fontSize = 10.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile(if (isCloudflare) "CPU p99" else "CPU latest", if (cpuValue >= 0) if (isCloudflare) "${String.format(java.util.Locale.US, "%.1f", cpuValue)} ms" else "${cpuValue.toInt()}%" else "—", Modifier.weight(1f))
-                MetricTile("RAM", if (latest.optDouble("memory_percent", -1.0) >= 0) "${latest.optDouble("memory_percent").toInt()}%" else "—", Modifier.weight(1f))
-                MetricTile("Rooms", if (latest.isNull("active_rooms")) "—" else latest.optInt("active_rooms").toString(), Modifier.weight(1f))
-            }
-            val latestMetadata = latest.optJSONObject("metadata") ?: JSONObject()
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Requests", if (latestMetadata.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—", Modifier.weight(1f))
-                MetricTile("Errors", if (latestMetadata.optBoolean("errorsReported", true)) latest.optLong("errors", 0L).toString() else "—", Modifier.weight(1f))
-                MetricTile("p95 latency", latest.optDouble("latency_p95_ms", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()} ms" } ?: "—", Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Peak CPU", if (cpuPeak >= 0) if (isCloudflare) "${String.format(java.util.Locale.US, "%.1f", cpuPeak)} ms" else "${cpuPeak.toInt()}%" else "—", Modifier.weight(1f))
-                MetricTile("Peak RAM", peaks.optDouble("memoryPercent", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()}%" } ?: "—", Modifier.weight(1f))
-                MetricTile("Peak rooms", peaks.optInt("activeRooms", -1).takeIf { it >= 0 }?.toString() ?: "—", Modifier.weight(1f))
-            }
-            Text("CPU peak at ${peakTime(series, if (isCloudflare) "cpu_time_p99_us" else "cpu_percent")} · RAM peak at ${peakTime(series, "memory_percent")}", color = Color(0xFF53566A), fontSize = 10.sp)
-            Text("Latest CPU sample: ${(latest.optString(if (isCloudflare) "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at").ifBlank { "—" }).take(16).replace("T", " ")} UTC · RAM sample: ${latest.optString("memory_percent_captured_at").take(16).replace("T", " ")} UTC", color = Color(0xFF53566A), fontSize = 10.sp)
-            Text(if (isCloudflare) "CPU p99 is per-invocation CPU time; RAM is V8 isolate memory." else "CPU and RAM are measured from Render service metrics.", color = Color(0xFF53566A), fontSize = 11.sp)
-            val cpuKey = if (isCloudflare) "cpu_time_p99_us" else "cpu_percent"
-            val cpuSeries = (0 until series.length()).mapNotNull { index ->
-                val item = series.optJSONObject(index) ?: return@mapNotNull null
-                item.optDouble(cpuKey, -1.0).takeIf { it >= 0 }?.let { if (isCloudflare) (it/1000.0).toFloat() else it.toFloat() }
-            }
-            val ramSeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optDouble("memory_percent", -1.0)?.takeIf { it >= 0 }?.toFloat() }
-            val requestSeries = (0 until series.length()).mapNotNull { index ->
-                val sample = series.optJSONObject(index) ?: return@mapNotNull null
-                if (sample.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false) return@mapNotNull null
-                sample.optLong("requests", -1L).takeIf { it >= 0 }?.toFloat()
-            }
-            val latencySeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optDouble("latency_p95_ms", -1.0)?.takeIf { it >= 0 }?.toFloat() }
-            Text(if (isCloudflare) "CPU time p99 · ms" else "CPU usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, cpuSeries.indices.maxByOrNull { cpuSeries[it] } ?: -1, {}) else AdminCard("CPU history", "Waiting for provider metrics.")
-            Text("RAM usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (ramSeries.isNotEmpty()) InteractiveActivityGraph(ramSeries, ramSeries.indices.maxByOrNull { ramSeries[it] } ?: -1, {}) else AdminCard("RAM history", "Waiting for provider metrics.")
-            Text("Requests per sample", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, requestSeries.indices.maxByOrNull { requestSeries[it] } ?: -1, {}) else AdminCard("Request history", "Waiting for provider metrics.")
-            Text("p95 latency · ms", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, latencySeries.indices.maxByOrNull { latencySeries[it] } ?: -1, {}) else AdminCard("Latency history", "Waiting for provider metrics.")
-            val storageBytes = latest.optLong("disk_used_bytes", -1L)
-            val storageLabel = when {
-                isCloudflare && storageBytes >= 0L -> "Account R2 usage: ${formatInfraBytes(storageBytes)}"
-                isCloudflare -> latest.optJSONObject("metadata")?.optString("storageStatus")?.takeIf { it.isNotBlank() }
-                    ?: "R2 usage unavailable. Enable R2 in this Cloudflare account."
-                latest.optDouble("disk_percent", -1.0) >= 0.0 -> "${latest.optDouble("disk_percent").toInt()}% persistent disk used"
-                else -> "No persistent disk metric is available for this service."
-            }
-            AdminCard("Storage", storageLabel)
-            val isTrafficNode = selected?.optString("id") != "render-admin-api" && selected?.optString("role") != "admin-api"
-            if (isTrafficNode) {
-                Text("Server policy", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Accept new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("enabled", true) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("enabled", it)) })
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Pause this server", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("paused", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("paused", it)) })
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Drain new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("drain", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
-                }
-                var nodeWeight by remember(selectedServerId, selected?.optDouble("weight", 0.0)) { mutableStateOf(selected?.optDouble("weight", 0.0)?.toString()?.removeSuffix(".0") ?: "0") }
-                OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                Button(onClick = {
-                    val weight = nodeWeight.toDoubleOrNull()
-                    if (weight == null || weight !in 0.0..100.0) message = "Weight must be between 0 and 100."
-                    else updateServer(selectedServerId, JSONObject().put("weight", weight))
-                }, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
-            } else {
-                AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
-            }
-            Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
-            Text("Archived server reports", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            for (i in 0 until archives.length()) {
-                val archive = archives.optJSONObject(i) ?: continue
-                val date = archive.optString("archive_date")
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(date, color = Color(0xFF53566A), fontSize = 12.sp)
-                    OutlinedButton(onClick = { downloadReport(serverId = selectedServerId, date = date) }) { Text("CSV") }
-                }
-            }
-        }
-
-        if (selectedServerId.isBlank()) {
-            AdminCard("Traffic allocation", "Current: Render $renderWeight% · Cloudflare account 1 $cf1Weight% · Cloudflare account 2 $cf2Weight%. Provider changes rebalance each provider's nodes.")
-            OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(value = cf2Weight, onValueChange = { cf2Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 2 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Pause all new Party rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = creationPaused, onCheckedChange = { creationPaused = it })
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Automatic load balancing", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = autoMode, onCheckedChange = { autoMode = it })
-            }
-            Button(onClick = {
-                val rw = renderWeight.toDoubleOrNull()
-                val c1 = cf1Weight.toDoubleOrNull()
-                val c2 = cf2Weight.toDoubleOrNull()
-                if (rw == null || c1 == null || c2 == null || kotlin.math.abs(rw + c1 + c2 - 100.0) > 0.001) {
-                    message = "Enter valid percentages that total exactly 100."
-                } else {
-                    loading = true
-                    val payload = JSONObject().put("render_weight", rw).put("cloudflare_1_weight", c1)
-                        .put("cloudflare_2_weight", c2).put("creation_paused", creationPaused).put("auto_mode", autoMode)
-                    adminRequest(token, "PUT", "/api/admin/infrastructure/config", payload) { ok, data ->
-                        loading = false
-                        message = if (ok) data.optString("note", "Saved.") else data.optString("error", "Save failed.")
-                        refresh()
-                    }
-                }
-            }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Save routing configuration") }
-            AdminCard("Control behaviour", "Changing one server to 80% automatically scales all other Party nodes to the remaining 20%. Pause blocks new rooms; drain leaves existing rooms active. Provider processes are not powered off.")
-        }
-        if (downloadMessage.isNotBlank()) Text(downloadMessage, color = Color(0xFF53566A), fontSize = 12.sp)
-        if (metricsLoading || loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(message, color = Color(0xFF53566A), fontSize = 12.sp)
-    }
-}
-
-
-private fun formatInfraBytes(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
-    bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
-    bytes >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", bytes / 1024.0)
-    else -> "$bytes B"
-}
