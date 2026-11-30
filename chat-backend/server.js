@@ -23,50 +23,6 @@ const configuredSlot = Number(process.env.VOICE_SERVICE_SLOT);
 const detectedSlot = RENDER_SERVICE_SLOTS.get(String(process.env.RENDER_SERVICE_ID || ""));
 const SERVICE_SLOT = Math.min(7, Math.max(1, configuredSlot || detectedSlot || 1));
 const ROOM_QUOTAS = [0, 72, 72, 72, 71, 71, 71, 71];
-const PARTY_CONTROL_URL = (process.env.PARTY_CONTROL_URL || "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control").trim();
-const PARTY_CONTROL_SERVER_IDS = new Map([
-  [1, "render-chat-api"],
-  [2, "render-signal-a"],
-  [3, "render-signal-b"],
-  [4, "render-signal-c"],
-  [5, "render-signal-d"],
-  [6, "render-signal-e"],
-  [7, "render-signal-f"]
-]);
-let partyControlCache = null;
-let partyControlCacheAt = 0;
-
-async function canCreatePartyRoom() {
-  try {
-    let control = partyControlCache;
-    if (!control || Date.now() - partyControlCacheAt > 2000) {
-      const response = await fetch(PARTY_CONTROL_URL, {
-        headers: { accept: "application/json" },
-        signal: AbortSignal.timeout(7000)
-      });
-      if (!response.ok) throw new Error("control plane unavailable");
-      control = await response.json();
-      if (!control?.ok || !control.config || !Array.isArray(control.servers)) {
-        throw new Error("invalid party policy");
-      }
-      partyControlCache = control;
-      partyControlCacheAt = Date.now();
-    }
-    if (control.config.creation_paused) {
-      return { allowed: false, status: 423, reason: "Party room creation is paused by the administrator." };
-    }
-    const serverId = PARTY_CONTROL_SERVER_IDS.get(SERVICE_SLOT);
-    const server = control.servers.find(item => item.id === serverId);
-    if (!server || server.enabled === false || server.paused || server.drain || Number(server.weight) <= 0) {
-      return { allowed: false, status: 503, reason: "This Party server is not accepting new rooms." };
-    }
-    return { allowed: true };
-  } catch {
-    // Fail closed: a Render node must never create rooms when the admin policy
-    // cannot be checked, otherwise a global pause could be silently bypassed.
-    return { allowed: false, status: 503, reason: "Party server policy is temporarily unavailable. Please retry." };
-  }
-}
 const MAX_ROOMS_PER_SERVICE = ROOM_QUOTAS[SERVICE_SLOT];
 const MAX_ROOM_MEMBERS = 6;
 const voiceSockets = new Map();
@@ -241,8 +197,6 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { rooms: [...voiceRooms.values()].filter(r => r.visibility === "public").map(publicRoom) });
       }
       if (req.method === "POST" && url.pathname === "/api/voice/rooms") {
-        const policy = await canCreatePartyRoom();
-        if (!policy.allowed) return send(res, policy.status, { error: policy.reason });
         const body = await readJson(req);
         const visibility = body.visibility === "private" ? "private" : "public";
         const name = String(body.name || "Voice Room").trim().slice(0, 32) || "Voice Room";
