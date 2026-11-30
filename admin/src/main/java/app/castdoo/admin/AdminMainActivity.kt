@@ -1432,20 +1432,20 @@ private fun AdminInfrastructure(token: String) {
         if (selectedServerId.isBlank()) {
             Text("PLATFORM OVERVIEW", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Active rooms", metrics.optInt("activeRooms", 0).toString(), Modifier.weight(1f))
-                MetricTile("Polls / min", metrics.optInt("pollsPerMinute", 0).toString(), Modifier.weight(1f))
+                MetricTile("Active rooms", if (metrics.isNull("activeRooms")) "—" else metrics.optInt("activeRooms").toString(), Modifier.weight(1f))
+                MetricTile("Polls / min", if (metrics.isNull("pollsPerMinute")) "—" else metrics.optInt("pollsPerMinute").toString(), Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Requests / 5m", metrics.optInt("requests5m", 0).toString(), Modifier.weight(1f))
-                MetricTile("Errors / 5m", metrics.optInt("errors5m", 0).toString(), Modifier.weight(1f))
+                MetricTile("Requests / 5m", if (metrics.isNull("requests5m")) "—" else metrics.optInt("requests5m").toString(), Modifier.weight(1f))
+                MetricTile("Errors / 5m", if (metrics.isNull("errors5m")) "—" else metrics.optInt("errors5m").toString(), Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile("p50 latency", if (metrics.optInt("latencyP50Ms", -1) >= 0) "${metrics.optInt("latencyP50Ms")} ms" else "—", Modifier.weight(1f))
                 MetricTile("p95 latency", if (metrics.optInt("latencyP95Ms", -1) >= 0) "${metrics.optInt("latencyP95Ms")} ms" else "—", Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Stream traffic", formatInfraBytes(metrics.optLong("streamBytes5m", 0L)), Modifier.weight(1f))
-                MetricTile("Error rate", "${metrics.optDouble("errorRatePercent", 0.0)}%", Modifier.weight(1f))
+                MetricTile("Stream traffic", if (metrics.isNull("streamBytes5m")) "—" else formatInfraBytes(metrics.optLong("streamBytes5m")), Modifier.weight(1f))
+                MetricTile("Error rate", if (metrics.isNull("errorRatePercent")) "—" else "${metrics.optDouble("errorRatePercent")}%", Modifier.weight(1f))
             }
             Text("COMBINED LOAD TRENDS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             val renderCpuTrend = trendPoints("cpu_percent", "render")
@@ -1477,7 +1477,8 @@ private fun AdminInfrastructure(token: String) {
                 val sample = metricFor(id)?.optJSONObject("latest") ?: JSONObject()
                 val cpu = sample.optDouble("cpu_percent", -1.0)
                 val ram = sample.optDouble("memory_percent", -1.0)
-                val rooms = sample.optInt("active_rooms", server.optInt("roomCount", 0))
+                val sampleRooms = if (sample.isNull("active_rooms")) -1 else sample.optInt("active_rooms", -1)
+                val rooms = if (sampleRooms >= 0) sampleRooms else server.optInt("roomCount", -1)
                 val health = server.optString("health", "unknown").uppercase()
                 Card(Modifier.fillMaxWidth().clickable { selectedServerId = id }, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1489,7 +1490,7 @@ private fun AdminInfrastructure(token: String) {
                             Text(health, color = if (health == "REACHABLE") Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Rooms", rooms.toString(), Modifier.weight(1f))
+                            MetricTile("Rooms", if (rooms >= 0) rooms.toString() else "—", Modifier.weight(1f))
                             MetricTile("CPU", if (cpu >= 0) "${cpu.toInt()}%" else if (sample.optDouble("cpu_time_p99_us", -1.0) >= 0) "${(sample.optDouble("cpu_time_p99_us")/1000.0).toInt()} ms p99" else "—", Modifier.weight(1f))
                             MetricTile("RAM", if (ram >= 0) "${ram.toInt()}%" else "—", Modifier.weight(1f))
                         }
@@ -1529,7 +1530,7 @@ private fun AdminInfrastructure(token: String) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile(if (isCloudflare) "CPU p99" else "CPU latest", if (cpuValue >= 0) if (isCloudflare) "${String.format(java.util.Locale.US, "%.1f", cpuValue)} ms" else "${cpuValue.toInt()}%" else "—", Modifier.weight(1f))
                 MetricTile("RAM", if (latest.optDouble("memory_percent", -1.0) >= 0) "${latest.optDouble("memory_percent").toInt()}%" else "—", Modifier.weight(1f))
-                MetricTile("Rooms", latest.optInt("active_rooms", 0).toString(), Modifier.weight(1f))
+                MetricTile("Rooms", if (latest.isNull("active_rooms")) "—" else latest.optInt("active_rooms").toString(), Modifier.weight(1f))
             }
             val latestMetadata = latest.optJSONObject("metadata") ?: JSONObject()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1540,7 +1541,7 @@ private fun AdminInfrastructure(token: String) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile("Peak CPU", if (cpuPeak >= 0) if (isCloudflare) "${String.format(java.util.Locale.US, "%.1f", cpuPeak)} ms" else "${cpuPeak.toInt()}%" else "—", Modifier.weight(1f))
                 MetricTile("Peak RAM", peaks.optDouble("memoryPercent", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()}%" } ?: "—", Modifier.weight(1f))
-                MetricTile("Peak rooms", peaks.optInt("activeRooms", 0).toString(), Modifier.weight(1f))
+                MetricTile("Peak rooms", peaks.optInt("activeRooms", -1).takeIf { it >= 0 }?.toString() ?: "—", Modifier.weight(1f))
             }
             Text("CPU peak at ${peakTime(series, if (isCloudflare) "cpu_time_p99_us" else "cpu_percent")} · RAM peak at ${peakTime(series, "memory_percent")}", color = Color(0xFF53566A), fontSize = 10.sp)
             Text("Latest CPU sample: ${(latest.optString(if (isCloudflare) "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at").ifBlank { "—" }).take(16).replace("T", " ")} UTC · RAM sample: ${latest.optString("memory_percent_captured_at").take(16).replace("T", " ")} UTC", color = Color(0xFF53566A), fontSize = 10.sp)
