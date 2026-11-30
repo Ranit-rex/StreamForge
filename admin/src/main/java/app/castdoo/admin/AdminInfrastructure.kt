@@ -1,4 +1,14 @@
 package app.castdoo.admin
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import java.net.HttpURLConnection
+import java.net.URL
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -273,8 +283,11 @@ internal fun AdminInfrastructure(token: String) {
     var selectedServerId by remember { mutableStateOf("") }
     var downloadMessage by remember { mutableStateOf("") }
     var downloadPath by remember { mutableStateOf("") }
-    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null && downloadPath.isNotBlank()) adminDownload(token, downloadPath, context, uri) { _, result -> downloadMessage = result }
+    val downloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null && downloadPath.isNotBlank()) {
+            downloadMessage = "Preparing royal PNG report…"
+            downloadInfrastructurePng(token, downloadPath, context, uri) { _, result -> downloadMessage = result }
+        }
     }
 
     fun downloadReport(serverId: String? = null, date: String? = null) {
@@ -283,7 +296,7 @@ internal fun AdminInfrastructure(token: String) {
             append("/api/admin/infrastructure/export?date=").append(java.net.URLEncoder.encode(day, "UTF-8"))
             if (!serverId.isNullOrBlank()) append("&serverId=").append(java.net.URLEncoder.encode(serverId, "UTF-8"))
         }
-        downloadLauncher.launch("castdoo-infra-$day-${if (serverId.isNullOrBlank()) "all-servers" else serverId}.csv")
+        downloadLauncher.launch("CastDoo-Infrastructure-" + day + "-" + (if (serverId.isNullOrBlank()) "all-servers" else serverId) + ".png")
     }
 
     LaunchedEffect(model) {
@@ -495,8 +508,8 @@ private fun RoutingTab(model: InfraModel) {
 
 @Composable
 private fun ReportsTab(model: InfraModel, onDownload: (String?) -> Unit) {
-    SectionTitle("Today", "All servers' provider samples and app telemetry in one CSV.")
-    Button(onClick = { onDownload(null) }, modifier = Modifier.fillMaxWidth()) { Text("Download today's report") }
+    SectionTitle("Today", "A polished PNG snapshot of actual provider samples and app telemetry.")
+    Button(onClick = { onDownload(null) }, modifier = Modifier.fillMaxWidth()) { Text("Download today's image report") }
     SectionTitle("Earlier days")
     val archives = model.archives.objects()
     if (archives.isEmpty()) Text("No archived days yet. Today’s report is exported directly from live telemetry.", color = AdminTheme.Muted, fontSize = 13.sp)
@@ -509,7 +522,7 @@ private fun ReportsTab(model: InfraModel, onDownload: (String?) -> Unit) {
                     Text(date, color = AdminTheme.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("${a.optInt("metric_count")} samples, ${a.optInt("telemetry_count")} app batches", color = AdminTheme.Muted, fontSize = 12.sp)
                 }
-                OutlinedButton(onClick = { onDownload(date) }) { Text("Download") }
+                OutlinedButton(onClick = { onDownload(date) }) { Text("Image") }
             }
         }
     }
@@ -608,7 +621,7 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
     }
 
     SectionTitle("Reports")
-    Button(onClick = { onDownload(null) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server, today") }
+    Button(onClick = { onDownload(null) }, modifier = Modifier.fillMaxWidth()) { Text("Download server image report") }
     val archives = model.archives.objects()
     if (archives.isNotEmpty()) Panel {
         archives.forEachIndexed { i, a ->
@@ -627,4 +640,97 @@ internal fun formatInfraBytes(bytes: Long): String = when {
     bytes >= 1_048_576L -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
     bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> "$bytes B"
+}
+
+
+private fun downloadInfrastructurePng(token: String, path: String, context: Context, uri: Uri, done: (Boolean, String) -> Unit) {
+    Thread {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL("https://streamforge-admin-api-y6ie.onrender.com" + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"; connectTimeout = 20000; readTimeout = 60000
+                setRequestProperty("Authorization", "Bearer " + token)
+                setRequestProperty("Accept", "text/csv")
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IllegalStateException(runCatching { JSONObject(detail).optString("error") }.getOrNull().orEmpty().ifBlank { "Report export failed (HTTP " + code + ")." })
+            }
+            val csv = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            if (csv.isBlank()) throw IllegalStateException("The server returned an empty report; no image was saved.")
+            val rows = parseInfrastructureCsv(csv)
+            val bitmap = renderInfrastructureReport(rows)
+            val output = context.contentResolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open the selected save location.")
+            output.use { if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IllegalStateException("PNG encoding failed."); it.flush() }
+            bitmap.recycle()
+            Handler(Looper.getMainLooper()).post { done(true, "Royal PNG report saved · " + rows.size + " CSV row(s).") }
+        } catch (error: Exception) {
+            Handler(Looper.getMainLooper()).post { done(false, error.message ?: "PNG report could not be created.") }
+        } finally { connection?.disconnect() }
+    }.start()
+}
+
+private fun parseInfrastructureCsv(csv: String): List<List<String>> {
+    val rows = mutableListOf<List<String>>(); val row = mutableListOf<String>(); val cell = StringBuilder()
+    var quoted = false; var i = 0
+    while (i < csv.length) {
+        val ch = csv[i]
+        when {
+            ch == '"' && quoted && i + 1 < csv.length && csv[i + 1] == '"' -> { cell.append('"'); i++ }
+            ch == '"' -> quoted = !quoted
+            ch == ',' && !quoted -> { row.add(cell.toString()); cell.setLength(0) }
+            (ch == '\n' || ch == '\r') && !quoted -> {
+                if (ch == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++
+                row.add(cell.toString()); cell.setLength(0)
+                if (row.any { it.isNotBlank() }) rows.add(row.toList())
+                row.clear()
+            }
+            else -> cell.append(ch)
+        }
+        i++
+    }
+    if (cell.isNotEmpty() || row.isNotEmpty()) { row.add(cell.toString()); if (row.any { it.isNotBlank() }) rows.add(row.toList()) }
+    return rows
+}
+
+private fun renderInfrastructureReport(rows: List<List<String>>): Bitmap {
+    val bitmap = Bitmap.createBitmap(1600, 1200, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val navy = android.graphics.Color.rgb(13, 22, 43)
+    val panel = android.graphics.Color.rgb(24, 37, 65)
+    val gold = android.graphics.Color.rgb(218, 184, 111)
+    val white = android.graphics.Color.rgb(246, 247, 250)
+    val muted = android.graphics.Color.rgb(173, 184, 204)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    canvas.drawColor(navy); p.color = gold; canvas.drawRect(0f, 0f, 1600f, 12f, p)
+    p.typeface = Typeface.create("sans-serif", Typeface.BOLD); p.textSize = 54f
+    canvas.drawText("CASTDOO", 76f, 112f, p)
+    p.color = muted; p.textSize = 27f; canvas.drawText("INFRASTRUCTURE · DAILY OPERATIONS REPORT", 78f, 158f, p)
+    p.color = white; p.textSize = 23f
+    val now = java.text.SimpleDateFormat("dd MMM yyyy · hh:mm a 'IST'", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
+    canvas.drawText("Generated " + now, 78f, 210f, p)
+    val header = rows.firstOrNull().orEmpty(); val data = rows.drop(1)
+    val cards = listOf("EXPORT ROWS" to data.size.toString(), "COLUMNS" to header.size.toString(), "DATA STATUS" to if (data.isEmpty()) "NO DATA" else "AVAILABLE")
+    cards.forEachIndexed { index, item ->
+        val x = 78f + index * 490f
+        p.color = panel; canvas.drawRoundRect(x, 250f, x + 460f, 380f, 22f, 22f, p)
+        p.color = muted; p.textSize = 20f; p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); canvas.drawText(item.first, x + 28f, 292f, p)
+        p.color = gold; p.textSize = 40f; p.typeface = Typeface.create("sans-serif", Typeface.BOLD); canvas.drawText(item.second, x + 28f, 348f, p)
+    }
+    p.color = gold; p.textSize = 25f; p.typeface = Typeface.create("sans-serif", Typeface.BOLD); canvas.drawText("TELEMETRY EXPORT", 78f, 455f, p)
+    val top = 485f; val left = 78f; val tableW = 1444f; val cols = header.take(6); val colW = tableW / cols.size.coerceAtLeast(1)
+    p.color = panel; canvas.drawRoundRect(left, top, left + tableW, top + 54f, 12f, 12f, p)
+    p.color = gold; p.textSize = 17f; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+    cols.forEachIndexed { col, v -> canvas.drawText(v.take(22), left + col * colW + 14f, top + 35f, p) }
+    data.take(12).forEachIndexed { index, values ->
+        val y = top + 62f + index * 43f
+        if (index % 2 == 0) { p.color = android.graphics.Color.argb(30, 255, 255, 255); canvas.drawRoundRect(left, y - 25f, left + tableW, y + 10f, 8f, 8f, p) }
+        p.color = white; p.textSize = 16f; p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        cols.indices.forEach { col -> canvas.drawText(values.getOrNull(col).orEmpty().replace(Regex("\\s+"), " ").take(25), left + col * colW + 14f, y, p) }
+    }
+    if (data.isEmpty()) { p.color = muted; p.textSize = 22f; canvas.drawText("No telemetry rows were returned for this date.", left + 18f, top + 110f, p) }
+    p.color = muted; p.textSize = 17f; canvas.drawText("Source: authenticated CastDoo Admin export · Values are not estimated.", 78f, 1130f, p)
+    p.color = gold; canvas.drawRect(78f, 1150f, 1522f, 1153f, p)
+    return bitmap
 }
