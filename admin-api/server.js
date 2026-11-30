@@ -1,5 +1,5 @@
 import http from "node:http";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import crypto from "node:crypto";
 import webpush from "web-push";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
@@ -432,6 +432,71 @@ async function handler(req,res) {
         updatedAt:device.updatedAt || null,
         lastSeenAt:device.lastSeenAt || null
       }))});
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/users") {
+      if (!SERVICE_ACCOUNT) return send(res,503,{error:"Firebase Admin is not configured on the server"});
+      const pageToken = String(url.searchParams.get("pageToken") || "");
+      const query = String(url.searchParams.get("q") || "").trim().toLowerCase();
+      const result = await getAuth().listUsers(1000, pageToken || undefined);
+      const users = result.users
+        .filter(user => !query || [user.uid,user.email || "",user.displayName || "",user.phoneNumber || ""]
+          .some(value => value.toLowerCase().includes(query)))
+        .slice(0,100)
+        .map(user => ({
+          uid:user.uid,email:user.email || "",displayName:user.displayName || "",
+          disabled:user.disabled === true,createdAt:user.metadata.creationTime || "",
+          lastSignInAt:user.metadata.lastSignInTime || ""
+        }));
+      return send(res,200,{users,nextPageToken:result.pageToken || null,provider:"firebase"});
+    }
+    const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (req.method === "PATCH" && adminUserMatch) {
+      if (!SERVICE_ACCOUNT) return send(res,503,{error:"Firebase Admin is not configured on the server"});
+      const uid = decodeURIComponent(adminUserMatch[1]);
+      const input = await body(req);
+      if (typeof input.disabled !== "boolean") return send(res,400,{error:"A disabled true or false value is required"});
+      const actor = await firebaseUser(req);
+      if (actor?.uid === uid && input.disabled) return send(res,403,{error:"You cannot suspend the account used for this admin session"});
+      const updated = await getAuth().updateUser(uid,{disabled:input.disabled});
+      await d.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,createdAt:new Date()});
+      return send(res,200,{uid:updated.uid,disabled:updated.disabled === true});
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/reports") {
+      const reports = await d.collection("support_reports").find({}).sort({createdAt:-1}).limit(100).toArray();
+      return send(res,200,{reports:reports.map(({_id,...report})=>({...report,reportId:String(_id)}))});
+    }
+    const reportUpdateMatch = url.pathname.match(/^\/api\/admin\/reports\/([a-f0-9]{24})$/);
+    if (req.method === "PATCH" && reportUpdateMatch) {
+      const input = await body(req);
+      const status = String(input.status || "").toLowerCase();
+      if (!["open","in_review","resolved","rejected"].includes(status)) return send(res,400,{error:"Choose a valid report status"});
+      const result = await d.collection("support_reports").updateOne(
+        {_id:new ObjectId(reportUpdateMatch[1])},
+        {$set:{status,moderatorNote:String(input.moderatorNote || "").slice(0,1000),reviewedAt:new Date()}}
+      );
+      if (!result.matchedCount) return send(res,404,{error:"Report not found"});
+      await d.collection("admin_audit_logs").insertOne({action:"report.status_changed",targetId:reportUpdateMatch[1],status,createdAt:new Date()});
+      return send(res,200,{updated:true,status});
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/announcements") {
+      const announcements = await d.collection("admin_announcements").find({}).sort({createdAt:-1}).limit(100).toArray();
+      return send(res,200,{announcements:announcements.map(({_id,...row})=>({...row,id:String(_id)}))});
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/announcements") {
+      const input = await body(req);
+      const title = String(input.title || "").trim(), message = String(input.message || "").trim();
+      if (!title || !message) return send(res,400,{error:"Title and message are required"});
+      const doc = {title:title.slice(0,100),message:message.slice(0,2000),audience:["all","android"].includes(input.audience)?input.audience:"all",active:true,createdAt:new Date(),updatedAt:new Date()};
+      const inserted = await d.collection("admin_announcements").insertOne(doc);
+      await d.collection("admin_audit_logs").insertOne({action:"announcement.created",targetId:String(inserted.insertedId),createdAt:new Date()});
+      return send(res,201,{...doc,id:String(inserted.insertedId)});
+    }
+    const adminAnnouncementMatch = url.pathname.match(/^\/api\/admin\/announcements\/([a-f0-9]{24})$/);
+    if (req.method === "DELETE" && adminAnnouncementMatch) {
+      const result = await d.collection("admin_announcements").deleteOne({_id:new ObjectId(adminAnnouncementMatch[1])});
+      if (!result.deletedCount) return send(res,404,{error:"Announcement not found"});
+      await d.collection("admin_audit_logs").insertOne({action:"announcement.deleted",targetId:adminAnnouncementMatch[1],createdAt:new Date()});
+      return send(res,200,{deleted:true});
     }
     if (req.method === "GET" && url.pathname === "/api/admin/campaigns") {
       const campaigns = await d.collection("notification_campaigns").find({}).sort({createdAt:-1}).limit(50).toArray();
