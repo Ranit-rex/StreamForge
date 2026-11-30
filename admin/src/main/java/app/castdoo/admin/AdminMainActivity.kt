@@ -19,6 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,12 +50,12 @@ class AdminMainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         @Suppress("DEPRECATION")
         run {
-            window.statusBarColor = android.graphics.Color.TRANSPARENT
-            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            window.statusBarColor = android.graphics.Color.rgb(224, 234, 247)
+            window.navigationBarColor = android.graphics.Color.rgb(224, 234, 247)
         }
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
+            isAppearanceLightStatusBars = true
+            isAppearanceLightNavigationBars = true
         }
         val masterKey = MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
         val prefs = EncryptedSharedPreferences.create(
@@ -58,10 +64,17 @@ class AdminMainActivity : ComponentActivity() {
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Color(0xFF55D6FF),
-                background = Color(0xFF0B1018),
-                surface = Color(0xFF151F2B)
+            MaterialTheme(colorScheme = lightColorScheme(
+                primary = Color(0xFF246FE5),
+                onPrimary = Color.White,
+                secondary = Color(0xFFD96A9D),
+                background = Color(0xFFE0EAF7),
+                surface = Color(0xFFF0F5FC),
+                onSurface = Color(0xFF1E1F27),
+                surfaceVariant = Color(0xFFDCE9F8),
+                onSurfaceVariant = Color(0xFF53566A),
+                outline = Color(0xFFBDCEE3),
+                error = Color(0xFFB0384A)
             )) {
                 AdminVersionGate {
                 AdminRoot(
@@ -180,26 +193,26 @@ private fun AdminGateScreen(
     onAction: (() -> Unit)? = null,
     onContinue: (() -> Unit)? = null
 ) {
-    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFF0B1018)) {
+    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            Text("CASTDOO ADMIN", color = Color(0xFF55D6FF), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Text("CASTDOO ADMIN", color = Color(0xFF246FE5), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             Spacer(Modifier.height(18.dp))
-            Text(if (mandatory) "Update required" else "Update available", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+            Text(if (mandatory) "Update required" else "Update available", color = Color(0xFF1E1F27), fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Text(message, color = Color(0xFF9BAABD), fontSize = 14.sp, lineHeight = 21.sp)
+            Text(message, color = Color(0xFF53566A), fontSize = 14.sp, lineHeight = 21.sp)
             if (versionName.isNotBlank()) {
                 Spacer(Modifier.height(22.dp))
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(18.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("UPDATE DETAILS", color = Color(0xFF9BAABD), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(versionName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Version code  $versionCode", color = Color(0xFF55D6FF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Divider(color = Color(0xFF263445))
-                        Text("WHAT'S NEW", color = Color(0xFF9BAABD), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                        Text(releaseNotes, color = Color(0xFFE1EAF4), fontSize = 14.sp, lineHeight = 21.sp)
+                        Text("UPDATE DETAILS", color = Color(0xFF53566A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(versionName, color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("Version code  $versionCode", color = Color(0xFF246FE5), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Divider(color = Color(0xFFBDCEE3))
+                        Text("WHAT'S NEW", color = Color(0xFF53566A), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text(releaseNotes, color = Color(0xFF1E1F27), fontSize = 14.sp, lineHeight = 21.sp)
                     }
                 }
             }
@@ -209,13 +222,13 @@ private fun AdminGateScreen(
             }
             if (!actionEnabled && actionLabel != null) {
                 Spacer(Modifier.height(8.dp))
-                Text("Update link is not available yet.", color = Color(0xFFFFC56B), fontSize = 12.sp)
+                Text("Update link is not available yet.", color = Color(0xFF93551F), fontSize = 12.sp)
             }
             if (!mandatory && onContinue != null) {
-                TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue without updating", color = Color(0xFF9BAABD)) }
+                TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue without updating", color = Color(0xFF53566A)) }
             } else if (mandatory) {
                 Spacer(Modifier.height(8.dp))
-                Text("This update is required. You cannot skip it.", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                Text("This update is required. You cannot skip it.", color = Color(0xFF53566A), fontSize = 11.sp)
             }
         }
     }
@@ -250,23 +263,23 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
         }
     }
 
-    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFF0B1018)) {
+    Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
         if (token.isBlank()) {
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("CASTDOO", color = Color(0xFF55D6FF), fontSize = 14.sp, fontWeight = FontWeight.Black)
+                Text("CASTDOO", color = Color(0xFF246FE5), fontSize = 14.sp, fontWeight = FontWeight.Black)
                 Spacer(Modifier.height(10.dp))
-                Text("Private Admin", color = Color.White, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                Text("Private Admin", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text(
                     if (pairing) "Connecting this private device securely…" else "The admin service could not be reached.",
-                    color = Color(0xFF9BAABD), fontSize = 14.sp, lineHeight = 21.sp
+                    color = Color(0xFF53566A), fontSize = 14.sp, lineHeight = 21.sp
                 )
                 if (pairError.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    Text(pairError, color = Color(0xFFFF8585), fontSize = 13.sp)
+                    Text(pairError, color = Color(0xFFB0384A), fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { pairAttempt++ }, modifier = Modifier.fillMaxWidth()) {
                         Text("Retry connection")
@@ -274,45 +287,93 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = Color(0xFFE0EAF7),
+                bottomBar = {
+                    NavigationBar(containerColor = Color(0xFFF0F5FC), tonalElevation = 0.dp) {
+                        val rootItems = listOf(
+                            Triple("overview", "Home", Icons.Filled.Home),
+                            Triple("users", "Users", Icons.Filled.People),
+                            Triple("push", "Growth", Icons.Filled.Campaign),
+                            Triple("reports", "Safety", Icons.Filled.Shield),
+                            Triple("settings", "Settings", Icons.Filled.Settings)
+                        )
+                        val activeRoot = when (section) {
+                            "overview", "analytics" -> "overview"
+                            "users" -> "users"
+                            "push", "announcements", "campaigns" -> "push"
+                            "reports", "devices", "audit" -> "reports"
+                            else -> "settings"
+                        }
+                        rootItems.forEach { (key, label, icon) ->
+                            NavigationBarItem(
+                                selected = activeRoot == key,
+                                onClick = { section = key },
+                                icon = { Icon(icon, contentDescription = label) },
+                                label = { Text(label, fontSize = 10.sp) },
+                                alwaysShowLabel = true
+                            )
+                        }
+                    }
+                }
+            ) { navPadding ->
+            Column(Modifier.fillMaxSize().padding(navPadding).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AdminBrandMark()
                         Column {
-                            Text("CASTDOO ADMIN", color = Color(0xFF55D6FF), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                            Text("Control Center", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("CASTDOO ADMIN", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
+                            Text("Control Center", color = Color(0xFF1E1F27), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("PRIVATE DEVICE", color = Color(0xFF55D6A1), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("PRIVATE DEVICE", color = Color(0xFF1F7157), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(18.dp))
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "overview" to "Overview", "analytics" to "Analytics", "push" to "Push",
-                        "devices" to "Devices", "reports" to "Reports", "campaigns" to "Campaigns", "versions" to "Releases", "audit" to "Audit"
-                    ).forEach { (key, label) ->
-                        FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+                val activeRoot = when (section) {
+                    "overview", "analytics" -> "overview"
+                    "users" -> "users"
+                    "push", "announcements", "campaigns" -> "push"
+                    "reports", "devices", "audit" -> "reports"
+                    else -> "settings"
+                }
+                val subItems = when (activeRoot) {
+                    "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
+                    "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
+                    "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
+                    "settings" -> listOf("versions" to "Releases", "settings" to "System")
+                    else -> emptyList()
+                }
+                if (subItems.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        subItems.forEach { (key, label) ->
+                            FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
+                        }
                     }
+                    Spacer(Modifier.height(14.dp))
                 }
-                Spacer(Modifier.height(18.dp))
                 when (section) {
                     "analytics" -> AdminAnalytics(token)
+                    "users" -> AdminUsers(token)
                     "push" -> PushComposer(token)
+                    "announcements" -> AdminAnnouncements(token)
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
                     "campaigns" -> AdminCampaigns(token)
                     "versions" -> ReleaseManager(token)
                     "audit" -> AdminAudit(token)
+                    "settings" -> AdminSystemSettings(token)
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
-                        AdminCard("Push operations", "FCM broadcast to all registered app installs, legacy UnifiedPush delivery, audience targeting and campaign history.")
-                        AdminCard("Release control", "Publish Stable and Beta releases and manage the Admin version lock.")
-                        AdminCard("Security & audit", "Private device session, recent administrative actions and delivery diagnostics.")
+                        AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
+                        AdminCard("Growth and notifications", "Manage announcements, push campaigns and app releases.")
+                        AdminCard("Safety and security", "Review reports, inspect registered devices and trace admin actions.")
                     }
                 }
+            }
             }
         }
     }
@@ -320,11 +381,11 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
 
 @Composable
 private fun AdminCard(title: String, body: String) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(16.dp)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(title, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(5.dp))
-            Text(body, color = Color(0xFF9BAABD), fontSize = 13.sp)
+            Text(body, color = Color(0xFF53566A), fontSize = 13.sp)
         }
     }
 }
@@ -342,7 +403,7 @@ private fun PushComposer(token: String) {
     var registeredDevices by remember { mutableIntStateOf(-1) }
     var pushConfigured by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Checking registered devices…") }
-    var resultColor by remember { mutableStateOf(Color(0xFF55D6A1)) }
+    var resultColor by remember { mutableStateOf(Color(0xFF1F7157)) }
     LaunchedEffect(token) {
         while (true) {
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
@@ -357,9 +418,9 @@ private fun PushComposer(token: String) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Send push notification", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(statusMessage, color = if (pushConfigured && registeredDevices > 0) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 12.sp)
-        Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFF9BAABD), fontSize = 11.sp)
+        Text("Send push notification", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(statusMessage, color = if (pushConfigured && registeredDevices > 0) Color(0xFF1F7157) else Color(0xFF93551F), fontSize = 12.sp)
+        Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFF53566A), fontSize = 11.sp)
         OutlinedTextField(title, { title = it }, label = { Text("Notification title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(body, { body = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,7 +444,7 @@ private fun PushComposer(token: String) {
                     .put("actionUrl", actionUrl.trim())
                 adminRequest(token, "POST", "/api/push/send", json) { ok, data ->
                     resultText = if (ok) "Sent: ${data.optInt("sent")} · Failed: ${data.optInt("failed")} · Devices: ${data.optInt("devices")}" else data.optString("error", "Send failed")
-                    resultColor = if (ok && data.optInt("sent") > 0) Color(0xFF55D6A1) else Color(0xFFFFC56B)
+                    resultColor = if (ok && data.optInt("sent") > 0) Color(0xFF1F7157) else Color(0xFF93551F)
                     if (ok) {
                         registeredDevices = data.optInt("devices")
                         statusMessage = if (registeredDevices == 0) "No registered devices. Open CastDoo on a signed-in phone with notifications enabled." else "Push attempt completed for $registeredDevices device(s)."
@@ -477,18 +538,18 @@ private fun ReleaseManager(token: String) {
         parsedVersionCode > 0 && parsedMinimumCode > 0 && parsedMinimumCode <= parsedVersionCode
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Release management", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("Choose the Live or Test release feed. Both channels update the same CastDoo app package.", color = Color(0xFF9BAABD), fontSize = 12.sp, lineHeight = 18.sp)
+        Text("Release management", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Choose the Live or Test release feed. Both channels update the same CastDoo app package.", color = Color(0xFF53566A), fontSize = 12.sp, lineHeight = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = selectedTrack == "stable", onClick = { selectedTrack = "stable" }, label = { Text("Stable · Live") })
             FilterChip(selected = selectedTrack == "beta", onClick = { selectedTrack = "beta" }, label = { Text("Beta · Test") })
         }
-        Text(currentRelease, color = Color(0xFF55D6A1), fontSize = 12.sp)
+        Text(currentRelease, color = Color(0xFF1F7157), fontSize = 12.sp)
         OutlinedTextField(versionName, { versionName = it }, label = { Text("Version name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(versionCode, { versionCode = it }, label = { Text("Version code from APK build") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(minimumVersionCode, { minimumVersionCode = it }, label = { Text("Minimum supported build") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(updateUrl, { updateUrl = it }, label = { Text("APK HTTPS download URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Text("Update type", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Update type", color = Color(0xFF53566A), fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = updateType == "major", onClick = { updateType = "major" }, label = { Text("Major · Mandatory") })
             FilterChip(selected = updateType == "mini", onClick = { updateType = "mini" }, label = { Text("Mini · Optional") })
@@ -514,15 +575,15 @@ private fun ReleaseManager(token: String) {
                 }
             }, modifier = Modifier.fillMaxWidth()
         ) { Text(if (publishing) "Publishing…" else "Publish ${selectedTrack.uppercase()} release") }
-        if (resultText.isNotBlank()) Text(resultText, color = if (resultText.startsWith("Published successfully")) Color(0xFF55D6A1) else Color(0xFFFF8585), fontSize = 13.sp)
+        if (resultText.isNotBlank()) Text(resultText, color = if (resultText.startsWith("Published successfully")) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 13.sp)
 
         Spacer(Modifier.height(18.dp))
-        Divider(color = Color(0xFF263445))
-        Text("Admin app version lock", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        Text(adminReleaseStatus, color = Color(0xFF55D6A1), fontSize = 12.sp)
+        Divider(color = Color(0xFFBDCEE3))
+        Text("Admin app version lock", color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(adminReleaseStatus, color = Color(0xFF1F7157), fontSize = 12.sp)
         OutlinedTextField(adminMinimumVersion, { adminMinimumVersion = it }, label = { Text("Admin minimum supported build") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(adminUpdateUrl, { adminUpdateUrl = it }, label = { Text("Latest Admin APK HTTPS URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Text("Admin update type", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Admin update type", color = Color(0xFF53566A), fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = adminUpdateType == "major", onClick = { adminUpdateType = "major" }, label = { Text("Major update") })
             FilterChip(selected = adminUpdateType == "mini", onClick = { adminUpdateType = "mini" }, label = { Text("Mini update") })
@@ -555,12 +616,12 @@ private fun ReleaseManager(token: String) {
 @Composable
 private fun AdminBrandMark() {
     Box(
-        Modifier.size(46.dp).background(Color(0xFF142C3C), RoundedCornerShape(15.dp)),
+        Modifier.size(46.dp).background(Color(0xFFD0E3FC), RoundedCornerShape(15.dp)),
         contentAlignment = androidx.compose.ui.Alignment.Center
     ) {
-        Text("C", color = Color(0xFF55D6FF), fontSize = 31.sp, fontWeight = FontWeight.Black)
+        Text("C", color = Color(0xFF246FE5), fontSize = 31.sp, fontWeight = FontWeight.Black)
         Box(
-            Modifier.size(9.dp).background(Color(0xFF55D6A1), RoundedCornerShape(50))
+            Modifier.size(9.dp).background(Color(0xFF1F7157), RoundedCornerShape(50))
                 .align(androidx.compose.ui.Alignment.BottomEnd)
         )
     }
@@ -585,8 +646,8 @@ private fun AdminAnalytics(token: String) {
     val hourly = summary.optJSONArray("hourlyEvents")
     val values = (0 until (hourly?.length() ?: 0)).map { hourly!!.optJSONObject(it)?.optInt("events", 0)?.toFloat() ?: 0f }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Analytics overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status + " · " + summary.optString("totalUsersSource", "waiting for data"), color = Color(0xFF9BAABD), fontSize = 11.sp)
+        Text("Analytics overview", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status + " · " + summary.optString("totalUsersSource", "waiting for data"), color = Color(0xFF53566A), fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Registered users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
             MetricTile("Active 24h", summary.optInt("activeUsers24h", 0).toString(), Modifier.weight(1f))
@@ -599,12 +660,12 @@ private fun AdminAnalytics(token: String) {
             MetricTile("Observed accounts", summary.optInt("observedUsers", 0).toString(), Modifier.weight(1f))
             MetricTile("Open reports", summary.optInt("reportsOpen", 0).toString(), Modifier.weight(1f))
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(18.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("APP ACTIVITY · 24 HOURS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(if (selected in values.indices) "Selected hour: ${hourly?.optJSONObject(selected)?.optString("hour", "—")} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                Text("APP ACTIVITY · 24 HOURS", color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(if (selected in values.indices) "Selected hour: ${hourly?.optJSONObject(selected)?.optString("hour", "—")} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
                 if (values.isNotEmpty()) InteractiveActivityGraph(values, selected) { selected = it }
-                else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF9BAABD), fontSize = 12.sp)
+                else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF53566A), fontSize = 12.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -617,10 +678,10 @@ private fun AdminAnalytics(token: String) {
 
 @Composable
 private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(14.dp)) {
         Column(Modifier.fillMaxWidth().padding(13.dp)) {
-            Text(label, color = Color(0xFF9BAABD), fontSize = 11.sp)
-            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = Color(0xFF53566A), fontSize = 11.sp)
+            Text(value, color = Color(0xFF1E1F27), fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -643,7 +704,7 @@ private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelec
         val bottom = size.height - 14f
         repeat(4) { row ->
             val y = top + (bottom - top) * row / 3f
-            drawLine(Color(0xFF29384A), Offset(left, y), Offset(right, y), 1f)
+            drawLine(Color(0xFFBDCEE3), Offset(left, y), Offset(right, y), 1f)
         }
         val points = values.mapIndexed { index, value ->
             Offset(
@@ -651,12 +712,12 @@ private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelec
                 bottom - (bottom - top) * (value / maxValue).coerceIn(0f, 1f)
             )
         }
-        for (index in 1 until points.size) drawLine(Color(0xFF55D6FF), points[index - 1], points[index], 4f)
+        for (index in 1 until points.size) drawLine(Color(0xFF246FE5), points[index - 1], points[index], 4f)
         if (selected in points.indices) {
-            drawLine(Color(0xFF55D6A1), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
-            drawCircle(Color(0xFF55D6A1), 7f, points[selected])
+            drawLine(Color(0xFF1F7157), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
+            drawCircle(Color(0xFF1F7157), 7f, points[selected])
         } else if (points.isNotEmpty()) {
-            drawCircle(Color(0xFF55D6FF), 5f, points.last())
+            drawCircle(Color(0xFF246FE5), 5f, points.last())
         }
     }
 }
@@ -688,16 +749,16 @@ private fun AdminDevices(token: String) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Registered devices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status, color = Color(0xFF9BAABD), fontSize = 12.sp)
-        Text(pushSetup, color = if (pushSetup.contains("NOT CONFIGURED")) Color(0xFFFFC56B) else Color(0xFF55D6A1), fontSize = 11.sp)
+        Text("Registered devices", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
+        Text(pushSetup, color = if (pushSetup.contains("NOT CONFIGURED")) Color(0xFF93551F) else Color(0xFF1F7157), fontSize = 11.sp)
         rows.forEach { row ->
             AdminCard(
                 row.optString("platform", "Android").uppercase() + " · " + if (row.optBoolean("enabled")) "Enabled" else "Disabled",
                 "User ${row.optString("uid", "—").take(12)} · ${row.optString("transport", "UnifiedPush")} · Updated ${row.optString("updatedAt", "—")}"
             )
         }
-        if (rows.isEmpty()) Text("No device token has reached the server yet. Open the signed-in CastDoo app with internet and Firebase Cloud Messaging enabled. This list refreshes every 20 seconds.", color = Color(0xFFFFC56B), fontSize = 12.sp)
+        if (rows.isEmpty()) Text("No device token has reached the server yet. Open the signed-in CastDoo app with internet and Firebase Cloud Messaging enabled. This list refreshes every 20 seconds.", color = Color(0xFF93551F), fontSize = 12.sp)
     }
 }
 
@@ -718,8 +779,8 @@ private fun AdminReports(token: String) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Support reports", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status, color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Support reports", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
         if (rows.isEmpty()) {
             AdminCard("No reports yet", "User submitted problem reports will appear here. No GitHub account or public issue tracker is exposed in the app.")
         } else rows.forEach { row ->
@@ -746,13 +807,211 @@ private fun AdminCampaigns(token: String) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Push campaigns", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status, color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Push campaigns", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
         rows.forEach { row ->
             AdminCard(
                 row.optString("title", "Notification"),
                 "${row.optString("status", "—")} · sent ${row.optInt("sent", 0)} · failed ${row.optInt("failed", 0)} · devices ${row.optInt("deviceCount", 0)}"
             )
+        }
+    }
+}
+
+@Composable
+private fun AdminUsers(token: String) {
+    var query by remember { mutableStateOf("") }
+    var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var status by remember { mutableStateOf("Loading users…") }
+    var loading by remember { mutableStateOf(false) }
+    var actionUid by remember { mutableStateOf("") }
+
+    fun loadUsers(search: String = query) {
+        loading = true
+        val encoded = android.net.Uri.encode(search.trim())
+        adminRequest(token, "GET", "/api/admin/users?q=$encoded", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("users")
+                rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
+                status = "${rows.size} account(s) · Firebase Auth"
+            } else status = data.optString("error", "User directory unavailable")
+            loading = false
+        }
+    }
+
+    LaunchedEffect(token) { loadUsers("") }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("User management", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
+        OutlinedTextField(
+            query, { query = it },
+            label = { Text("Search by UID, email or name") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { loadUsers() }, enabled = !loading) { Text(if (loading) "Loading…" else "Search users") }
+            OutlinedButton(onClick = { query = ""; loadUsers("") }, enabled = !loading) { Text("Reset") }
+        }
+        if (rows.isEmpty() && !loading) {
+            AdminCard("No matching accounts", "Try a Firebase UID, email address or display name.")
+        }
+        rows.forEach { user ->
+            val uid = user.optString("uid")
+            val disabled = user.optBoolean("disabled")
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(user.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text(user.optString("email").ifBlank { "No email address" }, color = Color(0xFF53566A), fontSize = 12.sp)
+                    Text("UID: $uid", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text(if (disabled) "Suspended" else "Active", color = if (disabled) Color(0xFFB0384A) else Color(0xFF1F7157), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Button(
+                        enabled = actionUid != uid,
+                        onClick = {
+                            actionUid = uid
+                            val payload = JSONObject().put("disabled", !disabled)
+                            adminRequest(token, "PATCH", "/api/admin/users/${android.net.Uri.encode(uid)}", payload) { ok, data ->
+                                actionUid = ""
+                                if (ok) loadUsers() else status = data.optString("error", "Account update failed")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (actionUid == uid) "Saving…" else if (disabled) "Restore account" else "Suspend account") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminAnnouncements(token: String) {
+    var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var title by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var audience by remember { mutableStateOf("all") }
+    var status by remember { mutableStateOf("Loading announcements…") }
+    var saving by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        adminRequest(token, "GET", "/api/admin/announcements", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("announcements")
+                rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
+                status = "${rows.size} announcement(s)"
+            } else status = data.optString("error", "Announcement list unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Announcements", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
+        OutlinedTextField(title, { title = it }, label = { Text("Announcement title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(message, { message = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = audience == "all", onClick = { audience = "all" }, label = { Text("All users") })
+            FilterChip(selected = audience == "android", onClick = { audience = "android" }, label = { Text("Android only") })
+        }
+        Button(
+            enabled = !saving && title.isNotBlank() && message.isNotBlank(),
+            onClick = {
+                saving = true
+                adminRequest(token, "POST", "/api/admin/announcements", JSONObject().put("title", title.trim()).put("message", message.trim()).put("audience", audience)) { ok, data ->
+                    saving = false
+                    if (ok) {
+                        title = ""; message = ""
+                        status = "Announcement published"
+                        refresh()
+                    } else status = data.optString("error", "Could not publish announcement")
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (saving) "Publishing…" else "Publish announcement") }
+        rows.forEach { row ->
+            val id = row.optString("id")
+            AdminCard(row.optString("title", "Announcement"), row.optString("message", "") + "\n" + row.optString("audience", "all").uppercase())
+            if (id.isNotBlank()) {
+                TextButton(onClick = {
+                    adminRequest(token, "DELETE", "/api/admin/announcements/$id", JSONObject()) { ok, data ->
+                        if (ok) refresh() else status = data.optString("error", "Could not delete announcement")
+                    }
+                }) { Text("Delete announcement", color = Color(0xFFB0384A)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminSystemSettings(token: String) {
+    var loaded by remember { mutableStateOf(false) }
+    var maintenance by remember { mutableStateOf(false) }
+    var maintenanceMessage by remember { mutableStateOf("") }
+    var announcementsEnabled by remember { mutableStateOf(true) }
+    var forceUpdate by remember { mutableStateOf(false) }
+    var versionName by remember { mutableStateOf("1.0.0") }
+    var minimumVersion by remember { mutableStateOf("1") }
+    var status by remember { mutableStateOf("Loading system settings…") }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(token) {
+        adminRequest(token, "GET", "/api/config", JSONObject()) { ok, data ->
+            if (ok) {
+                maintenance = data.optBoolean("maintenanceMode")
+                maintenanceMessage = data.optString("maintenanceMessage")
+                announcementsEnabled = data.optJSONObject("features")?.optBoolean("announcements", true) ?: true
+                forceUpdate = data.optBoolean("forceUpdate")
+                versionName = data.optString("versionName", "1.0.0")
+                minimumVersion = data.optInt("minimumVersionCode", 1).toString()
+                status = "Settings loaded"
+                loaded = true
+            } else status = data.optString("error", "System settings unavailable")
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("System settings", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
+        if (loaded) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Maintenance mode", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                    Text("Stores the platform maintenance flag and message.", color = Color(0xFF53566A), fontSize = 11.sp)
+                }
+                Switch(maintenance, { maintenance = it })
+            }
+            OutlinedTextField(maintenanceMessage, { maintenanceMessage = it }, label = { Text("Maintenance message") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Announcements feature", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                Switch(announcementsEnabled, { announcementsEnabled = it })
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Force update policy", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                Switch(forceUpdate, { forceUpdate = it })
+            }
+            OutlinedTextField(versionName, { versionName = it }, label = { Text("Current version name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(minimumVersion, { minimumVersion = it }, label = { Text("Minimum supported build") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Button(
+                enabled = !saving && minimumVersion.toIntOrNull()?.let { it > 0 } == true,
+                onClick = {
+                    saving = true
+                    val payload = JSONObject()
+                        .put("maintenanceMode", maintenance)
+                        .put("maintenanceMessage", maintenanceMessage.trim())
+                        .put("forceUpdate", forceUpdate)
+                        .put("versionName", versionName.trim())
+                        .put("versionCode", 1)
+                        .put("minimumVersionCode", minimumVersion.toIntOrNull() ?: 1)
+                        .put("features", JSONObject().put("announcements", announcementsEnabled))
+                    adminRequest(token, "PATCH", "/api/config", payload) { ok, data ->
+                        status = if (ok) "Settings saved" else data.optString("error", "Settings could not be saved")
+                        saving = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (saving) "Saving…" else "Save system settings") }
+            AdminCard("Important", "These values are stored in the admin configuration. Main app enforcement requires the matching runtime checks to be enabled in the CastDoo app.")
         }
     }
 }
@@ -771,8 +1030,8 @@ private fun AdminAudit(token: String) {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Admin audit log", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status, color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Admin audit log", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
         rows.forEach { row ->
             AdminCard(row.optString("action", "Action"), "${row.optString("track", "")} · ${row.optString("campaignId", "")} · ${row.optString("createdAt", "—")}")
         }
