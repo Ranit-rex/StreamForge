@@ -300,7 +300,7 @@ fun CastDooFriendsSection() {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("YOUR CASTDOO ID", color = CastDooPalette.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                                 Text(me.publicId, color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                                Text(if (me.provider == "firebase") "Firebase account · 6 characters" else "Supabase account · 7 characters",
+                                Text(if (me.provider == "firebase") "Firebase account · 5–6 characters" else "Supabase account · 7 characters",
                                     color = CastDooPalette.Muted, fontSize = 10.sp)
                             }
                             TextButton(onClick = {
@@ -324,7 +324,7 @@ fun CastDooFriendsSection() {
             Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("Find people", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Search using their 6 or 7 character CastDoo ID, @username or display name.",
+                    Text("Search using their 5, 6 or 7 character CastDoo ID, @username or display name.",
                         color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
                     OutlinedTextField(
                         value = query,
@@ -332,7 +332,7 @@ fun CastDooFriendsSection() {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         label = { Text("CastDoo ID or username") },
-                        placeholder = { Text("ABC123 or @username") },
+                        placeholder = { Text("ABCDE / ABC123 / @username") },
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
                         shape = RoundedCornerShape(13.dp)
                     )
