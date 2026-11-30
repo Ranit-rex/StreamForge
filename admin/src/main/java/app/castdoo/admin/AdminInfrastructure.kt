@@ -151,7 +151,10 @@ private fun isTrafficNode(server: JSONObject?) = server != null && server.optStr
 
 private fun metricFor(serverMetrics: JSONArray, id: String): JSONObject? = serverMetrics.objects().firstOrNull { it.optString("id") == id }
 
-private fun cleanTime(stamp: String) = stamp.take(16).replace("T", " ") + " UTC"
+private fun cleanTime(stamp: String): String = runCatching {
+    java.time.Instant.parse(stamp).atZone(java.time.ZoneId.of("Asia/Kolkata"))
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM HH:mm", Locale.US)) + " IST"
+}.getOrElse { stamp.take(16).replace("T", " ") + " UTC" }
 
 private fun pct(v: Double) = if (v >= 0) "${v.toInt()}%" else "—"
 
@@ -516,7 +519,9 @@ private fun ServerDetail(model: InfraModel, server: JSONObject, onDownload: (Str
     )
     TileRow(
         "API requests today" to (if (detail?.isNull("dailyRequests") == false) detail.optLong("dailyRequests").toString() else "—"),
-        "Requests / min" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—"),
+        "Requests / min" to (if (meta.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—")
+    )
+    TileRow(
         "Errors" to (if (meta.optBoolean("errorsReported", true)) latest.optLong("errors", 0L).toString() else "—"),
         "Latency p95" to (latest.optDouble("latency_p95_ms", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()} ms" } ?: "—")
     )
