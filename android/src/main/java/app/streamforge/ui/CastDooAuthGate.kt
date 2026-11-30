@@ -11,6 +11,16 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +96,21 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var displayName by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var shakeTick by remember { mutableIntStateOf(0) }
+    var interacted by remember { mutableStateOf(false) }
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(shakeTick) {
+        if (shakeTick > 0) {
+            repeat(3) {
+                shake.animateTo(10f, tween(45))
+                shake.animateTo(-10f, tween(45))
+            }
+            shake.animateTo(0f, tween(45))
+        }
+    }
+    LaunchedEffect(authenticated) {
+        if (authenticated && interacted) CastDooFeedback.perform(context, CastDooCue.Success)
+    }
 
     DisposableEffect(auth) {
         val authStatePrefs = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
@@ -314,7 +339,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         if (authMode == "signup") {
                             PasswordRules(password)
                             Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                                Modifier.fillMaxWidth().graphicsLayer { translationX = shake.value }.padding(horizontal = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -339,10 +364,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     Button(
                         onClick = {
                             if (authMode == "signup" && !acceptedTerms) {
+                                shakeTick++
+                                CastDooFeedback.perform(context, CastDooCue.Warning)
                                 errorText = "Please accept the Terms & Conditions and Privacy Policy to create your account."
                             } else if (authMode == "signup" && !passwordIsValid(password)) {
                                 errorText = "Password must have at least 8 characters, an uppercase letter, a lowercase letter and a number."
                             } else {
+                                interacted = true
+                                CastDooFeedback.perform(context, CastDooCue.Select)
                                 busy = true
                                 errorText = ""
                                 val isSignup = authMode == "signup"
@@ -413,33 +442,48 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                             "Welcome to CastDoo",
                             color = CastDooPalette.Text,
                             fontSize = 29.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.castDooEntrance(1)
                         )
                         Text(
                             "Your studio is ready. Sign in to stream, record and connect.",
                             color = CastDooPalette.Muted,
                             fontSize = 14.sp,
-                            lineHeight = 21.sp
+                            lineHeight = 21.sp,
+                            modifier = Modifier.castDooEntrance(2)
                         )
 
+                        LoginShowcase(Modifier.castDooEntrance(3))
+
+                        val termsError = errorText.startsWith("Please accept")
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            Modifier.fillMaxWidth()
+                                .graphicsLayer { translationX = shake.value }
+                                .background(if (termsError) CastDooPalette.PinkTint else Color.Transparent, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .castDooEntrance(4),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Checkbox(
                                 checked = acceptedTerms,
-                                onCheckedChange = { acceptedTerms = it },
+                                onCheckedChange = {
+                                    acceptedTerms = it
+                                    CastDooFeedback.perform(context, CastDooCue.Toggle)
+                                },
                                 modifier = Modifier.size(26.dp),
-                                colors = CheckboxDefaults.colors(checkedColor = CastDooPalette.Accent)
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = CastDooPalette.Accent,
+                                    uncheckedColor = if (termsError) CastDooPalette.Danger else CastDooPalette.Muted
+                                )
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                    Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
+                                    Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 12.sp)
+                                    Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 12.sp,
                                         modifier = Modifier.clickable { legalPage = "terms" })
                                 }
-                                Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
+                                Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 12.sp,
                                     modifier = Modifier.clickable { legalPage = "privacy" })
                             }
                         }
@@ -447,10 +491,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         Button(
                             onClick = {
                                 if (!acceptedTerms) {
+                                    shakeTick++
+                                    CastDooFeedback.perform(context, CastDooCue.Warning)
                                     errorText = "Please accept the Terms & Conditions and Privacy Policy first."
                                 } else if (activity == null) {
                                     errorText = "Unable to open Google sign in."
                                 } else {
+                                    interacted = true
+                                    CastDooFeedback.perform(context, CastDooCue.Select)
                                     busy = true
                                     errorText = ""
                                     val options = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -459,8 +507,8 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 }
                             },
                             enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(54.dp).castDooEntrance(5),
+                            shape = RoundedCornerShape(27.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CastDooPalette.Accent,
                                 contentColor = Color.White
@@ -470,7 +518,11 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("G", color = Color(0xFF4285F4), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                    Surface(color = Color.White, shape = CircleShape, modifier = Modifier.size(26.dp)) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text("G", color = Color(0xFF4285F4), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                     Text("Continue with Google", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
@@ -478,14 +530,15 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
                         OutlinedButton(
                             onClick = {
+                                CastDooFeedback.perform(context, CastDooCue.Select)
                                 showEmailForm = true
                                 authMode = "login"
                                 acceptedTerms = false
                                 errorText = ""
                             },
                             enabled = !busy,
-                            modifier = Modifier.fillMaxWidth().height(50.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp).castDooEntrance(6),
+                            shape = RoundedCornerShape(25.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Text)
                         ) {
                             Text("Continue with Email", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -493,15 +546,85 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         Text(
                             "Google is the quickest way to get started. Email is also available.",
                             color = CastDooPalette.Muted,
-                            fontSize = 11.sp,
-                            lineHeight = 16.sp
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
                         )
                     }
-                    if (errorText.isNotBlank()) {
-                        Text(errorText, color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
+                    AnimatedVisibility(visible = errorText.isNotBlank()) {
+                        Surface(color = CastDooPalette.DangerSurface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(errorText, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.Danger, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
                     }
                     if (authMode == "signup") {
                         Text("No email verification needed.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class LoginFeature(val title: String, val line: String, val tint: Color)
+
+/** Three tappable highlights that also rotate on their own until the person touches one. */
+@Composable
+private fun LoginShowcase(modifier: Modifier = Modifier) {
+    val features = remember {
+        listOf(
+            LoginFeature("Go live", "Stream your phone screen to YouTube, Twitch, Kick and more.", CastDooPalette.BlueTint),
+            LoginFeature("Record", "Capture your screen to a video on your phone without going live.", CastDooPalette.PinkTint),
+            LoginFeature("Party", "Team up with friends and talk while you play.", CastDooPalette.LavenderTint)
+        )
+    }
+    var index by remember { mutableIntStateOf(0) }
+    var touched by remember { mutableStateOf(false) }
+    LaunchedEffect(index, touched) {
+        if (!touched) {
+            delay(3200)
+            index = (index + 1) % features.size
+        }
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            features.forEachIndexed { i, feature ->
+                val on = i == index
+                val bg by animateColorAsState(if (on) feature.tint else CastDooPalette.SurfaceRaised, tween(250), label = "login-chip")
+                Surface(
+                    color = bg,
+                    shape = RoundedCornerShape(50),
+                    border = if (on) androidx.compose.foundation.BorderStroke(1.5.dp, CastDooPalette.Accent) else null,
+                    modifier = Modifier.castDooPress(cue = CastDooCue.Select) { touched = true; index = i }
+                ) {
+                    Text(
+                        feature.title, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        color = CastDooPalette.Text, fontSize = 13.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+        Surface(
+            color = CastDooPalette.Surface,
+            shape = RoundedCornerShape(22.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+            modifier = Modifier.fillMaxWidth().castDooTouchTilt()
+        ) {
+            AnimatedContent(
+                targetState = index,
+                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                label = "login-feature"
+            ) { i ->
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(features[i].title, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(features[i].line, color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        features.indices.forEach { dot ->
+                            Surface(
+                                color = if (dot == i) CastDooPalette.Accent else CastDooPalette.Rule,
+                                shape = RoundedCornerShape(3.dp),
+                                modifier = Modifier.size(width = if (dot == i) 18.dp else 6.dp, height = 6.dp)
+                            ) {}
+                        }
                     }
                 }
             }
