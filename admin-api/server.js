@@ -546,13 +546,29 @@ async function handler(req,res) {
       const [configs, servers, metricRows] = await Promise.all([
         supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
         supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc"),
-        supabaseRest("castdoo_infra_metric_samples?select=server_id,cpu_percent,cpu_time_p99_us,memory_percent,active_rooms,latency_p95_ms,captured_at&order=captured_at.desc&limit=100")
+        supabaseRest("castdoo_infra_metric_samples?select=server_id,cpu_percent,cpu_time_p50_us,cpu_time_p99_us,memory_used_bytes,memory_limit_bytes,memory_percent,disk_used_bytes,disk_capacity_bytes,disk_percent,requests,errors,latency_p95_ms,active_rooms,connected_members,captured_at,metadata&order=captured_at.desc&limit=500")
       ]);
       const config = configs?.[0];
       if (!config) return send(res,503,{ok:false,error:"Party routing policy is not initialized"});
       const latestByServer = new Map();
+      const loadFields = ["cpu_percent","cpu_time_p50_us","cpu_time_p99_us","memory_used_bytes","memory_limit_bytes","memory_percent","disk_used_bytes","disk_capacity_bytes","disk_percent","requests","errors","latency_p95_ms","active_rooms","connected_members"];
       for (const sample of metricRows || []) {
-        if (!latestByServer.has(String(sample.server_id))) latestByServer.set(String(sample.server_id),sample);
+        const id = String(sample.server_id);
+        let merged = latestByServer.get(id);
+        if (!merged) {
+          merged = {...sample,metadata:{...(sample.metadata||{})}};
+          latestByServer.set(id,merged);
+        }
+        for (const field of loadFields) {
+          if ((merged[field] === null || merged[field] === undefined) && sample[field] !== null && sample[field] !== undefined) {
+            merged[field] = sample[field];
+            merged[field + "_captured_at"] = sample.captured_at;
+            if (field === "cpu_percent" || field === "cpu_time_p99_us") merged.metadata.cpuReported = true;
+            if (field === "memory_percent" || field === "memory_used_bytes") merged.metadata.memoryReported = true;
+            if (field === "requests") merged.metadata.requestsReported = sample.metadata?.requestsReported !== false;
+            if (field === "errors") merged.metadata.errorsReported = sample.metadata?.errorsReported !== false;
+          }
+        }
       }
       const payload = {
         ok:true,
