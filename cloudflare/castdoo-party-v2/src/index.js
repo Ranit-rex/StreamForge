@@ -341,6 +341,16 @@ export class PartyDirectory {
       const rows = this.sql.exec("SELECT room_id,name,visibility,member_count,host_member_id,locked,updated_at FROM rooms WHERE visibility='public' AND updated_at>? ORDER BY updated_at DESC LIMIT 100", Date.now() - ROOM_TTL_MS).toArray();
       return Response.json({ rooms: rows.map(r => ({ roomId: r.room_id, name: r.name, visibility: r.visibility, memberCount: r.member_count, maxMembers: MAX_MEMBERS, hostMemberId: r.host_member_id, locked: Boolean(r.locked), members: [] })) });
     }
+    if (request.method === "GET" && url.pathname === "/stats") {
+      const row = this.sql.exec("SELECT COUNT(*) AS room_count, COALESCE(SUM(member_count),0) AS connected_members, COALESCE(SUM(CASE WHEN visibility='public' THEN 1 ELSE 0 END),0) AS public_rooms, COALESCE(SUM(CASE WHEN visibility<>'public' THEN 1 ELSE 0 END),0) AS private_rooms FROM rooms WHERE updated_at>?", Date.now() - ROOM_TTL_MS).toArray()[0] || {};
+      return Response.json({
+        activeRooms:Number(row.room_count)||0,
+        roomCount:Number(row.room_count)||0,
+        connectedMembers:Number(row.connected_members)||0,
+        publicRooms:Number(row.public_rooms)||0,
+        privateRooms:Number(row.private_rooms)||0
+      });
+    }
     if (request.method === "POST" && url.pathname === "/put") {
       const r = await request.json();
       this.sql.exec("INSERT OR REPLACE INTO rooms (room_id,name,visibility,member_count,host_member_id,locked,updated_at) VALUES (?,?,?,?,?,?,?)",
@@ -383,6 +393,9 @@ export default {
     }
     if (request.method === "GET" && (url.pathname === "/api/voice/rooms" || url.pathname === "/api/voice/monitor/rooms")) {
       return directory.fetch("https://directory.internal/list");
+    }
+    if (request.method === "GET" && url.pathname === "/api/voice/monitor/stats") {
+      return directory.fetch("https://directory.internal/stats");
     }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
