@@ -245,8 +245,9 @@ async function collectProviderMetrics(servers) {
     if (RENDER_API_KEY && renderServers.length) {
       const ids = renderServers.map(server => String(server.metadata.renderServiceId));
       try {
-        const [cpu, memory, memoryLimit, requests, requestStatuses, latency, bandwidth, disk, diskCapacity] = await Promise.all([
+        const [cpu, cpuLimit, memory, memoryLimit, requests, requestStatuses, latency, bandwidth, disk, diskCapacity] = await Promise.all([
           renderMetricSeries("cpu", ids, start, end),
+          renderMetricSeries("cpu-limit", ids, start, end),
           renderMetricSeries("memory", ids, start, end),
           renderMetricSeries("memory-limit", ids, start, end),
           renderMetricSeries("http-requests", ids, start, end),
@@ -256,7 +257,7 @@ async function collectProviderMetrics(servers) {
           renderMetricSeries("disk-usage", ids, start, end),
           renderMetricSeries("disk-capacity", ids, start, end)
         ]);
-        const maps = [cpu,memory,memoryLimit,requests,latency,bandwidth,disk,diskCapacity].map(metricSeriesMap);
+        const maps = [cpu,cpuLimit,memory,memoryLimit,requests,latency,bandwidth,disk,diskCapacity].map(metricSeriesMap);
         const errorCounts = render5xxByService(requestStatuses);
         for (const server of renderServers) {
           const id = String(server.metadata.renderServiceId);
