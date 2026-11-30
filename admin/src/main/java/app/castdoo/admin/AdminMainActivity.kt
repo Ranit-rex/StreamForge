@@ -1480,6 +1480,7 @@ private fun AdminInfrastructure(token: String) {
                 val sampleRooms = if (sample.isNull("active_rooms")) -1 else sample.optInt("active_rooms", -1)
                 val rooms = if (sampleRooms >= 0) sampleRooms else server.optInt("roomCount", -1)
                 val health = server.optString("health", "unknown").uppercase()
+                val isHealthy = health in setOf("REACHABLE", "HEALTHY", "OK", "LIVE")
                 Card(Modifier.fillMaxWidth().clickable { selectedServerId = id }, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1487,7 +1488,7 @@ private fun AdminInfrastructure(token: String) {
                                 Text(server.optString("name", id), color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(if (id == "render-admin-api") "RENDER · CONTROL PLANE" else "${server.optString("provider").uppercase()} · ${id} · ${server.optDouble("weight", 0.0)}% share", color = Color(0xFF53566A), fontSize = 10.sp)
                             }
-                            Text(health, color = if (health == "REACHABLE") Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(health, color = if (isHealthy) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             MetricTile("Rooms", if (rooms >= 0) rooms.toString() else "—", Modifier.weight(1f))
