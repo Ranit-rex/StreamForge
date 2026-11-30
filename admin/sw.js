@@ -1,1 +1,15 @@
-const CACHE="streamforge-admin-v1";self.addEventListener("install",e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(["./","./manifest.webmanifest"]))));self.addEventListener("fetch",e=>{if(e.request.method!=="GET"||new URL(e.request.url).pathname.includes("/api/"))return;e.respondWith(caches.match(e.request).then(c=>c||fetch(e.request)));});
+const CACHE="castdoo-admin-v2";
+self.addEventListener("install",event=>event.waitUntil((async()=>{
+  const cache=await caches.open(CACHE);
+  await cache.addAll(["./","./index.html","./manifest.webmanifest"]);
+  await self.skipWaiting();
+})()));
+self.addEventListener("activate",event=>event.waitUntil((async()=>{
+  const keys=await caches.keys();
+  await Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)));
+  await self.clients.claim();
+})()));
+self.addEventListener("fetch",event=>{
+  if(event.request.method!=="GET"||new URL(event.request.url).pathname.includes("/api/"))return;
+  event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request)));
+});
