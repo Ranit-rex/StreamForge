@@ -1379,6 +1379,7 @@ private fun AdminInfrastructure(token: String) {
             val series = server.optJSONArray("series") ?: continue
             for (j in 0 until series.length()) {
                 val sample = series.optJSONObject(j) ?: continue
+                if (key == "requests" && sample.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false) continue
                 val value = sample.optDouble(key, -1.0)
                 if (value < 0 || !value.isFinite()) continue
                 val timestamp = sample.optString("captured_at")
@@ -1530,9 +1531,10 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("RAM", if (latest.optDouble("memory_percent", -1.0) >= 0) "${latest.optDouble("memory_percent").toInt()}%" else "—", Modifier.weight(1f))
                 MetricTile("Rooms", latest.optInt("active_rooms", 0).toString(), Modifier.weight(1f))
             }
+            val latestMetadata = latest.optJSONObject("metadata") ?: JSONObject()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Requests", latest.optLong("requests", 0L).toString(), Modifier.weight(1f))
-                MetricTile("Errors", latest.optLong("errors", 0L).toString(), Modifier.weight(1f))
+                MetricTile("Requests", if (latestMetadata.optBoolean("requestsReported", true)) latest.optLong("requests", 0L).toString() else "—", Modifier.weight(1f))
+                MetricTile("Errors", if (latestMetadata.optBoolean("errorsReported", true)) latest.optLong("errors", 0L).toString() else "—", Modifier.weight(1f))
                 MetricTile("p95 latency", latest.optDouble("latency_p95_ms", -1.0).takeIf { it >= 0 }?.let { "${it.toInt()} ms" } ?: "—", Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1548,7 +1550,11 @@ private fun AdminInfrastructure(token: String) {
                 item.optDouble(cpuKey, -1.0).takeIf { it >= 0 }?.let { if (isCloudflare) (it/1000.0).toFloat() else it.toFloat() }
             }
             val ramSeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optDouble("memory_percent", -1.0)?.takeIf { it >= 0 }?.toFloat() }
-            val requestSeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optLong("requests", -1L)?.takeIf { it >= 0 }?.toFloat() }
+            val requestSeries = (0 until series.length()).mapNotNull { index ->
+                val sample = series.optJSONObject(index) ?: return@mapNotNull null
+                if (sample.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false) return@mapNotNull null
+                sample.optLong("requests", -1L).takeIf { it >= 0 }?.toFloat()
+            }
             val latencySeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optDouble("latency_p95_ms", -1.0)?.takeIf { it >= 0 }?.toFloat() }
             Text(if (isCloudflare) "CPU time p99 · ms" else "CPU usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, cpuSeries.indices.maxByOrNull { cpuSeries[it] } ?: -1, {}) else AdminCard("CPU history", "Waiting for provider metrics.")
