@@ -917,10 +917,10 @@ async function handler(req,res) {
         const latestRooms=new Map();
         for (const row of rows||[]) {
           const key=String(row.server_id||row.provider||"unknown");
-          if (!latestRooms.has(key)) latestRooms.set(key,Math.max(0,Number(row.active_rooms)||0));
+          if (!latestRooms.has(key) && row.active_rooms !== null && row.active_rooms !== undefined) latestRooms.set(key,Math.max(0,Number(row.active_rooms)||0));
         }
-        const p50=(rows||[]).map(row=>Number(row.latency_p50_ms)).filter(value=>Number.isFinite(value)&&value>=0);
-        const p95=(rows||[]).map(row=>Number(row.latency_p95_ms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const p50=(rows||[]).filter(row=>row.latency_p50_ms!==null&&row.latency_p50_ms!==undefined).map(row=>Number(row.latency_p50_ms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const p95=(rows||[]).filter(row=>row.latency_p95_ms!==null&&row.latency_p95_ms!==undefined).map(row=>Number(row.latency_p95_ms)).filter(value=>Number.isFinite(value)&&value>=0);
         const grouped=new Map();
         for (const row of rows||[]) {
           const name=String(row.provider||"unknown");
@@ -970,23 +970,23 @@ async function handler(req,res) {
           };
         });
         const currentSamples=serverMetrics.map(server=>server.latest).filter(Boolean);
-        const cpuValues=currentSamples.map(sample=>Number(sample.cpu_percent)).filter(value=>Number.isFinite(value)&&value>=0);
-        const memoryValues=currentSamples.map(sample=>Number(sample.memory_percent)).filter(value=>Number.isFinite(value)&&value>=0);
-        const diskValues=currentSamples.map(sample=>Number(sample.disk_percent)).filter(value=>Number.isFinite(value)&&value>=0);
-        const activeRoomsFromProviders=currentSamples.map(sample=>Number(sample.active_rooms)).filter(value=>Number.isFinite(value)&&value>=0);
+        const cpuValues=currentSamples.filter(sample=>sample.cpu_percent!==null&&sample.cpu_percent!==undefined).map(sample=>Number(sample.cpu_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const memoryValues=currentSamples.filter(sample=>sample.memory_percent!==null&&sample.memory_percent!==undefined).map(sample=>Number(sample.memory_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const diskValues=currentSamples.filter(sample=>sample.disk_percent!==null&&sample.disk_percent!==undefined).map(sample=>Number(sample.disk_percent)).filter(value=>Number.isFinite(value)&&value>=0);
+        const activeRoomsFromProviders=currentSamples.filter(sample=>sample.active_rooms!==null&&sample.active_rooms!==undefined).map(sample=>Number(sample.active_rooms)).filter(value=>Number.isFinite(value)&&value>=0);
         return send(res,200,{
           status:history?.length?"Provider telemetry received": "Waiting for provider metrics",
           generatedAt:Date.now(),sampleCount:rows?.length||0,historySampleCount:history?.length||0,
           collection,providerConnections:collection.status||{},
           historyRange:range,
           metrics:{
-            activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):[...latestRooms.values()].reduce((a,b)=>a+b,0),
-            pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):0,
-            requests5m:requests,errors5m:errors,
+            activeRooms:activeRoomsFromProviders.length?activeRoomsFromProviders.reduce((a,b)=>a+b,0):(latestRooms.size?[...latestRooms.values()].reduce((a,b)=>a+b,0):null),
+            pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
+            requests5m:rows?.length?requests:null,errors5m:rows?.length?errors:null,
             latencyP50Ms:p50.length?Math.round(p50.reduce((a,b)=>a+b,0)/p50.length):-1,
             latencyP95Ms:p95.length?Math.max(...p95):-1,
-            streamBytes5m:sum("stream_bytes"),
-            errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):0,
+            streamBytes5m:rows?.length?sum("stream_bytes"):null,
+            errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):null,
             cpuPercent:cpuValues.length?Number((cpuValues.reduce((a,b)=>a+b,0)/cpuValues.length).toFixed(2)):null,
             ramPercent:memoryValues.length?Math.max(...memoryValues):null,
             storagePercent:diskValues.length?Math.max(...diskValues):null
