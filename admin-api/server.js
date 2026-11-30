@@ -191,6 +191,24 @@ async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
   return data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive || [];
 }
 
+async function cloudflareR2Metrics(accountSlot) {
+  const token = accountSlot === "cloudflare-account-1" ? CLOUDFLARE_API_TOKEN_1 : CLOUDFLARE_API_TOKEN_2;
+  const accountId = CLOUDFLARE_ACCOUNT_IDS[accountSlot];
+  if (!token || !accountId) return null;
+  const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + "/r2/metrics", {
+    headers: { authorization: "Bearer " + token, accept: "application/json" },
+    signal: AbortSignal.timeout(10000)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data.success === false) return null;
+  const result = data.result || {};
+  const classes = [result.standard?.published, result.infrequentAccess?.published].filter(Boolean);
+  return {
+    storageBytes: classes.reduce((total,item)=>total+Number(item.payloadSize||0)+Number(item.metadataSize||0),0),
+    objectCount: classes.reduce((total,item)=>total+Number(item.objects||0),0)
+  };
+}
+
 async function readServerHealth(server) {
   const isParty = ["party-signaling", "chat-api"].includes(String(server.role || ""));
   const path = isParty ? "/api/voice/health" : (server.health_path || "/health");
@@ -289,6 +307,7 @@ async function collectProviderMetrics(servers) {
         responseBytes:acc.responseBytes + Number(row.sum?.responseBodySize || 0)
       }),{requests:0,errors:0,responseBytes:0});
       const q = latest.quantiles || {};
+      const r2 = await cloudflareR2Metrics(accountSlot).catch(() => null);
       let health = {};
       try {
         const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + "/api/voice/monitor/rooms", { signal:AbortSignal.timeout(5000) });
@@ -303,9 +322,10 @@ async function collectProviderMetrics(servers) {
         memory_used_bytes:Number.isFinite(memoryBytes)?Math.round(memoryBytes):null,
         memory_limit_bytes:128*1024*1024,
         memory_percent:Number.isFinite(memoryBytes)?Number((memoryBytes/(128*1024*1024)*100).toFixed(2)):null,
+        disk_used_bytes:r2 ? Math.round(r2.storageBytes) : null,
         requests:sums.requests, errors:sums.errors, network_out_bytes:sums.responseBytes,
         active_rooms:health.active_rooms ?? null, connected_members:health.connected_members ?? null,
-        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory" }
+        metadata:{ worker:server.metadata.worker, metricWindow:"5m", cpuMetric:"p50/p99 invocation CPU time", memoryMetric:"p99 isolate memory", r2StorageBytes:r2?.storageBytes??null, r2ObjectCount:r2?.objectCount??null }
       });
     }
     if (samples.length) {
