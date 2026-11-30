@@ -506,6 +506,60 @@ async function handler(req,res) {
       const entries = await d.collection("admin_audit_logs").find({}).sort({createdAt:-1}).limit(100).toArray();
       return send(res,200,{entries:entries.map(({_id,...entry})=>entry)});
     }
+    // AI Operations provider vault and chat endpoints.
+    const aiSecret = String(process.env.AI_KEY_ENCRYPTION_SECRET || "").trim();
+    const aiKey = () => {
+      if (aiSecret.length < 32) throw Object.assign(new Error("AI_KEY_ENCRYPTION_SECRET must be configured (32+ characters)."), {status:503});
+      return crypto.createHash("sha256").update(aiSecret).digest();
+    };
+    const encryptAiKey = value => {
+      const iv=crypto.randomBytes(12), cipher=crypto.createCipheriv("aes-256-gcm",aiKey(),iv);
+      const data=Buffer.concat([cipher.update(value,"utf8"),cipher.final()]);
+      return {iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:data.toString("base64")};
+    };
+    const decryptAiKey = record => {
+      const decipher=crypto.createDecipheriv("aes-256-gcm",aiKey(),Buffer.from(record.iv,"base64"));
+      decipher.setAuthTag(Buffer.from(record.tag,"base64"));
+      return Buffer.concat([decipher.update(Buffer.from(record.data,"base64")),decipher.final()]).toString("utf8");
+    };
+    if (req.method === "GET" && url.pathname === "/api/ai/providers") {
+      const rows=await d.collection("ai_provider_configs").find({}).sort({updatedAt:-1}).toArray();
+      return send(res,200,{providers:rows.map(({_id,provider,baseUrl,model,enabled,createdAt,updatedAt})=>({id:String(_id),provider,baseUrl,model,enabled,hasKey:Boolean(true),createdAt,updatedAt}))});
+    }
+    if (req.method === "POST" && url.pathname === "/api/ai/providers") {
+      const input=await body(req), provider=String(input.provider||"custom").toLowerCase().slice(0,32);
+      const baseUrl=String(input.baseUrl||"").trim().replace(/\/$/,""), model=String(input.model||"").trim().slice(0,160), apiKey=String(input.apiKey||"").trim();
+      if (!/^https:\/\//i.test(baseUrl)||!model||(!apiKey&&!input.keepExistingKey)) return send(res,400,{error:"HTTPS base URL, model and API key are required."});
+      if(baseUrl.length>500||apiKey.length>4096) return send(res,400,{error:"Provider settings exceed allowed limits."});
+      const existing=await d.collection("ai_provider_configs").findOne({provider});
+      const doc={provider,baseUrl,model,enabled:input.enabled!==false,updatedAt:new Date(),createdAt:existing?.createdAt||new Date()};
+      if(apiKey) doc.encryptedKey=encryptAiKey(apiKey); else if(existing?.encryptedKey) doc.encryptedKey=existing.encryptedKey;
+      await d.collection("ai_provider_configs").updateOne({provider},{$set:doc},{upsert:true});
+      await d.collection("admin_audit_logs").insertOne({action:"ai.provider_saved",provider,model,createdAt:new Date()});
+      return send(res,200,{saved:true,provider,model,enabled:doc.enabled,hasKey:Boolean(apiKey||existing?.encryptedKey)});
+    }
+    if (req.method === "POST" && url.pathname === "/api/ai/test") {
+      const input=await body(req), provider=String(input.provider||"").toLowerCase();
+      const row=await d.collection("ai_provider_configs").findOne({provider});
+      if(!row?.encryptedKey) return send(res,404,{error:"Save a provider API key first."});
+      const response=await fetch(row.baseUrl+"/models",{headers:{Authorization:"Bearer "+decryptAiKey(row.encryptedKey)},signal:AbortSignal.timeout(12000)});
+      const payload=await response.json().catch(()=>({}));
+      return send(res,response.ok?200:502,{ok:response.ok,provider,status:response.status,models:Array.isArray(payload.data)?payload.data.slice(0,60).map(x=>({id:x.id})):[],message:response.ok?"Provider connection successful.":"Provider rejected the connection."});
+    }
+    if (req.method === "POST" && url.pathname === "/api/ai/chat") {
+      const input=await body(req), provider=String(input.provider||"").toLowerCase(), prompt=String(input.message||"").trim();
+      if(!prompt||prompt.length>8000) return send(res,400,{error:"Enter a message (max 8,000 characters)."});
+      const row=await d.collection("ai_provider_configs").findOne({provider,enabled:true});
+      if(!row?.encryptedKey) return send(res,404,{error:"Select and configure an enabled AI provider first."});
+      const history=Array.isArray(input.history)?input.history.slice(-12).map(m=>({role:m.role==="assistant"?"assistant":"user",content:String(m.content||"").slice(0,4000)})):[];
+      const response=await fetch(row.baseUrl+"/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+decryptAiKey(row.encryptedKey),"Content-Type":"application/json"},body:JSON.stringify({model:row.model,messages:[{role:"system",content:"You are CastDoo AI Operations Assistant. You can explain operations and analyze diagnostic context supplied to you. You do not have direct infrastructure access unless a tool result is explicitly supplied. Never claim to execute actions. Destructive operations require explicit separate confirmation."},...history,{role:"user",content:prompt}],temperature:0.2}),signal:AbortSignal.timeout(45000)});
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok) return send(res,502,{error:String(result.error?.message||"AI provider request failed").slice(0,400)});
+      const answer=String(result.choices?.[0]?.message?.content||"").slice(0,12000);
+      await d.collection("ai_ops_history").insertOne({provider,model:row.model,prompt,answer,usage:result.usage||null,createdAt:new Date()});
+      await d.collection("admin_audit_logs").insertOne({action:"ai.chat",provider,model:row.model,createdAt:new Date()});
+      return send(res,200,{answer,provider,model:row.model,usage:result.usage||null});
+    }
     if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,profileUsers,pushSent,pushFailed] = await Promise.all([
