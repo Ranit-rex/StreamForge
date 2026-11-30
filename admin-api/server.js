@@ -288,7 +288,7 @@ async function collectProviderMetrics(servers) {
             network_out_bytes: networkValue === null ? null : Math.round(networkValue),
             active_rooms: Number.isFinite(health.active_rooms) ? health.active_rooms : null,
             connected_members: Number.isFinite(health.connected_members) ? health.connected_members : null,
-            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", diskReported:Boolean(diskValue), requestsReported:Boolean(maps[4].get(id)), errorsReported:Boolean(requestStatuses.length), metricWindow:"5m" }
+            metadata: { cpuUnit:cpuValue?.unit||"", memoryUnit:memoryValue?.unit||"", diskReported:Boolean(diskValue), requestsReported:Boolean(maps[4].get(id)), errorsReported:(requestStatuses||[]).some(item=>(item.labels||[]).some(label=>label.field==="statusCode")), metricWindow:"5m" }
           });
         }
       } catch {
