@@ -353,7 +353,7 @@ fun PartyVoicePanel() {
             val cpuField = if (server.optString("provider") == "cloudflare") "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at"
             val cpuLoad = if (freshMetricTime(cpuField)) latest.optDouble("cpu_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0 else -1.0
             val memoryLoad = if (freshMetricTime("memory_percent_captured_at")) latest.optDouble("memory_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0 else -1.0
-            val roomLoad = latest.optInt("active_rooms", -1).takeIf { it >= 0 }?.let { it.toDouble() / maxRooms * 100.0 } ?: -1.0
+            val roomLoad = if (freshMetricTime("active_rooms_captured_at")) latest.optInt("active_rooms", -1).takeIf { it >= 0 }?.let { it.toDouble() / maxRooms * 100.0 } ?: -1.0 else -1.0
             val observedLoads = listOf(cpuLoad, memoryLoad, roomLoad).filter { it >= 0.0 }
             if (observedLoads.isEmpty()) return base
             val loadScore = observedLoads.maxOrNull() ?: 0.0
