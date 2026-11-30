@@ -241,17 +241,19 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     CastDooWordmark(fontSize = 38.sp, animated = true)
-                    Text(
-                        if (authMode == "signup") "Create your account" else "Welcome to your studio",
-                        color = CastDooPalette.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        if (authMode == "signup")
-                            "Set up your CastDoo account to save your studio and connect with friends."
-                        else
-                            "Sign in to continue streaming, recording and connecting with your community.",
-                        color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
-                    )
+                    if (showEmailForm) {
+                        Text(
+                            if (authMode == "signup") "Create your account" else "Sign in with email",
+                            color = CastDooPalette.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            if (authMode == "signup")
+                                "Set up your CastDoo account to save your studio and connect with friends."
+                            else
+                                "Use your email or username and password to continue.",
+                            color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
+                        )
+                    }
 
                     if (showEmailForm) {
                         Row(
