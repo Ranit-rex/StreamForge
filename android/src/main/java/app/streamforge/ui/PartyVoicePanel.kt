@@ -355,12 +355,28 @@ fun PartyVoicePanel() {
             if (providerRoll < 0.0) { selectedProvider = provider; break }
         }
         val providerServers = eligible.filter { providerKey(it) == selectedProvider }
-        val totalServerWeight = providerServers.sumOf { it.optDouble("weight", 0.0).coerceAtLeast(0.0) }
+        val autoMode = config.optBoolean("auto_mode", false)
+        val maxRooms = eligible.mapNotNull { it.optJSONObject("latestMetrics")?.optInt("active_rooms") }
+            .maxOrNull()?.coerceAtLeast(1) ?: 1
+        fun effectiveWeight(server: JSONObject): Double {
+            val base = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
+            if (!autoMode) return base
+            val latest = server.optJSONObject("latestMetrics") ?: return base
+            val cpuLoad = latest.optDouble("cpu_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0
+            val memoryLoad = latest.optDouble("memory_percent", -1.0).takeIf { it >= 0.0 } ?: -1.0
+            val roomLoad = latest.optInt("active_rooms", -1).takeIf { it >= 0 }?.let { it.toDouble() / maxRooms * 100.0 } ?: -1.0
+            val observedLoads = listOf(cpuLoad, memoryLoad, roomLoad).filter { it >= 0.0 }
+            if (observedLoads.isEmpty()) return base
+            val loadScore = observedLoads.maxOrNull() ?: 0.0
+            val factor = (1.0 - loadScore / 100.0 * 0.8).coerceIn(0.15, 1.0)
+            return base * factor
+        }
+        val totalServerWeight = providerServers.sumOf { effectiveWeight(it) }
         if (totalServerWeight <= 0.0) throw IllegalStateException("The selected Party provider has no weighted servers.")
         var serverRoll = kotlin.random.Random.nextDouble() * totalServerWeight
         var selected = providerServers.last()
         for (server in providerServers) {
-            serverRoll -= server.optDouble("weight", 0.0).coerceAtLeast(0.0)
+            serverRoll -= effectiveWeight(server)
             if (serverRoll < 0.0) { selected = server; break }
         }
         val serverId = selected.optString("id")
