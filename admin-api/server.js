@@ -700,6 +700,64 @@ async function handler(req,res) {
         await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:patch})});
         return send(res,200,{server:rows[0],appliedToProvider:false,note:"Registry updated. Provider-level stop/restart/drain is not wired yet."});
       }
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
+        const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,generated_at,metric_count,telemetry_count,checksum_md5&order=archive_date.desc&limit=90");
+        return send(res,200,{archives:archives||[]});
+      }
+      if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/export") {
+        const requestedDate = String(url.searchParams.get("date") || "");
+        const serverId = String(url.searchParams.get("serverId") || "");
+        const todayIst = new Date(Date.now() + 19800000).toISOString().slice(0,10);
+        const archiveDate = requestedDate || todayIst;
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(archiveDate)) return send(res,400,{error:"Use date=YYYY-MM-DD."});
+        let metricRows = [];
+        let telemetryRows = [];
+        if (archiveDate < todayIst) {
+          const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,metric_rows,telemetry_rows,checksum_md5&archive_date=eq." + archiveDate);
+          const archive = archives?.[0];
+          if (!archive) return send(res,404,{error:"No archived infrastructure report exists for this date."});
+          metricRows = Array.isArray(archive.metric_rows) ? archive.metric_rows : [];
+          telemetryRows = Array.isArray(archive.telemetry_rows) ? archive.telemetry_rows : [];
+        } else {
+          const start = new Date(Date.parse(archiveDate + "T00:00:00+05:30")).toISOString();
+          const end = new Date(Date.parse(archiveDate + "T00:00:00+05:30") + 86400000).toISOString();
+          const metricParams = new URLSearchParams({select:"*",captured_at:"gte."+start,captured_at:"lt."+end,order:"captured_at.asc",limit:"20000"});
+          const telemetryParams = new URLSearchParams({select:"*",created_at:"gte."+start,order:"created_at.asc",limit:"20000"});
+          metricRows = await supabaseRest("castdoo_infra_metric_samples?" + metricParams.toString());
+          telemetryRows = await supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString());
+        }
+        if (serverId) {
+          metricRows = metricRows.filter(row=>String(row.server_id||"")===serverId);
+          telemetryRows = telemetryRows.filter(row=>String(row.server_id||"")===serverId);
+        }
+        const columns = ["source","server_id","provider","account_slot","timestamp","cpu_percent","cpu_time_p50_us","cpu_time_p99_us","memory_used_bytes","memory_limit_bytes","memory_percent","disk_used_bytes","disk_capacity_bytes","disk_percent","requests","errors","latency_p50_ms","latency_p95_ms","network_in_bytes","network_out_bytes","active_rooms","connected_members","room_poll_count","poll_window_seconds","stream_bytes","app_version"];
+        const exportRows = [
+          ...metricRows.map(row=>({
+            source:"provider",server_id:row.server_id,provider:row.provider,account_slot:row.account_slot,timestamp:row.captured_at,
+            cpu_percent:row.cpu_percent,cpu_time_p50_us:row.cpu_time_p50_us,cpu_time_p99_us:row.cpu_time_p99_us,
+            memory_used_bytes:row.memory_used_bytes,memory_limit_bytes:row.memory_limit_bytes,memory_percent:row.memory_percent,
+            disk_used_bytes:row.disk_used_bytes,disk_capacity_bytes:row.disk_capacity_bytes,disk_percent:row.disk_percent,
+            requests:row.requests,errors:row.errors,latency_p50_ms:row.latency_p50_ms,latency_p95_ms:row.latency_p95_ms,
+            network_in_bytes:row.network_in_bytes,network_out_bytes:row.network_out_bytes,active_rooms:row.active_rooms,connected_members:row.connected_members
+          })),
+          ...telemetryRows.map(row=>({
+            source:"app-telemetry",server_id:row.server_id,provider:row.provider,account_slot:"",timestamp:row.created_at,
+            active_rooms:row.active_rooms,room_poll_count:row.room_poll_count,poll_window_seconds:row.poll_window_seconds,
+            requests:row.request_count,errors:row.error_count,latency_p50_ms:row.latency_p50_ms,latency_p95_ms:row.latency_p95_ms,
+            stream_bytes:row.stream_bytes,app_version:row.app_version
+          }))
+        ].sort((a,b)=>Date.parse(a.timestamp||0)-Date.parse(b.timestamp||0));
+        const escapeCsv = value => {
+          if (value === null || value === undefined) return "";
+          const textValue = String(value);
+          return /[",\\r\\n]/.test(textValue) ? '"' + textValue.replace(/"/g,'""') + '"' : textValue;
+        };
+        const csv = [columns.join(","),...exportRows.map(row=>columns.map(column=>escapeCsv(row[column])).join(","))].join("\\r\\n");
+        const suffix = serverId ? "-" + serverId : "-all-servers";
+        res.writeHead(200,{"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="castdoo-infra-'+archiveDate+suffix+'.csv"',"cache-control":"no-store"});
+        res.end(csv);
+        return;
+      }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
         const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
         const telemetryParams = new URLSearchParams({
