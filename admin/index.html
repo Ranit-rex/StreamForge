@@ -38,7 +38,8 @@
  <div id="infraStatus" class="notice">Loading provider and app telemetry…</div>
  <div class="grid">
   <div class="stat"><small>Active rooms</small><div class="num" id="infraRooms">—</div></div>
-  <div class="stat"><small>API requests · 5 min</small><div class="num" id="infraRequests">—</div></div>
+  <div class="stat"><small>API requests · today</small><div class="num" id="infraDailyRequests">—</div></div>
+  <div class="stat"><small>API requests · last 5 min</small><div class="num" id="infraRequests">—</div></div>
   <div class="stat"><small>API errors · 5 min</small><div class="num" id="infraErrors">—</div></div>
   <div class="stat"><small>Room polls / min</small><div class="num" id="infraPolls">—</div></div>
   <div class="stat"><small>Latency p50 / p95</small><div class="num" id="infraLatency">—</div></div>
@@ -85,7 +86,7 @@ async function loadInfra(){
   const [o,m,a]=await Promise.all([call("/api/admin/infrastructure/overview"),call("/api/admin/infrastructure/metrics?range="+encodeURIComponent(range)),call("/api/admin/infrastructure/archives")]);
   const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString();
   const fmtBytes=v=>{if(v==null||Number(v)<0)return "—";const b=Number(v);return b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B"};
-  $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);
+  $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);$("infraDailyRequests").textContent=n(x.dailyApiRequests);
   $("infraErrors").textContent=n(x.errors5m)+(x.errorRatePercent==null?"":" · "+x.errorRatePercent+"%");
   $("infraPolls").textContent=n(x.pollsPerMinute);
   $("infraLatency").textContent=(Number(x.latencyP50Ms)>=0?x.latencyP50Ms+" / ":"— / ")+(Number(x.latencyP95Ms)>=0?x.latencyP95Ms+" ms":"—");
@@ -98,6 +99,7 @@ async function loadInfra(){
   $("infraServers").innerHTML=servers.length?servers.map(s=>{
    const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
    const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
+   const dailyReq=v.dailyRequests==null?"—":n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
    const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
    const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
    const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
