@@ -261,6 +261,39 @@ async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,fcmConfigured:Boolean(SERVICE_ACCOUNT),webPushConfigured:pushConfigured(),pushTransport:"FCM + Web Push"});
+  // Read-only party control document consumed by every room-creation edge.
+  // It contains routing policy only; admin mutations remain authenticated below.
+  if (req.method === "GET" && url.pathname === "/api/public/party/control") {
+    try {
+      const [configs, servers] = await Promise.all([
+        supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
+        supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc")
+      ]);
+      const config = configs?.[0];
+      if (!config) return send(res,503,{ok:false,error:"Party routing policy is not initialized"});
+      return send(res,200,{
+        ok:true,
+        config:{
+          render_weight:Number(config.render_weight)||0,
+          cloudflare_1_weight:Number(config.cloudflare_1_weight)||0,
+          cloudflare_2_weight:Number(config.cloudflare_2_weight)||0,
+          creation_paused:Boolean(config.creation_paused),
+          auto_mode:Boolean(config.auto_mode),
+          updated_at:config.updated_at
+        },
+        servers:(servers||[]).map(server=>({
+          id:server.id,name:server.name,provider:server.provider,account_slot:server.account_slot,
+          role:server.role,endpoint:server.endpoint,enabled:server.enabled!==false,
+          paused:Boolean(server.paused),drain:Boolean(server.drain),weight:Number(server.weight)||0,
+          metadata:server.metadata||{}
+        })),
+        generatedAt:Date.now()
+      });
+    } catch(error) {
+      console.error("public_party_control_unavailable");
+      return send(res,503,{ok:false,error:"Party routing control is temporarily unavailable"});
+    }
+  }
   if (url.pathname === "/api/friends" || url.pathname.startsWith("/api/friends/")) {
     try { return await friendRoutes(req, res, url); }
     catch (error) {
