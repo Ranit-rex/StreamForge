@@ -294,6 +294,70 @@ async function handler(req,res) {
   }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+  if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
+    try {
+      const supabaseUrl = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+      const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+      if (!supabaseUrl || !serviceKey) return send(res,503,{error:"Live metrics storage is not configured"});
+      const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+      const query = new URLSearchParams({
+        select:"provider,server_id,active_rooms,room_poll_count,poll_window_seconds,request_count,error_count,latency_p50_ms,latency_p95_ms,stream_bytes,created_at",
+        created_at:"gte." + since,
+        order:"created_at.desc",
+        limit:"2000"
+      });
+      const response = await fetch(supabaseUrl + "/rest/v1/castdoo_infra_telemetry_batches?" + query.toString(), {
+        headers:{apikey:serviceKey,Authorization:"Bearer " + serviceKey,Accept:"application/json"}
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        console.error("infra_metrics_query_failed",response.status,detail.slice(0,300));
+        return send(res,502,{error:"Live metrics query failed"});
+      }
+      const rows = await response.json();
+      const sum = key => rows.reduce((total,row)=>total + Math.max(0,Number(row[key]) || 0),0);
+      const requests = sum("request_count"), errors = sum("error_count");
+      const pollCount = sum("room_poll_count");
+      const pollSeconds = rows.reduce((total,row)=>total + Math.max(0,Number(row.poll_window_seconds) || 0),0);
+      const latestRooms = new Map();
+      for (const row of rows) {
+        const key = String(row.server_id || row.provider || "unknown");
+        if (!latestRooms.has(key)) latestRooms.set(key,Math.max(0,Number(row.active_rooms) || 0));
+      }
+      const p50 = rows.map(row=>Number(row.latency_p50_ms)).filter(Number.isFinite).filter(value=>value>=0);
+      const p95 = rows.map(row=>Number(row.latency_p95_ms)).filter(Number.isFinite).filter(value=>value>=0);
+      const grouped = new Map();
+      for (const row of rows) {
+        const name = String(row.provider || "unknown");
+        const item = grouped.get(name) || {provider:name,requests:0,errors:0,latencyP95Ms:-1};
+        item.requests += Math.max(0,Number(row.request_count)||0);
+        item.errors += Math.max(0,Number(row.error_count)||0);
+        const latency = Number(row.latency_p95_ms);
+        if (Number.isFinite(latency) && latency >= 0) item.latencyP95Ms = Math.max(item.latencyP95Ms,latency);
+        grouped.set(name,item);
+      }
+      return send(res,200,{
+        status:rows.length ? "Telemetry received from app clients" : "Waiting for CastDoo app telemetry",
+        generatedAt:Date.now(),
+        sampleCount:rows.length,
+        metrics:{
+          activeRooms:[...latestRooms.values()].reduce((a,b)=>a+b,0),
+          pollsPerMinute:pollSeconds>0?Math.round(pollCount/(pollSeconds/60)):0,
+          requests5m:requests,errors5m:errors,
+          latencyP50Ms:p50.length?Math.round(p50.reduce((a,b)=>a+b,0)/p50.length):-1,
+          latencyP95Ms:p95.length?Math.max(...p95):-1,
+          streamBytes5m:sum("stream_bytes"),
+          errorRatePercent:requests>0?Number((errors/requests*100).toFixed(2)):0,
+          cpuPercent:-1,ramPercent:-1,storagePercent:-1
+        },
+        providers:[...grouped.values()]
+      });
+    } catch(error) {
+      console.error("infra_metrics_error",error.message);
+      return send(res,500,{error:"Could not load live infrastructure metrics"});
+    }
+  }
+
   if (!URI) {
     const defaults={versionName:"1.0.0",versionCode:1,minimumVersionCode:1,forceUpdate:false,maintenanceMode:false,maintenanceMessage:"",features:{announcements:true}};
     if (req.method==="GET" && url.pathname==="/api/overview") return send(res,200,{announcements:0,events24h:0,config:defaults,storageConfigured:false});
