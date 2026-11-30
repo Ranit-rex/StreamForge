@@ -411,8 +411,7 @@ async function handler(req,res) {
           method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},
           body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
         });
-        const d=await database();
-        await d.collection("admin_audit_logs").insertOne({action:"party.routing_config.updated",weights:{render:values[0],cloudflare1:values[1],cloudflare2:values[2]},creationPaused:paused,autoMode,createdAt:new Date()});
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],creationPaused:paused,autoMode}})});
         return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:false,note:"Config saved. Live worker routing requires the matching Party Worker rollout."});
       }
       const serverMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
@@ -433,8 +432,7 @@ async function handler(req,res) {
         }
         const rows=await supabaseRest(`castdoo_infra_servers?id=eq.${encodeURIComponent(serverMatch[1])}`,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(patch)});
         if (!rows?.length) return send(res,404,{error:"Server not found."});
-        const d=await database();
-        await d.collection("admin_audit_logs").insertOne({action:"infrastructure.server.updated",serverId:serverMatch[1],changes:patch,createdAt:new Date()});
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server.updated",target_id:serverMatch[1],details:patch})});
         return send(res,200,{server:rows[0],appliedToProvider:false,note:"Registry updated. Provider-level stop/restart/drain is not wired yet."});
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
