@@ -95,7 +95,7 @@ async function supabaseRest(path, options = {}) {
     ...options,
     headers: {
       apikey: SUPABASE_SERVICE_KEY,
-      authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      ...(SUPABASE_SERVICE_KEY.startsWith("sb_secret_") ? {} : { authorization: `Bearer ${SUPABASE_SERVICE_KEY}` }),
       "content-type": "application/json",
       ...(options.headers || {})
     },
