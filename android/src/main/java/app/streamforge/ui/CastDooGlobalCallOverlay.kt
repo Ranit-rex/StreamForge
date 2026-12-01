@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
@@ -143,13 +144,13 @@ internal fun CastDooGlobalCallOverlay() {
             onDismissRequest = {},
             title = { Text("Private call · ${CastDooChatBridge.activePrivateCallName}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(androidx.compose.ui.unit.dp(8))) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(CastDooChatBridge.activePrivateCallStatus.ifBlank { voiceState.status })
                     Text(if (voiceState.mediaConnected) "Audio connected" else voiceState.status)
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(androidx.compose.ui.unit.dp(4))) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) }) {
                         Text(if (voiceState.micEnabled) "Mute" else "Unmute")
                     }
