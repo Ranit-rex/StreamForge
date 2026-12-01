@@ -203,7 +203,7 @@ export class UserInbox {
       const sockets = this.state.getWebSockets();
       const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
-      if (sockets.length === 0) {
+      {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
         for (const sub of subs) {
           try {
