@@ -150,7 +150,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
                                             ?: ChatContact(senderId, "CastDoo User")
                                         update {
-                                            receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId)
+                                            receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId, messageId)
                                         }
                                     }
                                     "group_message" -> {
@@ -166,7 +166,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         update {
                                             receiveMessage(
                                                 if (it.any { convo -> convo.id == roomId }) it else it + group,
-                                                roomId, plain, createdAt, openId == roomId
+                                                roomId, plain, createdAt, openId == roomId, messageId
                                             )
                                         }
                                     }
