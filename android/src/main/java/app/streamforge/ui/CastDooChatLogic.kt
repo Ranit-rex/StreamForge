@@ -152,10 +152,21 @@ internal fun receiveMessage(
         // Cloudflare can replay an unacknowledged envelope after reconnect/app resume.
         // Keep its server ID locally so the same envelope never creates a second bubble.
         if (remoteId.isNotBlank() && c.messages.any { !it.mine && it.remoteId == remoteId }) c
-        else c.copy(
-            messages = (c.messages + ChatEntry(nextMsgId(c, now), false, text.trim().take(CHAT_MAX_LENGTH), now, remoteId = remoteId)).takeLast(CHAT_MAX_MESSAGES),
-            unread = if (chatOpen || c.muted) c.unread else c.unread + 1
-        )
+        else {
+            val clean = text.trim().take(CHAT_MAX_LENGTH)
+            // Migrate an identical bubble created by the older app version before IDs were stored.
+            val legacyIndex = if (remoteId.isBlank()) -1 else c.messages.indexOfLast {
+                !it.mine && it.remoteId.isBlank() && it.text == clean && kotlin.math.abs(it.at - now) <= 5_000L
+            }
+            if (legacyIndex >= 0) {
+                c.copy(messages = c.messages.mapIndexed { index, entry ->
+                    if (index == legacyIndex) entry.copy(remoteId = remoteId) else entry
+                })
+            } else c.copy(
+                messages = (c.messages + ChatEntry(nextMsgId(c, now), false, clean, now, remoteId = remoteId)).takeLast(CHAT_MAX_MESSAGES),
+                unread = if (chatOpen || c.muted) c.unread else c.unread + 1
+            )
+        }
     }
 
 internal fun markOpened(convos: List<ChatConvo>, convoId: String): List<ChatConvo> = convos.change(convoId) { c -> c.copy(unread = 0) }
