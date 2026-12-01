@@ -1031,24 +1031,39 @@ private fun RecordingDashboard(
     onStop: () -> Unit
 ) {
     Surface(
-        color = CastDooPalette.DangerSurface,
-        shape = RoundedCornerShape(14.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Danger.copy(alpha = 0.32f)),
+        color = Panel,
+        shape = RoundedCornerShape(16.dp),
+        tonalElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(color = if (paused) CastDooPalette.Warning else LiveRed, shape = CircleShape, modifier = Modifier.size(9.dp)) {}
+        Row(
+            Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    (if (paused) "Paused" else "Recording") + " · ${formatDuration(elapsed)}",
-                    color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp
-                )
-                Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Surface(
+                        color = if (paused) CastDooPalette.Warning else LiveRed,
+                        shape = CircleShape,
+                        modifier = Modifier.size(8.dp)
+                    ) {}
+                    Text(if (paused) "Recording paused" else "Recording", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text(formatDuration(elapsed), color = AppText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 10.sp)
             }
-            TextButton(onClick = onTogglePause) {
-                Text(if (paused) "Resume" else "Pause", color = Accent, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = onTogglePause, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+                Text(if (paused) "Resume" else "Pause", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
             }
-            TextButton(onClick = onStop) { Text("Stop", color = LiveRed, fontWeight = FontWeight.SemiBold) }
+            Button(
+                onClick = onStop,
+                colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text("Stop", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
         }
     }
 }
