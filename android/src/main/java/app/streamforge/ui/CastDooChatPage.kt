@@ -251,6 +251,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 scope.launch {
                     try {
                         val members = contacts.map { it.id }.distinct()
+                        CastDooChatNetwork.verifyGroupMembers(context, members)
                         val groupId = CastDooChatNetwork.createGroup(context, name, members)
                         val key = CastDooChatCrypto.newGroupKey()
                         CastDooChatCrypto.saveGroupKey(context, groupId, key)
@@ -383,7 +384,7 @@ private fun ChatList(
                 }
             },
             confirmButton = {
-                TextButton(enabled = groupName.isNotBlank() && selectedGroupMembers.size >= 2, onClick = {
+                TextButton(enabled = groupName.isNotBlank() && selectedGroupMembers.size >= 1, onClick = {
                     val selected = contacts.filter { it.id in selectedGroupMembers }
                     onCreateGroup(groupName.trim(), selected)
                     groupPicker = false
