@@ -19,6 +19,7 @@ import com.google.android.gms.ads.MobileAds
 import com.google.firebase.auth.FirebaseAuth
 import app.streamforge.stream.StreamService
 import app.streamforge.ui.StreamForgeApp
+import app.streamforge.ui.CastDooChatBridge
 import app.streamforge.ui.CastDooAuthGate
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
@@ -216,6 +217,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleNotificationAction(source: Intent?) {
+        val roomId = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_ROOM_ID).orEmpty()
+        val kind = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_KIND).orEmpty()
+        source?.removeExtra(CastDooUnifiedPushService.EXTRA_ROOM_ID)
+        source?.removeExtra(CastDooUnifiedPushService.EXTRA_KIND)
+        if (roomId.isNotBlank()) {
+            CastDooChatBridge.pendingRoomId = roomId
+            CastDooChatBridge.pendingRoomKind = kind
+        }
         val actionUrl = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_ACTION_URL).orEmpty()
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_ACTION_URL)
         if (actionUrl.startsWith("https://")) {
