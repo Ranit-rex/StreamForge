@@ -448,9 +448,13 @@ export default {
         const body = await request.json();
         const recipientId = String(body.recipientId || "");
         if (!recipientId || recipientId === profileId || !body.messageId || !body.envelope) return json({ error: "INVALID_MESSAGE" }, 400);
-        await requireFriends(request, env, profileId, [recipientId]);
         const sender = env.USER_INBOX.getByName(profileId);
-        await callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 });
+        // Friend authorization and sender rate-limit checks are independent.
+        // Run them together instead of adding two serial network hops to each send.
+        await Promise.all([
+          requireFriends(request, env, profileId, [recipientId]),
+          callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 })
+        ]);
         const recipient = env.USER_INBOX.getByName(recipientId);
         const result = await callDo(recipient, "/enqueue", {
           messageId: body.messageId, senderId: profileId, roomId: recipientId,
