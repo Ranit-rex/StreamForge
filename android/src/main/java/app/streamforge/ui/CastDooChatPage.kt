@@ -112,7 +112,8 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
 
     fun updateDurably(f: (List<ChatConvo>) -> List<ChatConvo>) {
-        val next = f(convos)
+        val latest = CastDooChatStore.load(context)
+        val next = f(latest)
         if (!CastDooChatStore.saveDurably(context, next)) throw IllegalStateException("The received message could not be saved locally.")
         convos = next
         CastDooChatBridge.unread = totalUnread(next)
@@ -123,6 +124,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         val callerId = incomingCallerId
         val callerName = incomingCallerName
         if (callId.isBlank()) return
+        incomingCallId = ""
         scope.launch {
             runCatching {
                 val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
@@ -136,7 +138,6 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 update { ensureConvo(it, contact) }
                 openId = callerId
             }.onFailure { Toast.makeText(context, it.message ?: "Could not answer the call.", Toast.LENGTH_LONG).show() }
-            incomingCallId = ""
         }
     }
 
