@@ -111,6 +111,33 @@ fun CastDooChatPage(onHome: () -> Unit) {
         CastDooChatBridge.unread = totalUnread(convos)
     }
 
+    fun acceptIncomingCall() {
+        val callId = incomingCallId
+        val callerId = incomingCallerId
+        val callerName = incomingCallerName
+        if (callId.isBlank()) return
+        scope.launch {
+            runCatching {
+                val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                if (accepted.optString("status") != "accepted") throw IllegalStateException("This call is no longer available.")
+                val token = CastDooChatNetwork.currentAccessToken(context)
+                val myName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
+                PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, myName, "Private call · $callerName")
+                activeCallId = callId
+                activeCallStatus = "Connecting to $callerName…"
+                val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
+                update { ensureConvo(it, contact) }
+                openId = callerId
+            }.onFailure { Toast.makeText(context, it.message ?: "Could not answer the call.", Toast.LENGTH_LONG).show() }
+            incomingCallId = ""
+        }
+    }
+
+    val incomingCallMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) acceptIncomingCall()
+        else Toast.makeText(context, "Microphone permission is required to answer calls.", Toast.LENGTH_LONG).show()
+    }
+
     LaunchedEffect(profileId) {
         if (profileId.isBlank()) {
             connection = "Resolving your CastDoo profile…"
@@ -380,24 +407,8 @@ fun CastDooChatPage(onHome: () -> Unit) {
             text = { Text("${incomingCallerName.ifBlank { "CastDoo User" }} is calling you on CastDoo.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val callId = incomingCallId
-                    val callerId = incomingCallerId
-                    val callerName = incomingCallerName
-                    scope.launch {
-                        runCatching {
-                            val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
-                            if (accepted.optString("status") != "accepted") throw IllegalStateException("This call is no longer available.")
-                            val token = CastDooChatNetwork.currentAccessToken(context)
-                            val myName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
-                            PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, myName, "Private call · $callerName")
-                            activeCallId = callId
-                            activeCallStatus = "Connecting to $callerName…"
-                            val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
-                            update { ensureConvo(it, contact) }
-                            openId = callerId
-                        }.onFailure { Toast.makeText(context, it.message ?: "Could not answer the call.", Toast.LENGTH_LONG).show() }
-                        incomingCallId = ""
-                    }
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) acceptIncomingCall()
+                    else incomingCallMicPermission.launch(Manifest.permission.RECORD_AUDIO)
                 }) { Text("Accept") }
             },
             dismissButton = {
