@@ -925,6 +925,9 @@ private fun SceneVideoPlaybackModeSelector() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SceneStudio(
+    outputAspectRatio: Float = 16f / 9f,
+    selectedAspect: String = "16:9",
+    onAspectChange: (String) -> Unit = {},
     previewReady: Boolean,
     isStreaming: Boolean,
     onPreparePreview: () -> Unit,
@@ -1144,11 +1147,28 @@ fun SceneStudio(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Output aspect", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                Text(selectedAspect, color = CastDooPalette.Muted, fontSize = 11.sp)
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9").forEach { ratio ->
+                    FilterChip(
+                        selected = selectedAspect == ratio,
+                        onClick = { onAspectChange(ratio) },
+                        label = { Text(ratio, fontSize = 10.sp) }
+                    )
+                }
+            }
+        }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Source", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                     StudioPreviewSurface(
+                        outputAspectRatio = outputAspectRatio,
                         previewReady = previewReady,
                         isStreaming = isStreaming,
                         sourceMonitorOnly = true,
@@ -1174,11 +1194,10 @@ fun SceneStudio(
                         Text("⋯", fontSize = 10.sp)
                     }
                 }
-                        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(0.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.SurfaceRaised),
+                        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
-                            Column(Modifier.padding(2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(CastDooPalette.Ink)) {
+                            Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f)).background(CastDooPalette.Ink)) {
                                     SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true)
                                     Canvas(
                                         Modifier.fillMaxSize()
