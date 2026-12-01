@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        CastDooChatBridge.refreshChats += 1
         CastDooPushRegistration.register(this)
         CastDooFcmRegistration.register(this)
         // Re-publish this device's E2EE public key on every foreground return.
