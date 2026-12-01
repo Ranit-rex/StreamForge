@@ -175,13 +175,81 @@ class CastDooUnifiedPushService : PushService() {
         }, "castdoo-push-chat-sync").start()
     }
 
+    /** Store the encrypted envelope carried by the push immediately; the pending endpoint is only a fallback. */
+    private fun syncPushedEnvelope(data: JSONObject): Boolean {
+        val envelope = data.optJSONObject("envelope") ?: return false
+        val kind = data.optString("kind")
+        if (kind !in setOf("direct_message", "group_key", "group_message")) return false
+        val profileId = getSharedPreferences("castdoo_chat_identity", MODE_PRIVATE)
+            .getString("profile_id", "").orEmpty()
+        if (profileId.isBlank()) return false
+        Thread({
+            try {
+                val messageId = data.optString("messageId")
+                val senderId = data.optString("senderId")
+                val messageRoomId = data.optString("messageRoomId").ifBlank { data.optString("roomId") }
+                val createdAt = data.optLong("createdAt", System.currentTimeMillis())
+                var convos = CastDooChatStore.load(this)
+                when (kind) {
+                    "direct_message" -> {
+                        val plain = CastDooChatCrypto.decryptFor(this, profileId, envelope)
+                        val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                            ?: ChatContact(senderId, "CastDoo User")
+                        convos = receiveMessage(ensureConvo(convos, contact), senderId, plain, createdAt, false, messageId)
+                    }
+                    "group_key" -> {
+                        val rawKey = CastDooChatCrypto.decryptFor(this, profileId, envelope)
+                        if (!CastDooChatCrypto.saveGroupKeyDurably(this, messageRoomId, Base64.decode(rawKey, Base64.NO_WRAP))) {
+                            throw IllegalStateException("Group encryption key did not commit")
+                        }
+                        val token = accessToken() ?: throw IllegalStateException("Chat session unavailable")
+                        val meta = authorizedJson(token, "/v1/groups/" + java.net.URLEncoder.encode(messageRoomId, "UTF-8"))
+                        val members = meta.optJSONArray("members") ?: org.json.JSONArray()
+                        val ids = (0 until members.length()).map { members.optString(it) }
+                        convos = ensureGroupConvo(convos, messageRoomId, meta.optString("name").ifBlank { "Group" }, ids)
+                    }
+                    "group_message" -> {
+                        val key = CastDooChatCrypto.groupKey(this, messageRoomId)
+                            ?: throw IllegalStateException("Group key is not available yet")
+                        val plain = CastDooChatCrypto.decryptGroup(messageRoomId, key, envelope)
+                        val current = convos.firstOrNull { it.id == messageRoomId }
+                        val group = current ?: run {
+                            val token = accessToken() ?: throw IllegalStateException("Chat session unavailable")
+                            val meta = authorizedJson(token, "/v1/groups/" + java.net.URLEncoder.encode(messageRoomId, "UTF-8"))
+                            val members = meta.optJSONArray("members") ?: org.json.JSONArray()
+                            val ids = (0 until members.length()).map { members.optString(it) }
+                            app.streamforge.ui.ChatConvo(messageRoomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = ids)
+                        }
+                        convos = receiveMessage(if (convos.any { it.id == messageRoomId }) convos else convos + group,
+                            messageRoomId, plain, createdAt, false, messageId)
+                    }
+                }
+                if (!CastDooChatStore.saveDurably(this, convos)) throw IllegalStateException("Local chat save did not commit")
+                android.os.Handler(mainLooper).post { CastDooChatBridge.refreshChats += 1 }
+                Log.i("CastDooChatTiming", "push_envelope_saved kind=$kind ageMs=${(System.currentTimeMillis() - createdAt).coerceAtLeast(0)}")
+                // ACK only after the encrypted message has been committed locally.
+                try {
+                    val token = accessToken()
+                    if (token != null && messageId.isNotBlank()) authorizedJson(token, "/v1/messages/ack", "POST",
+                        JSONObject().put("messageId", messageId).put("read", false))
+                } catch (ackError: Exception) {
+                    Log.w("CastDooPush", "Fast push ACK deferred; server queue will retry", ackError)
+                }
+            } catch (error: Exception) {
+                Log.w("CastDooPush", "Fast push envelope sync failed; falling back to inbox fetch", error)
+                syncPendingChatMessages()
+            }
+        }, "castdoo-push-envelope-sync").start()
+        return true
+    }
+
     override fun onMessage(message: PushMessage, instance: String) {
         if (!message.decrypted) return
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
         val title = data.optString("title").ifBlank { "CastDoo" }
         val body = data.optString("body").ifBlank { "You have a new update." }
         val campaignId = data.optString("campaignId").ifBlank { title }
-        syncPendingChatMessages()
+        if (!syncPushedEnvelope(data)) syncPendingChatMessages()
         createNotificationChannel()
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
