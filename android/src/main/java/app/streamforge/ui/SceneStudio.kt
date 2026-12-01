@@ -1736,7 +1736,7 @@ fun SceneStudio(
                 Slider(value = layer.rotation, onValueChange = { v -> updateLayer(layer.id) { it.copy(rotation = v) } }, valueRange = -180f..180f)
                 Text("OPACITY · ${(layer.opacity * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
                 Slider(value = layer.opacity, onValueChange = { v -> updateLayer(layer.id) { it.copy(opacity = v) } }, valueRange = 0f..1f)
-                if (layer.kind == "video" || layer.kind == "image" || layer.kind == "gif") {
+                if (layer.kind == "screen" || layer.kind == "video" || layer.kind == "image" || layer.kind == "gif") {
                     Text("CROP LEFT · ${(layer.cropLeft * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
                     Slider(value = layer.cropLeft, onValueChange = { v -> updateLayer(layer.id) { it.copy(cropLeft = v.coerceIn(0f, it.cropRight - .02f)) } }, valueRange = 0f..0.95f)
                     Text("CROP TOP · ${(layer.cropTop * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
