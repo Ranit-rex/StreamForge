@@ -197,9 +197,16 @@ fun StreamForgeApp(
     var microphoneGain by remember { mutableFloatStateOf(prefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)) }
     var gameGain by remember { mutableFloatStateOf(prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)) }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
+    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", 0)) { qualityOptions[0] }) }
+    var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", 18f).coerceIn(1f, 25f)) }
+    var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
+    var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
+    var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
+    var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 10)) }
+    var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
+    var recordOrientation by remember { mutableStateOf(prefs.getString("record_orientation", "landscape") ?: "landscape") }
+    var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
     var showRecordingConfirm by remember { mutableStateOf(false) }
-    var showRecordingStarted by remember { mutableStateOf(false) }
-    var lastRecordingStartedAt by remember { mutableLongStateOf(0L) }
     var recordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var destinationExpanded by remember { mutableStateOf(false) }
     var audioExpanded by remember { mutableStateOf(false) }
@@ -219,15 +226,6 @@ fun StreamForgeApp(
     val networkHealth by StreamService.networkHealth.collectAsState()
     val microphoneMuted by StreamService.microphoneMuted.collectAsState()
     val recordingStartedAt by StreamService.recordingStartedAt.collectAsState()
-
-    LaunchedEffect(recordingStartedAt) {
-        if (recordingStartedAt > 0L && lastRecordingStartedAt == 0L) {
-            lastRecordingStartedAt = recordingStartedAt
-            showRecordingStarted = true
-        } else if (recordingStartedAt == 0L) {
-            lastRecordingStartedAt = 0L
-        }
-    }
 
     LaunchedEffect(isRecording, isRecordingPaused, recordingStartedAt) {
         if (isRecording && !isRecordingPaused && recordingStartedAt > 0L) {
@@ -731,62 +729,99 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (showRecordingStarted) {
-                AlertDialog(
-                    onDismissRequest = { showRecordingStarted = false },
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LiveDot()
-                            Text("Recording started", color = AppText)
-                        }
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Your MP4 recording is active.", color = Muted)
-                            Text("${if (isRecordingPaused) "PAUSED" else "REC"}  ·  ${formatDuration(recordingElapsedSeconds)}  ·  ${liveResolution}", color = if (isRecordingPaused) Muted else LiveRed, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        context.startService(Intent(context, StreamService::class.java).setAction(StreamService.ACTION_TOGGLE_RECORDING_PAUSE))
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text(if (isRecordingPaused) "RESUME" else "PAUSE", fontSize = 9.sp) }
-                                OutlinedButton(
-                                    onClick = {
-                                        val saved = saveProgramPreviewScreenshot(context)
-                                        android.widget.Toast.makeText(context, if (saved) "Screenshot saved to Pictures/CastDoo" else "Preview screenshot unavailable", android.widget.Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("TAKE SS", fontSize = 9.sp) }
-                                OutlinedButton(
-                                    onClick = { showRecordingStarted = false; selectedTab = 2 },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("SCENE", fontSize = 9.sp) }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showRecordingStarted = false; onStopRecording() }) {
-                            Text("STOP RECORDING", color = LiveRed)
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { showRecordingStarted = false }) { Text("CONTINUE") } },
-                    containerColor = Panel,
-                    titleContentColor = AppText,
-                    textContentColor = Muted
-                )
-            }
             if (showRecordingConfirm) {
                 AlertDialog(
                     onDismissRequest = { showRecordingConfirm = false },
-                    title = { Text("Start screen recording?") },
+                    title = { Text("Recording settings") },
                     text = {
-                        Text("CastDoo will capture your selected screen/app and save an MP4 locally at ${selectedQuality.label} with a ${targetBitrateMbps.toInt()} Mbps target. Android will show its screen-capture permission prompt next.")
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Text("Quality", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                qualityOptions.forEachIndexed { index, option ->
+                                    FilterChip(
+                                        selected = recordingQuality == option,
+                                        onClick = {
+                                            recordingQuality = option
+                                            prefs.edit().putInt("recording_quality_index", index).apply()
+                                            recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
+                                        },
+                                        label = { Text(option.label.substringBefore(" · "), fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            Text("${recordingQuality.width} × ${recordingQuality.height} · ${recordingQuality.fps} FPS", color = Muted, fontSize = 10.sp)
+                            Text("Video bitrate · ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp)
+                            Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
+                            Text("Audio", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("mute" to "Mute", "game" to "Game", "mic" to "Mic", "both" to "Game + mic").forEach { (mode, label) ->
+                                    FilterChip(selected = recordAudioMode == mode, onClick = { recordAudioMode = mode }, label = { Text(label, fontSize = 10.sp) })
+                                }
+                            }
+                            if (recordAudioMode == "mic" || recordAudioMode == "both") {
+                                Text("Microphone volume · ${(recordMicGain * 100).toInt()}%", color = Muted, fontSize = 11.sp)
+                                Slider(value = recordMicGain, onValueChange = { recordMicGain = it }, valueRange = 0f..2f)
+                            }
+                            if (recordAudioMode == "game" || recordAudioMode == "both") {
+                                Text("In-game volume · ${(recordGameGain * 100).toInt()}%", color = Muted, fontSize = 11.sp)
+                                Slider(value = recordGameGain, onValueChange = { recordGameGain = it }, valueRange = 0f..2f)
+                            }
+                            Text("Countdown", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf(0, 3, 5, 10).forEach { seconds ->
+                                    FilterChip(selected = recordCountdownSeconds == seconds, onClick = { recordCountdownSeconds = seconds }, label = { Text(if (seconds == 0) "Off" else "${seconds}s", fontSize = 10.sp) })
+                                }
+                            }
+                            Text("Orientation", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf("landscape" to "Landscape", "portrait" to "Portrait").forEach { (value, label) ->
+                                    FilterChip(selected = recordOrientation == value, onClick = { recordOrientation = value }, label = { Text(label, fontSize = 10.sp) })
+                                }
+                            }
+                            Text("Color grading", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                listOf("natural" to "Natural", "cinematic" to "Cinematic", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
+                                    FilterChip(selected = recordColorPreset == preset, onClick = {
+                                        recordColorPreset = preset
+                                        val values = when (preset) {
+                                            "cinematic" -> listOf(.98f, 1.12f, .86f, .12f)
+                                            "vivid" -> listOf(1.02f, 1.08f, 1.24f, .22f)
+                                            "soft" -> listOf(1.04f, .96f, .90f, .05f)
+                                            else -> listOf(1f, 1f, 1f, 0f)
+                                        }
+                                        applyStudioColor(values[0], values[1], values[2], values[3])
+                                    }, label = { Text(label, fontSize = 10.sp) })
+                                }
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text("Floating recording controls", color = AppText, fontSize = 12.sp)
+                                    Text("Show pause and stop controls over other apps", color = Muted, fontSize = 10.sp)
+                                }
+                                Switch(checked = recordFloatingControls, onCheckedChange = { recordFloatingControls = it })
+                            }
+                            Text("The MP4 is saved automatically after you stop. Android will ask for screen capture permission next.", color = Muted, fontSize = 10.sp)
+                        }
                     },
                     confirmButton = {
                         TextButton(onClick = {
                             showRecordingConfirm = false
-                            onStartRecording(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt())
+                            val orientationWidth = if (recordOrientation == "portrait") minOf(recordingQuality.width, recordingQuality.height) else maxOf(recordingQuality.width, recordingQuality.height)
+                            val orientationHeight = if (recordOrientation == "portrait") maxOf(recordingQuality.width, recordingQuality.height) else minOf(recordingQuality.width, recordingQuality.height)
+                            prefs.edit()
+                                .putString("record_audio_mode", recordAudioMode)
+                                .putFloat("record_mic_gain", recordMicGain)
+                                .putFloat("record_game_gain", recordGameGain)
+                                .putInt("record_countdown_seconds", recordCountdownSeconds)
+                                .putBoolean("record_floating_controls", recordFloatingControls)
+                                .putString("record_orientation", recordOrientation)
+                                .putString("record_color_preset", recordColorPreset)
+                                .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
+                                .apply()
+                            onStartRecording(orientationWidth, orientationHeight, recordingQuality.fps, (recordingBitrateMbps * 1_000_000f).toInt())
                         }) { Text("CONTINUE") }
                     },
                     dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("CANCEL") } },
