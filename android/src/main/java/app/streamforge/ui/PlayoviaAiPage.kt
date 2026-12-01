@@ -101,7 +101,6 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
     var sending by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var selectedKey by remember { mutableStateOf("auto") }
-    var keyMenu by remember { mutableStateOf(false) }
     var pendingImage by remember { mutableStateOf<String?>(null) }
     var pendingMime by remember { mutableStateOf<String?>(null) }
     var imageError by remember { mutableStateOf<String?>(null) }
@@ -283,23 +282,9 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                 Text("Playovia AI", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text(if (sending) (progress.ifBlank { "Thinking…" }) else "Knows your live stream settings", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box {
-                Surface(Modifier.clickable { keyMenu = true }, color = CastDooPalette.Surface, shape = RoundedCornerShape(50), border = BorderStroke(1.dp, CastDooPalette.Rule)) {
-                    Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(when {
-                            selectedKey == "auto" -> "Auto"
-                            selectedKey.startsWith("groq:") -> "Groq ${selectedKey.substringAfter(":")}"
-                            selectedKey.startsWith("openrouter:") -> "Router ${selectedKey.substringAfter(":")}"
-                            else -> "Gemini ${selectedKey.substringAfter(":")}"
-                        }, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                        Icon(Icons.Default.ExpandMore, contentDescription = "Choose model key", tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp))
-                    }
-                }
-                DropdownMenu(expanded = keyMenu, onDismissRequest = { keyMenu = false }) {
-                    DropdownMenuItem(text = { Text("Smart auto (recommended)") }, onClick = { selectedKey = "auto"; keyMenu = false })
-                    (1..10).forEach { s -> DropdownMenuItem(text = { Text("Groq key $s") }, onClick = { selectedKey = "groq:$s"; keyMenu = false }) }
-                    (1..3).forEach { s -> DropdownMenuItem(text = { Text("Router key $s") }, onClick = { selectedKey = "openrouter:$s"; keyMenu = false }) }
-                    (1..3).forEach { s -> DropdownMenuItem(text = { Text("Gemini key $s") }, onClick = { selectedKey = "gemini:$s"; keyMenu = false }) }
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(50), border = BorderStroke(1.dp, CastDooPalette.Rule)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Auto", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             IconButton(onClick = { newChat() }, enabled = !sending) {
