@@ -308,7 +308,10 @@ fun CastDooFriendsSection() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        LaunchedEffect(friends) { CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) } }
+        LaunchedEffect(friends, myProfile) {
+            CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) }
+            CastDooChatBridge.myProfileId = myProfile?.id.orEmpty()
+        }
         Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
