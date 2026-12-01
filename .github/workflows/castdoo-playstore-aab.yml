@@ -110,7 +110,7 @@ jobs:
             -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
             -PplayStoreStorePassword="$STORE_PASSWORD" \
             -PplayStoreKeyAlias="$KEY_ALIAS" \
-            -PplayStoreKeyPassword="$KEY_PASSWORD"
+            -PplayStoreKeyPassword="$CASTDOO_SIGNING_KEY_PASSWORD"
       - name: Verify AAB package and version
         shell: bash
         run: |
