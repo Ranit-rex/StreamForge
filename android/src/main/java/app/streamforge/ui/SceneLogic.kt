@@ -41,7 +41,8 @@ internal data class SceneLayer(
     val loop: Boolean = true, val fps: Int = 5, val soundVolume: Float = 1f, val soundMuted: Boolean = false,
     val autoPlay: Boolean = true,
     val cameraFacing: String = "front",
-    val flipH: Boolean = false, val flipV: Boolean = false, val scaleMode: String = SCALE_STRETCH
+    val flipH: Boolean = false, val flipV: Boolean = false, val scaleMode: String = SCALE_STRETCH,
+    val chromaKeyEnabled: Boolean = false, val chromaKeyColor: String = "#00FF00", val chromaKeyThreshold: Float = .22f
 )
 
 internal data class SceneModel(val id: Long, val name: String, val layers: List<SceneLayer>)
@@ -189,7 +190,9 @@ internal fun sanitizeLayer(l: SceneLayer): SceneLayer {
         fps = l.fps.coerceIn(0, 60),
         soundVolume = l.soundVolume.finiteOr(1f).coerceIn(0f, 1f),
         scaleMode = if (l.scaleMode in SCALE_MODES) l.scaleMode else SCALE_STRETCH,
-        cameraFacing = if (l.cameraFacing == "back") "back" else "front"
+        cameraFacing = if (l.cameraFacing == "back") "back" else "front",
+        chromaKeyColor = if (l.chromaKeyColor.matches(Regex("#[0-9A-Fa-f]{6}"))) l.chromaKeyColor.uppercase() else "#00FF00",
+        chromaKeyThreshold = l.chromaKeyThreshold.finiteOr(.22f).coerceIn(.05f, .65f)
     )
 }
 
@@ -257,6 +260,8 @@ internal fun encodeScenes(items: List<SceneModel>): String {
                 put("soundVolume", layer.soundVolume.toDouble()); put("soundMuted", layer.soundMuted)
                 put("autoPlay", layer.autoPlay); put("cameraFacing", layer.cameraFacing)
                 put("flipH", layer.flipH); put("flipV", layer.flipV); put("scaleMode", layer.scaleMode)
+                put("chromaKeyEnabled", layer.chromaKeyEnabled); put("chromaKeyColor", layer.chromaKeyColor)
+                put("chromaKeyThreshold", layer.chromaKeyThreshold.toDouble())
             })
         }
         all.put(JSONObject().apply { put("id", scene.id); put("name", scene.name); put("layers", layers) })
@@ -303,7 +308,10 @@ private fun decodeLayer(item: JSONObject): SceneLayer {
         cameraFacing = item.optString("cameraFacing", "front"),
         flipH = item.optBoolean("flipH", false),
         flipV = item.optBoolean("flipV", false),
-        scaleMode = item.optString("scaleMode", SCALE_STRETCH)
+        scaleMode = item.optString("scaleMode", SCALE_STRETCH),
+        chromaKeyEnabled = item.optBoolean("chromaKeyEnabled", false),
+        chromaKeyColor = item.optString("chromaKeyColor", "#00FF00"),
+        chromaKeyThreshold = item.optDouble("chromaKeyThreshold", .22).toFloat()
     )
 }
 
