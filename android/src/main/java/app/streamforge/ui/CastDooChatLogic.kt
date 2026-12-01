@@ -35,7 +35,9 @@ internal data class ChatConvo(
     val archived: Boolean = false,
     val unread: Int = 0,
     val draft: String = "",
-    val messages: List<ChatEntry> = emptyList()
+    val messages: List<ChatEntry> = emptyList(),
+    val isGroup: Boolean = false,
+    val members: List<String> = emptyList()
 )
 
 internal const val CHAT_MAX_CONVOS = 100
@@ -45,6 +47,7 @@ internal const val CHAT_MAX_LENGTH = 2000
 /** Shared between the Friends list, the app header and the chat page. */
 internal object CastDooChatBridge {
     var friends by mutableStateOf<List<ChatContact>>(emptyList())
+    var myProfileId by mutableStateOf("")
     var openWith by mutableStateOf<ChatContact?>(null)
     var unread by mutableIntStateOf(0)
 }
@@ -64,7 +67,7 @@ internal fun encodeChats(convos: List<ChatConvo>): String {
         }
         arr.put(
             JSONObject().put("id", c.id).put("n", c.name).put("p", c.pinned).put("mu", c.muted).put("ar", c.archived)
-                .put("u", c.unread).put("dr", c.draft).put("ms", msgs)
+                .put("u", c.unread).put("dr", c.draft).put("ms", msgs).put("g", c.isGroup).put("members", JSONArray(c.members))
         )
     }
     return arr.toString()
@@ -91,8 +94,10 @@ internal fun decodeChats(raw: String?): List<ChatConvo> {
                 m.optString("x"), m.optBoolean("e"), m.optBoolean("d"), m.optBoolean("st"), m.optBoolean("f"), m.optString("im")
             )
         }
+        val membersArray = o.optJSONArray("members") ?: JSONArray()
+        val members = (0 until membersArray.length()).mapNotNull { membersArray.optString(it).takeIf { value -> value.isNotBlank() } }
         out += ChatConvo(id, o.optString("n").ifBlank { "Chat" }, o.optBoolean("p"), o.optBoolean("mu"), o.optBoolean("ar"),
-            o.optInt("u").coerceAtLeast(0), o.optString("dr"), msgs.sortedBy { it.at })
+            o.optInt("u").coerceAtLeast(0), o.optString("dr"), msgs.sortedBy { it.at }, o.optBoolean("g"), members)
     }
     return out.take(CHAT_MAX_CONVOS)
 }
@@ -109,6 +114,9 @@ private fun List<ChatConvo>.change(id: String, f: (ChatConvo) -> ChatConvo) = ma
 
 internal fun ensureConvo(convos: List<ChatConvo>, contact: ChatContact): List<ChatConvo> =
     if (convos.any { it.id == contact.id }) convos else convos + ChatConvo(contact.id, contact.name)
+
+internal fun ensureGroupConvo(convos: List<ChatConvo>, groupId: String, name: String, members: List<String>): List<ChatConvo> =
+    if (convos.any { it.id == groupId }) convos else convos + ChatConvo(groupId, name, isGroup = true, members = members.distinct())
 
 internal fun nextMsgId(convo: ChatConvo?, now: Long): Long = maxOf(now, (convo?.messages?.maxOfOrNull { it.id } ?: 0L) + 1L)
 
