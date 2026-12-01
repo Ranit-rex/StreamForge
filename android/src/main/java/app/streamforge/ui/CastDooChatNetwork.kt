@@ -51,6 +51,7 @@ internal object CastDooChatNetwork {
 
     suspend fun request(context: Context, path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
+            val requestStartedAt = android.os.SystemClock.elapsedRealtime()
             val token = currentAccessToken(context)
             val builder = Request.Builder().url(BASE_URL + path)
                 .header("Authorization", "Bearer " + token)
@@ -61,6 +62,12 @@ internal object CastDooChatNetwork {
             http.newCall(builder.build()).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                val elapsedMs = android.os.SystemClock.elapsedRealtime() - requestStartedAt
+                if (path == "/v1/messages/direct") {
+                    android.util.Log.i("CastDooChatTiming", "direct POST total=${elapsedMs}ms server=${data.optJSONObject("timing") ?: JSONObject()}")
+                } else if (path.startsWith("/v1/keys/") || path == "/v1/chat/warm" || path == "/v1/messages/pending") {
+                    android.util.Log.i("CastDooChatTiming", "${method} ${if (path.startsWith("/v1/keys/")) "/v1/keys/{peer}" else path} took ${elapsedMs}ms")
+                }
                 if (!response.isSuccessful || !data.optBoolean("ok", true)) {
                     throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (" + response.code + ")." })
                 }
@@ -103,12 +110,18 @@ internal object CastDooChatNetwork {
     }
 
     suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String) {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val keyStarted = android.os.SystemClock.elapsedRealtime()
         val publicKey = publicKey(context, recipientId)
+        val keyMs = android.os.SystemClock.elapsedRealtime() - keyStarted
+        val cryptoStarted = android.os.SystemClock.elapsedRealtime()
         val envelope = CastDooChatCrypto.encryptFor(publicKey, recipientId, plainText)
+        val cryptoMs = android.os.SystemClock.elapsedRealtime() - cryptoStarted
         request(context, "/v1/messages/direct", "POST", JSONObject()
             .put("recipientId", recipientId)
             .put("messageId", messageId)
             .put("envelope", envelope))
+        android.util.Log.i("CastDooChatTiming", "sendDirect total=${android.os.SystemClock.elapsedRealtime() - started}ms key=${keyMs}ms crypto=${cryptoMs}ms")
     }
 
     suspend fun startPrivateCall(context: Context, recipientId: String, displayName: String): String {
