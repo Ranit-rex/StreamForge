@@ -572,6 +572,7 @@ export default {
         if (request.method === "POST" && action) {
           const status = action === "accept" ? "accepted" : action === "decline" ? "declined" : "ended";
           const result = await callDo(stub, "/call-status", { callId, profileId, status });
+          if (result.status !== status) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
           const otherId = profileId === result.callerId ? result.calleeId : result.callerId;
           if (otherId) await callDo(env.USER_INBOX.getByName(otherId), "/notify", {
             type: status === "accepted" ? "call_accepted" : status === "declined" ? "call_declined" : "call_ended",
