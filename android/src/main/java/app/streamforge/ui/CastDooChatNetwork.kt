@@ -70,7 +70,13 @@ internal object CastDooChatNetwork {
 
     suspend fun registerIdentity(context: Context): String {
         val result = request(context, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
-        return result.optString("profileId")
+        val profileId = result.optString("profileId")
+        if (profileId.isNotBlank()) context.getSharedPreferences("castdoo_chat_identity", Context.MODE_PRIVATE).edit().putString("profile_id", profileId).apply()
+        return profileId
+    }
+
+    suspend fun warmChat(context: Context) {
+        request(context, "/v1/chat/warm", "POST", JSONObject())
     }
 
     suspend fun publicKey(context: Context, profileId: String): String {
