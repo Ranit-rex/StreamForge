@@ -78,7 +78,7 @@ internal object CastDooChatNetwork {
             request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
         } catch (error: Exception) {
             if (error.message.orEmpty().contains("NOT_FOUND") || error.message.orEmpty().contains("(404)")) {
-                throw IllegalStateException("This contact has not activated secure chat yet. Ask them to open CastDoo once.")
+                throw IllegalStateException("This contact has not activated secure chat on this app version yet. Ask them to update CastDoo and open it once, then retry.")
             }
             throw error
         }
