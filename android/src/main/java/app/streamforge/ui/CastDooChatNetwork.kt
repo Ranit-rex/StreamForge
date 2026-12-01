@@ -133,12 +133,14 @@ internal object CastDooChatNetwork {
     suspend fun connect(
         context: Context,
         onPacket: (JSONObject) -> Unit,
-        onFailure: (String) -> Unit
+        onFailure: (String) -> Unit,
+        onConnected: () -> Unit = {}
     ): WebSocket = withContext(Dispatchers.IO) {
         val token = currentAccessToken(context)
         val request = Request.Builder().url(BASE_URL.replace("https://", "wss://") + "/v1/ws")
             .header("Authorization", "Bearer " + token).build()
         http.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { onConnected() }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val packet = runCatching { JSONObject(text) }.getOrNull() ?: return
                 onPacket(packet)
