@@ -300,8 +300,8 @@ export class GroupRoom {
         const recipient = this.env.USER_INBOX.getByName(item.recipientId);
         await callDo(recipient, "/enqueue", {
           messageId: body.messageId, senderId: body.senderId, roomId: this.state.id.toString(),
-          kind: "group_message", expiresAt: body.expiresAt,
-          envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey, nonce: item.nonce, senderId: body.senderId }
+          kind: String(body.kind || "group_message"), expiresAt: body.expiresAt,
+          envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey || "", salt: item.salt || "", nonce: item.nonce, senderId: body.senderId }
         });
       }
       return json({ ok: true, recipients: envelopes.length });
@@ -371,7 +371,7 @@ export default {
         await callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 });
         const recipient = env.USER_INBOX.getByName(recipientId);
         const result = await callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: profileId, roomId: profileId,
+          messageId: body.messageId, senderId: profileId, roomId: recipientId,
           kind: "direct_message", expiresAt: body.expiresAt, envelope: body.envelope
         });
         return json({ ok: true, ...result });
