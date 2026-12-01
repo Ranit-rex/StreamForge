@@ -522,6 +522,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
                         PartyVoiceService.leave(context)
                         activeCallId = ""
+                        CastDooChatBridge.activePrivateCallId = ""
+                        CastDooChatBridge.activePrivateCallName = ""
+                        CastDooChatBridge.activePrivateCallStatus = ""
                     }) { Text("End call", color = CastDooPalette.Danger) }
                 }
             }
