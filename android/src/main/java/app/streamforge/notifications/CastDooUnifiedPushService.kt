@@ -272,8 +272,10 @@ class CastDooUnifiedPushService : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
         if (!message.decrypted) { Log.w("CastDooPush", "Distributor delivered an undecrypted push message"); return }
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
-        val title = data.optString("title").ifBlank { "CastDoo" }
-        val body = data.optString("body").ifBlank { "You have a new update." }
+        val isIncomingCall = data.optString("kind") == "incoming_call"
+        val senderName = data.optString("senderName").ifBlank { data.optString("callerName") }
+        val title = data.optString("title").ifBlank { senderName.ifBlank { "CastDoo" } }
+        val body = data.optString("body").ifBlank { if (isIncomingCall) "is calling you on CastDoo." else "sent you a message." }
         val campaignId = data.optString("campaignId").ifBlank { title }
         if (!syncPushedEnvelope(data)) syncPendingChatMessages()
         if (getSharedPreferences("castdoo_app_state", MODE_PRIVATE).getBoolean("foreground", false)) {
@@ -281,7 +283,6 @@ class CastDooUnifiedPushService : PushService() {
             return
         }
         createNotificationChannel()
-        val isIncomingCall = data.optString("kind") == "incoming_call"
         val callId = data.optString("callId").ifBlank { data.optString("roomId") }
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
