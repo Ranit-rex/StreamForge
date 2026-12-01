@@ -111,10 +111,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
         CastDooChatBridge.unread = totalUnread(convos)
     }
 
-    suspend fun updateDurably(f: (List<ChatConvo>) -> List<ChatConvo>) {
+    fun updateDurably(f: (List<ChatConvo>) -> List<ChatConvo>) {
         val next = f(convos)
-        val saved = withContext(Dispatchers.IO) { CastDooChatStore.saveDurably(context, next) }
-        if (!saved) throw IllegalStateException("The received message could not be saved locally.")
+        if (!CastDooChatStore.saveDurably(context, next)) throw IllegalStateException("The received message could not be saved locally.")
         convos = next
         CastDooChatBridge.unread = totalUnread(next)
     }
