@@ -273,14 +273,14 @@ class CastDooUnifiedPushService : PushService() {
         if (isIncomingCall) {
             val acceptIntent = Intent(this, MainActivity::class.java).apply {
                 action = "app.streamforge.action.ACCEPT_PRIVATE_CALL"
-                data = android.net.Uri.parse("castdoo://call/$callId/accept")
+                this.data = android.net.Uri.parse("castdoo://call/$callId/accept")
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtras(openApp)
                 putExtra(EXTRA_CALL_ACTION, "accept")
             }
             val declineIntent = Intent(this, MainActivity::class.java).apply {
                 action = "app.streamforge.action.DECLINE_PRIVATE_CALL"
-                data = android.net.Uri.parse("castdoo://call/$callId/decline")
+                this.data = android.net.Uri.parse("castdoo://call/$callId/decline")
                 flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtras(openApp)
                 putExtra(EXTRA_CALL_ACTION, "decline")
