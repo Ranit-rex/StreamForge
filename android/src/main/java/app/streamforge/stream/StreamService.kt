@@ -518,6 +518,30 @@ class StreamService : Service(), ConnectChecker {
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
+    private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
+        if (!item.optBoolean("chromaKeyEnabled", false)) return null
+        val key = runCatching { AndroidColor.parseColor(item.optString("chromaKeyColor", "#00FF00")) }.getOrNull() ?: return null
+        val red = AndroidColor.red(key)
+        val green = AndroidColor.green(key)
+        val blue = AndroidColor.blue(key)
+        val dominant = when {
+            red >= green && red >= blue -> 0
+            green >= red && green >= blue -> 1
+            else -> 2
+        }
+        val threshold = item.optDouble("chromaKeyThreshold", .22).toFloat().coerceIn(.05f, .65f)
+        val scale = 1f / (1f - threshold)
+        val coefficients = floatArrayOf(.5f * scale, .5f * scale, .5f * scale)
+        coefficients[dominant] = -scale
+        val matrix = floatArrayOf(
+            1f, 0f, 0f, 0f, 0f,
+            0f, 1f, 0f, 0f, 0f,
+            0f, 0f, 1f, 0f, 0f,
+            coefficients[0], coefficients[1], coefficients[2], 0f, 255f
+        )
+        return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
+    }
+
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
@@ -632,6 +656,10 @@ class StreamService : Service(), ConnectChecker {
             val height = item.optDouble("height", .16).toFloat().coerceIn(.02f, 1f) * outputHeight
             val rect = RectF(left, top, (left + width).coerceAtMost(outputWidth.toFloat()), (top + height).coerceAtMost(outputHeight.toFloat()))
             val alpha = (item.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f) * 255).toInt()
+            val chromaFilter = if (kind == "image" || kind == "gif" || kind == "video") sceneChromaKeyFilter(item) else null
+            val chromaLayerSave = if (chromaFilter != null) {
+                canvas.saveLayer(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = chromaFilter })
+            } else -1
 
             canvas.save()
             canvas.rotate(item.optDouble("rotation", 0.0).toFloat(), rect.centerX(), rect.centerY())
@@ -876,6 +904,7 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
             canvas.restore()
+            if (chromaLayerSave >= 0) canvas.restoreToCount(chromaLayerSave)
         }
         if (privacyModeEnabled) {
             val privacyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(8, 13, 22) }
