@@ -1219,42 +1219,81 @@ async function handler(req,res) {
       })});
     }
     if (req.method === "GET" && url.pathname === "/api/admin/users") {
-      const query = String(url.searchParams.get("q") || "").trim().slice(0,80);
+      const query = String(url.searchParams.get("q") || "").trim().slice(0,80).toLowerCase();
       const provider = String(url.searchParams.get("provider") || "all").toLowerCase();
-      const users = [];
+      const usersByIdentity = new Map();
       let firebaseError = null, supabaseError = null;
+
+      // Firebase Auth is the canonical account identity for Google/Firebase users.
+      // Supabase profiles are metadata/bridge records and must enrich that same row,
+      // never appear as a second user card when firebase_uid matches.
       if (provider !== "supabase" && SERVICE_ACCOUNT) {
         try {
           const result = await getAuth().listUsers(1000);
-          users.push(...result.users.filter(user => !query || [user.uid,user.email || "",user.displayName || "",user.phoneNumber || ""].some(value => value.toLowerCase().includes(query.toLowerCase()))).slice(0,100).map(user => ({
-            uid:user.uid,firebaseUid:user.uid,supabaseId:"",authProvider:"firebase",email:user.email || "",displayName:user.displayName || "",
-            disabled:user.disabled === true,createdAt:user.metadata.creationTime || "",lastSignInAt:user.metadata.lastSignInTime || ""
-          })));
+          for (const user of result.users) {
+            usersByIdentity.set("f:" + user.uid, {
+              uid:user.uid,
+              firebaseUid:user.uid,
+              supabaseId:"",
+              supabaseAuthUid:"",
+              profileId:"",
+              authProvider:"firebase",
+              email:user.email || "",
+              displayName:user.displayName || "",
+              disabled:user.disabled === true,
+              createdAt:user.metadata.creationTime || "",
+              lastSignInAt:user.metadata.lastSignInTime || ""
+            });
+          }
         } catch (error) { firebaseError = error.message; }
       }
+
       if (provider !== "firebase") {
         try {
-          const profiles = await supabaseProfiles(query);
-          users.push(...profiles.map(profile => ({
-            uid:profile.firebase_uid || profile.auth_user_id || profile.id,
-            firebaseUid:profile.firebase_uid || "",
-            supabaseId:profile.public_id || "",
-            supabaseAuthUid:profile.auth_user_id || "",
-            profileId:profile.id,
-            authProvider:profile.auth_provider || "supabase",
-            email:"",
-            displayName:profile.display_name || profile.username || "CastDoo user",
-            username:profile.username || "",
-            avatarUrl:profile.avatar_url || "",
-            online:profile.is_online === true,
-            lastSeenAt:profile.last_seen_at || "",
-            createdAt:profile.created_at || "",
-            disabled:false
-          })));
+          // Fetch the profile directory as a whole so a Supabase-ID search can
+          // still merge its row with the Firebase Auth record by firebase_uid.
+          const profiles = await supabaseProfiles("");
+          for (const profile of profiles) {
+            const isFirebaseProfile = profile.auth_provider === "firebase" && Boolean(profile.firebase_uid);
+            if (provider === "supabase" && profile.auth_provider !== "supabase") continue;
+            const identityKey = isFirebaseProfile
+              ? "f:" + profile.firebase_uid
+              : "s:" + String(profile.auth_user_id || profile.id);
+            const existing = usersByIdentity.get(identityKey);
+            const enriched = {
+              uid:profile.firebase_uid || profile.auth_user_id || profile.id,
+              firebaseUid:profile.firebase_uid || existing?.firebaseUid || "",
+              supabaseId:profile.public_id || existing?.supabaseId || "",
+              supabaseAuthUid:profile.auth_user_id || existing?.supabaseAuthUid || "",
+              profileId:profile.id || existing?.profileId || "",
+              authProvider:profile.auth_provider || existing?.authProvider || "supabase",
+              email:existing?.email || "",
+              displayName:existing?.displayName || profile.display_name || profile.username || "CastDoo user",
+              username:profile.username || "",
+              avatarUrl:profile.avatar_url || "",
+              online:profile.is_online === true,
+              lastSeenAt:profile.last_seen_at || existing?.lastSeenAt || "",
+              createdAt:existing?.createdAt || profile.created_at || "",
+              lastSignInAt:existing?.lastSignInAt || "",
+              disabled:existing?.disabled === true
+            };
+            usersByIdentity.set(identityKey, { ...existing, ...enriched });
+          }
         } catch (error) { supabaseError = error.message; }
       }
-      const deduped = [...new Map(users.map(user => [user.supabaseId ? "s:" + user.supabaseId : "f:" + user.uid, user])).values()].slice(0,200);
-      return send(res,200,{users:deduped,providers:{firebase:!firebaseError && Boolean(SERVICE_ACCOUNT),supabase:!supabaseError},errors:{firebase:firebaseError,supabase:supabaseError},count:deduped.length});
+
+      const users = [...usersByIdentity.values()].filter(user => {
+        if (!query) return true;
+        return [user.uid,user.firebaseUid,user.supabaseId,user.supabaseAuthUid,user.email,user.displayName,user.username]
+          .some(value => String(value || "").toLowerCase().includes(query));
+      }).slice(0,200);
+
+      return send(res,200,{
+        users,
+        providers:{firebase:!firebaseError && Boolean(SERVICE_ACCOUNT),supabase:!supabaseError && Boolean(SUPABASE_SERVICE_KEY)},
+        errors:{firebase:firebaseError,supabase:supabaseError},
+        count:users.length
+      });
     }
     const adminUserMatch = url.pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
     if (req.method === "PATCH" && adminUserMatch) {
