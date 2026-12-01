@@ -1004,18 +1004,11 @@ class StreamService : Service(), ConnectChecker {
             stream?.changeVideoSource(createScreenSource(projection!!))
             configureAudioMix(recordingMode = true)
             installColorFilters()
-            val countdownSeconds = getSharedPreferences("streamforge_studio", 0).getInt("record_countdown_seconds", 3).coerceIn(0, 10)
-            if (countdownSeconds > 0) {
-                status.value = "Recording starts in ${countdownSeconds}s"
-                updateOngoingNotification("Recording starts in ${countdownSeconds} seconds")
-                recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
-                val startTask = Runnable {
-                    recordingStartRunnable = null
-                    if (!recording.value && projection != null) startRecording()
-                }
-                recordingStartRunnable = startTask
-                Handler(Looper.getMainLooper()).postDelayed(startTask, countdownSeconds * 1_000L)
-            } else startRecording()
+            // MainActivity owns the only countdown and starts this service at its deadline.
+            // Do not wait here again: that used to add a second full countdown after the UI reached zero.
+            recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+            recordingStartRunnable = null
+            startRecording()
         } catch (error: Exception) {
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
             projection?.stop()
