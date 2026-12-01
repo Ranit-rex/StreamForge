@@ -351,7 +351,8 @@ export default {
       if (request.method === "POST" && url.pathname === "/v1/keys") {
         const body = await request.json();
         const stub = env.USER_INBOX.getByName(profileId);
-        return json(await callDo(stub, "/key", body));
+        const result = await callDo(stub, "/key", body);
+        return json({ ...result, profileId });
       }
       if (request.method === "GET" && url.pathname.startsWith("/v1/keys/")) {
         const target = decodeURIComponent(url.pathname.slice("/v1/keys/".length));
