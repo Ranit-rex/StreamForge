@@ -361,7 +361,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         )
     } else {
         ChatRoom(
-            convo = open, all = convos, isTyping = typing[open.id] == true, onHome = onHome,
+            convo = open, all = convos, isTyping = typing[open.id] == true, chatReady = connection == "Encrypted chat ready", onHome = onHome,
             onBack = { openId = null },
             onChange = { f -> update(f) },
             onPrivateCall = {
@@ -648,7 +648,7 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
 }
 @Composable
 private fun ChatRoom(
-    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, onHome: () -> Unit, onBack: () -> Unit,
+    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, onHome: () -> Unit, onBack: () -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, Long) -> Unit
 ) {
     val context = LocalContext.current
@@ -791,10 +791,10 @@ private fun ChatRoom(
                         Text(convo.name, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(if (isTyping) "typing…" else if (starredOnly) "Starred messages" else "Online", color = if (isTyping) CastDooPalette.Accent else CastDooPalette.Success, fontSize = 12.sp)
                     }
-                    if (!convo.isGroup) IconButton(onClick = {
+                    if (!convo.isGroup) IconButton(enabled = chatReady, onClick = {
                         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPrivateCall()
                         else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = CastDooPalette.Accent) }
+                    }) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = if (chatReady) CastDooPalette.Accent else CastDooPalette.Muted) }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, contentDescription = "Search in chat", tint = CastDooPalette.Text) }
                     IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
                     Box {
@@ -892,7 +892,7 @@ private fun ChatRoom(
                         decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message ${convo.name}", color = CastDooPalette.Muted, fontSize = 15.sp); inner() } }
                     )
                     if (text.isBlank() && editing == 0L) IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a photo", tint = CastDooPalette.Muted) }
-                    val ready = text.isNotBlank()
+                    val ready = text.isNotBlank() && chatReady
                     Surface(
                         onClick = {
                             val now = System.currentTimeMillis()
