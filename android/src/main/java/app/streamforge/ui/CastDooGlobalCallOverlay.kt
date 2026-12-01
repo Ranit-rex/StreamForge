@@ -28,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 /**
  * Activity-level incoming-call UI. It is deliberately independent of ChatPage,
@@ -37,6 +40,10 @@ import kotlinx.coroutines.launch
 internal fun CastDooGlobalCallOverlay() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val activeProvider = remember {
+        context.getSharedPreferences("castdoo_auth_state", android.content.Context.MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+    }
     val voiceState by PartyVoiceService.state.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var awaitingMicForCall by remember { mutableStateOf("") }
@@ -100,9 +107,60 @@ internal fun CastDooGlobalCallOverlay() {
         else Toast.makeText(context, "Microphone permission is required to answer calls", Toast.LENGTH_LONG).show()
     }
 
+    // One foreground inbox connection keeps call events live even when ChatPage is not mounted.
+    LaunchedEffect(activeProvider) {
+        if (activeProvider == "google" || activeProvider == "supabase") {
+            while (isActive) {
+                val disconnected = CompletableDeferred<Unit>()
+                var callSocket: okhttp3.WebSocket? = null
+                try {
+                    val profileId = CastDooChatNetwork.registerIdentity(context)
+                    if (profileId.isNotBlank()) CastDooChatBridge.myProfileId = profileId
+                    callSocket = CastDooChatNetwork.connect(
+                        context,
+                        onPacket = { packet ->
+                            android.os.Handler(context.mainLooper).post {
+                                when (packet.optString("type")) {
+                                    "incoming_call" -> {
+                                        CastDooChatBridge.pendingCallId = packet.optString("callId")
+                                        CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
+                                        CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank {
+                                            packet.optString("senderName", "CastDoo User")
+                                        }
+                                        CastDooChatBridge.pendingCallAction = ""
+                                    }
+                                    "call_accepted" -> {
+                                        if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                            CastDooChatBridge.activePrivateCallStatus = "Call accepted · connecting…"
+                                        }
+                                    }
+                                    "call_declined", "call_missed", "call_ended" -> {
+                                        if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                            PartyVoiceService.leave(context)
+                                            CastDooChatBridge.activePrivateCallId = ""
+                                            CastDooChatBridge.activePrivateCallName = ""
+                                            CastDooChatBridge.activePrivateCallStatus = ""
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onFailure = { disconnected.complete(Unit) },
+                        onClosed = { disconnected.complete(Unit) }
+                    )
+                    disconnected.await()
+                } catch (error: Exception) {
+                    android.util.Log.w("CastDooCalls", "Foreground call inbox reconnecting", error)
+                } finally {
+                    callSocket?.close(1000, "Foreground call listener reconnect")
+                }
+                if (isActive) delay(1500)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
-        val provider = context.getSharedPreferences("castdoo_auth_state", android.content.Context.MODE_PRIVATE)
-            .getString("active_provider", "").orEmpty()
+        val provider = activeProvider
         if ((provider == "google" || provider == "supabase") &&
             !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             val prefs = context.getSharedPreferences("castdoo_notifications", android.content.Context.MODE_PRIVATE)
