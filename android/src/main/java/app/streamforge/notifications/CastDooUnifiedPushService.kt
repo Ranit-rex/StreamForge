@@ -107,10 +107,11 @@ class CastDooUnifiedPushService : PushService() {
             synchronized(syncLock) {
                 try {
                     val token = accessToken() ?: return@synchronized
-                    val identity = authorizedJson(token, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(this)))
-                    val profileId = identity.optString("profileId")
+                    val inbox = authorizedJson(token, "/v1/messages/pending")
+                    val profileId = inbox.optString("profileId")
                     if (profileId.isBlank()) return@synchronized
-                    val pending = authorizedJson(token, "/v1/messages/pending").optJSONArray("items") ?: return@synchronized
+                    getSharedPreferences("castdoo_chat_identity", MODE_PRIVATE).edit().putString("profile_id", profileId).apply()
+                    val pending = inbox.optJSONArray("items") ?: return@synchronized
                     var convos = CastDooChatStore.load(this)
                     var saved = false
                     for (index in 0 until pending.length()) {
