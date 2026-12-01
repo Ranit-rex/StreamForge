@@ -452,10 +452,10 @@ export default {
         });
         return json({ ok: true, ...result });
       }
-      if (request.method === "POST" && url.pathname === "/v1/groups") {
+      if (request.method === "POST" && (url.pathname === "/v1/groups" || url.pathname === "/v1/groups/create")) {
         const body = await request.json();
         const members = [...new Set((Array.isArray(body.members) ? body.members : []).filter(x => typeof x === "string" && x))];
-        if (members.length < 2 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
+        if (members.length < 1 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
         await requireFriends(request, env, profileId, members);
         const sender = env.USER_INBOX.getByName(profileId);
         await callDo(sender, "/rate", { bucket: "create_group", limit: 5, windowMs: 3600000 });
