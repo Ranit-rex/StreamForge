@@ -124,6 +124,12 @@ internal object CastDooChatStore {
         val encrypted = CastDooChatCrypto.encryptLocalText(encodeChats(convos))
         prefs(c).edit().putString("convos_encrypted", encrypted).remove("convos").apply()
     }
+
+    /** Background push sync uses commit so the ciphertext is on disk before the server ACK. */
+    fun saveDurably(c: Context, convos: List<ChatConvo>): Boolean {
+        val encrypted = CastDooChatCrypto.encryptLocalText(encodeChats(convos))
+        return prefs(c).edit().putString("convos_encrypted", encrypted).remove("convos").commit()
+    }
 }
 
 // ---- operations (all return new lists, never mutate) -----------------------------------------
