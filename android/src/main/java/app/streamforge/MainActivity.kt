@@ -26,6 +26,7 @@ import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
+import app.streamforge.notifications.CastDooPushRegistration
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -234,6 +235,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        CastDooPushRegistration.register(this)
         CastDooFcmRegistration.register(this)
         trackAppSession()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
