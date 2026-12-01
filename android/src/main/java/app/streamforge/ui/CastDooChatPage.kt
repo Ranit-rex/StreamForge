@@ -949,7 +949,10 @@ private fun Bubble(m: ChatEntry, replied: ChatEntry?, highlighted: Boolean, matc
                     if (m.starred) Icon(Icons.Filled.Star, contentDescription = "Starred", tint = if (m.mine) CastDooPalette.LightSurface else CastDooPalette.Warning, modifier = Modifier.size(11.dp))
                     if (m.edited && !m.deleted) Text("edited", color = soft, fontSize = 10.sp)
                     Text(clock(m.at), color = soft, fontSize = 10.sp)
-                    if (m.mine && !m.deleted) Text(if (m.status == 0) "✓" else "✓✓", color = if (m.status == 2) CastDooPalette.PinkTint else soft, fontSize = 11.sp, fontWeight = if (m.status == 2) FontWeight.Bold else FontWeight.Normal)
+                    if (m.mine && !m.deleted) {
+                        Text(when (m.status) { 0 -> "Sent"; 1 -> "Delivered"; else -> "Read" }, color = soft, fontSize = 9.sp)
+                        Text(if (m.status == 0) "✓" else "✓✓", color = if (m.status == 2) CastDooPalette.PinkTint else soft, fontSize = 11.sp, fontWeight = if (m.status == 2) FontWeight.Bold else FontWeight.Normal)
+                    }
                 }
             }
         }
