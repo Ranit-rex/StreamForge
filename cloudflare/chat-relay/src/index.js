@@ -76,7 +76,7 @@ async function requireFriends(request, env, profileId, targetIds) {
     if (!response.ok) throw new Error("FRIEND_CHECK_FAILED");
     const data = await response.json();
     ids = (data.friends || []).map(friend => friend.id).filter(Boolean);
-    await cache.put(cacheKey, new Response(JSON.stringify(ids), { headers: { "cache-control": "public, max-age=60" } }));
+    await cache.put(cacheKey, new Response(JSON.stringify(ids), { headers: { "cache-control": "public, max-age=120" } }));
   }
   const set = new Set(ids);
   if (targets.some(id => !set.has(id))) throw new Error("NOT_FRIEND");
