@@ -37,6 +37,7 @@ import app.streamforge.ui.CastDooChatBridge
 import app.streamforge.ui.CastDooChatNetwork
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import app.streamforge.ui.CastDooAuthGate
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
@@ -117,13 +118,10 @@ class MainActivity : ComponentActivity() {
                 putExtra(StreamService.EXTRA_BITRATE, pendingBitrate)
             }
             try {
-                if (recordingOnly) {
-                    startRecordingWithCountdown {
-                        ContextCompat.startForegroundService(this, serviceIntent)
-                    }
-                } else {
-                    ContextCompat.startForegroundService(this, serviceIntent)
-                }
+                // Start capture preparation first. The service signals readiness after
+                // MediaProjection and the encoder are initialized; only then does the
+                // countdown run and startRecord fire on its deadline.
+                ContextCompat.startForegroundService(this, serviceIntent)
             } catch (error: Exception) {
                 StreamService.status.value = "Could not launch capture service: ${error.message ?: error.javaClass.simpleName}"
             }
@@ -131,6 +129,7 @@ class MainActivity : ComponentActivity() {
             pendingStudioPreview = false
             pendingChangeCaptureSource = false
             pendingRecordingOnly = false
+            StreamService.recordingPrepared.value = false
             StreamService.status.value = "Screen sharing was cancelled or permission was denied"
         }
     }
@@ -138,6 +137,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FirebaseAuth.getInstance().addAuthStateListener(pushAuthListener)
+        lifecycleScope.launch {
+            StreamService.recordingPrepared.collect { prepared ->
+                if (prepared) {
+                    StreamService.recordingPrepared.value = false
+                    startRecordingWithCountdown {
+                        sendServiceAction(StreamService.ACTION_START_RECORDING)
+                    }
+                }
+            }
+        }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val notificationPrefs = getSharedPreferences("castdoo_notifications", MODE_PRIVATE)
             if (!notificationPrefs.getBoolean("permission_prompted", false)) {
@@ -497,6 +506,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun beginStandaloneRecording(width: Int, height: Int, fps: Int, bitrate: Int) {
+        StreamService.recordingPrepared.value = false
         pendingRecordingOnly = true
         pendingEndpoint = ""
         pendingWidth = width
