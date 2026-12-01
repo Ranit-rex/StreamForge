@@ -229,10 +229,16 @@ class MainActivity : ComponentActivity() {
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_KIND)
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_SENDER_ID)
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_SENDER_NAME)
+        val callAction = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_CALL_ACTION).orEmpty()
+        source?.removeExtra(CastDooUnifiedPushService.EXTRA_CALL_ACTION)
         if (roomId.isNotBlank() && kind == "incoming_call") {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
             CastDooChatBridge.pendingCallId = roomId
             CastDooChatBridge.pendingCallFromId = senderId
             CastDooChatBridge.pendingCallFromName = senderName
+            CastDooChatBridge.pendingCallAction = callAction
+            val notificationId = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_CAMPAIGN_ID).orEmpty().hashCode()
+            androidx.core.app.NotificationManagerCompat.from(this).cancel(notificationId)
         } else if (roomId.isNotBlank()) {
             CastDooChatBridge.pendingRoomId = roomId
             CastDooChatBridge.pendingRoomKind = kind
