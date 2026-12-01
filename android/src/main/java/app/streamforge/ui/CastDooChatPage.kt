@@ -91,6 +91,10 @@ private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefaul
 fun CastDooChatPage(onHome: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    DisposableEffect(Unit) {
+        CastDooChatBridge.chatPageActive = true
+        onDispose { CastDooChatBridge.chatPageActive = false }
+    }
     var convos by remember { mutableStateOf(CastDooChatStore.load(context)) }
     var openId by remember { mutableStateOf<String?>(null) }
     var socket by remember { mutableStateOf<WebSocket?>(null) }
@@ -139,6 +143,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, resolvedProfileId, token, myName, "Private call · $callerName")
                 activeCallId = callId
                 activeCallStatus = "Connecting to $callerName…"
+                CastDooChatBridge.activePrivateCallId = callId
+                CastDooChatBridge.activePrivateCallName = callerName
+                CastDooChatBridge.activePrivateCallStatus = activeCallStatus
                 val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
                 update { ensureConvo(it, contact) }
                 openId = callerId
@@ -255,13 +262,19 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
                             CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank { packet.optString("senderName", "CastDoo User") }
                         } else if (type == "call_accepted") {
-                            if (packet.optString("callId") == activeCallId) activeCallStatus = "Call accepted · connecting…"
+                            if (packet.optString("callId") == activeCallId) {
+                                activeCallStatus = "Call accepted · connecting…"
+                                CastDooChatBridge.activePrivateCallStatus = activeCallStatus
+                            }
                         } else if (type == "call_declined" || type == "call_missed" || type == "call_ended") {
                             val endedId = packet.optString("callId")
                             if (endedId == activeCallId) {
                                 PartyVoiceService.leave(context)
                                 activeCallId = ""
                                 activeCallStatus = if (type == "call_declined") "Call declined" else if (type == "call_missed") "No answer" else "Call ended"
+                                CastDooChatBridge.activePrivateCallId = ""
+                                CastDooChatBridge.activePrivateCallName = ""
+                                CastDooChatBridge.activePrivateCallStatus = ""
                                 Toast.makeText(context, activeCallStatus, Toast.LENGTH_SHORT).show()
                             }
                         }
@@ -438,6 +451,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, callerName, "Private call · ${open.name}")
                         activeCallId = callId
                         activeCallStatus = "Calling ${open.name}…"
+                        CastDooChatBridge.activePrivateCallId = callId
+                        CastDooChatBridge.activePrivateCallName = open.name
+                        CastDooChatBridge.activePrivateCallStatus = activeCallStatus
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Could not start the private call.", Toast.LENGTH_LONG).show()
                     }
