@@ -11,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.core.app.NotificationManagerCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -24,13 +23,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Activity-level incoming-call UI. It is deliberately independent of ChatPage,
@@ -40,6 +41,7 @@ import kotlinx.coroutines.isActive
 internal fun CastDooGlobalCallOverlay() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val activeProvider = remember {
         context.getSharedPreferences("castdoo_auth_state", android.content.Context.MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
@@ -76,7 +78,8 @@ internal fun CastDooGlobalCallOverlay() {
                     CastDooChatNetwork.registerIdentity(context)
                 }
                 val token = CastDooChatNetwork.currentAccessToken(context)
-                CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                if (accepted.optString("status") != "accepted") throw IllegalStateException("This call is no longer available.")
                 PartyVoiceService.join(
                     context,
                     CastDooChatNetwork.BASE_URL,
@@ -108,8 +111,9 @@ internal fun CastDooGlobalCallOverlay() {
     }
 
     // One foreground inbox connection keeps call events live even when ChatPage is not mounted.
-    LaunchedEffect(activeProvider) {
+    LaunchedEffect(activeProvider, lifecycleOwner) {
         if (activeProvider == "google" || activeProvider == "supabase") {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 val disconnected = CompletableDeferred<Unit>()
                 var callSocket: okhttp3.WebSocket? = null
@@ -155,6 +159,7 @@ internal fun CastDooGlobalCallOverlay() {
                     callSocket?.close(1000, "Foreground call listener reconnect")
                 }
                 if (isActive) delay(1500)
+            }
             }
         }
     }
