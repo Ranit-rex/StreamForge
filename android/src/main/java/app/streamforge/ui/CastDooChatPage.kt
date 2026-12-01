@@ -637,7 +637,7 @@ private fun ChatRoom(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(voiceState.status, color = CastDooPalette.Text, fontSize = 14.sp)
                     Text(if (voiceState.connected) "Signaling connected" else "Connecting securely…", color = CastDooPalette.Muted, fontSize = 12.sp)
-                    Text("Participants: " + (voiceState.speaking.size + 1), color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text("Voice only · up to 8 participants", color = CastDooPalette.Muted, fontSize = 12.sp)
                 }
             },
             confirmButton = {
