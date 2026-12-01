@@ -1104,7 +1104,7 @@ class StreamService : Service(), ConnectChecker {
                 source.delete()
                 if (recordFile == source) recordFile = null
             } catch (error: Throwable) {
-                Log.w(TAG, "Could not publish recording to Movies/CastDoo", error)
+                android.util.Log.w("StreamService", "Could not publish recording to Movies/CastDoo", error)
                 status.value = "Recording saved in CastDoo storage"
             }
         }, "castdoo-save-recording").start()
