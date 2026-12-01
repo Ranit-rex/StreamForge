@@ -20,6 +20,9 @@ import com.google.firebase.auth.FirebaseAuth
 import app.streamforge.stream.StreamService
 import app.streamforge.ui.StreamForgeApp
 import app.streamforge.ui.CastDooChatBridge
+import app.streamforge.ui.CastDooChatNetwork
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import app.streamforge.ui.CastDooAuthGate
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
@@ -237,6 +240,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         CastDooPushRegistration.register(this)
         CastDooFcmRegistration.register(this)
+        // Re-publish this device's E2EE public key on every foreground return.
+        // This recovers from transient registration failures without opening Chat manually.
+        val chatProvider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        if (chatProvider == "google" || chatProvider == "supabase") {
+            lifecycleScope.launch {
+                runCatching { CastDooChatNetwork.registerIdentity(this@MainActivity) }
+                    .onSuccess { id -> if (id.isNotBlank()) CastDooChatBridge.myProfileId = id }
+                    .onFailure { android.util.Log.w("CastDooChat", "Secure chat identity refresh failed", it) }
+            }
+        }
         trackAppSession()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
             .getBoolean("keep_screen_awake", true)
