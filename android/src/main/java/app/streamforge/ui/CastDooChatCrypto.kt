@@ -199,6 +199,12 @@ internal object CastDooChatCrypto {
             .putString(GROUP_PREFIX + groupId, encrypted).apply()
     }
 
+    fun saveGroupKeyDurably(context: Context, groupId: String, key: ByteArray): Boolean {
+        val (iv, encrypted) = sealLocal(key)
+        return prefs(context).edit().putString(GROUP_PREFIX + groupId + "_iv", iv)
+            .putString(GROUP_PREFIX + groupId, encrypted).commit()
+    }
+
     fun groupKey(context: Context, groupId: String): ByteArray? {
         val p = prefs(context)
         val iv = p.getString(GROUP_PREFIX + groupId + "_iv", null) ?: return null
