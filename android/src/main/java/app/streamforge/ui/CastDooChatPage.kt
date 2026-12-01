@@ -115,6 +115,10 @@ fun CastDooChatPage(onHome: () -> Unit) {
         }
         try {
             CastDooChatNetwork.registerIdentity(context)
+            if (CastDooChatBridge.friends.isEmpty()) {
+                runCatching { loadCastDooChatContacts(context) }
+                    .onSuccess { CastDooChatBridge.friends = it }
+            }
             socket?.close(1000, "Reconnecting")
             socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
                 scope.launch {
