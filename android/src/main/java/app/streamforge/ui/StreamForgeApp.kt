@@ -230,12 +230,6 @@ fun StreamForgeApp(
     var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
     var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
     var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 10)) }
-    var recordingCountdownActive by remember { mutableStateOf(false) }
-    var recordingCountdownValue by remember { mutableIntStateOf(3) }
-    var pendingRecordingWidth by remember { mutableIntStateOf(1920) }
-    var pendingRecordingHeight by remember { mutableIntStateOf(1080) }
-    var pendingRecordingFps by remember { mutableIntStateOf(30) }
-    var pendingRecordingBitrate by remember { mutableIntStateOf(18_000_000) }
     var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
     var recordOrientation by remember { mutableStateOf(prefs.getString("record_orientation", "landscape") ?: "landscape") }
     var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
@@ -277,25 +271,6 @@ fun StreamForgeApp(
                 delay(1000)
             }
         } else elapsedSeconds = 0L
-    }
-
-    LaunchedEffect(recordingCountdownActive) {
-        if (recordingCountdownActive) {
-            for (remaining in recordCountdownSeconds downTo 1) {
-                recordingCountdownValue = remaining
-                delay(1000L)
-            }
-            recordingCountdownValue = 0
-            delay(if (lowRamDevice) 120L else 420L)
-            // Permission flow begins only after the full-screen countdown has completed.
-            onStartRecording(
-                pendingRecordingWidth,
-                pendingRecordingHeight,
-                pendingRecordingFps,
-                pendingRecordingBitrate
-            )
-            recordingCountdownActive = false
-        }
     }
 
     LaunchedEffect(isStreaming, isRecording) { CastDooFeedback.muted = isStreaming || isRecording }
@@ -803,12 +778,6 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (recordingCountdownActive) {
-                RecordingCountdownOverlay(
-                    value = recordingCountdownValue,
-                    lowRam = lowRamDevice
-                )
-            }
             if (showRecordingConfirm) {
                 AlertDialog(
                     onDismissRequest = { showRecordingConfirm = false },
@@ -944,21 +913,12 @@ fun StreamForgeApp(
                                 .putString("record_color_preset", recordColorPreset)
                                 .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
                                 .apply()
-                            pendingRecordingWidth = orientationWidth
-                            pendingRecordingHeight = orientationHeight
-                            pendingRecordingFps = recordingQuality.fps
-                            pendingRecordingBitrate = (recordingBitrateMbps * 1_000_000f).toInt()
-                            if (recordCountdownSeconds > 0) {
-                                recordingCountdownValue = recordCountdownSeconds
-                                recordingCountdownActive = true
-                            } else {
-                                onStartRecording(
-                                    pendingRecordingWidth,
-                                    pendingRecordingHeight,
-                                    pendingRecordingFps,
-                                    pendingRecordingBitrate
-                                )
-                            }
+                            onStartRecording(
+                                orientationWidth,
+                                orientationHeight,
+                                recordingQuality.fps,
+                                (recordingBitrateMbps * 1_000_000f).toInt()
+                            )
                         }) { Text("CONTINUE") }
                     },
                     dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("CANCEL") } },
@@ -971,62 +931,6 @@ fun StreamForgeApp(
     }
 }
 
-}
-
-@Composable
-private fun RecordingCountdownOverlay(value: Int, lowRam: Boolean) {
-    val scale by animateFloatAsState(
-        targetValue = if (value == 0) 1.08f else 1f,
-        animationSpec = tween(durationMillis = if (lowRam) 70 else 220),
-        label = "recording-countdown-scale"
-    )
-    val alpha by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = tween(durationMillis = if (lowRam) 40 else 160),
-        label = "recording-countdown-alpha"
-    )
-    Box(
-        Modifier.fillMaxSize().background(Color(0xF5000000)),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Surface(
-                color = Color(0xFF17191E),
-                shape = CircleShape,
-                border = androidx.compose.foundation.BorderStroke(2.dp, if (value == 0) LiveRed else Accent),
-                modifier = Modifier.size(if (lowRam) 208.dp else 236.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        if (value == 0) "REC" else value.toString(),
-                        color = Color.White,
-                        fontSize = if (value == 0) 54.sp else 104.sp,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            alpha = alpha
-                        )
-                    )
-                }
-            }
-            Text(
-                if (value == 0) "RECORDING STARTING" else "GET READY",
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                "CASTDOO SCREEN RECORDER",
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 10.sp,
-                letterSpacing = 1.5.sp
-            )
-        }
-    }
 }
 
 @Composable
