@@ -471,6 +471,7 @@ fun StreamForgeApp(
                             val serverOk = server.trim().startsWith("rtmp://") || server.trim().startsWith("rtmps://")
                             val keyOk = streamKey.isNotBlank()
                             StudioPreviewSurface(
+                                outputAspectRatio = (if (isRecording) outputDimensions(recordingQuality, recordingAspect) else streamOutputSize).let { it.first.toFloat() / it.second.toFloat() },
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
                                 onPrepare = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
@@ -951,7 +952,64 @@ fun StreamForgeApp(
 }
 
 @Composable
+private fun RecordingCountdownOverlay(value: Int, lowRam: Boolean) {
+    val scale by animateFloatAsState(
+        targetValue = if (value == 0) 1.08f else 1f,
+        animationSpec = tween(durationMillis = if (lowRam) 70 else 220),
+        label = "recording-countdown-scale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = if (lowRam) 40 else 160),
+        label = "recording-countdown-alpha"
+    )
+    Box(
+        Modifier.fillMaxSize().background(Color(0xF5000000)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Surface(
+                color = Color(0xFF17191E),
+                shape = CircleShape,
+                border = androidx.compose.foundation.BorderStroke(2.dp, if (value == 0) LiveRed else Accent),
+                modifier = Modifier.size(if (lowRam) 208.dp else 236.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        if (value == 0) "REC" else value.toString(),
+                        color = Color.White,
+                        fontSize = if (value == 0) 54.sp else 104.sp,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.graphicsLayer(
+                            scaleX = scale,
+                            scaleY = scale,
+                            alpha = alpha
+                        )
+                    )
+                }
+            }
+            Text(
+                if (value == 0) "RECORDING STARTING" else "GET READY",
+                color = Color.White.copy(alpha = 0.88f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                "CASTDOO SCREEN RECORDER",
+                color = Color.White.copy(alpha = 0.55f),
+                fontSize = 10.sp,
+                letterSpacing = 1.5.sp
+            )
+        }
+    }
+}
+
+@Composable
 fun StudioPreviewSurface(
+    outputAspectRatio: Float = 16f / 9f,
     previewReady: Boolean,
     isStreaming: Boolean,
     onPrepare: () -> Unit,
@@ -961,7 +1019,7 @@ fun StudioPreviewSurface(
     sourceMonitorOnly: Boolean = false
 ) {
     Surface(color = Color.Black, shape = if (compact) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 0.dp else 8.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f))) {
             if (isStreaming || (sourceMonitorOnly && previewReady)) {
                 AndroidView(
                     factory = { viewContext ->
