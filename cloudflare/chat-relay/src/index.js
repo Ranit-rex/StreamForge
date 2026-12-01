@@ -75,7 +75,7 @@ function responseError(error) {
   const message = String(error?.message || error);
   const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
     message === "PROFILE_NOT_FOUND" ? 403 :
-    message === "RATE_LIMITED" ? 429 :
+    message === "RATE_LIMITED" || message === "INBOX_FULL" ? 429 :
     message === "NOT_MEMBER" || message === "NOT_FRIEND" ? 403 :
     message === "NOT_FOUND" ? 404 : 400;
   return json({ ok: false, error: message }, status);
@@ -194,6 +194,8 @@ export class UserInbox {
       if (!body.messageId || !body.senderId || !body.roomId || !body.envelope) return json({ error: "INVALID_ENVELOPE" }, 400);
       const encoded = JSON.stringify(body.envelope);
       if (encoder.encode(encoded).length > MAX_CIPHER_BYTES) return json({ error: "MESSAGE_TOO_LARGE" }, 413);
+      const queue = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending").one();
+      if (queue.total >= 1000) return json({ error: "INBOX_FULL" }, 429);
       const now = Date.now();
       const expiresAt = Math.min(Number(body.expiresAt) || now + MAX_TTL_MS, now + MAX_TTL_MS);
       if (expiresAt <= now) return json({ error: "MESSAGE_EXPIRED" }, 400);
