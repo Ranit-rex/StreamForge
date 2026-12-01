@@ -173,8 +173,10 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 }
             }, onFailure = { message ->
                 scope.launch { connection = message }
+            }, onConnected = {
+                scope.launch { connection = "Encrypted chat ready" }
             })
-            connection = "Encrypted chat ready"
+            connection = "Connecting securely…"
         } catch (error: Exception) {
             connection = error.message ?: "Chat server unavailable"
         }
@@ -649,7 +651,7 @@ private fun ChatRoom(
                     Avatar(convo.name, 64)
                     Spacer(Modifier.height(10.dp))
                     Text(if (starredOnly) "No starred messages" else "Say hi to ${convo.name}", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (starredOnly) "Long-press a message and tap the star." else "Messages stay on this phone.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    Text(if (starredOnly) "Long-press a message and tap the star." else "End-to-end encrypted conversation.", color = CastDooPalette.Muted, fontSize = 13.sp)
                 }
             }
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
