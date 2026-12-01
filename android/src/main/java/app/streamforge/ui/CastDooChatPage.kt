@@ -130,6 +130,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
             val disconnected = CompletableDeferred<Unit>()
             try {
                 CastDooChatNetwork.registerIdentity(context)
+                CastDooChatNetwork.warmChat(context)
                 socket?.close(1000, "Reconnecting")
                 socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
                     scope.launch {
@@ -230,6 +231,14 @@ fun CastDooChatPage(onHome: () -> Unit) {
 
     DisposableEffect(socket) {
         onDispose { socket?.close(1000, "Chat screen closed") }
+    }
+
+    LaunchedEffect(profileId) {
+        if (profileId.isBlank()) return@LaunchedEffect
+        while (isActive) {
+            delay(45_000)
+            runCatching { CastDooChatNetwork.warmChat(context) }
+        }
     }
 
     val pendingCall = CastDooChatBridge.pendingCallId
