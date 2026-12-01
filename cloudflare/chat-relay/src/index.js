@@ -25,6 +25,7 @@ function concat(...parts) {
 }
 function b64urlFromBytes(bytes) { return b64u(bytes); }
 async function identity(request, env) {
+  const identityStartedAt = performance.now();
   const auth = request.headers.get("authorization") || "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token || token.length > 8192) throw new Error("AUTH_REQUIRED");
@@ -34,7 +35,7 @@ async function identity(request, env) {
   const cached = await cache.match(cacheKey);
   if (cached) {
     const value = await cached.json();
-    return { profileId: value.profileId, token };
+    return { profileId: value.profileId, token, identityMs: Math.round(performance.now() - identityStartedAt), identityCacheHit: true };
   }
   const response = await fetch(env.SUPABASE_URL + "/functions/v1/castdoo-social", {
     method: "POST",
@@ -46,7 +47,7 @@ async function identity(request, env) {
   const profileId = data?.profile?.id;
   if (typeof profileId !== "string" || !profileId) throw new Error("PROFILE_NOT_FOUND");
   await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=90" } }));
-  return { profileId, token };
+  return { profileId, token, identityMs: Math.round(performance.now() - identityStartedAt), identityCacheHit: false };
 }
 async function requireFriends(request, env, profileId, targetIds) {
   const targets = [...new Set(targetIds.filter(id => typeof id === "string" && id && id !== profileId))];
@@ -139,6 +140,7 @@ export class UserInbox {
     this.env = env;
     state.blockConcurrencyWhile(async () => {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, kind TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, read_at INTEGER, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(bucket, window_start))");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS identity_key (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)");
@@ -202,7 +204,9 @@ export class UserInbox {
       const now = Date.now();
       const expiresAt = Math.min(Number(body.expiresAt) || now + MAX_TTL_MS, now + MAX_TTL_MS);
       if (expiresAt <= now) return json({ error: "MESSAGE_EXPIRED" }, 400);
+      const recipientId = String(body.recipientId || body.roomId);
       this.state.storage.sql.exec("INSERT OR IGNORE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
+      this.state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) VALUES(?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, recipientId, now, expiresAt);
       const sockets = this.state.getWebSockets();
       const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
@@ -221,16 +225,40 @@ export class UserInbox {
       const body = await request.json();
       const packet = JSON.stringify(body);
       for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
+      if (body.push === true || body.type === "incoming_call") {
+        const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
+        await Promise.all(subs.map(async sub => {
+          try {
+            const ok = await webPush(this.env, sub, {
+              title: String(body.title || "CastDoo"), body: String(body.body || "You have a new update."),
+              campaignId: String(body.campaignId || body.callId || Date.now()),
+              roomId: String(body.roomId || body.callId || ""), kind: String(body.kind || body.type || "message"),
+              senderId: String(body.senderId || body.callerId || ""), senderName: String(body.senderName || body.callerName || ""),
+              priority: "high"
+            });
+            if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
+          } catch (error) { console.error(JSON.stringify({ event: "push_delivery_failed", reason: String(error?.message || error).slice(0, 80) })); }
+        }));
+      }
       return json({ ok: true });
     }
     if (url.pathname === "/ack" && request.method === "POST") {
       const body = await request.json();
-      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", body.messageId).toArray()[0];
-      if (row) {
-        this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
-        const sender = this.env.USER_INBOX.getByName(row.sender_id);
-        await callDo(sender, "/notify", { type: body.read ? "read" : "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: url.searchParams.get("profileId") || "" });
+      const profileId = url.searchParams.get("profileId") || "";
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id,recipient_id,delivered_at,read_at FROM receipts WHERE message_id=?", String(body.messageId || "")).toArray()[0];
+      if (row && row.recipient_id === profileId) {
+        const now = Date.now();
+        if (body.read === true && !row.read_at) {
+          this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, body.messageId);
+          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
+        } else if (!body.read && !row.delivered_at) {
+          this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, body.messageId);
+          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
+        }
       }
+      await this.scheduleExpiry();
       return json({ ok: true });
     }
     return json({ error: "NOT_FOUND" }, 404);
@@ -240,23 +268,32 @@ export class UserInbox {
     try { data = JSON.parse(message); } catch { return; }
     if (data.type === "ack" && data.messageId) {
       const profileId = ws.deserializeAttachment()?.profileId || "";
-      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", data.messageId).toArray()[0];
-      // Only the intended recipient's authenticated inbox socket may acknowledge delivery.
-      if (row && row.room_id === profileId) {
-        this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
-        const sender = this.env.USER_INBOX.getByName(row.sender_id);
-        await callDo(sender, "/notify", { type: data.read ? "read" : "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id,recipient_id,delivered_at,read_at FROM receipts WHERE message_id=?", String(data.messageId)).toArray()[0];
+      // Keep receipt metadata after removing ciphertext from the offline queue.
+      if (row && row.recipient_id === profileId) {
+        const now = Date.now();
+        if (data.read === true && !row.read_at) {
+          this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, data.messageId);
+          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
+        } else if (!data.read && !row.delivered_at) {
+          this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, data.messageId);
+          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
+        }
       }
       await this.scheduleExpiry();
     }
   }
   async scheduleExpiry() {
-    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM pending").one();
+    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM (SELECT expires_at FROM pending UNION ALL SELECT expires_at FROM receipts)").one();
     if (row.at) await this.state.storage.setAlarm(row.at);
     else await this.state.storage.deleteAlarm();
   }
   async alarm() {
-    this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", Date.now());
+    const now = Date.now();
+    this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", now);
+    this.state.storage.sql.exec("DELETE FROM receipts WHERE expires_at <= ?", now);
     await this.scheduleExpiry();
   }
 }
@@ -337,7 +374,7 @@ export class GroupRoom {
       await Promise.all(envelopes.map(async item => {
         const recipient = this.env.USER_INBOX.getByName(item.recipientId);
         return callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: body.senderId, roomId: groupId,
+          messageId: body.messageId, senderId: body.senderId, recipientId: item.recipientId, roomId: groupId,
           kind: String(body.kind || "group_message"), expiresAt: body.expiresAt,
           envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey || "", salt: item.salt || "", nonce: item.nonce, senderId: body.senderId }
         });
@@ -387,8 +424,11 @@ export default {
       try { servers = JSON.parse(env.CHAT_SERVER_REGISTRY || "[]"); } catch {}
       return json({ version: 1, servers: servers.filter(item => item && item.enabled && typeof item.url === "string") });
     }
+    const requestStartedAt = performance.now();
+    let identityResult;
     try {
-      const { profileId } = await identity(request, env);
+      identityResult = await identity(request, env);
+      const { profileId } = identityResult;
       if (request.method === "GET" && url.pathname === "/api/voice/ice-servers") {
         const user = env.USER_INBOX.getByName(profileId);
         await callDo(user, "/rate", { bucket: "turn_credentials", limit: 10, windowMs: 60000 });
@@ -451,16 +491,21 @@ export default {
         const sender = env.USER_INBOX.getByName(profileId);
         // Friend authorization and sender rate-limit checks are independent.
         // Run them together instead of adding two serial network hops to each send.
+        const authorizationStartedAt = performance.now();
         await Promise.all([
           requireFriends(request, env, profileId, [recipientId]),
           callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 })
         ]);
+        const authorizationMs = Math.round(performance.now() - authorizationStartedAt);
+        const enqueueStartedAt = performance.now();
         const recipient = env.USER_INBOX.getByName(recipientId);
         const result = await callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: profileId, roomId: recipientId,
+          messageId: body.messageId, senderId: profileId, recipientId, roomId: recipientId,
           kind: "direct_message", expiresAt: body.expiresAt, envelope: body.envelope
         });
-        return json({ ok: true, ...result });
+        const timing = { identityMs: identityResult.identityMs, identityCacheHit: identityResult.identityCacheHit, authorizationMs, enqueueMs: Math.round(performance.now() - enqueueStartedAt), totalMs: Math.round(performance.now() - requestStartedAt) };
+        console.log(JSON.stringify({ event: "direct_message_timing", ...timing }));
+        return json({ ok: true, ...result, timing });
       }
       if (request.method === "POST" && (url.pathname === "/v1/groups" || url.pathname === "/v1/groups/create")) {
         const body = await request.json();
