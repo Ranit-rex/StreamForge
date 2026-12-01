@@ -184,6 +184,15 @@ export class UserInbox {
         "INSERT INTO outgoing_receipts(message_id,room_id,recipient_id,status,updated_at,expires_at) VALUES(?,?,?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET status=MAX(outgoing_receipts.status,excluded.status),updated_at=excluded.updated_at,expires_at=excluded.expires_at",
         String(body.messageId), String(body.roomId), String(body.recipientId || ""), status, now, now + MAX_TTL_MS
       );
+      // Persist and fan out the receipt from the same sender inbox DO. This avoids
+      // a second /notify hop and keeps read receipts live across all sender devices.
+      const packet = JSON.stringify({
+        type: body.status,
+        messageId: String(body.messageId),
+        roomId: String(body.roomId),
+        recipientId: String(body.recipientId || "")
+      });
+      for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
       await this.scheduleExpiry();
       return json({ ok: true });
     }
@@ -297,12 +306,10 @@ export class UserInbox {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, body.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: body.messageId, roomId: row.room_id, recipientId: profileId, status: "read" });
-          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
         } else if (!body.read && !row.delivered_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, body.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: body.messageId, roomId: row.room_id, recipientId: profileId, status: "delivered" });
-          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
         }
       }
       await this.scheduleExpiry();
@@ -323,12 +330,10 @@ export class UserInbox {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, data.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "read" });
-          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
         } else if (!data.read && !row.delivered_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, data.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "delivered" });
-          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
         }
       }
       await this.scheduleExpiry();
