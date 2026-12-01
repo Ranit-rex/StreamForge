@@ -139,7 +139,8 @@ internal object CastDooChatNetwork {
         context: Context,
         onPacket: (JSONObject) -> Unit,
         onFailure: (String) -> Unit,
-        onConnected: () -> Unit = {}
+        onConnected: () -> Unit = {},
+        onClosed: () -> Unit = {}
     ): WebSocket = withContext(Dispatchers.IO) {
         val token = currentAccessToken(context)
         val request = Request.Builder().url(BASE_URL.replace("https://", "wss://") + "/v1/ws")
@@ -152,7 +153,9 @@ internal object CastDooChatNetwork {
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 onFailure(t.message ?: "Chat connection lost.")
+                onClosed()
             }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { onClosed() }
         })
     }
 }
