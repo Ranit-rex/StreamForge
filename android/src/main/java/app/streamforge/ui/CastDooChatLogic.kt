@@ -24,7 +24,8 @@ internal data class ChatEntry(
     val deleted: Boolean = false,
     val starred: Boolean = false,
     val forwarded: Boolean = false,
-    val image: String = ""
+    val image: String = "",
+    val remoteId: String = ""
 )
 
 internal data class ChatConvo(
@@ -65,7 +66,7 @@ internal fun encodeChats(convos: List<ChatConvo>): String {
             msgs.put(
                 JSONObject().put("i", m.id).put("m", m.mine).put("t", m.text).put("a", m.at).put("s", m.status)
                     .put("r", m.replyTo).put("x", m.reaction).put("e", m.edited).put("d", m.deleted)
-                    .put("st", m.starred).put("f", m.forwarded).put("im", m.image)
+                    .put("st", m.starred).put("f", m.forwarded).put("im", m.image).put("rid", m.remoteId)
             )
         }
         arr.put(
@@ -94,7 +95,7 @@ internal fun decodeChats(raw: String?): List<ChatConvo> {
             if (mid <= 0L || !ids.add(mid)) continue
             msgs += ChatEntry(
                 mid, m.optBoolean("m"), m.optString("t"), m.optLong("a"), m.optInt("s").coerceIn(0, 2), m.optLong("r"),
-                m.optString("x"), m.optBoolean("e"), m.optBoolean("d"), m.optBoolean("st"), m.optBoolean("f"), m.optString("im")
+                m.optString("x"), m.optBoolean("e"), m.optBoolean("d"), m.optBoolean("st"), m.optBoolean("f"), m.optString("im"), m.optString("rid")
             )
         }
         val membersArray = o.optJSONArray("members") ?: JSONArray()
@@ -144,10 +145,15 @@ internal fun sendMessage(convos: List<ChatConvo>, convoId: String, text: String,
 }
 
 /** A message from the other person. Unread only counts while the chat is not open and not muted. */
-internal fun receiveMessage(convos: List<ChatConvo>, convoId: String, text: String, now: Long, chatOpen: Boolean): List<ChatConvo> =
+internal fun receiveMessage(
+    convos: List<ChatConvo>, convoId: String, text: String, now: Long, chatOpen: Boolean, remoteId: String = ""
+): List<ChatConvo> =
     convos.change(convoId) { c ->
-        c.copy(
-            messages = (c.messages + ChatEntry(nextMsgId(c, now), false, text.trim().take(CHAT_MAX_LENGTH), now)).takeLast(CHAT_MAX_MESSAGES),
+        // Cloudflare can replay an unacknowledged envelope after reconnect/app resume.
+        // Keep its server ID locally so the same envelope never creates a second bubble.
+        if (remoteId.isNotBlank() && c.messages.any { !it.mine && it.remoteId == remoteId }) c
+        else c.copy(
+            messages = (c.messages + ChatEntry(nextMsgId(c, now), false, text.trim().take(CHAT_MAX_LENGTH), now, remoteId = remoteId)).takeLast(CHAT_MAX_MESSAGES),
             unread = if (chatOpen || c.muted) c.unread else c.unread + 1
         )
     }
