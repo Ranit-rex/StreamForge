@@ -80,15 +80,16 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
       - name: Build Main APK
-        run: gradle --no-daemon --stacktrace :android:assembleDebug -PstreamforgeBuildNumber="$BUILD_NUMBER" -PstreamforgeAppTrack="$RELEASE_TRACK"
+        run: gradle --no-daemon --stacktrace :android:assembleDebug -PstreamforgeBuildNumber="$BUILD_NUMBER" -PstreamforgeAppTrack="$RELEASE_TRACK" -PstreamforgeApkAbiSplit=true
       - name: Name and verify APK
         shell: bash
         run: |
           set -euo pipefail
           OUT="android/build/outputs/apk/debug"
-          APK="$(find "$OUT" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          APK="$(find "$OUT" -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
-          mv "$APK" "$OUT/CastDoo-${RELEASE_TRACK}-build-${BUILD_NUMBER}.apk"
+          TARGET="$OUT/CastDoo-${RELEASE_TRACK}-build-${BUILD_NUMBER}.apk"
+          if [ "$APK" != "$TARGET" ]; then cp "$APK" "$TARGET"; fi
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
           "$AAPT" dump badging "$OUT/CastDoo-${RELEASE_TRACK}-build-${BUILD_NUMBER}.apk" | grep -F "package: name='com.castdoo.app'"
       - name: Save signing key
