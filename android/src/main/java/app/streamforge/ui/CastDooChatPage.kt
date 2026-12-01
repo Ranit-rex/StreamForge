@@ -96,6 +96,13 @@ fun CastDooChatPage(onHome: () -> Unit) {
     var socket by remember { mutableStateOf<WebSocket?>(null) }
     var connection by remember { mutableStateOf("Connecting securely…") }
     val typing = remember { mutableStateMapOf<String, Boolean>() }
+    var incomingCallId by remember { mutableStateOf("") }
+    var incomingCallerId by remember { mutableStateOf("") }
+    var incomingCallerName by remember { mutableStateOf("CastDoo User") }
+    var activeCallId by remember { mutableStateOf("") }
+    var activeCallStatus by remember { mutableStateOf("Calling…") }
+    val callVoiceState by PartyVoiceService.state.collectAsState()
+    val readAcked = remember { mutableSetOf<String>() }
     val profileId = CastDooChatBridge.myProfileId
 
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
@@ -180,8 +187,24 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             }
                         } else if (type == "delivered" || type == "read") {
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                            val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
                             if (roomId.isNotBlank()) update {
-                                if (type == "read") markMineRead(it, roomId) else markMineDelivered(it, roomId)
+                                if (messageId.isNotBlank()) markMessageStatus(it, roomId, messageId, if (type == "read") 2 else 1)
+                                else if (type == "read") markMineRead(it, roomId) else markMineDelivered(it, roomId)
+                            }
+                        } else if (type == "incoming_call") {
+                            CastDooChatBridge.pendingCallId = packet.optString("callId")
+                            CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
+                            CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank { packet.optString("senderName", "CastDoo User") }
+                        } else if (type == "call_accepted") {
+                            if (packet.optString("callId") == activeCallId) activeCallStatus = "Call accepted · connecting…"
+                        } else if (type == "call_declined" || type == "call_missed" || type == "call_ended") {
+                            val endedId = packet.optString("callId")
+                            if (endedId == activeCallId) {
+                                PartyVoiceService.leave(context)
+                                activeCallId = ""
+                                activeCallStatus = if (type == "call_declined") "Call declined" else if (type == "call_missed") "No answer" else "Call ended"
+                                Toast.makeText(context, activeCallStatus, Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -209,6 +232,31 @@ fun CastDooChatPage(onHome: () -> Unit) {
         onDispose { socket?.close(1000, "Chat screen closed") }
     }
 
+    val pendingCall = CastDooChatBridge.pendingCallId
+    LaunchedEffect(pendingCall) {
+        if (pendingCall.isNotBlank()) {
+            incomingCallId = pendingCall
+            incomingCallerId = CastDooChatBridge.pendingCallFromId
+            incomingCallerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
+            CastDooChatBridge.pendingCallId = ""
+            CastDooChatBridge.pendingCallFromId = ""
+            CastDooChatBridge.pendingCallFromName = ""
+        }
+    }
+
+    LaunchedEffect(openId, convos, socket) {
+        val currentRoom = openId ?: return@LaunchedEffect
+        val activeSocket = socket ?: return@LaunchedEffect
+        val incomingMessages = convos.firstOrNull { it.id == currentRoom }?.messages.orEmpty()
+            .filter { !it.mine && it.remoteId.isNotBlank() }
+        incomingMessages.forEach { message ->
+            if (readAcked.add(message.remoteId)) {
+                activeSocket.send(JSONObject().put("type", "ack").put("messageId", message.remoteId).put("read", true).toString())
+            }
+        }
+    }
+    LaunchedEffect(socket) { readAcked.clear() }
+
     val pending = CastDooChatBridge.openWith
     LaunchedEffect(pending) {
         if (pending != null) {
@@ -222,19 +270,23 @@ fun CastDooChatPage(onHome: () -> Unit) {
     LaunchedEffect(pendingRoom) {
         if (pendingRoom.isNotBlank()) {
             val kind = CastDooChatBridge.pendingRoomKind
-            if (kind.startsWith("group")) {
+            if (kind == "incoming_call") {
+                incomingCallId = pendingRoom
+                incomingCallerId = CastDooChatBridge.pendingCallFromId
+                incomingCallerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
+            } else if (kind.startsWith("group")) {
                 runCatching {
                     val meta = CastDooChatNetwork.request(context, "/v1/groups/" + pendingRoom)
                     val array = meta.optJSONArray("members") ?: org.json.JSONArray()
                     val members = (0 until array.length()).map { array.optString(it) }
                     update { ensureGroupConvo(it, pendingRoom, meta.optString("name").ifBlank { "Group" }, members) }
                 }
-            } else {
+            } else if (kind != "incoming_call") {
                 val contact = CastDooChatBridge.friends.firstOrNull { it.id == pendingRoom }
                     ?: ChatContact(pendingRoom, "CastDoo User")
                 update { ensureConvo(it, contact) }
+                openId = pendingRoom
             }
-            openId = pendingRoom
             CastDooChatBridge.pendingRoomId = ""
             CastDooChatBridge.pendingRoomKind = ""
         }
@@ -270,6 +322,20 @@ fun CastDooChatPage(onHome: () -> Unit) {
             convo = open, all = convos, isTyping = typing[open.id] == true, onHome = onHome,
             onBack = { openId = null },
             onChange = { f -> update(f) },
+            onPrivateCall = {
+                scope.launch {
+                    try {
+                        val callerName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
+                        val callId = CastDooChatNetwork.startPrivateCall(context, open.id, callerName)
+                        val token = CastDooChatNetwork.currentAccessToken(context)
+                        PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, callerName, "Private call · ${open.name}")
+                        activeCallId = callId
+                        activeCallStatus = "Calling ${open.name}…"
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not start the private call.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
             onSent = { text, messageId ->
                 if (text.isNotBlank()) scope.launch {
                     try {
@@ -283,6 +349,72 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Message could not be sent.", Toast.LENGTH_LONG).show()
                     }
+                }
+            }
+        )
+    }
+
+    if (incomingCallId.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = {
+                val callId = incomingCallId
+                incomingCallId = ""
+                scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "decline") } }
+            },
+            title = { Text("Incoming private call") },
+            text = { Text("${incomingCallerName.ifBlank { "CastDoo User" }} is calling you on CastDoo.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val callId = incomingCallId
+                    val callerId = incomingCallerId
+                    val callerName = incomingCallerName
+                    scope.launch {
+                        runCatching {
+                            CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                            val token = CastDooChatNetwork.currentAccessToken(context)
+                            val myName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
+                            PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, myName, "Private call · $callerName")
+                            activeCallId = callId
+                            activeCallStatus = "Connecting to $callerName…"
+                            val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
+                            update { ensureConvo(it, contact) }
+                            openId = callerId
+                        }.onFailure { Toast.makeText(context, it.message ?: "Could not answer the call.", Toast.LENGTH_LONG).show() }
+                        incomingCallId = ""
+                    }
+                }) { Text("Accept") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    val callId = incomingCallId
+                    incomingCallId = ""
+                    scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "decline") } }
+                }) { Text("Decline") }
+            }
+        )
+    }
+
+    if (activeCallId.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Private voice call") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(activeCallStatus, color = CastDooPalette.Text, fontSize = 14.sp)
+                    Text(callVoiceState.status, color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text(if (callVoiceState.mediaConnected) "Audio connected" else "Waiting for audio connection…", color = CastDooPalette.Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !callVoiceState.micEnabled) }) { Text(if (callVoiceState.micEnabled) "Mute" else "Unmute") }
+                    TextButton(onClick = { PartyVoiceService.setSpeakerEnabled(context, !callVoiceState.speakerEnabled) }) { Text(if (callVoiceState.speakerEnabled) "Speaker off" else "Speaker on") }
+                    TextButton(onClick = {
+                        val callId = activeCallId
+                        scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
+                        PartyVoiceService.leave(context)
+                        activeCallId = ""
+                    }) { Text("End call", color = CastDooPalette.Danger) }
                 }
             }
         )
@@ -490,7 +622,7 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
 @Composable
 private fun ChatRoom(
     convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, onHome: () -> Unit, onBack: () -> Unit,
-    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: (String, Long) -> Unit
+    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, Long) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -498,8 +630,10 @@ private fun ChatRoom(
     var callDialog by remember(convo.id) { mutableStateOf(false) }
     val voiceState by PartyVoiceService.state.collectAsState()
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startChatGroupVoice(context, scope, convo) { callDialog = true }
-        else Toast.makeText(context, "Microphone permission is required for group calls.", Toast.LENGTH_LONG).show()
+        if (granted) {
+            if (convo.isGroup) startChatGroupVoice(context, scope, convo) { callDialog = true }
+            else onPrivateCall()
+        } else Toast.makeText(context, "Microphone permission is required for calls.", Toast.LENGTH_LONG).show()
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
@@ -630,6 +764,10 @@ private fun ChatRoom(
                         Text(convo.name, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(if (isTyping) "typing…" else if (starredOnly) "Starred messages" else "Online", color = if (isTyping) CastDooPalette.Accent else CastDooPalette.Success, fontSize = 12.sp)
                     }
+                    if (!convo.isGroup) IconButton(onClick = {
+                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPrivateCall()
+                        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = CastDooPalette.Accent) }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, contentDescription = "Search in chat", tint = CastDooPalette.Text) }
                     IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
                     Box {
