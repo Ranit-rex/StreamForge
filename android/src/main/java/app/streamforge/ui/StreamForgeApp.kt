@@ -1006,7 +1006,7 @@ fun StudioPreviewSurface(
             } else {
                 // Always render the active scene while screen capture is inactive.
                 // Decode-only prevents two preview panes fighting over one MediaPlayer Surface.
-                SceneCompositionPreview(Modifier.fillMaxSize())
+                SceneCompositionPreview(Modifier.fillMaxSize(), outputAspectRatio = outputAspectRatio)
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (sourceMonitorOnly) "● LIVE SCENE PREVIEW" else "● AUTO PREVIEW", color = Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
