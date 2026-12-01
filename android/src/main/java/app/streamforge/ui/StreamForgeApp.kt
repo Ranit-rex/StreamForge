@@ -158,6 +158,8 @@ fun StreamForgeApp(
     LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 14 }
     val chatNotificationRoom = CastDooChatBridge.pendingRoomId
     LaunchedEffect(chatNotificationRoom) { if (chatNotificationRoom.isNotBlank()) selectedTab = 14 }
+    val incomingPrivateCall = CastDooChatBridge.pendingCallId
+    LaunchedEffect(incomingPrivateCall) { if (incomingPrivateCall.isNotBlank()) selectedTab = 14 }
     var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
     var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
