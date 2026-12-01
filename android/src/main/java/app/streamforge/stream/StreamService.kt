@@ -561,7 +561,9 @@ class StreamService : Service(), ConnectChecker {
         } else if (hasBackground) {
             filter.setScreenRect(0f, 0f, .001f, .001f)
         } else {
-            filter.setScreenRect(0f, 0f, 1f, 1f)
+            // No visible display layer means no display capture. In particular,
+            // a deliberately empty scene must stay empty in preview, stream and MP4.
+            filter.setScreenRect(0f, 0f, .001f, .001f)
         }
         if (screenLayer != null && !hasBackground) {
             filter.setScreenTransform(
