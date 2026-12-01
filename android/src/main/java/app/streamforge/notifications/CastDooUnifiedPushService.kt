@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import android.graphics.BitmapFactory
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.android.gms.tasks.Tasks
@@ -273,6 +274,10 @@ class CastDooUnifiedPushService : PushService() {
         val body = data.optString("body").ifBlank { "You have a new update." }
         val campaignId = data.optString("campaignId").ifBlank { title }
         if (!syncPushedEnvelope(data)) syncPendingChatMessages()
+        if (getSharedPreferences("castdoo_app_state", MODE_PRIVATE).getBoolean("foreground", false)) {
+            Log.i("CastDooPush", "Notification suppressed because CastDoo is already foreground; in-app event remains active")
+            return
+        }
         createNotificationChannel()
         val isIncomingCall = data.optString("kind") == "incoming_call"
         val callId = data.optString("callId").ifBlank { data.optString("roomId") }
@@ -288,7 +293,8 @@ class CastDooUnifiedPushService : PushService() {
         val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val builder = NotificationCompat.Builder(this, if (isIncomingCall) CALL_CHANNEL_ID else CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_call.takeIf { isIncomingCall } ?: android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_castdoo)
+            .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.castdoo_logo))
             .setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(if (isIncomingCall || data.optString("priority") == "high") NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
