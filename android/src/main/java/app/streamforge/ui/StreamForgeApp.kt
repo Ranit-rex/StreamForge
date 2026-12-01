@@ -122,6 +122,31 @@ private val qualityOptions = listOf(
     StreamQuality("480p Data Saver · 30 FPS", 854, 480, 30, 1_500_000)
 )
 
+private data class OutputAspect(val id: String, val label: String, val width: Int, val height: Int)
+private val outputAspects = listOf(
+    OutputAspect("16:9", "16:9", 16, 9),
+    OutputAspect("9:16", "9:16", 9, 16),
+    OutputAspect("1:1", "1:1", 1, 1),
+    OutputAspect("4:3", "4:3", 4, 3),
+    OutputAspect("3:4", "3:4", 3, 4),
+    OutputAspect("21:9", "21:9", 21, 9)
+)
+
+private fun outputDimensions(quality: StreamQuality, aspect: OutputAspect): Pair<Int, Int> {
+    val longEdge = maxOf(quality.width, quality.height)
+    val width: Int
+    val height: Int
+    if (aspect.width >= aspect.height) {
+        width = longEdge
+        height = (longEdge.toFloat() * aspect.height / aspect.width).toInt()
+    } else {
+        height = longEdge
+        width = (longEdge.toFloat() * aspect.width / aspect.height).toInt()
+    }
+    // MediaCodec video dimensions must be even. Keep the selected long edge and round down.
+    return (width.coerceAtLeast(2) / 2 * 2) to (height.coerceAtLeast(2) / 2 * 2)
+}
+
 @Composable
 fun StreamForgeApp(
     onStartStream: (String, Int, Int, Int, Int, String) -> Unit,
@@ -148,6 +173,7 @@ fun StreamForgeApp(
     }
     // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
     var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5)) { qualityOptions[if (lowRamDevice) 6 else 5] }) }
+    var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
@@ -198,11 +224,18 @@ fun StreamForgeApp(
     var gameGain by remember { mutableFloatStateOf(prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)) }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
     var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", 0)) { qualityOptions[0] }) }
+    var recordingAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("recording_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", 18f).coerceIn(1f, 25f)) }
     var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
     var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
     var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
     var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 10)) }
+    var recordingCountdownActive by remember { mutableStateOf(false) }
+    var recordingCountdownValue by remember { mutableIntStateOf(3) }
+    var pendingRecordingWidth by remember { mutableIntStateOf(1920) }
+    var pendingRecordingHeight by remember { mutableIntStateOf(1080) }
+    var pendingRecordingFps by remember { mutableIntStateOf(30) }
+    var pendingRecordingBitrate by remember { mutableIntStateOf(18_000_000) }
     var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
     var recordOrientation by remember { mutableStateOf(prefs.getString("record_orientation", "landscape") ?: "landscape") }
     var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
@@ -226,6 +259,7 @@ fun StreamForgeApp(
     val networkHealth by StreamService.networkHealth.collectAsState()
     val microphoneMuted by StreamService.microphoneMuted.collectAsState()
     val recordingStartedAt by StreamService.recordingStartedAt.collectAsState()
+    val streamOutputSize = remember(selectedQuality, streamAspect) { outputDimensions(selectedQuality, streamAspect) }
 
     LaunchedEffect(isRecording, isRecordingPaused, recordingStartedAt) {
         if (isRecording && !isRecordingPaused && recordingStartedAt > 0L) {
@@ -243,6 +277,25 @@ fun StreamForgeApp(
                 delay(1000)
             }
         } else elapsedSeconds = 0L
+    }
+
+    LaunchedEffect(recordingCountdownActive) {
+        if (recordingCountdownActive) {
+            for (remaining in recordCountdownSeconds downTo 1) {
+                recordingCountdownValue = remaining
+                delay(1000L)
+            }
+            recordingCountdownValue = 0
+            delay(if (lowRamDevice) 120L else 420L)
+            // Permission flow begins only after the full-screen countdown has completed.
+            onStartRecording(
+                pendingRecordingWidth,
+                pendingRecordingHeight,
+                pendingRecordingFps,
+                pendingRecordingBitrate
+            )
+            recordingCountdownActive = false
+        }
     }
 
     LaunchedEffect(isStreaming, isRecording) { CastDooFeedback.muted = isStreaming || isRecording }
@@ -304,9 +357,9 @@ fun StreamForgeApp(
                         2 -> SceneStudio(
                             previewReady = studioPreviewReady,
                             isStreaming = isStreaming || isRecording,
-                            onPreparePreview = { onPreparePreview(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                            onPreparePreview = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                             onStopStudioPreview = onStopStudioPreview,
-                            onChangeCaptureSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                            onChangeCaptureSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                             onApplyScene = { sceneIndex, sceneJson ->
                                 if (StreamService.streaming.value || StreamService.studioPreviewReady.value || StreamService.recording.value) {
                                     context.startService(Intent(context, StreamService::class.java).apply {
@@ -420,9 +473,9 @@ fun StreamForgeApp(
                             StudioPreviewSurface(
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
-                                onPrepare = { onPreparePreview(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                                onPrepare = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 onStop = onStopStudioPreview,
-                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 sourceMonitorOnly = true
                             )
                             Text(
@@ -468,7 +521,7 @@ fun StreamForgeApp(
                                                     val cleanServer = server.trim().trimEnd('/')
                                                     val cleanKey = streamKey.trim().trimStart('/')
                                                     if ((cleanServer.startsWith("rtmp://") || cleanServer.startsWith("rtmps://")) && cleanKey.isNotBlank()) {
-                                                        onStartStream("$cleanServer/$cleanKey", selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode)
+                                                        onStartStream("$cleanServer/$cleanKey", streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode)
                                                     }
                                                 }
                                             },
@@ -583,8 +636,21 @@ fun StreamForgeApp(
                                         .edit().putInt("quality_index", qualityOptions.indexOf(it))
                                         .putFloat("video_bitrate_mbps", targetBitrateMbps).apply()
                                 }
+                                Text("Output aspect ratio", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    outputAspects.forEach { aspect ->
+                                        FilterChip(
+                                            selected = streamAspect == aspect,
+                                            onClick = {
+                                                streamAspect = aspect
+                                                prefs.edit().putString("stream_aspect", aspect.id).apply()
+                                            },
+                                            label = { Text(aspect.label, fontSize = 11.sp) }
+                                        )
+                                    }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    InfoTile("Output", "${selectedQuality.width}×${selectedQuality.height}", Modifier.weight(1f))
+                                    InfoTile("Output", "${streamOutputSize.first}×${streamOutputSize.second}", Modifier.weight(1f))
                                     InfoTile("Frame rate", "${selectedQuality.fps} FPS", Modifier.weight(1f))
                                     InfoTile("Bitrate", "${selectedQuality.bitrate / 1_000_000.0} Mbps", Modifier.weight(1f))
                                 }
@@ -729,6 +795,12 @@ fun StreamForgeApp(
                     }
                 }
             }
+            if (recordingCountdownActive) {
+                RecordingCountdownOverlay(
+                    value = recordingCountdownValue,
+                    lowRam = lowRamDevice
+                )
+            }
             if (showRecordingConfirm) {
                 AlertDialog(
                     onDismissRequest = { showRecordingConfirm = false },
@@ -752,7 +824,20 @@ fun StreamForgeApp(
                                     )
                                 }
                             }
-                            Text("${recordingQuality.width} × ${recordingQuality.height} · ${recordingQuality.fps} FPS", color = Muted, fontSize = 10.sp)
+                            Text("${outputDimensions(recordingQuality, recordingAspect).first} × ${outputDimensions(recordingQuality, recordingAspect).second} · ${recordingQuality.fps} FPS", color = Muted, fontSize = 10.sp)
+                            Text("Output aspect ratio", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                outputAspects.forEach { aspect ->
+                                    FilterChip(
+                                        selected = recordingAspect == aspect,
+                                        onClick = {
+                                            recordingAspect = aspect
+                                            prefs.edit().putString("recording_aspect", aspect.id).apply()
+                                        },
+                                        label = { Text(aspect.label, fontSize = 10.sp) }
+                                    )
+                                }
+                            }
                             Text("Video bitrate · ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp)
                             Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
                             Text("Audio", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -770,10 +855,19 @@ fun StreamForgeApp(
                                 Slider(value = recordGameGain, onValueChange = { recordGameGain = it }, valueRange = 0f..2f)
                             }
                             Text("Countdown", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                listOf(0, 3, 5, 10).forEach { seconds ->
-                                    FilterChip(selected = recordCountdownSeconds == seconds, onClick = { recordCountdownSeconds = seconds }, label = { Text(if (seconds == 0) "Off" else "${seconds}s", fontSize = 10.sp) })
-                                }
+                            Text(
+                                if (recordCountdownSeconds == 0) "No delay" else "$recordCountdownSeconds seconds before recording",
+                                color = Muted, fontSize = 11.sp
+                            )
+                            Slider(
+                                value = recordCountdownSeconds.toFloat(),
+                                onValueChange = { recordCountdownSeconds = it.toInt().coerceIn(0, 10) },
+                                valueRange = 0f..10f,
+                                steps = 9
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Off", color = Muted, fontSize = 10.sp)
+                                Text("10 sec", color = Muted, fontSize = 10.sp)
                             }
                             Text("Orientation", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -809,8 +903,14 @@ fun StreamForgeApp(
                     confirmButton = {
                         TextButton(onClick = {
                             showRecordingConfirm = false
-                            val orientationWidth = if (recordOrientation == "portrait") minOf(recordingQuality.width, recordingQuality.height) else maxOf(recordingQuality.width, recordingQuality.height)
-                            val orientationHeight = if (recordOrientation == "portrait") maxOf(recordingQuality.width, recordingQuality.height) else minOf(recordingQuality.width, recordingQuality.height)
+                            val selectedRecordSize = outputDimensions(
+                                recordingQuality,
+                                if (recordOrientation == "portrait" && recordingAspect.width > recordingAspect.height) {
+                                    outputAspects.first { it.id == "9:16" }
+                                } else recordingAspect
+                            )
+                            val orientationWidth = selectedRecordSize.first
+                            val orientationHeight = selectedRecordSize.second
                             prefs.edit()
                                 .putString("record_audio_mode", recordAudioMode)
                                 .putFloat("record_mic_gain", recordMicGain)
@@ -821,7 +921,21 @@ fun StreamForgeApp(
                                 .putString("record_color_preset", recordColorPreset)
                                 .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
                                 .apply()
-                            onStartRecording(orientationWidth, orientationHeight, recordingQuality.fps, (recordingBitrateMbps * 1_000_000f).toInt())
+                            pendingRecordingWidth = orientationWidth
+                            pendingRecordingHeight = orientationHeight
+                            pendingRecordingFps = recordingQuality.fps
+                            pendingRecordingBitrate = (recordingBitrateMbps * 1_000_000f).toInt()
+                            if (recordCountdownSeconds > 0) {
+                                recordingCountdownValue = recordCountdownSeconds
+                                recordingCountdownActive = true
+                            } else {
+                                onStartRecording(
+                                    pendingRecordingWidth,
+                                    pendingRecordingHeight,
+                                    pendingRecordingFps,
+                                    pendingRecordingBitrate
+                                )
+                            }
                         }) { Text("CONTINUE") }
                     },
                     dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("CANCEL") } },
