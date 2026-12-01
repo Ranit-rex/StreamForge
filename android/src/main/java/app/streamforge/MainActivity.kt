@@ -223,9 +223,17 @@ class MainActivity : ComponentActivity() {
     private fun handleNotificationAction(source: Intent?) {
         val roomId = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_ROOM_ID).orEmpty()
         val kind = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_KIND).orEmpty()
+        val senderId = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_SENDER_ID).orEmpty()
+        val senderName = source?.getStringExtra(CastDooUnifiedPushService.EXTRA_SENDER_NAME).orEmpty()
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_ROOM_ID)
         source?.removeExtra(CastDooUnifiedPushService.EXTRA_KIND)
-        if (roomId.isNotBlank()) {
+        source?.removeExtra(CastDooUnifiedPushService.EXTRA_SENDER_ID)
+        source?.removeExtra(CastDooUnifiedPushService.EXTRA_SENDER_NAME)
+        if (roomId.isNotBlank() && kind == "incoming_call") {
+            CastDooChatBridge.pendingCallId = roomId
+            CastDooChatBridge.pendingCallFromId = senderId
+            CastDooChatBridge.pendingCallFromName = senderName
+        } else if (roomId.isNotBlank()) {
             CastDooChatBridge.pendingRoomId = roomId
             CastDooChatBridge.pendingRoomKind = kind
         }
