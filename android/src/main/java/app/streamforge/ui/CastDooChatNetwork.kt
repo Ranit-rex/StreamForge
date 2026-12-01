@@ -129,8 +129,9 @@ internal object CastDooChatNetwork {
         }
     }
 
-    private fun publishIdentityKey(context: Context, pair: KeyPair) {
-        request(context, "POST", "/v1/keys", JSONObject().put("publicKey", b64(pair.public.encoded)))
+    private fun publishIdentityKey(context: Context, pair: KeyPair): String {
+        return request(context, "POST", "/v1/keys", JSONObject().put("publicKey", b64(pair.public.encoded)))
+            .optString("profileId").takeIf { it.isNotBlank() } ?: throw IOException("Could not identify your secure chat account.")
     }
 
     private fun peerPublicKey(context: Context, profileId: String): java.security.PublicKey {
@@ -250,7 +251,7 @@ internal object CastDooChatNetwork {
         val clean = text.trim().take(CHAT_MAX_LENGTH)
         if (clean.isEmpty()) return@withContext ""
         val pair = identityKeyPair(context)
-        publishIdentityKey(context, pair)
+        val ownProfileId = publishIdentityKey(context, pair)
         val messageId = UUID.randomUUID().toString()
         val expiresAt = System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000
         if (conversationId.startsWith("group:")) {
@@ -260,9 +261,7 @@ internal object CastDooChatNetwork {
             val envelopes = JSONArray()
             for (i in 0 until members.length()) {
                 val memberId = members.optString(i)
-                val selfId = request(context, "GET", "/v1/keys/" + java.net.URLEncoder.encode(memberId, "UTF-8"))
-                    .optString("profileId")
-                if (memberId.isBlank() || memberId == selfId) continue
+                if (memberId.isBlank() || memberId == ownProfileId) continue
                 val key = peerPublicKey(context, memberId)
                 val envelope = encrypt(context, key, clean)
                 envelope.put("recipientId", memberId)
