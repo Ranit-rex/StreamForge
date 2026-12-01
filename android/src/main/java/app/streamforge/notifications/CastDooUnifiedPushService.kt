@@ -121,6 +121,7 @@ class CastDooUnifiedPushService : PushService() {
                         val roomId = item.optString("room_id").ifBlank { item.optString("roomId") }
                         val kind = item.optString("kind")
                         val createdAt = item.optLong("created_at", item.optLong("createdAt", System.currentTimeMillis()))
+                        Log.i("CastDooChatTiming", "background pending kind=$kind ageMs=${(System.currentTimeMillis() - createdAt).coerceAtLeast(0)}")
                         val envelope = item.optJSONObject("envelope") ?: continue
                         if (messageId.isBlank() || roomId.isBlank()) continue
                         try {
