@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -79,33 +80,56 @@ private val SAMPLE_CONTACTS = listOf(ChatContact("sample-aria", "Aria"), ChatCon
 
 private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
-/** Chat tab. Messages are stored on this phone. Replies are simulated until the chat server is connected. */
+/** Chat tab backed by the Cloudflare relay. The local cache is only the UI/offline view. */
 @Composable
 fun CastDooChatPage(onHome: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var convos by remember { mutableStateOf(CastDooChatStore.load(context)) }
     var openId by remember { mutableStateOf<String?>(null) }
+    var connectionStatus by remember { mutableStateOf("Connecting…") }
     val typing = remember { mutableStateMapOf<String, Boolean>() }
-
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
         convos = f(convos)
         CastDooChatStore.save(context, convos)
         CastDooChatBridge.unread = totalUnread(convos)
     }
-
-    fun simulateReply(id: String) {
-        scope.launch {
-            delay(700)
-            update { markMineDelivered(it, id) }
-            typing[id] = true
-            delay(1500)
-            typing[id] = false
-            update { markMineRead(receiveMessage(it, id, CHAT_REPLIES[(System.currentTimeMillis() % CHAT_REPLIES.size).toInt()], System.currentTimeMillis(), openId == id), id) }
-            if (openId == id) update { markOpened(it, id) }
-        }
+    LaunchedEffect(Unit) {
+        var connection: CastDooChatConnection? = null
+        try {
+            while (isActive) {
+                try {
+                    connection = CastDooChatNetwork.connect(
+                        context = context,
+                        onStatus = { status -> scope.launch(Dispatchers.Main) { connectionStatus = status } },
+                        onIncoming = { conversationId, senderId, message ->
+                            scope.launch(Dispatchers.Main) {
+                                val existing = convos.firstOrNull { it.id == conversationId }
+                                val displayName = existing?.name ?: if (conversationId.startsWith("group:")) "Group"
+                                    else CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "Friend"
+                                update {
+                                    val ready = ensureConvo(it, ChatContact(conversationId, displayName))
+                                    receiveMessage(ready, conversationId, message, System.currentTimeMillis(), openId == conversationId)
+                                }
+                            }
+                        },
+                        onReceipt = { conversationId, _, read ->
+                            scope.launch(Dispatchers.Main) {
+                                update { if (read) markMineRead(it, conversationId) else markMineDelivered(it, conversationId) }
+                            }
+                        },
+                        isConversationOpen = { id -> openId == id }
+                    )
+                    while (isActive && connection?.closed == false) delay(1000)
+                } catch (error: Exception) {
+                    connectionStatus = "Connection lost"
+                }
+                connection?.close()
+                connection = null
+                if (isActive) delay(2500)
+            }
+        } finally { connection?.close() }
     }
-
     val pending = CastDooChatBridge.openWith
     LaunchedEffect(pending) {
         if (pending != null) {
@@ -115,21 +139,39 @@ fun CastDooChatPage(onHome: () -> Unit) {
         }
     }
     BackHandler { if (openId != null) openId = null else onHome() }
-
     val open = openId?.let { id -> convos.firstOrNull { it.id == id } }
     if (open == null) {
         ChatList(
-            convos = convos, typing = typing, onHome = onHome,
+            convos = convos, typing = typing, connectionStatus = connectionStatus, onHome = onHome,
             onOpen = { id -> update { markOpened(it, id) }; openId = id },
             onStart = { contact -> update { markOpened(ensureConvo(it, contact), contact.id) }; openId = contact.id },
-            onChange = { f -> update(f) }
+            onChange = { f -> update(f) },
+            onCreateGroup = { name, members ->
+                scope.launch {
+                    try {
+                        val groupId = CastDooChatNetwork.createGroup(context, name, members)
+                        val contact = ChatContact("group:" + groupId, name.trim().ifBlank { "New group" })
+                        update { ensureConvo(it, contact) }
+                        openId = contact.id
+                    } catch (error: Exception) {
+                        Toast.makeText(context, "Group creation failed: " + (error.message ?: "Please retry"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         )
     } else {
         ChatRoom(
             convo = open, all = convos, isTyping = typing[open.id] == true, onHome = onHome,
-            onBack = { openId = null },
-            onChange = { f -> update(f) },
-            onSent = { simulateReply(open.id) }
+            onBack = { openId = null }, onChange = { f -> update(f) },
+            onSent = { message ->
+                if (message.isNotBlank()) scope.launch {
+                    try { CastDooChatNetwork.sendText(context, open.id, message) }
+                    catch (error: Exception) {
+                        connectionStatus = "Connection lost"
+                        Toast.makeText(context, "Message not sent: " + (error.message ?: "Connection unavailable"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         )
     }
 }
@@ -160,12 +202,16 @@ private fun SearchField(value: String, hint: String, onChange: (String) -> Unit,
 
 @Composable
 private fun ChatList(
-    convos: List<ChatConvo>, typing: Map<String, Boolean>, onHome: () -> Unit,
-    onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit, onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit
+    convos: List<ChatConvo>, typing: Map<String, Boolean>, connectionStatus: String, onHome: () -> Unit,
+    onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit, onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit,
+    onCreateGroup: (String, List<String>) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
     var picker by remember { mutableStateOf(false) }
+    var groupPicker by remember { mutableStateOf(false) }
+    var groupName by remember { mutableStateOf("") }
+    val selectedGroupMembers = remember { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ChatConvo?>(null) }
     val unread = totalUnread(convos)
@@ -181,13 +227,13 @@ private fun ChatList(
         )
     }
     if (picker) {
-        val contacts = CastDooChatBridge.friends.ifEmpty { SAMPLE_CONTACTS }
+        val contacts = CastDooChatBridge.friends
         AlertDialog(
             onDismissRequest = { picker = false },
             title = { Text("New chat") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (CastDooChatBridge.friends.isEmpty()) Text("You have no friends yet, so these are sample contacts for testing.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+                    if (CastDooChatBridge.friends.isEmpty()) Text("Add friends first to start a chat.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
                     contacts.forEach { c ->
                         Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; onStart(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Avatar(c.name, 40)
@@ -200,14 +246,57 @@ private fun ChatList(
         )
     }
 
+    if (groupPicker) {
+        val friends = CastDooChatBridge.friends
+        AlertDialog(
+            onDismissRequest = { groupPicker = false; selectedGroupMembers.clear() },
+            title = { Text("Create group") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = groupName, onValueChange = { groupName = it.take(80) }, label = { Text("Group name") }, singleLine = true)
+                    if (friends.isEmpty()) Text("Add friends before creating a group.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    friends.forEach { friend ->
+                        Row(
+                            Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                                if (selectedGroupMembers.contains(friend.id)) selectedGroupMembers.remove(friend.id)
+                                else if (selectedGroupMembers.size < 99) selectedGroupMembers.add(friend.id)
+                            }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(checked = selectedGroupMembers.contains(friend.id), onCheckedChange = { checked ->
+                                if (checked && !selectedGroupMembers.contains(friend.id)) selectedGroupMembers.add(friend.id)
+                                else selectedGroupMembers.remove(friend.id)
+                            })
+                            Avatar(friend.name, 34)
+                            Spacer(Modifier.width(8.dp))
+                            Text(friend.name, color = CastDooPalette.Text)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = groupName.isNotBlank() && selectedGroupMembers.isNotEmpty(), onClick = {
+                    val members = selectedGroupMembers.toList()
+                    val name = groupName.trim()
+                    groupPicker = false
+                    selectedGroupMembers.clear()
+                    groupName = ""
+                    onCreateGroup(name, members)
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { groupPicker = false; selectedGroupMembers.clear() }) { Text("Cancel") } }
+        )
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onHome) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to home", tint = CastDooPalette.Text) }
                 Column(Modifier.weight(1f)) {
                     Text("Chats", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(if (unread > 0) "$unread unread" else "Test mode: replies are simulated", color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text((if (unread > 0) "$unread unread · " else "") + connectionStatus, color = if (connectionStatus == "Connected") CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 12.sp)
                 }
+                TextButton(onClick = { groupPicker = true }) { Text("New group", color = CastDooPalette.Accent, fontSize = 12.sp) }
                 IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
             }
             SearchField(query, "Search chats and messages", { query = it })
@@ -276,7 +365,7 @@ private fun ChatList(
 @Composable
 private fun ChatRoom(
     convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, onHome: () -> Unit, onBack: () -> Unit,
-    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: () -> Unit
+    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -314,7 +403,7 @@ private fun ChatRoom(
             else {
                 onChange { sendMessage(it, convo.id, text, System.currentTimeMillis(), replyTo, image = path) }
                 text = ""; replyTo = 0L
-                onSent()
+                onSent("")
             }
         }
     }
@@ -493,7 +582,7 @@ private fun ChatRoom(
                         onClick = {
                             val now = System.currentTimeMillis()
                             if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
-                            else { onChange { sendMessage(it, convo.id, text, now, replyTo) }; onSent() }
+                            else { onChange { sendMessage(it, convo.id, text, now, replyTo) }; onSent(text) }
                             text = ""; replyTo = 0L
                             CastDooFeedback.perform(context, CastDooCue.Tap)
                         },
