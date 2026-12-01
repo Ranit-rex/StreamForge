@@ -44,6 +44,7 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
+import app.streamforge.notifications.CastDooPushRegistration
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FieldValue
@@ -424,6 +425,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                         }
                                         Handler(Looper.getMainLooper()).post {
                                             setCastDooAuthProvider(context, "supabase")
+                                            CastDooPushRegistration.register(context)
                                             // Remove the previously signed-in Google identity before
                                             // allowing the Supabase account into the app.
                                             auth.signOut()
