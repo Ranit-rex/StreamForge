@@ -261,6 +261,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", true).apply()
+    }
+
+    override fun onStop() {
+        getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", false).apply()
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         CastDooChatBridge.refreshChats += 1
