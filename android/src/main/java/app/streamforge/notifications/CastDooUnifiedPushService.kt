@@ -17,6 +17,14 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import app.streamforge.MainActivity
 import app.streamforge.ui.getCastDooSupabaseAccessToken
+import app.streamforge.ui.CastDooChatBridge
+import app.streamforge.ui.CastDooChatCrypto
+import app.streamforge.ui.CastDooChatStore
+import app.streamforge.ui.ChatContact
+import app.streamforge.ui.ensureConvo
+import app.streamforge.ui.ensureGroupConvo
+import app.streamforge.ui.receiveMessage
+import android.util.Base64
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -59,12 +67,114 @@ class CastDooUnifiedPushService : PushService() {
         }.start()
     }
 
+    private val syncLock = Any()
+
+    private fun accessToken(): String? {
+        val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE).getString("active_provider", "").orEmpty()
+        return if (provider == "supabase") getCastDooSupabaseAccessToken(this) else {
+            val user = FirebaseAuth.getInstance().currentUser ?: return null
+            Tasks.await(user.getIdToken(false)).token
+        }
+    }
+
+    private fun authorizedJson(token: String, path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
+        val connection = (URL("$CASTDOO_CHAT_RELAY$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 7000
+            readTimeout = 9000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+        }
+        try {
+            val code = connection.responseCode
+            val raw = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val result = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            if (code !in 200..299 || !result.optBoolean("ok", true)) {
+                throw IllegalStateException(result.optString("error").ifBlank { "Chat sync failed ($code)" })
+            }
+            return result
+        } finally { connection.disconnect() }
+    }
+
+    /** Push is a wake-up hint; ciphertext stays in the server queue until local encrypted storage commits. */
+    private fun syncPendingChatMessages() {
+        Thread(name = "castdoo-push-chat-sync") {
+            synchronized(syncLock) {
+                try {
+                    val token = accessToken() ?: return@synchronized
+                    val identity = authorizedJson(token, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(this)))
+                    val profileId = identity.optString("profileId")
+                    if (profileId.isBlank()) return@synchronized
+                    val pending = authorizedJson(token, "/v1/messages/pending").optJSONArray("items") ?: return@synchronized
+                    var convos = CastDooChatStore.load(this)
+                    var saved = false
+                    for (index in 0 until pending.length()) {
+                        val item = pending.optJSONObject(index) ?: continue
+                        val messageId = item.optString("message_id").ifBlank { item.optString("messageId") }
+                        val senderId = item.optString("sender_id").ifBlank { item.optString("senderId") }
+                        val roomId = item.optString("room_id").ifBlank { item.optString("roomId") }
+                        val kind = item.optString("kind")
+                        val createdAt = item.optLong("created_at", item.optLong("createdAt", System.currentTimeMillis()))
+                        val envelope = item.optJSONObject("envelope") ?: continue
+                        if (messageId.isBlank() || roomId.isBlank()) continue
+                        try {
+                            when (kind) {
+                                "direct_message" -> {
+                                    val plain = CastDooChatCrypto.decryptFor(this, profileId, envelope)
+                                    val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                                        ?: ChatContact(senderId, "CastDoo User")
+                                    convos = receiveMessage(ensureConvo(convos, contact), senderId, plain, createdAt, false, messageId)
+                                }
+                                "group_key" -> {
+                                    val rawKey = CastDooChatCrypto.decryptFor(this, profileId, envelope)
+                                    CastDooChatCrypto.saveGroupKey(this, roomId, Base64.decode(rawKey, Base64.NO_WRAP))
+                                    val meta = authorizedJson(token, "/v1/groups/" + java.net.URLEncoder.encode(roomId, "UTF-8"))
+                                    val members = meta.optJSONArray("members") ?: org.json.JSONArray()
+                                    val ids = (0 until members.length()).map { members.optString(it) }
+                                    convos = ensureGroupConvo(convos, roomId, meta.optString("name").ifBlank { "Group" }, ids)
+                                }
+                                "group_message" -> {
+                                    val key = CastDooChatCrypto.groupKey(this, roomId) ?: continue
+                                    val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
+                                    val current = convos.firstOrNull { it.id == roomId }
+                                    val group = current ?: runCatching {
+                                        val meta = authorizedJson(token, "/v1/groups/" + java.net.URLEncoder.encode(roomId, "UTF-8"))
+                                        val members = meta.optJSONArray("members") ?: org.json.JSONArray()
+                                        val ids = (0 until members.length()).map { members.optString(it) }
+                                        app.streamforge.ui.ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = ids)
+                                    }.getOrElse { app.streamforge.ui.ChatConvo(roomId, "Group", isGroup = true) }
+                                    convos = receiveMessage(if (convos.any { it.id == roomId }) convos else convos + group, roomId, plain, createdAt, false, messageId)
+                                }
+                                else -> continue
+                            }
+                            if (!CastDooChatStore.saveDurably(this, convos)) throw IllegalStateException("Local chat save did not commit")
+                            saved = true
+                            authorizedJson(token, "/v1/messages/ack", "POST", JSONObject().put("messageId", messageId).put("read", false))
+                            Log.i("CastDooPush", "Background chat message synced and acknowledged")
+                        } catch (error: Exception) {
+                            Log.w("CastDooPush", "Pending encrypted message retained for retry", error)
+                        }
+                    }
+                    if (saved) Log.i("CastDooPush", "Background chat inbox sync completed")
+                } catch (error: Exception) {
+                    Log.w("CastDooPush", "Background chat sync will retry when CastDoo reconnects", error)
+                }
+            }
+        }.start()
+    }
+
     override fun onMessage(message: PushMessage, instance: String) {
         if (!message.decrypted) return
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
         val title = data.optString("title").ifBlank { "CastDoo" }
         val body = data.optString("body").ifBlank { "You have a new update." }
         val campaignId = data.optString("campaignId").ifBlank { title }
+        syncPendingChatMessages()
         createNotificationChannel()
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
