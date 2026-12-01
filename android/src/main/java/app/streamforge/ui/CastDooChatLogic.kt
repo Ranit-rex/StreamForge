@@ -48,6 +48,9 @@ internal const val CHAT_MAX_LENGTH = 2000
 internal object CastDooChatBridge {
     var friends by mutableStateOf<List<ChatContact>>(emptyList())
     var myProfileId by mutableStateOf("")
+    var myDisplayName by mutableStateOf("")
+    var pendingRoomId by mutableStateOf("")
+    var pendingRoomKind by mutableStateOf("")
     var openWith by mutableStateOf<ChatContact?>(null)
     var unread by mutableIntStateOf(0)
 }
