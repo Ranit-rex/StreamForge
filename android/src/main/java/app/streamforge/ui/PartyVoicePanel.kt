@@ -208,6 +208,7 @@ fun PartyVoicePanel() {
             else -> prefs.getString(displayNameKey, null)?.trim()?.takeIf { it.isNotBlank() } ?: "Guest"
         }
     }
+    var networkAvailable by remember { mutableStateOf(true) }
     LaunchedEffect(accountKey, displayName) {
         prefs.edit().putString(displayNameKey, displayName).apply()
     }
@@ -236,7 +237,6 @@ fun PartyVoicePanel() {
     var error by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var serverReady by remember { mutableStateOf(true) }
-    var networkAvailable by remember { mutableStateOf(true) }
     var showCreate by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
