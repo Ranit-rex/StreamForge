@@ -283,24 +283,40 @@ class PartyVoiceService : Service() {
         // Refresh the room token and presence after Android recreates a sticky service.
         thread(name = "sf-party-voice-restore") {
             runCatching {
-                val connection = URL(endpoint.trimEnd('/') + "/api/voice/rooms/join").openConnection() as HttpURLConnection
-                try {
-                    connection.requestMethod = "POST"
-                    connection.connectTimeout = 10000
-                    connection.readTimeout = 12000
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    val payload = JSONObject().put("roomId", roomId).put("memberId", memberId).put("displayName", displayName)
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val code = connection.responseCode
-                    val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (code !in 200..299) throw IllegalStateException("Room restore failed ($code)")
-                    val token = JSONObject(body).optJSONObject("you")?.optString("voiceToken").orEmpty()
-                    if (token.isBlank()) throw IllegalStateException("Room security token missing")
-                    saveSession(token)
-                    android.os.Handler(mainLooper).post { startEngine(token) }
-                } finally {
-                    connection.disconnect()
+                if (roomId.startsWith("call_")) {
+                    val token = prefs.getString("voice_token", "").orEmpty()
+                    if (token.isBlank()) throw IllegalStateException("Private call session expired")
+                    val connection = URL(endpoint.trimEnd('/') + "/v1/calls/" + java.net.URLEncoder.encode(roomId, "UTF-8")).openConnection() as HttpURLConnection
+                    try {
+                        connection.requestMethod = "GET"
+                        connection.connectTimeout = 7000
+                        connection.readTimeout = 9000
+                        connection.setRequestProperty("Authorization", "Bearer $token")
+                        val code = connection.responseCode
+                        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299 || JSONObject(body).optString("status") !in setOf("ringing", "accepted")) {
+                            throw IllegalStateException("Private call is no longer active")
+                        }
+                        android.os.Handler(mainLooper).post { startEngine(token) }
+                    } finally { connection.disconnect() }
+                } else {
+                    val connection = URL(endpoint.trimEnd('/') + "/api/voice/rooms/join").openConnection() as HttpURLConnection
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.connectTimeout = 10000
+                        connection.readTimeout = 12000
+                        connection.doOutput = true
+                        connection.setRequestProperty("Content-Type", "application/json")
+                        val payload = JSONObject().put("roomId", roomId).put("memberId", memberId).put("displayName", displayName)
+                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                        val code = connection.responseCode
+                        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        if (code !in 200..299) throw IllegalStateException("Room restore failed ($code)")
+                        val token = JSONObject(body).optJSONObject("you")?.optString("voiceToken").orEmpty()
+                        if (token.isBlank()) throw IllegalStateException("Room security token missing")
+                        saveSession(token)
+                        android.os.Handler(mainLooper).post { startEngine(token) }
+                    } finally { connection.disconnect() }
                 }
             }.onFailure {
                 Log.e("StreamForgePartyVoice", "Could not restore voice session", it)
