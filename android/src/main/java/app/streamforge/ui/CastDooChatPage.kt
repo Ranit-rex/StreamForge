@@ -447,7 +447,6 @@ private fun ChatList(
 // One conversation
 // ------------------------------------------------------------------------------------------
 
-@Composable
 private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, convo: ChatConvo, onStarted: () -> Unit) {
     scope.launch {
         try {
