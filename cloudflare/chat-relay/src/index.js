@@ -46,7 +46,17 @@ async function identity(request, env) {
   const data = await response.json();
   const profileId = data?.profile?.id;
   if (typeof profileId !== "string" || !profileId) throw new Error("PROFILE_NOT_FOUND");
-  await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=300" } }));
+  // The token was validated by the Supabase function above. Cache this exact
+  // token-to-profile mapping until its JWT expiry (capped at one hour), so
+  // push-triggered inbox sync does not wait on a cold profile lookup.
+  let identityTtl = 300;
+  try {
+    const claims = JSON.parse(new TextDecoder().decode(unb64u(token.split(".")[1] || "")));
+    if (Number.isFinite(Number(claims.exp))) {
+      identityTtl = Math.max(1, Math.min(3600, Number(claims.exp) - Math.floor(Date.now() / 1000)));
+    }
+  } catch {}
+  await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=" + identityTtl } }));
   return { profileId, token, identityMs: Math.round(performance.now() - identityStartedAt), identityCacheHit: false };
 }
 async function requireFriends(request, env, profileId, targetIds) {
