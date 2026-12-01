@@ -246,7 +246,7 @@ export class UserInbox {
       for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
       if (body.push === true || body.type === "incoming_call") {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
-        await Promise.all(subs.map(async sub => {
+        const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
               title: String(body.title || "CastDoo"), body: String(body.body || "You have a new update."),
@@ -258,6 +258,7 @@ export class UserInbox {
             if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
           } catch (error) { console.error(JSON.stringify({ event: "push_delivery_failed", reason: String(error?.message || error).slice(0, 80) })); }
         }));
+        this.state.waitUntil(pushTask);
       }
       return json({ ok: true });
     }
