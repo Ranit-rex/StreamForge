@@ -85,7 +85,7 @@ function responseError(error) {
   const message = String(error?.message || error);
   const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
     message === "PROFILE_NOT_FOUND" ? 403 :
-    message === "RATE_LIMITED" || message === "INBOX_FULL" ? 429 :
+    message === "INBOX_FULL" ? 429 :
     message === "NOT_MEMBER" || message === "NOT_FRIEND" ? 403 :
     message === "NOT_FOUND" ? 404 : 400;
   return json({ ok: false, error: message }, status);
@@ -154,7 +154,6 @@ export class UserInbox {
       // Migrate ciphertext already queued before receipt tracking was introduced.
       state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
-      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(bucket, window_start))");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS identity_key (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)");
     });
   }
@@ -194,18 +193,6 @@ export class UserInbox {
         Date.now()
       ).toArray();
       return json({ ok: true, items: rows });
-    }
-    if (url.pathname === "/rate" && request.method === "POST") {
-      const body = await request.json();
-      const now = Date.now(), windowMs = Math.max(1000, Math.min(3600000, Number(body.windowMs) || 60000));
-      const start = Math.floor(now / windowMs) * windowMs;
-      const bucket = String(body.bucket || "message").slice(0, 40);
-      const limit = Math.max(1, Math.min(1000, Number(body.limit) || 30));
-      this.state.storage.sql.exec("INSERT INTO rate_limits(bucket,window_start,count) VALUES(?,?,1) ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1", bucket, start);
-      const row = this.state.storage.sql.exec("SELECT count FROM rate_limits WHERE bucket=? AND window_start=?", bucket, start).one();
-      if (row.count > limit) return json({ error: "RATE_LIMITED" }, 429);
-      this.state.storage.sql.exec("DELETE FROM rate_limits WHERE window_start < ?", now - 3600000);
-      return json({ ok: true });
     }
     if (url.pathname === "/key" && request.method === "POST") {
       const body = await request.json();
@@ -467,8 +454,6 @@ export class GroupRoom {
       const members = this.members().filter(id => id !== body.senderId);
       const envelopes = Array.isArray(body.envelopes) ? body.envelopes : [];
       if (envelopes.length !== members.length || envelopes.some(e => !members.includes(e.recipientId) || !e.ciphertext)) return json({ error: "MISSING_RECIPIENT_ENVELOPES" }, 400);
-      const senderRate = this.env.USER_INBOX.getByName(body.senderId);
-      await callDo(senderRate, "/rate", { bucket: "group_message", limit: 30, windowMs: 60000 });
       const groupId = this.state.storage.sql.exec("SELECT group_id FROM group_meta WHERE id=1").toArray()[0]?.group_id || "";
       // Fan out to all member inboxes concurrently; sequential DO hops add up to
       // noticeable 10-20s delays as groups grow.
@@ -492,12 +477,6 @@ export class GroupRoom {
     if (!["offer", "answer", "ice", "speaking", "mute", "screen-share", "call_join", "call_offer", "call_answer", "call_ice", "call_leave", "call_mute"].includes(packet.type)) return;
     const attachment = ws.deserializeAttachment() || {};
     const senderId = attachment.profileId || "";
-    try {
-      await callDo(this.env.USER_INBOX.getByName(senderId), "/rate", { bucket: "voice_signal", limit: 120, windowMs: 60000 });
-    } catch {
-      try { ws.send(JSON.stringify({ type: "error", reason: "rate_limited" })); } catch {}
-      return;
-    }
     const payload = JSON.stringify({ ...packet, from: senderId, memberId: senderId, senderId });
     const targetId = typeof packet.to === "string" ? packet.to : "";
     for (const peer of this.state.getWebSockets()) {
@@ -549,8 +528,6 @@ export default {
       identityResult = await identity(request, env);
       const { profileId } = identityResult;
       if (request.method === "GET" && url.pathname === "/api/voice/ice-servers") {
-        const user = env.USER_INBOX.getByName(profileId);
-        await callDo(user, "/rate", { bucket: "turn_credentials", limit: 10, windowMs: 60000 });
         const turnResponse = await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/" + env.TURN_KEY_ID + "/credentials/generate-ice-servers", {
           method: "POST",
           headers: { "authorization": "Bearer " + env.TURN_KEY_SECRET, "content-type": "application/json" },
@@ -600,10 +577,7 @@ export default {
         const body = await request.json();
         const recipientId = String(body.recipientId || "");
         if (!recipientId || recipientId === profileId) return json({ error: "INVALID_CALL" }, 400);
-        await Promise.all([
-          requireFriends(request, env, profileId, [recipientId]),
-          callDo(env.USER_INBOX.getByName(profileId), "/rate", { bucket: "private_call", limit: 10, windowMs: 60000 })
-        ]);
+        await requireFriends(request, env, profileId, [recipientId]);
         const callId = "call_" + crypto.randomUUID();
         const callerName = String(body.displayName || "CastDoo User").slice(0, 64);
         await callDo(env.GROUP_ROOM.getByName(callId), "/call-init", { callId, callerId: profileId, calleeId: recipientId, callerName });
@@ -668,14 +642,9 @@ export default {
         const body = await request.json();
         const recipientId = String(body.recipientId || "");
         if (!recipientId || recipientId === profileId || !body.messageId || !body.envelope) return json({ error: "INVALID_MESSAGE" }, 400);
-        const sender = env.USER_INBOX.getByName(profileId);
-        // Friend authorization and sender rate-limit checks are independent.
-        // Run them together instead of adding two serial network hops to each send.
+        // Friend authorization is the only extra check before direct delivery.
         const authorizationStartedAt = performance.now();
-        await Promise.all([
-          requireFriends(request, env, profileId, [recipientId]),
-          callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 })
-        ]);
+        await requireFriends(request, env, profileId, [recipientId]);
         const authorizationMs = Math.round(performance.now() - authorizationStartedAt);
         const enqueueStartedAt = performance.now();
         const recipient = env.USER_INBOX.getByName(recipientId);
@@ -692,8 +661,6 @@ export default {
         const members = [...new Set((Array.isArray(body.members) ? body.members : []).filter(x => typeof x === "string" && x))];
         if (members.length < 1 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
         await requireFriends(request, env, profileId, members);
-        const sender = env.USER_INBOX.getByName(profileId);
-        await callDo(sender, "/rate", { bucket: "create_group", limit: 5, windowMs: 3600000 });
         const groupId = crypto.randomUUID();
         const stub = env.GROUP_ROOM.getByName(groupId);
         const result = await callDo(stub, "/init", { groupId, name: body.name, ownerId: profileId, members });
