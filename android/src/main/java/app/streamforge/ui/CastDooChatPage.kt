@@ -147,7 +147,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                     "group_key" -> {
                                         val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                                         val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
-                                        CastDooChatCrypto.saveGroupKey(context, roomId, groupKey)
+                                        if (!CastDooChatCrypto.saveGroupKeyDurably(context, roomId, groupKey)) throw IllegalStateException("Group encryption key could not be saved.")
                                         val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
                                         val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                         val members = (0 until memberArray.length()).map { memberArray.optString(it) }
