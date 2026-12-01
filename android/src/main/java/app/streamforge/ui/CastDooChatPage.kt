@@ -266,6 +266,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
     LaunchedEffect(socket) { readAcked.clear() }
 
+    LaunchedEffect(CastDooChatBridge.refreshChats) {
+        val refreshed = CastDooChatStore.load(context)
+        convos = refreshed
+        CastDooChatBridge.unread = totalUnread(refreshed)
+    }
+
     val pending = CastDooChatBridge.openWith
     LaunchedEffect(pending) {
         if (pending != null) {
