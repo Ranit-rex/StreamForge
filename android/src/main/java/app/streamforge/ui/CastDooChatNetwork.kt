@@ -62,7 +62,7 @@ internal object CastDooChatNetwork {
                 val raw = response.body?.string().orEmpty()
                 val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
                 if (!response.isSuccessful || !data.optBoolean("ok", true)) {
-                    throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (\${response.code})." })
+                    throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (" + response.code + ")." })
                 }
                 data
             }
@@ -107,7 +107,7 @@ internal object CastDooChatNetwork {
                 .put("salt", encrypted.getString("salt"))
                 .put("nonce", encrypted.getString("nonce")))
         }
-        request(context, "/v1/groups/\$groupId/messages", "POST", JSONObject()
+        request(context, "/v1/groups/" + groupId + "/messages", "POST", JSONObject()
             .put("messageId", java.util.UUID.randomUUID().toString())
             .put("kind", "group_key")
             .put("envelopes", envelopes))
