@@ -130,8 +130,11 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
                 if (accepted.optString("status") != "accepted") throw IllegalStateException("This call is no longer available.")
                 val token = CastDooChatNetwork.currentAccessToken(context)
+                val resolvedProfileId = profileId.ifBlank { CastDooChatNetwork.registerIdentity(context) }
+                if (resolvedProfileId.isBlank()) throw IllegalStateException("Your CastDoo profile is still loading. Try answering again.")
+                CastDooChatBridge.myProfileId = resolvedProfileId
                 val myName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
-                PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, myName, "Private call · $callerName")
+                PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, resolvedProfileId, token, myName, "Private call · $callerName")
                 activeCallId = callId
                 activeCallStatus = "Connecting to $callerName…"
                 val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
