@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import android.view.Gravity
@@ -379,8 +380,8 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Lightweight native full-screen countdown, shown after screen-capture permission.
-     * The overlay stays above the app while the capture service starts, then removes itself.
+     * Transparent, touch-through countdown. The timer is the only visible overlay;
+     * the app/game remains visible and interactive underneath it.
      */
     private fun startRecordingWithCountdown(start: () -> Unit) {
         val seconds = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
@@ -404,83 +405,93 @@ class MainActivity : ComponentActivity() {
         }
         val dp = { value: Int -> (value * resources.displayMetrics.density).toInt() }
         val overlay = FrameLayout(this).apply {
-            setBackgroundColor(AndroidColor.BLACK)
-            isClickable = true
-            isFocusable = true
+            setBackgroundColor(AndroidColor.TRANSPARENT)
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnTouchListener { _, _ -> false }
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        val badge = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xD9181818.toInt())
+                setStroke(dp(2), 0xFF8065D8.toInt())
+            }
+            elevation = dp(8).toFloat()
         }
         val number = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 92f
+            textSize = 42f
             setTextColor(AndroidColor.WHITE)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(AndroidColor.rgb(24, 24, 29))
-                setStroke(dp(3), AndroidColor.rgb(128, 101, 216))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        badge.addView(number, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        val badgeSize = dp(116)
+        overlay.addView(badge, FrameLayout.LayoutParams(badgeSize, badgeSize, Gravity.CENTER))
+
+        val sparkles = listOf(
+            Triple(-74, -48, 0xFFFF8ACB.toInt()),
+            Triple(72, -52, 0xFFC2B5FF.toInt()),
+            Triple(-76, 48, 0xFFC2B5FF.toInt()),
+            Triple(76, 46, 0xFFFF8ACB.toInt())
+        ).map { (x, y, color) ->
+            TextView(this).apply {
+                text = "✦"
+                textSize = 17f
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                translationX = dp(x).toFloat()
+                translationY = dp(y).toFloat()
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                overlay.addView(this, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             }
         }
-        val title = TextView(this).apply {
-            text = "GET READY"
-            textSize = 14f
-            setTextColor(AndroidColor.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            letterSpacing = .08f
-            setPadding(0, dp(22), 0, dp(8))
-        }
-        val brand = TextView(this).apply {
-            text = "CASTDOO SCREEN RECORDER"
-            textSize = 10f
-            setTextColor(AndroidColor.rgb(155, 155, 165))
-            gravity = Gravity.CENTER
-            letterSpacing = .12f
-        }
-        content.addView(number, LinearLayout.LayoutParams(dp(228), dp(228)))
-        content.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        content.addView(brand, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        overlay.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(overlay, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ))
         recordingCountdownOverlay = overlay
-        WindowInsetsControllerCompat(window, window.decorView)
-            .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
 
-        var remaining = seconds
+        val deadline = SystemClock.elapsedRealtime() + seconds * 1_000L
+        var lastShown = -1
         val task = object : Runnable {
             override fun run() {
-                if (remaining > 0) {
+                val remainingMs = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+                if (remainingMs == 0L) {
+                    recordingCountdownTask = null
+                    // Start the recorder on the exact countdown deadline. There is no
+                    // extra REC hold frame or second countdown after this callback.
+                    start()
+                    (overlay.parent as? ViewGroup)?.removeView(overlay)
+                    if (recordingCountdownOverlay === overlay) recordingCountdownOverlay = null
+                    return
+                }
+                val remaining = ((remainingMs + 999L) / 1_000L).toInt()
+                if (remaining != lastShown) {
+                    lastShown = remaining
                     number.text = remaining.toString()
                     if (!lowRam) {
-                        number.scaleX = .82f
-                        number.scaleY = .82f
-                        number.alpha = .75f
-                        number.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(230L).start()
+                        badge.scaleX = .88f
+                        badge.scaleY = .88f
+                        badge.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
+                        sparkles.forEachIndexed { index, sparkle ->
+                            sparkle.alpha = .45f
+                            sparkle.scaleX = .72f
+                            sparkle.scaleY = .72f
+                            sparkle.animate().alpha(1f).scaleX(1.12f).scaleY(1.12f)
+                                .setStartDelay(index * 24L).setDuration(300L).start()
+                        }
                     }
-                    remaining--
-                    recordingCountdownHandler.postDelayed(this, 1000L)
-                } else {
-                    number.text = "REC"
-                    number.textSize = 52f
-                    title.text = "RECORDING STARTING"
-                    if (!lowRam) {
-                        number.scaleX = .9f
-                        number.scaleY = .9f
-                        number.animate().scaleX(1.04f).scaleY(1.04f).setDuration(180L).start()
-                    }
-                    start()
-                    recordingCountdownHandler.postDelayed({
-                        (overlay.parent as? ViewGroup)?.removeView(overlay)
-                        if (recordingCountdownOverlay === overlay) recordingCountdownOverlay = null
-                        WindowInsetsControllerCompat(window, window.decorView)
-                            .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                    }, if (lowRam) 280L else 650L)
-                    recordingCountdownTask = null
                 }
+                // A short clock check keeps the end instant accurate without a busy loop.
+                recordingCountdownHandler.postDelayed(this, if (lowRam) 100L else 32L)
             }
         }
+        number.text = seconds.toString()
         recordingCountdownTask = task
         recordingCountdownHandler.post(task)
     }
