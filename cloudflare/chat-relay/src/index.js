@@ -251,11 +251,28 @@ export class UserInbox {
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
       {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
-        for (const sub of subs) {
-          void webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, messageId: body.messageId, roomId: body.kind === "direct_message" ? body.senderId : body.roomId, messageRoomId: body.roomId, senderId: body.senderId, kind: body.kind || "message", ...(encoder.encode(encoded).length <= 2500 ? { envelope: body.envelope } : {}), createdAt: now, priority: "high" })
-            .then(ok => { if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance); })
-            .catch(error => console.error(JSON.stringify({ event: "push_delivery_failed", status: String(error?.message || error).slice(0, 80) })));
-        }
+        const pushTask = Promise.all(subs.map(async sub => {
+          try {
+            const ok = await webPush(this.env, sub, {
+              title: "CastDoo",
+              body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.",
+              campaignId: body.messageId,
+              messageId: body.messageId,
+              roomId: body.kind === "direct_message" ? body.senderId : body.roomId,
+              messageRoomId: body.roomId,
+              senderId: body.senderId,
+              kind: body.kind || "message",
+              ...(encoder.encode(encoded).length <= 2500 ? { envelope: body.envelope } : {}),
+              createdAt: now,
+              priority: "high"
+            });
+            if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
+          } catch (error) {
+            console.error(JSON.stringify({ event: "push_delivery_failed", status: String(error?.message || error).slice(0, 80) }));
+          }
+        }));
+        // Keep the push send alive after the enqueue response without making chat POST wait for it.
+        this.state.waitUntil(pushTask);
       }
       await this.scheduleExpiry();
       return json({ ok: true, queued: sockets.length === 0 });
