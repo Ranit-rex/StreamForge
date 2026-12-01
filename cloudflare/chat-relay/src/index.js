@@ -351,6 +351,11 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     if (url.pathname === "/health") return json({ ok: true, service: "castdoo-chat-relay-01", version: 1, at: Date.now() });
+    if (url.pathname === "/v1/config" && request.method === "GET") {
+      let servers = [];
+      try { servers = JSON.parse(env.CHAT_SERVER_REGISTRY || "[]"); } catch {}
+      return json({ version: 1, servers: servers.filter(item => item && item.enabled && typeof item.url === "string") });
+    }
     try {
       const { profileId } = await identity(request, env);
       if (request.method === "GET" && url.pathname === "/api/voice/ice-servers") {
