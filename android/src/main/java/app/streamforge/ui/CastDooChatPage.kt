@@ -90,6 +90,7 @@ private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefaul
 @Composable
 fun CastDooChatPage(onHome: () -> Unit) {
     val context = LocalContext.current
+    val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) {
         CastDooChatBridge.chatPageActive = true
@@ -156,6 +157,11 @@ fun CastDooChatPage(onHome: () -> Unit) {
     val incomingCallMicPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) acceptIncomingCall()
         else Toast.makeText(context, "Microphone permission is required to answer calls.", Toast.LENGTH_LONG).show()
+    }
+
+    LaunchedEffect(networkAvailable) {
+        if (!networkAvailable) connection = "No internet access"
+        else if (connection == "No internet access") connection = "Reconnecting securely…"
     }
 
     LaunchedEffect(profileId) {
@@ -439,7 +445,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         )
     } else {
         ChatRoom(
-            convo = open, all = convos, isTyping = typing[open.id] == true, chatReady = connection == "Encrypted chat ready", onHome = onHome,
+            convo = open, all = convos, isTyping = typing[open.id] == true, chatReady = connection == "Encrypted chat ready", connection = connection, onHome = onHome,
             onBack = { openId = null },
             onChange = { f -> update(f) },
             onPrivateCall = {
@@ -649,6 +655,7 @@ private fun ChatList(
                 }
                 IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
             }
+            if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved conversations remain available.")
             SearchField(query, "Search chats and messages", { query = it })
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -732,7 +739,7 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
 }
 @Composable
 private fun ChatRoom(
-    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, onHome: () -> Unit, onBack: () -> Unit,
+    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, connection: String, onHome: () -> Unit, onBack: () -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, String) -> Unit
 ) {
     val context = LocalContext.current
@@ -844,6 +851,7 @@ private fun ChatRoom(
     )
 
     Column(Modifier.fillMaxSize()) {
+        if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved messages are still on this device.")
         // Top bar: normal, or actions for the selected message.
         Surface(color = CastDooPalette.Surface, shadowElevation = 1.dp) {
             if (sel != null) {
