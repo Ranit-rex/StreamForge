@@ -168,6 +168,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             val senderId = packet.optString("senderId").ifBlank { packet.optString("sender_id") }
                             val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
                             val createdAt = packet.optLong("createdAt", packet.optLong("created_at", System.currentTimeMillis()))
+                            android.util.Log.i("CastDooChatTiming", "incoming kind=$kind queueAgeMs=${(System.currentTimeMillis() - createdAt).coerceAtLeast(0)}")
                             val envelope = packet.optJSONObject("envelope") ?: JSONObject()
                             try {
                                 when (kind) {
