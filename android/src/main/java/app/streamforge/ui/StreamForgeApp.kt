@@ -233,7 +233,7 @@ fun StreamForgeApp(
     var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
     var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
     var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
-    var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 10)) }
+    var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 60)) }
     var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
     var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
     var showRecordingConfirm by remember { mutableStateOf(false) }
@@ -869,10 +869,10 @@ fun StreamForgeApp(
                                             Text(if (recordCountdownSeconds == 0) "Off" else "${recordCountdownSeconds}s", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                         }
                                     }
-                                    Slider(value = recordCountdownSeconds.toFloat(), onValueChange = { recordCountdownSeconds = it.toInt().coerceIn(0, 10) }, valueRange = 0f..10f, steps = 9)
+                                    Slider(value = recordCountdownSeconds.toFloat(), onValueChange = { recordCountdownSeconds = it.toInt().coerceIn(0, 60) }, valueRange = 0f..60f, steps = 59)
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("Start now", color = Muted, fontSize = 10.sp)
-                                        Text("10 seconds", color = Muted, fontSize = 10.sp)
+                                        Text("60 seconds", color = Muted, fontSize = 10.sp)
                                     }
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
