@@ -222,7 +222,7 @@ internal object CastDooChatNetwork {
                     }
                     "delivered", "read" -> {
                         val room = packet.optString("roomId")
-                        val conversationId = if (room.length > 20) "group:" + room else room
+                        val conversationId = if (packet.optString("kind").startsWith("group")) "group:" + room else room
                         onReceipt(conversationId, packet.optString("messageId"), packet.optString("type") == "read")
                     }
                 }
