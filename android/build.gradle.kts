@@ -9,6 +9,7 @@ val playStoreKeystore = providers.gradleProperty("playStoreKeystore").orNull
 val playStoreStorePassword = providers.gradleProperty("playStoreStorePassword").orNull
 val playStoreKeyAlias = providers.gradleProperty("playStoreKeyAlias").orNull
 val playStoreKeyPassword = providers.gradleProperty("playStoreKeyPassword").orNull
+val streamforgeApkAbiSplit = providers.gradleProperty("streamforgeApkAbiSplit").map(String::toBoolean).orElse(false).get()
 val streamforgeAppTrack = providers.gradleProperty("streamforgeAppTrack").orElse("stable").get().lowercase().also {
  require(it == "stable" || it == "beta") { "streamforgeAppTrack must be stable or beta" }
 }
@@ -56,6 +57,16 @@ android {
  // APK set so universal/converter installs and other supported devices receive their ABI.
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+ if (streamforgeApkAbiSplit) {
+  splits {
+   abi {
+    isEnable = true
+    reset()
+    include("arm64-v8a")
+    isUniversalApk = false
+   }
+  }
+ }
  buildFeatures {
   compose = true
   buildConfig = true
