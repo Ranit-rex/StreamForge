@@ -157,6 +157,13 @@ export class UserInbox {
       for (const row of pending) server.send(JSON.stringify({ type: "envelope", ...row, envelope: JSON.parse(row.envelope) }));
       return new Response(null, { status: 101, webSocket: client });
     }
+    if (url.pathname === "/pending" && request.method === "GET") {
+      const rows = this.state.storage.sql.exec(
+        "SELECT message_id,sender_id,room_id,kind,envelope,created_at,expires_at FROM pending WHERE expires_at > ? ORDER BY created_at LIMIT 100",
+        Date.now()
+      ).toArray();
+      return json({ ok: true, items: rows.map(row => ({ ...row, envelope: JSON.parse(row.envelope) })) });
+    }
     if (url.pathname === "/rate" && request.method === "POST") {
       const body = await request.json();
       const now = Date.now(), windowMs = Math.max(1000, Math.min(3600000, Number(body.windowMs) || 60000));
@@ -573,6 +580,16 @@ export default {
           });
           return json(result);
         }
+      }
+      if (request.method === "GET" && url.pathname === "/v1/messages/pending") {
+        const result = await callDo(env.USER_INBOX.getByName(profileId), "/pending", undefined, "GET");
+        return json(result);
+      }
+      if (request.method === "POST" && url.pathname === "/v1/messages/ack") {
+        const body = await request.json();
+        if (!body.messageId) return json({ error: "MESSAGE_ID_REQUIRED" }, 400);
+        const result = await callDo(env.USER_INBOX.getByName(profileId), "/ack?profileId=" + encodeURIComponent(profileId), body);
+        return json(result);
       }
       if (request.method === "GET" && url.pathname === "/v1/ws") {
         const stub = env.USER_INBOX.getByName(profileId);
