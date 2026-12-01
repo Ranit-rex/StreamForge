@@ -223,7 +223,9 @@ export class UserInbox {
       if (!body.endpoint || !body.p256dh || !body.auth) return json({ error: "INVALID_SUBSCRIPTION" }, 400);
       const instance = String(body.instance || "default").slice(0, 120);
       this.state.storage.sql.exec("INSERT INTO push_subscriptions(instance,endpoint,p256dh,auth,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(instance) DO UPDATE SET endpoint=excluded.endpoint,p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at", instance, body.endpoint, body.p256dh, body.auth, Date.now());
-      return json({ ok: true });
+      const activeSubscriptions = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM push_subscriptions").one().total;
+      console.log(JSON.stringify({ event: "push_endpoint_registered", activeSubscriptions }));
+      return json({ ok: true, activeSubscriptions });
     }
     if (url.pathname === "/enqueue" && request.method === "POST") {
       const body = await request.json();
@@ -247,6 +249,7 @@ export class UserInbox {
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
       {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
+        console.log(JSON.stringify({ event: "message_push_fanout", kind: body.kind || "message", subscriberCount: subs.length }));
         const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
@@ -279,6 +282,7 @@ export class UserInbox {
       for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
       if (body.push === true || body.type === "incoming_call") {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
+        console.log(JSON.stringify({ event: "notification_push_fanout", kind: body.kind || body.type || "message", subscriberCount: subs.length }));
         const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
