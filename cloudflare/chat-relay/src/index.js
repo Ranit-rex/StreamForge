@@ -474,7 +474,7 @@ export class GroupRoom {
       await Promise.all(envelopes.map(async item => {
         const recipient = this.env.USER_INBOX.getByName(item.recipientId);
         return callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: body.senderId, recipientId: item.recipientId, roomId: groupId,
+          messageId: body.messageId, senderId: body.senderId, senderName: String(body.senderName || "CastDoo User").slice(0, 64), recipientId: item.recipientId, roomId: groupId,
           kind: String(body.kind || "group_message"), expiresAt: body.expiresAt,
           envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey || "", salt: item.salt || "", nonce: item.nonce, senderId: body.senderId }
         });
