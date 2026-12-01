@@ -182,7 +182,7 @@ class MainActivity : ComponentActivity() {
                         pendingFps = fps
                         pendingBitrate = bitrate
                         pendingCaptureMode = if (Build.VERSION.SDK_INT >= 34) captureMode else "FULL"
-                        if (!Settings.canDrawOverlays(this)) {
+                        if (!Settings.canDrawOverlays(this@MainActivity)) {
                             waitingForOverlayPermission = true
                             startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)), 7402)
                         } else {
