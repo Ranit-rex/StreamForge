@@ -133,6 +133,9 @@ class PartyVoiceService : Service() {
     private var memberId = ""
     private var displayName = "Guest"
     private var roomName = "Voice room"
+    private var engineEndpoint = ""
+    private var engineRoomId = ""
+    private var engineMemberId = ""
     private var micEnabled = true
     private var speakerEnabled = true
 
@@ -225,11 +228,16 @@ class PartyVoiceService : Service() {
     }
 
     private fun startEngine(token: String) {
-        if (engine != null && active.value && state.value.connected) {
+        if (engine != null && active.value && state.value.connected &&
+            engineEndpoint == endpoint && engineRoomId == roomId && engineMemberId == memberId
+        ) {
             if (micEnabled != state.value.micEnabled) engine?.setMicEnabled(micEnabled)
             return
         }
         engine?.close()
+        engineEndpoint = endpoint
+        engineRoomId = roomId
+        engineMemberId = memberId
         state.value = VoiceEngineState(micEnabled = micEnabled, speakerEnabled = speakerEnabled, status = "Starting microphone…")
         active.value = true
         val createdEngine = PartyVoiceEngine(this, endpoint, roomId, memberId, token, displayName) { next ->
@@ -324,6 +332,9 @@ class PartyVoiceService : Service() {
         pendingShare = null
         engine?.close()
         engine = null
+        engineEndpoint = ""
+        engineRoomId = ""
+        engineMemberId = ""
         active.value = false
         state.value = VoiceEngineState(micEnabled = false, micCapturing = false, localSpeaking = false, localLevel = 0f, status = "Left voice room")
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
