@@ -247,14 +247,14 @@ export class UserInbox {
       const sockets = this.state.getWebSockets();
       const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
-      {
+      if (sockets.length === 0) {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
-        console.log(JSON.stringify({ event: "message_push_fanout", kind: body.kind || "message", subscriberCount: subs.length }));
+        console.log(JSON.stringify({ event: "message_push_fanout", kind: body.kind || "message", subscriberCount: subs.length, reason: "recipient_not_connected" }));
         const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
-              title: "CastDoo",
-              body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.",
+              title: body.kind === "group_message" ? "New group message" : "New message",
+              body: body.kind === "group_invite" ? "You have a group invitation." : (String(body.senderName || "A CastDoo contact") + " sent you a message."),
               campaignId: body.messageId,
               messageId: body.messageId,
               roomId: body.kind === "direct_message" ? body.senderId : body.roomId,
@@ -272,6 +272,8 @@ export class UserInbox {
         }));
         // Keep the push send alive after the enqueue response without making chat POST wait for it.
         this.state.waitUntil(pushTask);
+      } else {
+        console.log(JSON.stringify({ event: "message_push_suppressed", reason: "recipient_connected", connectedSockets: sockets.length }));
       }
       await this.scheduleExpiry();
       return json({ ok: true, queued: sockets.length === 0 });
@@ -279,10 +281,11 @@ export class UserInbox {
     if (url.pathname === "/notify" && request.method === "POST") {
       const body = await request.json();
       const packet = JSON.stringify(body);
-      for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
-      if (body.push === true || body.type === "incoming_call") {
+      const sockets = this.state.getWebSockets();
+      for (const ws of sockets) { try { ws.send(packet); } catch {} }
+      if ((body.push === true || body.type === "incoming_call") && sockets.length === 0) {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
-        console.log(JSON.stringify({ event: "notification_push_fanout", kind: body.kind || body.type || "message", subscriberCount: subs.length }));
+        console.log(JSON.stringify({ event: "notification_push_fanout", kind: body.kind || body.type || "message", subscriberCount: subs.length, reason: "recipient_not_connected" }));
         const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
@@ -297,6 +300,8 @@ export class UserInbox {
           } catch (error) { console.error(JSON.stringify({ event: "push_delivery_failed", reason: String(error?.message || error).slice(0, 80) })); }
         }));
         this.state.waitUntil(pushTask);
+      } else if (body.push === true || body.type === "incoming_call") {
+        console.log(JSON.stringify({ event: "notification_push_suppressed", reason: "recipient_connected", connectedSockets: sockets.length }));
       }
       return json({ ok: true });
     }
