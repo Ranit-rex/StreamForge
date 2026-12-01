@@ -1169,7 +1169,7 @@ fun SceneStudio(
                     )
                 }
             }
-            if (isStreaming) Text("Stop the live session to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
+            if (isStreaming) Text("Stop the active session to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
