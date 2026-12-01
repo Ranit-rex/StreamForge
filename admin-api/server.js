@@ -33,7 +33,7 @@ const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\/+$/, "");
-const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
+const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
 const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
 const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
 const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
@@ -1369,31 +1369,51 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,profileUsers,pushSent,pushFailed] = await Promise.all([
+      const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,pushSent,pushFailed,reportsOpen,reports24h,hourlyRows] = await Promise.all([
         d.collection("app_users").countDocuments(),
         d.collection("app_users").countDocuments({lastSeenAt:{$gte:since}}),
         d.collection("push_devices").countDocuments({enabled:true,$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]}),
         d.collection("push_devices").distinct("uid",{enabled:true,uid:{$type:"string"},$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]}),
-        d.collection("castdoo_profiles").countDocuments(),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$sent",0]}}}}]).toArray(),
-        d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$failed",0]}}}}]).toArray()
+        d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$failed",0]}}}}]).toArray(),
+        d.collection("support_reports").countDocuments({status:"open"}),
+        d.collection("support_reports").countDocuments({createdAt:{$gte:since}}),
+        d.collection("admin_events").aggregate([
+          {$match:{createdAt:{$gte:since}}},
+          {$group:{_id:{$dateToString:{format:"%Y-%m-%dT%H:00:00.000Z",date:"$createdAt"}},events:{$sum:1}}},
+          {$sort:{_id:1}}
+        ]).toArray()
       ]);
-      let totalUsers = observedUsers;
-      let totalUsersSource = "observed_signed_in_sessions";
+      let profileUsers = 0;
+      let profileSource = SUPABASE_SERVICE_KEY ? "supabase_profiles" : "supabase_not_configured";
+      if (SUPABASE_SERVICE_KEY) {
+        try { profileUsers = (await supabaseProfiles("")).length; }
+        catch (error) { profileSource = "supabase_unavailable"; console.error("analytics_supabase_profile_count_failed", String(error?.message || "query failed").slice(0,120)); }
+      }
+      let totalUsers = Math.max(observedUsers, profileUsers);
+      let totalUsersSource = profileUsers > observedUsers ? "supabase_profiles" : "observed_signed_in_sessions";
       if (SERVICE_ACCOUNT) {
         try {
           const count = await getFirestore().collection("users").count().get();
-          totalUsers = count.data().count;
-          totalUsersSource = "firebase_firestore_users";
+          const firebaseUsers = Number(count.data().count || 0);
+          if (firebaseUsers >= totalUsers) { totalUsers = firebaseUsers; totalUsersSource = "firebase_firestore_users"; }
         } catch (error) {
-          console.error("analytics_firestore_user_count_failed");
+          console.error("analytics_firebase_user_count_failed", String(error?.message || "query failed").slice(0,120));
         }
       }
-      if (!totalUsers) {
-        totalUsers = Math.max(observedUsers, registeredUsers.length, profileUsers);
-        if (totalUsers > 0) totalUsersSource = profileUsers > 0 ? "castdoo_google_profiles" : "observed_sessions_or_registered_devices";
-      }
-      return send(res,200,{totalUsers,totalUsersSource,profileUsers,activeUsers24h,registeredDevices,registeredUsers:registeredUsers.length,pushSent24h:pushSent[0]?.total||0,pushFailed24h:pushFailed[0]?.total||0,hourlyEvents:[]});
+      const counts = new Map(hourlyRows.map(row=>[row._id,row.events]));
+      const hourlyEvents = Array.from({length:24},(_,index)=>{
+        const hour = new Date(Date.now() - (23-index)*60*60*1000);
+        hour.setUTCMinutes(0,0,0);
+        const key = hour.toISOString().slice(0,13)+":00:00.000Z";
+        return {hour:key,events:counts.get(key)||0};
+      });
+      return send(res,200,{
+        totalUsers,totalUsersSource,observedUsers,profileUsers,profileSource,activeUsers24h,
+        registeredDevices,registeredUsers:registeredUsers.length,
+        pushSent24h:pushSent[0]?.total||0,pushFailed24h:pushFailed[0]?.total||0,
+        reportsOpen,reports24h,hourlyEvents
+      });
     }
     if (req.method === "GET" && url.pathname === "/api/overview") {
       const [announcements, events, config] = await Promise.all([
