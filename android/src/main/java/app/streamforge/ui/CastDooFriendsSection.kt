@@ -156,6 +156,7 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
 @Composable
 fun CastDooFriendsSection() {
     val context = LocalContext.current
+    val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
     val activeProvider = remember {
         context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
@@ -308,6 +309,7 @@ fun CastDooFriendsSection() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (!networkAvailable) CastDooOfflineBanner("Friends unavailable", "Connect to the internet to search, add or update friends. Your saved list stays on this device.")
         LaunchedEffect(friends, myProfile) {
             CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) }
             CastDooChatBridge.myProfileId = myProfile?.id.orEmpty()
@@ -318,10 +320,10 @@ fun CastDooFriendsSection() {
                 Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(if (atLimit) "Friend list is full (6 of 6)" else "${friends.size} of 6 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
-            IconButton(onClick = { refresh() }, enabled = !busy) {
+            IconButton(onClick = { refresh() }, enabled = !busy && networkAvailable) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
             }
-            FriendPill(if (adding) "Close" else "Add friend", filled = !adding, enabled = adding || !atLimit, cue = CastDooCue.Select) {
+            FriendPill(if (adding) "Close" else "Add friend", filled = !adding, enabled = adding || (networkAvailable && !atLimit), cue = CastDooCue.Select) {
                 adding = !adding
                 if (!adding) { query = ""; results = emptyList() }
             }
@@ -358,7 +360,7 @@ fun CastDooFriendsSection() {
                             Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = CastDooPalette.Muted)
                         }
                     }
-                    FriendPill(if (searching) "Searching" else "Search", filled = true, enabled = !searching && query.trim().length >= 2) { searchPeople() }
+                    FriendPill(if (searching) "Searching" else "Search", filled = true, enabled = networkAvailable && !searching && query.trim().length >= 2) { searchPeople() }
                 }
             }
             if (results.isNotEmpty()) {
