@@ -11,7 +11,7 @@ on:
           - stable
           - beta
   push:
-    branches: [feature/castdoo-auth-foundation, 'feature/**', 'fix/**']
+    branches: [feature/castdoo-auth-foundation, 'feature/**', 'fix/**', 'feat/**']
     paths:
       - "android/**"
       - "admin/**"
