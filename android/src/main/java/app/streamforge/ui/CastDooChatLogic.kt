@@ -52,6 +52,9 @@ internal object CastDooChatBridge {
     var myDisplayName by mutableStateOf("")
     var pendingRoomId by mutableStateOf("")
     var pendingRoomKind by mutableStateOf("")
+    var pendingCallId by mutableStateOf("")
+    var pendingCallFromId by mutableStateOf("")
+    var pendingCallFromName by mutableStateOf("")
     var openWith by mutableStateOf<ChatContact?>(null)
     var unread by mutableIntStateOf(0)
 }
@@ -177,6 +180,15 @@ internal fun markMineRead(convos: List<ChatConvo>, convoId: String): List<ChatCo
 
 internal fun markMineDelivered(convos: List<ChatConvo>, convoId: String): List<ChatConvo> =
     convos.change(convoId) { c -> c.copy(messages = c.messages.map { if (it.mine && it.status < 1) it.copy(status = 1) else it }) }
+
+internal fun markMessageStatus(convos: List<ChatConvo>, convoId: String, messageId: String, status: Int): List<ChatConvo> {
+    val id = messageId.toLongOrNull() ?: return convos
+    return convos.change(convoId) { c ->
+        c.copy(messages = c.messages.map { message ->
+            if (message.mine && message.id == id) message.copy(status = maxOf(message.status, status.coerceIn(0, 2))) else message
+        })
+    }
+}
 
 private fun List<ChatConvo>.changeMsg(cid: String, mid: Long, f: (ChatEntry) -> ChatEntry) =
     change(cid) { c -> c.copy(messages = c.messages.map { if (it.id == mid) f(it) else it }) }
