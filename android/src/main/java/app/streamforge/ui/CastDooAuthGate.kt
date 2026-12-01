@@ -50,6 +50,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import app.streamforge.notifications.CastDooPushRegistration
+import app.streamforge.ui.CastDooChatNetwork
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -109,7 +110,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
     LaunchedEffect(authenticated) {
-        if (authenticated) CastDooPushRegistration.register(context)
+        if (authenticated) {
+            runCatching { CastDooChatNetwork.registerIdentityKey(context) }
+            CastDooPushRegistration.register(context)
+        }
         if (authenticated && interacted) CastDooFeedback.perform(context, CastDooCue.Success)
     }
 
