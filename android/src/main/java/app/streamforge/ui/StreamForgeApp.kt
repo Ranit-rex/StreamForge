@@ -484,7 +484,7 @@ fun StreamForgeApp(
                                     outputAspects.forEach { aspect ->
                                         FilterChip(
                                             selected = streamAspect == aspect,
-                                            enabled = !isStreaming && !isRecording,
+                                            enabled = !isStreaming && !isRecording && !studioPreviewReady,
                                             onClick = {
                                                 streamAspect = aspect
                                                 prefs.edit().putString("stream_aspect", aspect.id).apply()
@@ -492,6 +492,9 @@ fun StreamForgeApp(
                                             label = { Text(aspect.label, fontSize = 11.sp) }
                                         )
                                     }
+                                }
+                                if (isStreaming || isRecording || studioPreviewReady) {
+                                    Text("Stop the active session or preview to change output format.", color = Muted, fontSize = 10.sp)
                                 }
                             }
                             if (isStreaming) {
