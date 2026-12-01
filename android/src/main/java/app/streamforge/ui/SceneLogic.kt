@@ -140,7 +140,7 @@ internal fun copyName(name: String, existing: Collection<String>): String {
 }
 
 internal fun defaultLayerName(kind: String): String = when (kind) {
-    "screen" -> "Game capture"
+    "screen" -> "Display Capture"
     "camera" -> "Camera"
     "text" -> "Text"
     "timer" -> "Timer"
@@ -194,7 +194,7 @@ internal fun sanitizeLayer(l: SceneLayer): SceneLayer {
 }
 
 internal fun defaultScenes(): List<SceneModel> = listOf(
-    SceneModel(1L, "Default", listOf(SceneLayer(11L, "Game capture", "screen", x = 0f, y = 0f, width = 1f, height = 1f, locked = true)))
+    SceneModel(1L, "Default", listOf(SceneLayer(11L, "Display Capture", "screen", x = 0f, y = 0f, width = 1f, height = 1f, locked = true)))
 )
 
 /** Guarantees non-zero ids that are unique across scenes, and unique across layers within each scene. */
@@ -710,7 +710,7 @@ internal fun buildTemplate(template: SceneTemplate, existing: List<SceneModel>, 
     val sceneId = freshId(usedSceneIds, idGen)
     val layers: List<SceneLayer> = when (template) {
         SceneTemplate.GameplayFacecam -> listOf(
-            SceneLayer(freshId(seen, idGen), "Game capture", "screen", "", 0f, 0f, 1f, 1f, locked = true),
+            SceneLayer(freshId(seen, idGen), "Display Capture", "screen", "", 0f, 0f, 1f, 1f, locked = true),
             SceneLayer(freshId(seen, idGen), "Facecam", "camera", "", .70f, .64f, .27f, .32f)
         )
         SceneTemplate.JustChatting -> listOf(
