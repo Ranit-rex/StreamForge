@@ -240,6 +240,26 @@ internal object CastDooChatNetwork {
         connection
     }
 
+    suspend fun loadFriends(context: Context): List<ChatContact> = withContext(Dispatchers.IO) {
+        val token = authToken(context)
+        val request = Request.Builder()
+            .url("https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social")
+            .header("apikey", "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr")
+            .header("Authorization", "Bearer " + token)
+            .post(JSONObject().put("action", "friends").toString().toRequestBody(CHAT_JSON))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("Could not load friends (HTTP " + response.code + ").")
+            val friends = JSONObject(raw).optJSONArray("friends") ?: JSONArray()
+            (0 until friends.length()).mapNotNull { index ->
+                val item = friends.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id")
+                if (id.isBlank()) null else ChatContact(id, item.optString("display_name").ifBlank { "CastDoo User" })
+            }
+        }
+    }
+
     suspend fun registerIdentityKey(context: Context) = withContext(Dispatchers.IO) {
         val pair = identityKeyPair(context)
         publishIdentityKey(context, pair)
