@@ -146,12 +146,12 @@ internal fun ensureGroupConvo(convos: List<ChatConvo>, groupId: String, name: St
 
 internal fun nextMsgId(convo: ChatConvo?, now: Long): Long = maxOf(now, (convo?.messages?.maxOfOrNull { it.id } ?: 0L) + 1L)
 
-internal fun sendMessage(convos: List<ChatConvo>, convoId: String, text: String, now: Long, replyTo: Long = 0L, image: String = "", forwarded: Boolean = false): List<ChatConvo> {
+internal fun sendMessage(convos: List<ChatConvo>, convoId: String, text: String, now: Long, replyTo: Long = 0L, image: String = "", forwarded: Boolean = false, remoteId: String = ""): List<ChatConvo> {
     val clean = text.trim().take(CHAT_MAX_LENGTH)
     if (clean.isEmpty() && image.isEmpty()) return convos
     return convos.change(convoId) { c ->
         val valid = if (replyTo != 0L && c.messages.any { it.id == replyTo }) replyTo else 0L
-        c.copy(messages = (c.messages + ChatEntry(nextMsgId(c, now), true, clean, now, 0, valid, image = image, forwarded = forwarded)).takeLast(CHAT_MAX_MESSAGES), draft = "", archived = false)
+        c.copy(messages = (c.messages + ChatEntry(nextMsgId(c, now), true, clean, now, 0, valid, image = image, forwarded = forwarded, remoteId = remoteId)).takeLast(CHAT_MAX_MESSAGES), draft = "", archived = false)
     }
 }
 
