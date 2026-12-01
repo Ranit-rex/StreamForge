@@ -46,12 +46,11 @@ async function identity(request, env) {
   const data = await response.json();
   const profileId = data?.profile?.id;
   if (typeof profileId !== "string" || !profileId) throw new Error("PROFILE_NOT_FOUND");
-  await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=90" } }));
+  await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=300" } }));
   return { profileId, token, identityMs: Math.round(performance.now() - identityStartedAt), identityCacheHit: false };
 }
 async function requireFriends(request, env, profileId, targetIds) {
   const targets = [...new Set(targetIds.filter(id => typeof id === "string" && id && id !== profileId))];
-  if (targets.length === 0) return;
   const cacheKey = new Request("https://friends-cache.castdoo.invalid/" + encodeURIComponent(profileId));
   const cache = caches.default;
   let allowed = await cache.match(cacheKey);
@@ -580,6 +579,11 @@ export default {
           });
           return json(result);
         }
+      }
+      if (request.method === "POST" && url.pathname === "/v1/chat/warm") {
+        const started = performance.now();
+        await requireFriends(request, env, profileId, []);
+        return json({ ok: true, warmed: true, elapsedMs: Math.round(performance.now() - started) });
       }
       if (request.method === "GET" && url.pathname === "/v1/messages/pending") {
         const result = await callDo(env.USER_INBOX.getByName(profileId), "/pending", undefined, "GET");
