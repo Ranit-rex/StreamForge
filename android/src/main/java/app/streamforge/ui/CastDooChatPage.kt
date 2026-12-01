@@ -465,9 +465,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         if (open.isGroup) {
                             val key = CastDooChatCrypto.groupKey(context, open.id)
                                 ?: throw IllegalStateException("This group’s encryption key is missing.")
-                            CastDooChatNetwork.sendGroup(context, open.id, open.members.filter { it != profileId }, key, messageId.toString(), text)
+                            CastDooChatNetwork.sendGroup(context, open.id, open.members.filter { it != profileId }, key, messageId.toString(), text, CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" })
                         } else {
-                            CastDooChatNetwork.sendDirect(context, open.id, messageId.toString(), text)
+                            CastDooChatNetwork.sendDirect(context, open.id, messageId.toString(), text, CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" })
                         }
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Message could not be sent.", Toast.LENGTH_LONG).show()
