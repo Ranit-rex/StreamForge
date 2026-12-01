@@ -10,6 +10,8 @@ import org.unifiedpush.android.connector.UnifiedPush
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PUSH_INSTANCE_MESSAGE = "CastDoo notifications"
+// Must match the public key paired with VAPID_PRIVATE_KEY_PKCS8 on the chat relay.
+private const val CASTDOO_VAPID_PUBLIC_KEY = "BLLuWYrN_TzGDeH2-Ww-rUd14SjeLTfU-jFE3Li1X0qEZsPW6SO46eIbQxtvQknEoElEy9Ubak5LjrBM-TPnsao"
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -41,7 +43,7 @@ object CastDooPushRegistration {
             val saved = UnifiedPush.getSavedDistributor(appContext)
             if (acknowledged != null || saved != null) {
                 Log.i("CastDooPush", "Re-registering with saved distributor (acknowledged=${acknowledged != null})")
-                UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
+                UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE, vapid = CASTDOO_VAPID_PUBLIC_KEY)
                 registrationInFlight.set(false)
             } else {
                 val activity = activityContext ?: run {
