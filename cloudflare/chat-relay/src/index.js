@@ -323,6 +323,12 @@ export class GroupRoom {
     if (!["offer", "answer", "ice", "speaking", "mute", "screen-share", "call_join", "call_offer", "call_answer", "call_ice", "call_leave", "call_mute"].includes(packet.type)) return;
     const attachment = ws.deserializeAttachment() || {};
     const senderId = attachment.profileId || "";
+    try {
+      await callDo(this.env.USER_INBOX.getByName(senderId), "/rate", { bucket: "voice_signal", limit: 120, windowMs: 60000 });
+    } catch {
+      try { ws.send(JSON.stringify({ type: "error", reason: "rate_limited" })); } catch {}
+      return;
+    }
     const payload = JSON.stringify({ ...packet, from: senderId, memberId: senderId, senderId });
     const targetId = typeof packet.to === "string" ? packet.to : "";
     for (const peer of this.state.getWebSockets()) {
