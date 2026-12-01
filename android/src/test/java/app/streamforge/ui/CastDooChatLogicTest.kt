@@ -48,13 +48,12 @@ class CastDooChatLogicTest {
 
     @Test fun serverUuidReceiptsUpdateTheMatchingOutgoingMessage() {
         val serverId = "a4c9b8f2-77a1-4f1e-9c2d-81b0a7e6d123"
-        val original = ChatEntry(id = 42L, mine = true, text = "hello", at = 1L, remoteId = serverId)
-        var l = listOf(ChatConvo(id = "a", name = "Aria", messages = listOf(original)))
+        var l = sendMessage(base(), "a", "hello", 1L, remoteId = serverId)
+        assertEquals(serverId, l.first { it.id == "a" }.messages.single().remoteId)
         l = markMessageStatus(l, "a", serverId, 1)
-        assertEquals(42L, l.single().messages.single().id)
-        assertEquals(1, l.single().messages.single().status)
+        assertEquals(1, l.first { it.id == "a" }.messages.single().status)
         l = markMessageStatus(l, "a", serverId, 2)
-        assertEquals(2, l.single().messages.single().status)
+        assertEquals(2, l.first { it.id == "a" }.messages.single().status)
     }
 
     @Test fun readReceiptsAdvance() {
