@@ -1160,7 +1160,7 @@ fun SceneStudio(
                 Text(selectedAspect, color = CastDooPalette.Muted, fontSize = 11.sp)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9").forEach { ratio ->
+                listOf("16:9", "9:16", "1:1", "4:5", "5:4", "4:3", "3:2", "2:3", "3:4", "21:9").forEach { ratio ->
                     FilterChip(
                         selected = selectedAspect == ratio,
                         enabled = !isStreaming && !previewReady,
