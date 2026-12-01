@@ -11,6 +11,9 @@ import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -27,6 +30,7 @@ import app.streamforge.ui.CastDooAuthGate
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
+import app.streamforge.ui.CastDooGlobalCallOverlay
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
 import app.streamforge.notifications.CastDooPushRegistration
@@ -143,6 +147,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             CastDooAuthGate {
               CastDooReleaseGate {
+                Box(modifier = Modifier.fillMaxSize()) {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
                     pendingRecordingOnly = false
@@ -212,6 +217,8 @@ class MainActivity : ComponentActivity() {
                 onStopRecording = { sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
                 compactMode = false
             )
+                  CastDooGlobalCallOverlay()
+                }
               }
             }
         }
