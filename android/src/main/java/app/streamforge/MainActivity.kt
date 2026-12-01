@@ -50,7 +50,11 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
     private val pushAuthListener = FirebaseAuth.AuthStateListener { auth ->
-        if (auth.currentUser != null) { CastDooFcmRegistration.register(this); trackAppSession() }
+        if (auth.currentUser != null) {
+            CastDooFcmRegistration.register(this)
+            CastDooPushRegistration.register(this)
+            trackAppSession()
+        }
     }
 
     private val permissionLauncher = registerForActivityResult(
