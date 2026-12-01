@@ -484,7 +484,7 @@ fun StreamForgeApp(
                                     outputAspects.forEach { aspect ->
                                         FilterChip(
                                             selected = streamAspect == aspect,
-                                            enabled = !isStreaming,
+                                            enabled = !isStreaming && !isRecording,
                                             onClick = {
                                                 streamAspect = aspect
                                                 prefs.edit().putString("stream_aspect", aspect.id).apply()
