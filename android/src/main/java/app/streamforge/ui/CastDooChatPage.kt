@@ -111,6 +111,14 @@ fun CastDooChatPage(onHome: () -> Unit) {
         CastDooChatBridge.unread = totalUnread(convos)
     }
 
+    suspend fun updateDurably(f: (List<ChatConvo>) -> List<ChatConvo>) {
+        val next = f(convos)
+        val saved = withContext(Dispatchers.IO) { CastDooChatStore.saveDurably(context, next) }
+        if (!saved) throw IllegalStateException("The received message could not be saved locally.")
+        convos = next
+        CastDooChatBridge.unread = totalUnread(next)
+    }
+
     fun acceptIncomingCall() {
         val callId = incomingCallId
         val callerId = incomingCallerId
@@ -179,13 +187,13 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
                                         val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                         val members = (0 until memberArray.length()).map { memberArray.optString(it) }
-                                        update { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
+                                        updateDurably { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
                                     }
                                     "direct_message" -> {
                                         val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                                         val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
                                             ?: ChatContact(senderId, "CastDoo User")
-                                        update {
+                                        updateDurably {
                                             receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId, messageId)
                                         }
                                     }
@@ -199,7 +207,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                             val members = (0 until memberArray.length()).map { memberArray.optString(it) }
                                             ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members)
                                         }.getOrElse { ChatConvo(roomId, "Group", isGroup = true) }
-                                        update {
+                                        updateDurably {
                                             receiveMessage(
                                                 if (it.any { convo -> convo.id == roomId }) it else it + group,
                                                 roomId, plain, createdAt, openId == roomId, messageId
