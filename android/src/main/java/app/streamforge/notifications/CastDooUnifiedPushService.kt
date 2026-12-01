@@ -163,7 +163,10 @@ class CastDooUnifiedPushService : PushService() {
                             Log.w("CastDooPush", "Pending encrypted message retained for retry", error)
                         }
                     }
-                    if (saved) Log.i("CastDooPush", "Background chat inbox sync completed")
+                    if (saved) {
+                        Log.i("CastDooPush", "Background chat inbox sync completed")
+                        android.os.Handler(mainLooper).post { CastDooChatBridge.refreshChats += 1 }
+                    }
                 } catch (error: Exception) {
                     Log.w("CastDooPush", "Background chat sync will retry when CastDoo reconnects", error)
                 }
