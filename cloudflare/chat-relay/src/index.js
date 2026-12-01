@@ -48,12 +48,35 @@ async function identity(request, env) {
   await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=90" } }));
   return { profileId, token };
 }
+async function requireFriends(request, env, profileId, targetIds) {
+  const targets = [...new Set(targetIds.filter(id => typeof id === "string" && id && id !== profileId))];
+  if (targets.length === 0) return;
+  const cacheKey = new Request("https://friends-cache.castdoo.invalid/" + encodeURIComponent(profileId));
+  const cache = caches.default;
+  let allowed = await cache.match(cacheKey);
+  let ids;
+  if (allowed) ids = await allowed.json();
+  else {
+    const token = (request.headers.get("authorization") || "").slice(7).trim();
+    const response = await fetch(env.SUPABASE_URL + "/functions/v1/castdoo-social", {
+      method: "POST",
+      headers: { "apikey": env.SUPABASE_ANON_KEY, "authorization": "Bearer " + token, "content-type": "application/json" },
+      body: JSON.stringify({ action: "friends" })
+    });
+    if (!response.ok) throw new Error("FRIEND_CHECK_FAILED");
+    const data = await response.json();
+    ids = (data.friends || []).map(friend => friend.id).filter(Boolean);
+    await cache.put(cacheKey, new Response(JSON.stringify(ids), { headers: { "cache-control": "public, max-age=60" } }));
+  }
+  const set = new Set(ids);
+  if (targets.some(id => !set.has(id))) throw new Error("NOT_FRIEND");
+}
 function responseError(error) {
   const message = String(error?.message || error);
   const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
     message === "PROFILE_NOT_FOUND" ? 403 :
     message === "RATE_LIMITED" ? 429 :
-    message === "NOT_MEMBER" ? 403 :
+    message === "NOT_MEMBER" || message === "NOT_FRIEND" ? 403 :
     message === "NOT_FOUND" ? 404 : 400;
   return json({ ok: false, error: message }, status);
 }
@@ -417,6 +440,7 @@ export default {
         const body = await request.json();
         const recipientId = String(body.recipientId || "");
         if (!recipientId || recipientId === profileId || !body.messageId || !body.envelope) return json({ error: "INVALID_MESSAGE" }, 400);
+        await requireFriends(request, env, profileId, [recipientId]);
         const sender = env.USER_INBOX.getByName(profileId);
         await callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 });
         const recipient = env.USER_INBOX.getByName(recipientId);
@@ -430,6 +454,7 @@ export default {
         const body = await request.json();
         const members = [...new Set((Array.isArray(body.members) ? body.members : []).filter(x => typeof x === "string" && x))];
         if (members.length < 2 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
+        await requireFriends(request, env, profileId, members);
         const sender = env.USER_INBOX.getByName(profileId);
         await callDo(sender, "/rate", { bucket: "create_group", limit: 5, windowMs: 3600000 });
         const groupId = crypto.randomUUID();
@@ -454,6 +479,7 @@ export default {
         }
         if (request.method === "POST" && action === "members") {
           const body = await request.json();
+          await requireFriends(request, env, profileId, Array.isArray(body.members) ? body.members : []);
           const result = await callDo(stub, "/members/add", { ...body, actorId: profileId });
           return json(result);
         }
