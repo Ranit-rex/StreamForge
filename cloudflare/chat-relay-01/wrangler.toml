@@ -1,0 +1,20 @@
+name = "castdoo-chat-relay-01"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[durable_objects.bindings]]
+name = "USER_INBOX"
+class_name = "UserInbox"
+id = "2031a266c0e34202841cbca1b5d634c8"
+
+[[durable_objects.bindings]]
+name = "GROUP_ROOM"
+class_name = "GroupRoom"
+id = "57c54068e0b047cca1d79fbf8ce312a0"
+
+[vars]
+SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
+VAPID_PUBLIC_KEY = "BLLuWYrN_TzGDeH2-Ww-rUd14SjeLTfU-jFE3Li1X0qEZsPW6SO46eIbQxtvQknEoElEy9Ubak5LjrBM-TPnsao"
+CHAT_SERVER_REGISTRY = '[{"id":"chat-server-1","url":"https://castdoo-chat-relay-01.gameyt444.workers.dev","weight":100,"enabled":true}]'
