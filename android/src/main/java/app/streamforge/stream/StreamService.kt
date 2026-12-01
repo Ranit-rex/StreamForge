@@ -274,7 +274,7 @@ class StreamService : Service(), ConnectChecker {
         // encoder dimensions rather than stretching a 16:9 stream into the preview.
         val requestedRatio = requestedWidth.toFloat() / requestedHeight.coerceAtLeast(1)
         val requestedLongEdge = maxOf(requestedWidth, requestedHeight)
-        val edgePresets = (if (lowRamDevice) listOf(1280, 854) else listOf(3840, 2560, 1920, 1280, 854))
+        val edgePresets = (if (lowRamDevice) listOf(1280, 854, 640) else listOf(3840, 2560, 1920, 1280, 854, 640))
             .filter { it <= requestedLongEdge }
         val sizes = edgePresets.map { longEdge ->
             val width: Int
