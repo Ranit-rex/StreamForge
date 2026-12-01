@@ -104,7 +104,13 @@ fun CastDooChatPage(onHome: () -> Unit) {
 
     LaunchedEffect(profileId) {
         if (profileId.isBlank()) {
-            connection = "Sign in to use chat"
+            connection = "Resolving your CastDoo profile…"
+            try {
+                val resolved = CastDooChatNetwork.registerIdentity(context)
+                if (resolved.isNotBlank()) CastDooChatBridge.myProfileId = resolved
+            } catch (error: Exception) {
+                connection = error.message ?: "Sign in to use chat"
+            }
             return@LaunchedEffect
         }
         try {
