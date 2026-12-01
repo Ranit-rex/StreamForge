@@ -107,6 +107,8 @@ dependencies {
  implementation("io.github.webrtc-sdk:android:144.7559.15")
  implementation("com.squareup.okhttp3:okhttp:4.11.0")
  implementation("org.unifiedpush.android:connector:3.3.5")
+ // Bundled FCM distributor keeps Web Push working when users have no external UnifiedPush app.
+ implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
 }
 
 configurations.configureEach {
