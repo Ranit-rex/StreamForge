@@ -140,6 +140,8 @@ export class UserInbox {
     state.blockConcurrencyWhile(async () => {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, kind TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, read_at INTEGER, expires_at INTEGER NOT NULL)");
+      // Migrate ciphertext already queued before receipt tracking was introduced.
+      state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(bucket, window_start))");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS identity_key (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)");
@@ -203,8 +205,9 @@ export class UserInbox {
       const encoded = JSON.stringify(body.envelope);
       if (encoder.encode(encoded).length > MAX_CIPHER_BYTES) return json({ error: "MESSAGE_TOO_LARGE" }, 413);
       // Idempotency: retrying a send with the same ID must never replace/rebroadcast it.
-      const existing = this.state.storage.sql.exec("SELECT message_id FROM pending WHERE message_id=?", String(body.messageId)).toArray()[0];
-      if (existing) return json({ ok: true, duplicate: true, queued: true });
+      const existingReceipt = this.state.storage.sql.exec("SELECT message_id FROM receipts WHERE message_id=?", String(body.messageId)).toArray()[0];
+      const existingPending = this.state.storage.sql.exec("SELECT message_id FROM pending WHERE message_id=?", String(body.messageId)).toArray()[0];
+      if (existingReceipt || existingPending) return json({ ok: true, duplicate: true, queued: Boolean(existingPending) });
       const queue = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending").one();
       if (queue.total >= 1000) return json({ error: "INBOX_FULL" }, 429);
       const now = Date.now();
@@ -252,7 +255,7 @@ export class UserInbox {
       const body = await request.json();
       const profileId = url.searchParams.get("profileId") || "";
       const row = this.state.storage.sql.exec("SELECT sender_id,room_id,recipient_id,delivered_at,read_at FROM receipts WHERE message_id=?", String(body.messageId || "")).toArray()[0];
-      if (row && row.recipient_id === profileId) {
+      if (row && (row.recipient_id === profileId || row.recipient_id === "")) {
         const now = Date.now();
         if (body.read === true && !row.read_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, body.messageId);
@@ -276,7 +279,7 @@ export class UserInbox {
       const profileId = ws.deserializeAttachment()?.profileId || "";
       const row = this.state.storage.sql.exec("SELECT sender_id,room_id,recipient_id,delivered_at,read_at FROM receipts WHERE message_id=?", String(data.messageId)).toArray()[0];
       // Keep receipt metadata after removing ciphertext from the offline queue.
-      if (row && row.recipient_id === profileId) {
+      if (row && (row.recipient_id === profileId || row.recipient_id === "")) {
         const now = Date.now();
         if (data.read === true && !row.read_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, data.messageId);
