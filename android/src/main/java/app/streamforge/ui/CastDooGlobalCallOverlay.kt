@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.core.app.NotificationManagerCompat
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +40,7 @@ internal fun CastDooGlobalCallOverlay() {
     val voiceState by PartyVoiceService.state.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var awaitingMicForCall by remember { mutableStateOf("") }
+    var showNotificationSettings by remember { mutableStateOf(false) }
 
     fun clearIncoming() {
         CastDooChatBridge.pendingCallId = ""
@@ -95,6 +100,20 @@ internal fun CastDooGlobalCallOverlay() {
         else Toast.makeText(context, "Microphone permission is required to answer calls", Toast.LENGTH_LONG).show()
     }
 
+    LaunchedEffect(Unit) {
+        val provider = context.getSharedPreferences("castdoo_auth_state", android.content.Context.MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        if ((provider == "google" || provider == "supabase") &&
+            !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            val prefs = context.getSharedPreferences("castdoo_notifications", android.content.Context.MODE_PRIVATE)
+            val lastPrompt = prefs.getLong("permission_settings_prompt_at", 0L)
+            if (System.currentTimeMillis() - lastPrompt > 24L * 60L * 60L * 1000L) {
+                prefs.edit().putLong("permission_settings_prompt_at", System.currentTimeMillis()).apply()
+                showNotificationSettings = true
+            }
+        }
+    }
+
     val incomingId = CastDooChatBridge.pendingCallId
     val incomingAction = CastDooChatBridge.pendingCallAction
     val callerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
@@ -135,6 +154,24 @@ internal fun CastDooGlobalCallOverlay() {
             dismissButton = {
                 TextButton(enabled = !busy, onClick = { decline(incomingId) }) { Text("Decline") }
             }
+        )
+    }
+
+    if (showNotificationSettings && incomingId.isBlank() && CastDooChatBridge.activePrivateCallId.isBlank()) {
+        AlertDialog(
+            onDismissRequest = { showNotificationSettings = false },
+            title = { Text("Enable CastDoo notifications") },
+            text = { Text("Android is currently blocking CastDoo notifications. Enable notifications so messages and incoming calls can alert you when the app is in the background.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNotificationSettings = false
+                    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
+                    }
+                }) { Text("Open settings") }
+            },
+            dismissButton = { TextButton(onClick = { showNotificationSettings = false }) { Text("Not now") } }
         )
     }
 
