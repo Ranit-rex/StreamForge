@@ -9,6 +9,7 @@ import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
@@ -105,6 +106,20 @@ internal object CastDooChatCrypto {
 
     fun publicKey(context: Context): String =
         Base64.encodeToString(identityPair(context).public.encoded, Base64.NO_WRAP)
+
+    fun pinPeerKey(context: Context, profileId: String, encodedPublicKey: String): Boolean {
+        val fingerprint = Base64.encodeToString(
+            MessageDigest.getInstance("SHA-256").digest(Base64.decode(encodedPublicKey, Base64.NO_WRAP)),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
+        val key = "peer_fingerprint_" + profileId
+        val existing = prefs(context).getString(key, null)
+        if (existing == null) {
+            prefs(context).edit().putString(key, fingerprint).apply()
+            return true
+        }
+        return existing == fingerprint
+    }
 
     private fun hkdf(secret: ByteArray, salt: ByteArray, info: ByteArray, size: Int): ByteArray {
         val extract = Mac.getInstance("HmacSHA256")
