@@ -46,19 +46,14 @@ android {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
-   isMinifyEnabled = true
-   isShrinkResources = true
+   // Keep release behavior aligned with the verified Main APK until R8 rules are tested.
+   isMinifyEnabled = false
+   isShrinkResources = false
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
  }
- splits {
-  abi {
-   isEnable = true
-   reset()
-   include("arm64-v8a")
-   isUniversalApk = false
-  }
- }
+ // App Bundles already generate device-specific ABI splits. Avoid forcing an ARM64-only
+ // APK set so universal/converter installs and other supported devices receive their ABI.
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
  buildFeatures {
