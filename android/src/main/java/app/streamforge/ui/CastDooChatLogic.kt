@@ -56,6 +56,12 @@ internal object CastDooChatBridge {
     var pendingCallFromId by mutableStateOf("")
     var pendingCallFromName by mutableStateOf("")
     var pendingCallAction by mutableStateOf("")
+    // The chat screen is not always mounted; the Activity-level call listener and
+    // overlay use these fields so calls can be answered from any app tab.
+    var chatPageActive by mutableStateOf(false)
+    var activePrivateCallId by mutableStateOf("")
+    var activePrivateCallName by mutableStateOf("")
+    var activePrivateCallStatus by mutableStateOf("")
     var refreshChats by mutableIntStateOf(0)
     var openWith by mutableStateOf<ChatContact?>(null)
     var unread by mutableIntStateOf(0)
