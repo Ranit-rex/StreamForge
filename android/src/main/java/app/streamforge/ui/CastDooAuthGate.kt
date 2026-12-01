@@ -171,9 +171,24 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     LaunchedEffect(authenticated) {
         if (authenticated) {
             CastDooPushRegistration.register(context)
-            runCatching { CastDooChatNetwork.registerIdentity(context) }
-                .onSuccess { if (it.isNotBlank()) CastDooChatBridge.myProfileId = it }
-                .onFailure { android.util.Log.w("CastDooChat", "Could not publish chat identity key yet", it) }
+            // Publish the device-held E2EE public key as soon as the account is authenticated.
+            // Retry transient network/session failures so friends can add this user to groups
+            // without requiring them to open the Chat tab manually.
+            var identityReady = false
+            repeat(4) { attempt ->
+                if (!identityReady) {
+                    val profileId = runCatching { CastDooChatNetwork.registerIdentity(context) }
+                        .onFailure { android.util.Log.w("CastDooChat", "Secure chat identity registration attempt ${attempt + 1} failed", it) }
+                        .getOrNull()
+                    if (!profileId.isNullOrBlank()) {
+                        CastDooChatBridge.myProfileId = profileId
+                        identityReady = true
+                    } else if (attempt < 3) {
+                        delay(2000)
+                    }
+                }
+            }
+            if (!identityReady) android.util.Log.w("CastDooChat", "Secure chat identity is not registered yet; it will retry when the app session is refreshed")
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) {
