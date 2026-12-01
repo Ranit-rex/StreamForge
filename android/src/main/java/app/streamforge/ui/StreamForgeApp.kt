@@ -231,7 +231,6 @@ fun StreamForgeApp(
     var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
     var recordCountdownSeconds by remember { mutableIntStateOf(prefs.getInt("record_countdown_seconds", 3).coerceIn(0, 10)) }
     var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
-    var recordOrientation by remember { mutableStateOf(prefs.getString("record_orientation", "landscape") ?: "landscape") }
     var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
     var showRecordingConfirm by remember { mutableStateOf(false) }
     var recordingAdvancedExpanded by remember { mutableStateOf(false) }
