@@ -74,8 +74,13 @@ class CastDooFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
-        val title = message.notification?.title ?: data["title"] ?: "CastDoo"
-        val body = message.notification?.body ?: data["body"] ?: "You have a new update."
+        val senderName = data["senderName"] ?: data["callerName"] ?: ""
+        val title = message.notification?.title ?: data["title"] ?: senderName.ifBlank { "CastDoo" }
+        val body = message.notification?.body ?: data["body"] ?: if (data["kind"] == "incoming_call") "is calling you on CastDoo." else "sent you a message."
+        if (getSharedPreferences("castdoo_app_state", MODE_PRIVATE).getBoolean("foreground", false)) {
+            Log.i("CastDooFCM", "Foreground notification suppressed; in-app inbox handles the event")
+            return
+        }
         val actionUrl = data["actionUrl"].orEmpty()
         val campaignId = data["campaignId"].orEmpty().ifBlank { title }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
