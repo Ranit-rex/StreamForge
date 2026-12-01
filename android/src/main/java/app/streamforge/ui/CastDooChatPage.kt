@@ -255,7 +255,23 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     scope.launch { connection = message }
                     disconnected.complete(Unit)
                 }, onConnected = {
-                    scope.launch { connection = "Encrypted chat ready" }
+                    scope.launch {
+                        connection = "Encrypted chat ready"
+                        runCatching {
+                            val receiptData = CastDooChatNetwork.request(context, "/v1/messages/receipts")
+                            val items = receiptData.optJSONArray("items") ?: org.json.JSONArray()
+                            if (items.length() > 0) {
+                                update { current ->
+                                    (0 until items.length()).fold(current) { acc, index ->
+                                        val item = items.optJSONObject(index) ?: return@fold acc
+                                        val status = item.optInt("status", 0)
+                                        if (status > 0) markMessageStatus(acc, item.optString("room_id"), item.optString("message_id"), status)
+                                        else acc
+                                    }
+                                }
+                            }
+                        }.onFailure { android.util.Log.w("CastDooChat", "Receipt recovery will retry on next connection", it) }
+                    }
                 }, onClosed = {
                     disconnected.complete(Unit)
                 })
