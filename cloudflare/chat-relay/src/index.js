@@ -245,7 +245,7 @@ export class UserInbox {
       this.state.storage.sql.exec("INSERT OR IGNORE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
       this.state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) VALUES(?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, recipientId, now, expiresAt);
       const sockets = this.state.getWebSockets();
-      const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
+      const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, senderName: String(body.senderName || "CastDoo User").slice(0, 64), roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
       if (sockets.length === 0) {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
@@ -253,7 +253,7 @@ export class UserInbox {
         const pushTask = Promise.all(subs.map(async sub => {
           try {
             const ok = await webPush(this.env, sub, {
-              title: body.kind === "group_message" ? "New group message" : "New message",
+              title: String(body.senderName || "New message").slice(0, 64),
               body: body.kind === "group_invite" ? "You have a group invitation." : (String(body.senderName || "A CastDoo contact") + " sent you a message."),
               campaignId: body.messageId,
               messageId: body.messageId,
@@ -598,7 +598,7 @@ export default {
         await callDo(env.USER_INBOX.getByName(recipientId), "/notify", {
           type: "incoming_call", push: true, callId, roomId: callId,
           callerId: profileId, senderId: profileId, callerName, senderName: callerName,
-          title: "Incoming CastDoo call", body: callerName + " is calling you.",
+          title: callerName, body: "is calling you on CastDoo.",
           campaignId: callId, kind: "incoming_call"
         });
         return json({ ok: true, callId, status: "ringing" }, 201);
@@ -663,7 +663,7 @@ export default {
         const enqueueStartedAt = performance.now();
         const recipient = env.USER_INBOX.getByName(recipientId);
         const result = await callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: profileId, recipientId, roomId: recipientId,
+          messageId: body.messageId, senderId: profileId, senderName: String(body.senderName || "CastDoo User").slice(0, 64), recipientId, roomId: recipientId,
           kind: "direct_message", expiresAt: body.expiresAt, envelope: body.envelope
         });
         const timing = { identityMs: identityResult.identityMs, identityCacheHit: identityResult.identityCacheHit, authorizationMs, enqueueMs: Math.round(performance.now() - enqueueStartedAt), totalMs: Math.round(performance.now() - requestStartedAt) };
