@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import android.Manifest
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
@@ -208,6 +211,19 @@ fun PartyVoicePanel() {
     LaunchedEffect(accountKey, displayName) {
         prefs.edit().putString(displayNameKey, displayName).apply()
     }
+
+    // A validated active network is required for room discovery and voice signaling.
+    // Poll lightly so airplane-mode changes update the screen without a restart.
+    LaunchedEffect(Unit) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        while (true) {
+            val network = connectivity?.activeNetwork
+            val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+            networkAvailable = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            delay(2_500)
+        }
+    }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
     var roomName by remember { mutableStateOf("Gaming Party") }
     var roomIdInput by remember { mutableStateOf("") }
@@ -220,6 +236,7 @@ fun PartyVoicePanel() {
     var error by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var serverReady by remember { mutableStateOf(true) }
+    var networkAvailable by remember { mutableStateOf(true) }
     var showCreate by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
@@ -531,6 +548,10 @@ fun PartyVoicePanel() {
     LaunchedEffect(joined?.id) {
         if (joined == null) {
             while (true) {
+                if (!networkAvailable) {
+                    delay(2_500)
+                    continue
+                }
                 refreshRooms()
                 delay(10_000)
             }
@@ -538,6 +559,7 @@ fun PartyVoicePanel() {
             val room = joined ?: return@LaunchedEffect
             while (true) {
                 delay(4_000)
+                if (!networkAvailable) continue
                 runCatching {
                     val roomServer = room.serverUrl.ifBlank { serverUrl }
                     val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}"))
@@ -562,6 +584,14 @@ fun PartyVoicePanel() {
         }
 
         if (joined == null) {
+            if (!networkAvailable) {
+                Surface(color = Color(0xFFFFF0EE), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("No internet access", color = Color(0xFF9B3F38), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("Party rooms and voice need an internet connection. Reconnect and this lobby will refresh automatically.", color = Color(0xFF754B48), fontSize = 11.sp)
+                    }
+                }
+            }
             Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -573,15 +603,15 @@ fun PartyVoicePanel() {
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = roomIdInput, onValueChange = { roomIdInput = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("6-digit room code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        Button(onClick = { scope.launch { joinRoom(roomIdInput) } }, enabled = roomIdInput.length == 6 && !loading, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
+                        OutlinedTextField(value = roomIdInput, onValueChange = { roomIdInput = it.filter(Char::isDigit).take(6) }, modifier = Modifier.weight(1f), label = { Text("6-digit room code") }, singleLine = true, enabled = networkAvailable, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                        Button(onClick = { scope.launch { joinRoom(roomIdInput) } }, enabled = networkAvailable && roomIdInput.length == 6 && !loading, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
                             Text(if (loading) "…" else "Join", fontWeight = FontWeight.Bold)
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public rooms", color = VoiceText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { scope.launch { refreshRooms() } }) { Text("Refresh", color = VoiceMuted) }
-                        Button(onClick = { showCreate = true }, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
+                        TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable) { Text("Refresh", color = VoiceMuted) }
+                        Button(onClick = { showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
                             Text("+ Create", color = VoiceAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
