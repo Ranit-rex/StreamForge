@@ -1,0 +1,423 @@
+const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CIPHER_BYTES = 24 * 1024;
+const MAX_GROUP_MEMBERS = 100;
+const MAX_CALL_PARTICIPANTS = 8;
+const encoder = new TextEncoder();
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+}
+function b64u(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function unb64u(value) {
+  const s = value.replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(s + "=".repeat((4 - s.length % 4) % 4));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+function concat(...parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+function b64urlFromBytes(bytes) { return b64u(bytes); }
+async function identity(request, env) {
+  const auth = request.headers.get("authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  if (!token || token.length > 8192) throw new Error("AUTH_REQUIRED");
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(token));
+  const cacheKey = new Request("https://identity-cache.castdoo.invalid/" + b64u(new Uint8Array(digest)));
+  const cache = caches.default;
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const value = await cached.json();
+    return { profileId: value.profileId, token };
+  }
+  const response = await fetch(env.SUPABASE_URL + "/functions/v1/castdoo-social", {
+    method: "POST",
+    headers: { "apikey": env.SUPABASE_ANON_KEY, "authorization": "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ action: "sync_profile" })
+  });
+  if (!response.ok) throw new Error("AUTH_INVALID");
+  const data = await response.json();
+  const profileId = data?.profile?.id;
+  if (typeof profileId !== "string" || !profileId) throw new Error("PROFILE_NOT_FOUND");
+  await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=90" } }));
+  return { profileId, token };
+}
+function responseError(error) {
+  const message = String(error?.message || error);
+  const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
+    message === "PROFILE_NOT_FOUND" ? 403 :
+    message === "RATE_LIMITED" ? 429 :
+    message === "NOT_MEMBER" ? 403 :
+    message === "NOT_FOUND" ? 404 : 400;
+  return json({ ok: false, error: message }, status);
+}
+async function callDo(stub, path, body, method = "POST") {
+  const res = await stub.fetch("https://do.castdoo" + path, {
+    method, headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "CHAT_SERVICE_ERROR");
+  return data;
+}
+async function webPush(env, sub, payload) {
+  if (!env.VAPID_PRIVATE_KEY_PKCS8 || !env.VAPID_PUBLIC_KEY) return;
+  const endpoint = new URL(sub.endpoint);
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64u(encoder.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const claims = b64u(encoder.encode(JSON.stringify({ aud: endpoint.origin, exp: now + 12 * 60 * 60, sub: "mailto:support@castdoo.app" })));
+  const signingKey = await crypto.subtle.importKey("pkcs8", unb64u(env.VAPID_PRIVATE_KEY_PKCS8), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, signingKey, encoder.encode(header + "." + claims)));
+  const jwt = header + "." + claims + "." + b64u(sig);
+
+  const uaPublic = unb64u(sub.p256dh);
+  const authSecret = unb64u(sub.auth);
+  const ephemeral = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, ephemeral.privateKey, 256));
+  const authKey = await crypto.subtle.importKey("raw", shared, "HKDF", false, ["deriveBits"]);
+  const info = concat(encoder.encode("WebPush: info\u0000"), uaPublic, asPublic);
+  const ikm = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: authSecret, info }, authKey, 256));
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const ikmKey = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const cek = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("Content-Encoding: aes128gcm\u0000") }, ikmKey, 128));
+  const nonce = new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info: encoder.encode("Content-Encoding: nonce\u0000") }, ikmKey, 96));
+  const aesKey = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+  const plain = concat(encoder.encode(JSON.stringify(payload)), new Uint8Array([2]));
+  const encrypted = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, aesKey, plain));
+  const recordSize = new Uint8Array([0, 0, 16, 0]);
+  const body = concat(salt, recordSize, new Uint8Array([asPublic.length]), asPublic, encrypted);
+  const response = await fetch(sub.endpoint, {
+    method: "POST",
+    headers: {
+      "authorization": "vapid t=" + jwt + ", k=" + env.VAPID_PUBLIC_KEY,
+      "content-encoding": "aes128gcm",
+      "content-type": "application/octet-stream",
+      "ttl": "60",
+      "urgency": "normal"
+    },
+    body
+  });
+  if (response.status === 404 || response.status === 410) return false;
+  if (!response.ok) throw new Error("PUSH_DELIVERY_FAILED_" + response.status);
+  return true;
+}
+
+export class UserInbox {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    state.blockConcurrencyWhile(async () => {
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, kind TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS rate_limits (bucket TEXT NOT NULL, window_start INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY(bucket, window_start))");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS identity_key (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)");
+    });
+  }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/connect" && request.headers.get("Upgrade") === "websocket") {
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      this.state.acceptWebSocket(server);
+      server.serializeAttachment({ profileId: url.searchParams.get("profileId") || "" });
+      const pending = this.state.storage.sql.exec("SELECT message_id, sender_id, room_id, kind, envelope, created_at, expires_at FROM pending WHERE expires_at > ? ORDER BY created_at LIMIT 100", Date.now()).toArray();
+      for (const row of pending) server.send(JSON.stringify({ type: "envelope", ...row, envelope: JSON.parse(row.envelope) }));
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/rate" && request.method === "POST") {
+      const body = await request.json();
+      const now = Date.now(), windowMs = Math.max(1000, Math.min(3600000, Number(body.windowMs) || 60000));
+      const start = Math.floor(now / windowMs) * windowMs;
+      const bucket = String(body.bucket || "message").slice(0, 40);
+      const limit = Math.max(1, Math.min(1000, Number(body.limit) || 30));
+      this.state.storage.sql.exec("INSERT INTO rate_limits(bucket,window_start,count) VALUES(?,?,1) ON CONFLICT(bucket,window_start) DO UPDATE SET count=count+1", bucket, start);
+      const row = this.state.storage.sql.exec("SELECT count FROM rate_limits WHERE bucket=? AND window_start=?", bucket, start).one();
+      if (row.count > limit) return json({ error: "RATE_LIMITED" }, 429);
+      this.state.storage.sql.exec("DELETE FROM rate_limits WHERE window_start < ?", now - 3600000);
+      return json({ ok: true });
+    }
+    if (url.pathname === "/key" && request.method === "POST") {
+      const body = await request.json();
+      if (typeof body.publicKey !== "string" || body.publicKey.length > 1024) return json({ error: "INVALID_PUBLIC_KEY" }, 400);
+      this.state.storage.sql.exec("INSERT INTO identity_key(id,public_key,updated_at) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET public_key=excluded.public_key,updated_at=excluded.updated_at", body.publicKey, Date.now());
+      return json({ ok: true });
+    }
+    if (url.pathname === "/key" && request.method === "GET") {
+      const row = this.state.storage.sql.exec("SELECT public_key FROM identity_key WHERE id=1").toArray()[0];
+      return row ? json({ publicKey: row.public_key }) : json({ error: "NOT_FOUND" }, 404);
+    }
+    if (url.pathname === "/push" && request.method === "POST") {
+      const body = await request.json();
+      if (!body.endpoint || !body.p256dh || !body.auth) return json({ error: "INVALID_SUBSCRIPTION" }, 400);
+      const instance = String(body.instance || "default").slice(0, 120);
+      this.state.storage.sql.exec("INSERT INTO push_subscriptions(instance,endpoint,p256dh,auth,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(instance) DO UPDATE SET endpoint=excluded.endpoint,p256dh=excluded.p256dh,auth=excluded.auth,updated_at=excluded.updated_at", instance, body.endpoint, body.p256dh, body.auth, Date.now());
+      return json({ ok: true });
+    }
+    if (url.pathname === "/enqueue" && request.method === "POST") {
+      const body = await request.json();
+      if (!body.messageId || !body.senderId || !body.roomId || !body.envelope) return json({ error: "INVALID_ENVELOPE" }, 400);
+      const encoded = JSON.stringify(body.envelope);
+      if (encoder.encode(encoded).length > MAX_CIPHER_BYTES) return json({ error: "MESSAGE_TOO_LARGE" }, 413);
+      const now = Date.now();
+      const expiresAt = Math.min(Number(body.expiresAt) || now + MAX_TTL_MS, now + MAX_TTL_MS);
+      if (expiresAt <= now) return json({ error: "MESSAGE_EXPIRED" }, 400);
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
+      const sockets = this.state.getWebSockets();
+      const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
+      for (const ws of sockets) { try { ws.send(packet); } catch {} }
+      if (sockets.length === 0) {
+        const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
+        for (const sub of subs) {
+          try {
+            const ok = await webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, roomId: body.roomId, kind: body.kind || "message", priority: "normal" });
+            if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
+          } catch {}
+        }
+      }
+      await this.scheduleExpiry();
+      return json({ ok: true, queued: sockets.length === 0 });
+    }
+    if (url.pathname === "/notify" && request.method === "POST") {
+      const body = await request.json();
+      const packet = JSON.stringify(body);
+      for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
+      return json({ ok: true });
+    }
+    if (url.pathname === "/ack" && request.method === "POST") {
+      const body = await request.json();
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", body.messageId).toArray()[0];
+      if (row) {
+        this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
+        const sender = this.env.USER_INBOX.getByName(row.sender_id);
+        await callDo(sender, "/notify", { type: body.read ? "read" : "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: url.searchParams.get("profileId") || "" });
+      }
+      return json({ ok: true });
+    }
+    return json({ error: "NOT_FOUND" }, 404);
+  }
+  async webSocketMessage(ws, message) {
+    let data;
+    try { data = JSON.parse(message); } catch { return; }
+    if (data.type === "ack" && data.messageId) {
+      const profileId = ws.deserializeAttachment()?.profileId || "";
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", data.messageId).toArray()[0];
+      if (row) {
+        this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+        const sender = this.env.USER_INBOX.getByName(row.sender_id);
+        await callDo(sender, "/notify", { type: data.read ? "read" : "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
+      }
+      await this.scheduleExpiry();
+    }
+  }
+  async scheduleExpiry() {
+    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM pending").one();
+    if (row.at) await this.state.storage.setAlarm(row.at);
+    else await this.state.storage.deleteAlarm();
+  }
+  async alarm() {
+    this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", Date.now());
+    await this.scheduleExpiry();
+  }
+}
+
+export class GroupRoom {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    state.blockConcurrencyWhile(async () => {
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS group_meta (id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, owner_id TEXT NOT NULL, created_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS members (profile_id TEXT PRIMARY KEY, role TEXT NOT NULL, joined_at INTEGER NOT NULL)");
+    });
+  }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/call" && request.headers.get("Upgrade") === "websocket") {
+      const profileId = request.headers.get("x-profile-id") || "";
+      if (!this.isMember(profileId)) return json({ error: "NOT_MEMBER" }, 403);
+      if (this.state.getWebSockets().length >= MAX_CALL_PARTICIPANTS) return json({ error: "CALL_FULL" }, 409);
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      this.state.acceptWebSocket(server);
+      server.serializeAttachment({ profileId });
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/init" && request.method === "POST") {
+      const body = await request.json();
+      const members = [...new Set([body.ownerId, ...(body.members || [])].filter(Boolean))];
+      if (!body.ownerId || members.length > MAX_GROUP_MEMBERS) return json({ error: "INVALID_GROUP" }, 400);
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO group_meta(id,name,owner_id,created_at) VALUES(1,?,?,?)", String(body.name || "New group").slice(0, 80), body.ownerId, Date.now());
+      this.state.storage.sql.exec("DELETE FROM members");
+      for (const id of members) this.state.storage.sql.exec("INSERT OR REPLACE INTO members(profile_id,role,joined_at) VALUES(?,?,?)", id, id === body.ownerId ? "owner" : "member", Date.now());
+      return json({ ok: true, members });
+    }
+    if (url.pathname === "/meta" && request.method === "GET") {
+      const profileId = url.searchParams.get("profileId") || "";
+      if (!this.isMember(profileId)) return json({ error: "NOT_MEMBER" }, 403);
+      const meta = this.state.storage.sql.exec("SELECT name,owner_id,created_at FROM group_meta WHERE id=1").toArray()[0];
+      if (!meta) return json({ error: "NOT_FOUND" }, 404);
+      return json({ ...meta, members: this.members() });
+    }
+    if (url.pathname === "/members/add" && request.method === "POST") {
+      const body = await request.json();
+      const meta = this.state.storage.sql.exec("SELECT owner_id FROM group_meta WHERE id=1").toArray()[0];
+      if (!meta || body.actorId !== meta.owner_id) return json({ error: "NOT_MEMBER" }, 403);
+      const current = this.members();
+      const additions = [...new Set((body.members || []).filter((id) => typeof id === "string" && id))].filter(id => !current.includes(id));
+      if (current.length + additions.length > MAX_GROUP_MEMBERS) return json({ error: "GROUP_FULL" }, 409);
+      for (const id of additions) this.state.storage.sql.exec("INSERT OR IGNORE INTO members(profile_id,role,joined_at) VALUES(?,?,?)", id, "member", Date.now());
+      return json({ ok: true, members: this.members() });
+    }
+    if (url.pathname === "/members/remove" && request.method === "POST") {
+      const body = await request.json();
+      const meta = this.state.storage.sql.exec("SELECT owner_id FROM group_meta WHERE id=1").toArray()[0];
+      if (!meta || (body.actorId !== meta.owner_id && body.actorId !== body.profileId)) return json({ error: "NOT_MEMBER" }, 403);
+      if (body.profileId === meta.owner_id) return json({ error: "OWNER_TRANSFER_REQUIRED" }, 409);
+      this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", body.profileId);
+      return json({ ok: true });
+    }
+    if (url.pathname === "/message" && request.method === "POST") {
+      const body = await request.json();
+      if (!this.isMember(body.senderId)) return json({ error: "NOT_MEMBER" }, 403);
+      const members = this.members().filter(id => id !== body.senderId);
+      const envelopes = Array.isArray(body.envelopes) ? body.envelopes : [];
+      if (envelopes.length !== members.length || envelopes.some(e => !members.includes(e.recipientId) || !e.ciphertext)) return json({ error: "MISSING_RECIPIENT_ENVELOPES" }, 400);
+      const senderRate = this.env.USER_INBOX.getByName(body.senderId);
+      await callDo(senderRate, "/rate", { bucket: "group_message", limit: 30, windowMs: 60000 });
+      for (const item of envelopes) {
+        const recipient = this.env.USER_INBOX.getByName(item.recipientId);
+        await callDo(recipient, "/enqueue", {
+          messageId: body.messageId, senderId: body.senderId, roomId: this.state.id.toString(),
+          kind: "group_message", expiresAt: body.expiresAt,
+          envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey, nonce: item.nonce, senderId: body.senderId }
+        });
+      }
+      return json({ ok: true, recipients: envelopes.length });
+    }
+    return json({ error: "NOT_FOUND" }, 404);
+  }
+  isMember(id) { return this.state.storage.sql.exec("SELECT profile_id FROM members WHERE profile_id=?", id).toArray().length > 0; }
+  members() { return this.state.storage.sql.exec("SELECT profile_id FROM members ORDER BY joined_at").toArray().map(x => x.profile_id); }
+  async webSocketMessage(ws, message) {
+    let packet;
+    try { packet = JSON.parse(message); } catch { return; }
+    if (!["call_join", "call_offer", "call_answer", "call_ice", "call_leave", "call_mute"].includes(packet.type)) return;
+    const senderId = ws.deserializeAttachment()?.profileId || "";
+    const payload = JSON.stringify({ ...packet, senderId });
+    for (const peer of this.state.getWebSockets()) {
+      if (peer === ws) continue;
+      try { peer.send(payload); } catch {}
+    }
+  }
+  async webSocketClose(ws) {
+    const senderId = ws.deserializeAttachment()?.profileId || "";
+    const payload = JSON.stringify({ type: "call_leave", senderId });
+    for (const peer of this.state.getWebSockets()) { try { peer.send(payload); } catch {} }
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
+    if (url.pathname === "/health") return json({ ok: true, service: "castdoo-chat-relay-01", version: 1, at: Date.now() });
+    try {
+      const { profileId } = await identity(request, env);
+      if (request.method === "POST" && url.pathname === "/v1/keys") {
+        const body = await request.json();
+        const stub = env.USER_INBOX.getByName(profileId);
+        return json(await callDo(stub, "/key", body));
+      }
+      if (request.method === "GET" && url.pathname.startsWith("/v1/keys/")) {
+        const target = decodeURIComponent(url.pathname.slice("/v1/keys/".length));
+        const stub = env.USER_INBOX.getByName(target);
+        return json(await callDo(stub, "/key", undefined, "GET"));
+      }
+      if (request.method === "POST" && url.pathname === "/v1/push/register") {
+        const body = await request.json();
+        const stub = env.USER_INBOX.getByName(profileId);
+        return json(await callDo(stub, "/push", body));
+      }
+      if (request.method === "POST" && url.pathname === "/v1/push/unregister") {
+        const body = await request.json();
+        const stub = env.USER_INBOX.getByName(profileId);
+        const res = await stub.fetch("https://do.castdoo/push/remove", { method: "POST", body: JSON.stringify(body) });
+        return json(await res.json());
+      }
+      if (request.method === "GET" && url.pathname === "/v1/ws") {
+        const stub = env.USER_INBOX.getByName(profileId);
+        const target = new URL("https://do.castdoo/connect?profileId=" + encodeURIComponent(profileId));
+        const headers = new Headers(request.headers);
+        headers.set("Upgrade", "websocket");
+        return stub.fetch(new Request(target, { headers }));
+      }
+      if (request.method === "POST" && url.pathname === "/v1/messages/direct") {
+        const body = await request.json();
+        const recipientId = String(body.recipientId || "");
+        if (!recipientId || recipientId === profileId || !body.messageId || !body.envelope) return json({ error: "INVALID_MESSAGE" }, 400);
+        const sender = env.USER_INBOX.getByName(profileId);
+        await callDo(sender, "/rate", { bucket: "direct_message", limit: 40, windowMs: 60000 });
+        const recipient = env.USER_INBOX.getByName(recipientId);
+        const result = await callDo(recipient, "/enqueue", {
+          messageId: body.messageId, senderId: profileId, roomId: profileId,
+          kind: "direct_message", expiresAt: body.expiresAt, envelope: body.envelope
+        });
+        return json({ ok: true, ...result });
+      }
+      if (request.method === "POST" && url.pathname === "/v1/groups") {
+        const body = await request.json();
+        const members = [...new Set((Array.isArray(body.members) ? body.members : []).filter(x => typeof x === "string" && x))];
+        if (members.length < 2 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
+        const sender = env.USER_INBOX.getByName(profileId);
+        await callDo(sender, "/rate", { bucket: "create_group", limit: 5, windowMs: 3600000 });
+        const groupId = crypto.randomUUID();
+        const stub = env.GROUP_ROOM.getByName(groupId);
+        const result = await callDo(stub, "/init", { name: body.name, ownerId: profileId, members });
+        return json({ ok: true, groupId, ...result }, 201);
+      }
+      const groupMatch = url.pathname.match(/^\/v1\/groups\/([^/]+)(?:\/(.*))?$/);
+      if (groupMatch) {
+        const groupId = decodeURIComponent(groupMatch[1]);
+        const action = groupMatch[2] || "";
+        const stub = env.GROUP_ROOM.getByName(groupId);
+        if (request.method === "GET" && action === "") {
+          const target = new URL("https://do.castdoo/meta?profileId=" + encodeURIComponent(profileId));
+          const res = await stub.fetch(target);
+          return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+        }
+        if (request.method === "POST" && action === "messages") {
+          const body = await request.json();
+          const result = await callDo(stub, "/message", { ...body, senderId: profileId });
+          return json(result);
+        }
+        if (request.method === "POST" && action === "members") {
+          const body = await request.json();
+          const result = await callDo(stub, "/members/add", { ...body, actorId: profileId });
+          return json(result);
+        }
+        if (request.method === "DELETE" && action.startsWith("members/")) {
+          const targetId = decodeURIComponent(action.slice("members/".length));
+          const result = await callDo(stub, "/members/remove", { actorId: profileId, profileId: targetId });
+          return json(result);
+        }
+        if (request.method === "GET" && action === "call") {
+          const target = new URL("https://do.castdoo/call");
+          const headers = new Headers(request.headers);
+          headers.set("x-profile-id", profileId);
+          return stub.fetch(new Request(target, { headers }));
+        }
+      }
+      return json({ error: "NOT_FOUND" }, 404);
+    } catch (error) { return responseError(error); }
+  }
+};
+function corsHeaders() {
+  return { "access-control-allow-origin": "*", "access-control-allow-methods": "GET,POST,DELETE,OPTIONS", "access-control-allow-headers": "authorization,content-type" };
+}
