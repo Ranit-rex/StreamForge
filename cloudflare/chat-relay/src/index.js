@@ -307,6 +307,7 @@ export class GroupRoom {
       const columns = state.storage.sql.exec("PRAGMA table_info(group_meta)").toArray().map(row => row.name);
       if (!columns.includes("group_id")) state.storage.sql.exec("ALTER TABLE group_meta ADD COLUMN group_id TEXT");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS members (profile_id TEXT PRIMARY KEY, role TEXT NOT NULL, joined_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS call_sessions (call_id TEXT PRIMARY KEY, caller_id TEXT NOT NULL, callee_id TEXT NOT NULL, caller_name TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
     });
   }
   async fetch(request) {
@@ -325,6 +326,43 @@ export class GroupRoom {
       const joined = JSON.stringify({ type: "peer-joined", memberId: profileId, displayName });
       for (const peer of this.state.getWebSockets()) { if (peer !== server) { try { peer.send(joined); } catch {} } }
       return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/call-init" && request.method === "POST") {
+      const body = await request.json();
+      const callerId = String(body.callerId || "");
+      const calleeId = String(body.calleeId || "");
+      const callId = String(body.callId || "");
+      if (!callerId || !calleeId || callerId === calleeId || !callId) return json({ error: "INVALID_CALL" }, 400);
+      const now = Date.now();
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO group_meta(id,name,owner_id,created_at,group_id) VALUES(1,?,?,?,?)", "Private call", callerId, now, callId);
+      this.state.storage.sql.exec("DELETE FROM members");
+      this.state.storage.sql.exec("INSERT INTO members(profile_id,role,joined_at) VALUES(?,?,?)", callerId, "caller", now);
+      this.state.storage.sql.exec("INSERT INTO members(profile_id,role,joined_at) VALUES(?,?,?)", calleeId, "callee", now);
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO call_sessions(call_id,caller_id,callee_id,caller_name,status,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", callId, callerId, calleeId, String(body.callerName || "CastDoo User").slice(0, 64), "ringing", now, now + 45000);
+      await this.state.storage.setAlarm(now + 45000);
+      return json({ ok: true, callId, status: "ringing" });
+    }
+    if (url.pathname === "/call-meta" && request.method === "GET") {
+      const profileId = url.searchParams.get("profileId") || "";
+      const callId = url.searchParams.get("callId") || "";
+      const row = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,caller_name,status,created_at,expires_at FROM call_sessions WHERE call_id=?", callId).toArray()[0];
+      if (!row || (profileId !== row.caller_id && profileId !== row.callee_id)) return json({ error: "NOT_FOUND" }, 404);
+      return json({ ok: true, ...row });
+    }
+    if (url.pathname === "/call-status" && request.method === "POST") {
+      const body = await request.json();
+      const row = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,status FROM call_sessions WHERE call_id=?", String(body.callId || "")).toArray()[0];
+      const actor = String(body.profileId || "");
+      const next = String(body.status || "");
+      if (!row || (actor !== row.caller_id && actor !== row.callee_id)) return json({ error: "NOT_FOUND" }, 404);
+      if (["accepted", "declined"].includes(next) && actor !== row.callee_id) return json({ error: "NOT_MEMBER" }, 403);
+      if (!["accepted", "declined", "ended"].includes(next)) return json({ error: "INVALID_CALL_STATUS" }, 400);
+      if (["ended", "declined", "missed"].includes(row.status)) return json({ ok: true, status: row.status, callerId: row.caller_id, calleeId: row.callee_id });
+      const now = Date.now();
+      const expiresAt = next === "accepted" ? now + 4 * 60 * 60 * 1000 : now + 60000;
+      this.state.storage.sql.exec("UPDATE call_sessions SET status=?,expires_at=? WHERE call_id=?", next, expiresAt, body.callId);
+      await this.state.storage.setAlarm(expiresAt);
+      return json({ ok: true, status: next, callerId: row.caller_id, calleeId: row.callee_id });
     }
     if (url.pathname === "/init" && request.method === "POST") {
       const body = await request.json();
@@ -412,6 +450,24 @@ export class GroupRoom {
     const payload = JSON.stringify({ type: "peer-left", memberId: senderId, senderId });
     for (const peer of this.state.getWebSockets()) { try { peer.send(payload); } catch {} }
   }
+  async alarm() {
+    const now = Date.now();
+    const call = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,status,expires_at FROM call_sessions ORDER BY expires_at LIMIT 1").toArray()[0];
+    if (!call || call.expires_at > now) {
+      if (call) await this.state.storage.setAlarm(call.expires_at);
+      return;
+    }
+    if (call.status === "ringing") {
+      this.state.storage.sql.exec("UPDATE call_sessions SET status='missed',expires_at=? WHERE call_id=?", now + 60000, call.call_id);
+      try { await callDo(this.env.USER_INBOX.getByName(call.caller_id), "/notify", { type: "call_missed", callId: call.call_id, roomId: call.call_id }); } catch {}
+      await this.state.storage.setAlarm(now + 60000);
+      return;
+    }
+    this.state.storage.sql.exec("DELETE FROM members");
+    this.state.storage.sql.exec("DELETE FROM group_meta");
+    this.state.storage.sql.exec("DELETE FROM call_sessions");
+    await this.state.storage.deleteAlarm();
+  }
 }
 
 export default {
@@ -476,6 +532,47 @@ export default {
         headers.set("x-profile-id", profileId);
         headers.set("x-display-name", url.searchParams.get("displayName") || profileId);
         return stub.fetch(new Request(target, { headers }));
+      }
+      if (request.method === "POST" && url.pathname === "/v1/calls") {
+        const body = await request.json();
+        const recipientId = String(body.recipientId || "");
+        if (!recipientId || recipientId === profileId) return json({ error: "INVALID_CALL" }, 400);
+        await Promise.all([
+          requireFriends(request, env, profileId, [recipientId]),
+          callDo(env.USER_INBOX.getByName(profileId), "/rate", { bucket: "private_call", limit: 10, windowMs: 60000 })
+        ]);
+        const callId = "call_" + crypto.randomUUID();
+        const callerName = String(body.displayName || "CastDoo User").slice(0, 64);
+        await callDo(env.GROUP_ROOM.getByName(callId), "/call-init", { callId, callerId: profileId, calleeId: recipientId, callerName });
+        await callDo(env.USER_INBOX.getByName(recipientId), "/notify", {
+          type: "incoming_call", push: true, callId, roomId: callId,
+          callerId: profileId, senderId: profileId, callerName, senderName: callerName,
+          title: "Incoming CastDoo call", body: callerName + " is calling you.",
+          campaignId: callId, kind: "incoming_call"
+        });
+        return json({ ok: true, callId, status: "ringing" }, 201);
+      }
+      const privateCallMatch = url.pathname.match(/^\/v1\/calls\/([^/]+)(?:\/(accept|decline|end))?$/);
+      if (privateCallMatch) {
+        const callId = decodeURIComponent(privateCallMatch[1]);
+        const action = privateCallMatch[2] || "";
+        const stub = env.GROUP_ROOM.getByName(callId);
+        if (request.method === "GET" && !action) {
+          const target = new URL("https://do.castdoo/call-meta?callId=" + encodeURIComponent(callId) + "&profileId=" + encodeURIComponent(profileId));
+          const res = await stub.fetch(target);
+          const data = await res.json().catch(() => ({}));
+          return json(data, res.status);
+        }
+        if (request.method === "POST" && action) {
+          const status = action === "accept" ? "accepted" : action === "decline" ? "declined" : "ended";
+          const result = await callDo(stub, "/call-status", { callId, profileId, status });
+          const otherId = profileId === result.callerId ? result.calleeId : result.callerId;
+          if (otherId) await callDo(env.USER_INBOX.getByName(otherId), "/notify", {
+            type: status === "accepted" ? "call_accepted" : status === "declined" ? "call_declined" : "call_ended",
+            callId, roomId: callId, callerId: result.callerId, calleeId: result.calleeId
+          });
+          return json(result);
+        }
       }
       if (request.method === "GET" && url.pathname === "/v1/ws") {
         const stub = env.USER_INBOX.getByName(profileId);
