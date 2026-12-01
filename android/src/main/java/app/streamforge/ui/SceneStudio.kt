@@ -1163,13 +1163,13 @@ fun SceneStudio(
                 listOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9").forEach { ratio ->
                     FilterChip(
                         selected = selectedAspect == ratio,
-                        enabled = !isStreaming,
+                        enabled = !isStreaming && !previewReady,
                         onClick = { onAspectChange(ratio) },
                         label = { Text(ratio, fontSize = 10.sp) }
                     )
                 }
             }
-            if (isStreaming) Text("Stop the active session to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
+            if (isStreaming || previewReady) Text("Stop the active session or preview to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
