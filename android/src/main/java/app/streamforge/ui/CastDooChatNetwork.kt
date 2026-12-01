@@ -74,12 +74,23 @@ internal object CastDooChatNetwork {
     }
 
     suspend fun publicKey(context: Context, profileId: String): String {
-        val data = request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
+        val data = try {
+            request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
+        } catch (error: Exception) {
+            if (error.message.orEmpty().contains("NOT_FOUND") || error.message.orEmpty().contains("(404)")) {
+                throw IllegalStateException("This contact has not activated secure chat yet. Ask them to open CastDoo once.")
+            }
+            throw error
+        }
         val key = data.getString("publicKey")
         if (!CastDooChatCrypto.pinPeerKey(context, profileId, key)) {
             throw IllegalStateException("This contact's encryption key changed. Verify their identity before sending.")
         }
         return key
+    }
+
+    suspend fun verifyGroupMembers(context: Context, memberIds: List<String>) {
+        memberIds.distinct().forEach { publicKey(context, it) }
     }
 
     suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String) {
