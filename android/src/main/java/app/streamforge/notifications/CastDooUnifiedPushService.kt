@@ -1,5 +1,7 @@
 package app.streamforge.notifications
 
+import app.streamforge.R
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
