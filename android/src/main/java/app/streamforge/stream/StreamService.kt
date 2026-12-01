@@ -1014,6 +1014,7 @@ class StreamService : Service(), ConnectChecker {
             updateOngoingNotification("Ready · countdown starting")
             recordingPrepared.value = true
         } catch (error: Exception) {
+            recordingPrepared.value = false
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
             projection?.stop()
             projection = null
@@ -1078,6 +1079,7 @@ class StreamService : Service(), ConnectChecker {
     private var recordingPauseStartedAt = 0L
 
     private fun stopRecording() {
+        recordingPrepared.value = false
         recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         recordingStartRunnable = null
         val completedFile = recordFile
