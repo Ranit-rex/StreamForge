@@ -216,8 +216,14 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                     }
                                 }
                                 if (messageId.isNotBlank()) {
-                                    socket?.send(JSONObject().put("type", "ack").put("messageId", messageId)
-                                        .put("read", openId == if (kind == "direct_message") senderId else roomId).toString())
+                                    val readNow = openId == if (kind == "direct_message") senderId else roomId
+                                    val ackBody = JSONObject().put("messageId", messageId).put("read", readNow)
+                                    socket?.send(JSONObject(ackBody.toString()).put("type", "ack").toString())
+                                    // HTTP ACK is the durable fallback if the WebSocket frame is dropped.
+                                    scope.launch {
+                                        runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
+                                            .onFailure { android.util.Log.w("CastDooChat", "HTTP delivery/read ACK will retry on reconnect", it) }
+                                    }
                                 }
                             } catch (error: Exception) {
                                 android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
@@ -311,7 +317,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
             .filter { !it.mine && it.remoteId.isNotBlank() }
         incomingMessages.forEach { message ->
             if (readAcked.add(message.remoteId)) {
-                activeSocket.send(JSONObject().put("type", "ack").put("messageId", message.remoteId).put("read", true).toString())
+                val ackBody = JSONObject().put("messageId", message.remoteId).put("read", true)
+                activeSocket.send(JSONObject(ackBody.toString()).put("type", "ack").toString())
+                scope.launch {
+                    runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
+                        .onFailure { android.util.Log.w("CastDooChat", "Read receipt HTTP retry needed", it) }
+                }
             }
         }
     }
