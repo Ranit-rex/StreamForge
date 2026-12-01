@@ -6,14 +6,12 @@ workers_dev = true
 [[durable_objects.bindings]]
 name = "USER_INBOX"
 class_name = "UserInbox"
+id = "2031a266c0e34202841cbca1b5d634c8"
 
 [[durable_objects.bindings]]
 name = "GROUP_ROOM"
 class_name = "GroupRoom"
-
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["UserInbox", "GroupRoom"]
+id = "57c54068e0b047cca1d79fbf8ce312a0"
 
 [vars]
 SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co"
