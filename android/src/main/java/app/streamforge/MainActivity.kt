@@ -103,11 +103,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        CastDooPushRegistration.register(this)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FirebaseAuth.getInstance().addAuthStateListener(pushAuthListener)
@@ -231,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        CastDooPushRegistration.register(this)
         CastDooFcmRegistration.register(this)
         trackAppSession()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
