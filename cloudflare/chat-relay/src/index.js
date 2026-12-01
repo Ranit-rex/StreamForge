@@ -232,7 +232,7 @@ export class UserInbox {
       {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
         for (const sub of subs) {
-          void webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, roomId: body.kind === "direct_message" ? body.senderId : body.roomId, kind: body.kind || "message", priority: "high" })
+          void webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, messageId: body.messageId, roomId: body.kind === "direct_message" ? body.senderId : body.roomId, messageRoomId: body.roomId, senderId: body.senderId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, priority: "high" })
             .then(ok => { if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance); })
             .catch(error => console.error(JSON.stringify({ event: "push_delivery_failed", status: String(error?.message || error).slice(0, 80) })));
         }
@@ -253,6 +253,7 @@ export class UserInbox {
               campaignId: String(body.campaignId || body.callId || Date.now()),
               roomId: String(body.roomId || body.callId || ""), kind: String(body.kind || body.type || "message"),
               senderId: String(body.senderId || body.callerId || ""), senderName: String(body.senderName || body.callerName || ""),
+              callerId: String(body.callerId || ""), callerName: String(body.callerName || ""), callId: String(body.callId || ""),
               priority: "high"
             });
             if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
