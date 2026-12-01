@@ -14,7 +14,7 @@ object CastDooPushRegistration {
         val provider = appContext.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
         val hasSession = if (provider == "supabase") {
-            getCastDooSupabaseAccessToken(appContext) != null
+            true
         } else {
             FirebaseAuth.getInstance().currentUser != null
         }
