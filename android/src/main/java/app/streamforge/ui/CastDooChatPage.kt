@@ -103,7 +103,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
     var activeCallStatus by remember { mutableStateOf("Calling…") }
     val callVoiceState by PartyVoiceService.state.collectAsState()
     val readAcked = remember { mutableSetOf<String>() }
-    val profileId = CastDooChatBridge.myProfileId
+    // Keep the resolved profile ID in Compose state. The previous immutable snapshot
+    // stayed blank after cold-start identity resolution, so the socket effect never retried.
+    var profileId by remember { mutableStateOf(CastDooChatBridge.myProfileId) }
 
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
         convos = f(convos)
@@ -167,7 +169,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
         while (isActive) {
             val disconnected = CompletableDeferred<Unit>()
             try {
-                CastDooChatNetwork.registerIdentity(context)
+                val resolvedProfileId = CastDooChatNetwork.registerIdentity(context)
+                if (resolvedProfileId.isNotBlank() && resolvedProfileId != profileId) {
+                    profileId = resolvedProfileId
+                    CastDooChatBridge.myProfileId = resolvedProfileId
+                    return@LaunchedEffect
+                }
                 CastDooChatNetwork.warmChat(context)
                 socket?.close(1000, "Reconnecting")
                 socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
@@ -278,7 +285,6 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 }, onClosed = {
                     disconnected.complete(Unit)
                 })
-                connection = "Connecting securely…"
                 disconnected.await()
             } catch (error: Exception) {
                 connection = error.message ?: "Chat server unavailable"
