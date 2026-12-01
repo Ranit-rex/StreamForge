@@ -107,6 +107,7 @@ internal object CastDooChatCrypto {
     fun publicKey(context: Context): String =
         Base64.encodeToString(identityPair(context).public.encoded, Base64.NO_WRAP)
 
+    // Trust on first use, then reject silent key replacement for an existing contact.
     fun pinPeerKey(context: Context, profileId: String, encodedPublicKey: String): Boolean {
         val fingerprint = Base64.encodeToString(
             MessageDigest.getInstance("SHA-256").digest(Base64.decode(encodedPublicKey, Base64.NO_WRAP)),
