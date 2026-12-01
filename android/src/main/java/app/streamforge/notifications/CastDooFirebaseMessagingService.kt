@@ -19,7 +19,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 private const val CASTDOO_ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
-private const val CHANNEL_ID = "castdoo_updates"
+private const val CHANNEL_ID = "castdoo_admin_updates"
 
 object CastDooFcmRegistration {
     fun register(context: Context) {
