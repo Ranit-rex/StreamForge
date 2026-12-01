@@ -194,12 +194,15 @@ export class UserInbox {
       if (!body.messageId || !body.senderId || !body.roomId || !body.envelope) return json({ error: "INVALID_ENVELOPE" }, 400);
       const encoded = JSON.stringify(body.envelope);
       if (encoder.encode(encoded).length > MAX_CIPHER_BYTES) return json({ error: "MESSAGE_TOO_LARGE" }, 413);
+      // Idempotency: retrying a send with the same ID must never replace/rebroadcast it.
+      const existing = this.state.storage.sql.exec("SELECT message_id FROM pending WHERE message_id=?", String(body.messageId)).toArray()[0];
+      if (existing) return json({ ok: true, duplicate: true, queued: true });
       const queue = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending").one();
       if (queue.total >= 1000) return json({ error: "INBOX_FULL" }, 429);
       const now = Date.now();
       const expiresAt = Math.min(Number(body.expiresAt) || now + MAX_TTL_MS, now + MAX_TTL_MS);
       if (expiresAt <= now) return json({ error: "MESSAGE_EXPIRED" }, 400);
-      this.state.storage.sql.exec("INSERT OR REPLACE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
+      this.state.storage.sql.exec("INSERT OR IGNORE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
       const sockets = this.state.getWebSockets();
       const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
       for (const ws of sockets) { try { ws.send(packet); } catch {} }
@@ -238,7 +241,8 @@ export class UserInbox {
     if (data.type === "ack" && data.messageId) {
       const profileId = ws.deserializeAttachment()?.profileId || "";
       const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", data.messageId).toArray()[0];
-      if (row) {
+      // Only the intended recipient's authenticated inbox socket may acknowledge delivery.
+      if (row && row.room_id === profileId) {
         this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
         const sender = this.env.USER_INBOX.getByName(row.sender_id);
         await callDo(sender, "/notify", { type: data.read ? "read" : "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
