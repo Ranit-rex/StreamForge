@@ -154,6 +154,11 @@ export class UserInbox {
       const row = this.state.storage.sql.exec("SELECT public_key FROM identity_key WHERE id=1").toArray()[0];
       return row ? json({ publicKey: row.public_key }) : json({ error: "NOT_FOUND" }, 404);
     }
+    if (url.pathname === "/push/remove" && request.method === "POST") {
+      const body = await request.json();
+      this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", String(body.instance || "default").slice(0, 120));
+      return json({ ok: true });
+    }
     if (url.pathname === "/push" && request.method === "POST") {
       const body = await request.json();
       if (!body.endpoint || !body.p256dh || !body.auth) return json({ error: "INVALID_SUBSCRIPTION" }, 400);
@@ -179,7 +184,7 @@ export class UserInbox {
           try {
             const ok = await webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, roomId: body.roomId, kind: body.kind || "message", priority: "normal" });
             if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
-          } catch {}
+          } catch (error) { console.error(JSON.stringify({ event: "push_delivery_failed", status: String(error?.message || error).slice(0, 80) })); }
         }
       }
       await this.scheduleExpiry();
