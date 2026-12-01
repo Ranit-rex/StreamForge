@@ -251,23 +251,53 @@ class CastDooUnifiedPushService : PushService() {
         val campaignId = data.optString("campaignId").ifBlank { title }
         if (!syncPushedEnvelope(data)) syncPendingChatMessages()
         createNotificationChannel()
+        val isIncomingCall = data.optString("kind") == "incoming_call"
+        val callId = data.optString("callId").ifBlank { data.optString("roomId") }
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_ACTION_URL, data.optString("actionUrl"))
             putExtra(EXTRA_CAMPAIGN_ID, campaignId)
-            putExtra(EXTRA_ROOM_ID, data.optString("roomId"))
+            putExtra(EXTRA_ROOM_ID, callId.ifBlank { data.optString("roomId") })
             putExtra(EXTRA_KIND, data.optString("kind"))
-            putExtra(EXTRA_SENDER_ID, data.optString("senderId"))
-            putExtra(EXTRA_SENDER_NAME, data.optString("senderName"))
+            putExtra(EXTRA_SENDER_ID, data.optString("senderId").ifBlank { data.optString("callerId") })
+            putExtra(EXTRA_SENDER_NAME, data.optString("senderName").ifBlank { data.optString("callerName") })
         }
         val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+        val builder = NotificationCompat.Builder(this, if (isIncomingCall) CALL_CHANNEL_ID else CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_call.takeIf { isIncomingCall } ?: android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(if (data.optString("priority") == "high") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true).setContentIntent(pendingIntent).build()
+            .setPriority(if (isIncomingCall || data.optString("priority") == "high") NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(!isIncomingCall).setContentIntent(pendingIntent)
+        if (isIncomingCall) {
+            val acceptIntent = Intent(this, MainActivity::class.java).apply {
+                action = "app.streamforge.action.ACCEPT_PRIVATE_CALL"
+                data = android.net.Uri.parse("castdoo://call/$callId/accept")
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtras(openApp)
+                putExtra(EXTRA_CALL_ACTION, "accept")
+            }
+            val declineIntent = Intent(this, MainActivity::class.java).apply {
+                action = "app.streamforge.action.DECLINE_PRIVATE_CALL"
+                data = android.net.Uri.parse("castdoo://call/$callId/decline")
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtras(openApp)
+                putExtra(EXTRA_CALL_ACTION, "decline")
+            }
+            val acceptPending = PendingIntent.getActivity(this, campaignId.hashCode() xor 0x41, acceptIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val declinePending = PendingIntent.getActivity(this, campaignId.hashCode() xor 0x42, declineIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            builder.setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setTimeoutAfter(45_000L)
+                .setFullScreenIntent(pendingIntent, true)
+                .addAction(android.R.drawable.ic_menu_call, "Answer", acceptPending)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", declinePending)
+        }
+        val notification = builder.build()
         runCatching { NotificationManagerCompat.from(this).notify(campaignId.hashCode(), notification) }
     }
 
@@ -307,9 +337,17 @@ class CastDooUnifiedPushService : PushService() {
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            getSystemService(NotificationManager::class.java).createNotificationChannel(
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "CastDoo messages", NotificationManager.IMPORTANCE_HIGH).apply {
                     description = "New private and group chat messages"
+                })
+            manager.createNotificationChannel(
+                NotificationChannel(CALL_CHANNEL_ID, "CastDoo incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Incoming private voice calls"
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 350, 180, 350)
                 })
         }
     }
@@ -321,6 +359,8 @@ class CastDooUnifiedPushService : PushService() {
         const val EXTRA_KIND = "castdoo.notification.kind"
         const val EXTRA_SENDER_ID = "castdoo.notification.sender_id"
         const val EXTRA_SENDER_NAME = "castdoo.notification.sender_name"
+        const val EXTRA_CALL_ACTION = "castdoo.notification.call_action"
         private const val CHANNEL_ID = "castdoo_updates"
+        private const val CALL_CHANNEL_ID = "castdoo_calls"
     }
 }
