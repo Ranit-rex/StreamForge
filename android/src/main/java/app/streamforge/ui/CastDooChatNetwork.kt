@@ -1,0 +1,151 @@
+package app.streamforge.ui
+
+import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+internal object CastDooChatNetwork {
+    const val BASE_URL = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .pingInterval(25, TimeUnit.SECONDS)
+        .build()
+
+    private suspend fun accessToken(context: Context): String = withContext(Dispatchers.IO) {
+        val provider = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        if (provider == "google") {
+            val user = FirebaseAuth.getInstance().currentUser
+                ?: throw IllegalStateException("Please sign in again.")
+            suspendCancellableCoroutine { continuation ->
+                user.getIdToken(true)
+                    .addOnSuccessListener { result ->
+                        val token = result.token
+                        if (token.isNullOrBlank()) continuation.resumeWithException(IllegalStateException("Session token missing."))
+                        else continuation.resume(token)
+                    }
+                    .addOnFailureListener { continuation.resumeWithException(it) }
+            }
+        } else if (provider == "supabase") {
+            getCastDooSupabaseAccessToken(context)
+                ?: throw IllegalStateException("Your session expired. Please sign in again.")
+        } else throw IllegalStateException("Please sign in to use CastDoo Chat.")
+    }
+
+    suspend fun request(context: Context, path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            val token = accessToken(context)
+            val builder = Request.Builder().url(BASE_URL + path)
+                .header("Authorization", "Bearer " + token)
+                .header("Accept", "application/json")
+            if (method == "GET") builder.get()
+            else if (method == "DELETE") builder.delete()
+            else builder.method(method, (body ?: JSONObject()).toString().toRequestBody(jsonType))
+            http.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                if (!response.isSuccessful || !data.optBoolean("ok", true)) {
+                    throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (\${response.code})." })
+                }
+                data
+            }
+        }
+
+    suspend fun registerIdentity(context: Context) {
+        request(context, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
+    }
+
+    suspend fun publicKey(context: Context, profileId: String): String {
+        val data = request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
+        return data.getString("publicKey")
+    }
+
+    suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String) {
+        val publicKey = publicKey(context, recipientId)
+        val envelope = CastDooChatCrypto.encryptFor(publicKey, recipientId, plainText)
+        request(context, "/v1/messages/direct", "POST", JSONObject()
+            .put("recipientId", recipientId)
+            .put("messageId", messageId)
+            .put("envelope", envelope))
+    }
+
+    suspend fun createGroup(context: Context, name: String, members: List<String>): String {
+        val data = request(context, "/v1/groups", "POST", JSONObject()
+            .put("name", name)
+            .put("members", JSONArray(members.distinct())))
+        return data.getString("groupId")
+    }
+
+    suspend fun distributeGroupKey(context: Context, groupId: String, members: List<String>, key: ByteArray) {
+        val envelopes = JSONArray()
+        for (member in members.distinct()) {
+            val publicKey = publicKey(context, member)
+            val encrypted = CastDooChatCrypto.encryptFor(
+                publicKey, member, android.util.Base64.encodeToString(key, android.util.Base64.NO_WRAP)
+            )
+            envelopes.put(JSONObject()
+                .put("recipientId", member)
+                .put("ciphertext", encrypted.getString("ciphertext"))
+                .put("ephemeralPublicKey", encrypted.getString("ephemeralPublicKey"))
+                .put("salt", encrypted.getString("salt"))
+                .put("nonce", encrypted.getString("nonce")))
+        }
+        request(context, "/v1/groups/\$groupId/messages", "POST", JSONObject()
+            .put("messageId", java.util.UUID.randomUUID().toString())
+            .put("kind", "group_key")
+            .put("envelopes", envelopes))
+    }
+
+    suspend fun sendGroup(context: Context, groupId: String, members: List<String>, key: ByteArray, messageId: String, plainText: String) {
+        val encrypted = CastDooChatCrypto.encryptGroup(groupId, key, plainText)
+        val envelopes = JSONArray()
+        members.distinct().forEach { recipient ->
+            envelopes.put(JSONObject()
+                .put("recipientId", recipient)
+                .put("ciphertext", encrypted.getString("ciphertext"))
+                .put("ephemeralPublicKey", "")
+                .put("salt", "")
+                .put("nonce", encrypted.getString("nonce")))
+        }
+        request(context, "/v1/groups/\$groupId/messages", "POST", JSONObject()
+            .put("messageId", messageId)
+            .put("kind", "group_message")
+            .put("envelopes", envelopes))
+    }
+
+    suspend fun connect(
+        context: Context,
+        onPacket: (JSONObject) -> Unit,
+        onFailure: (String) -> Unit
+    ): WebSocket = withContext(Dispatchers.IO) {
+        val token = accessToken(context)
+        val request = Request.Builder().url(BASE_URL.replace("https://", "wss://") + "/v1/ws")
+            .header("Authorization", "Bearer " + token).build()
+        http.newWebSocket(request, object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val packet = runCatching { JSONObject(text) }.getOrNull() ?: return
+                onPacket(packet)
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                onFailure(t.message ?: "Chat connection lost.")
+            }
+        })
+    }
+}
