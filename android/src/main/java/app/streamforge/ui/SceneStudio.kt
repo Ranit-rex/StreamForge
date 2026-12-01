@@ -937,14 +937,16 @@ fun SceneStudio(
     val scenes = remember {
         mutableStateListOf<SceneModel>().apply {
             val loaded = decodeSceneList(prefs.getString("scenes", "") ?: "")
-            val needsMigration = prefs.getInt("scene_layout_version", 0) < 4
+            val needsMigration = prefs.getInt("scene_layout_version", 0) < 2
+            val needsDisplayCaptureRename = prefs.getInt("scene_layout_version", 0) < 4
             val needsVideoFpsMigration = prefs.getInt("video_fps_mode_version", 0) < 1
             val resetLegacyDefaults = prefs.getInt("scene_layout_version", 0) < 3 && loaded.map { it.name } == listOf("Starting Soon", "Gameplay", "BRB", "Ending")
-            val normalized = if (needsMigration || needsVideoFpsMigration) loaded.map { savedScene ->
+            val normalized = if (needsMigration || needsDisplayCaptureRename || needsVideoFpsMigration) loaded.map { savedScene ->
                 savedScene.copy(layers = savedScene.layers.map { savedLayer ->
                     when {
                         savedLayer.kind == "video" && needsVideoFpsMigration -> savedLayer.copy(fps = 0)
-                        needsMigration && savedLayer.kind == "screen" -> savedLayer.copy(name = if (savedLayer.name.equals("Game capture", true)) "Display Capture" else savedLayer.name, x = 0f, y = 0f, width = 1f, height = 1f)
+                        needsMigration && savedLayer.kind == "screen" -> savedLayer.copy(x = 0f, y = 0f, width = 1f, height = 1f)
+                        needsDisplayCaptureRename && savedLayer.kind == "screen" && savedLayer.name.equals("Game capture", true) -> savedLayer.copy(name = "Display Capture")
                         needsMigration && savedLayer.kind == "text" -> savedLayer.copy(width = .42f, height = .16f)
                         needsMigration && savedLayer.kind == "camera" -> savedLayer.copy(width = .30f, height = .24f)
                         needsMigration && savedLayer.kind == "image" -> savedLayer.copy(width = .34f, height = .34f)
@@ -953,7 +955,7 @@ fun SceneStudio(
                 })
             } else loaded
             addAll(if (resetLegacyDefaults) sceneDefaults() else normalized)
-            if (needsMigration || resetLegacyDefaults) prefs.edit().putInt("scene_layout_version", 4).apply()
+            if (needsMigration || needsDisplayCaptureRename || resetLegacyDefaults) prefs.edit().putInt("scene_layout_version", 4).apply()
             if (needsVideoFpsMigration) prefs.edit().putInt("video_fps_mode_version", 1).apply()
             if (prefs.getInt("video_preview_mode_default_version", 0) < 1) {
                 prefs.edit().putString("video_preview_mode", "decode").putInt("video_preview_mode_default_version", 1).apply()
