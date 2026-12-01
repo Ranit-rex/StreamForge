@@ -223,11 +223,11 @@ export class UserInbox {
     }
     if (url.pathname === "/ack" && request.method === "POST") {
       const body = await request.json();
-      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", body.messageId).toArray()[0];
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id,kind FROM pending WHERE message_id=?", body.messageId).toArray()[0];
       if (row) {
         this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
         const sender = this.env.USER_INBOX.getByName(row.sender_id);
-        await callDo(sender, "/notify", { type: body.read ? "read" : "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: url.searchParams.get("profileId") || "" });
+        await callDo(sender, "/notify", { type: body.read ? "read" : "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: url.searchParams.get("profileId") || "", kind: row.kind });
       }
       return json({ ok: true });
     }
@@ -238,11 +238,11 @@ export class UserInbox {
     try { data = JSON.parse(message); } catch { return; }
     if (data.type === "ack" && data.messageId) {
       const profileId = ws.deserializeAttachment()?.profileId || "";
-      const row = this.state.storage.sql.exec("SELECT sender_id,room_id FROM pending WHERE message_id=?", data.messageId).toArray()[0];
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id,kind FROM pending WHERE message_id=?", data.messageId).toArray()[0];
       if (row) {
         this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
         const sender = this.env.USER_INBOX.getByName(row.sender_id);
-        await callDo(sender, "/notify", { type: data.read ? "read" : "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
+        await callDo(sender, "/notify", { type: data.read ? "read" : "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId, kind: row.kind });
       }
       await this.scheduleExpiry();
     }
