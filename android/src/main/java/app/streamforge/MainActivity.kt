@@ -483,7 +483,12 @@ class MainActivity : ComponentActivity() {
                 if (remaining != lastShown) {
                     lastShown = remaining
                     number.text = remaining.toString()
-                    if (!lowRam) {
+                    if (lowRam) {
+                        // Low memory mode animates one sparkle with opacity only.
+                        val sparkle = sparkles[remaining % sparkles.size]
+                        sparkle.alpha = .35f
+                        sparkle.animate().alpha(1f).setDuration(180L).start()
+                    } else {
                         badge.scaleX = .88f
                         badge.scaleY = .88f
                         badge.animate().scaleX(1f).scaleY(1f).setDuration(220L).start()
