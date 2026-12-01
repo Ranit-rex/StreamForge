@@ -150,6 +150,7 @@ export class UserInbox {
     state.blockConcurrencyWhile(async () => {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, kind TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, read_at INTEGER, expires_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS outgoing_receipts (message_id TEXT PRIMARY KEY, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, status INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
       // Migrate ciphertext already queued before receipt tracking was introduced.
       state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
@@ -174,6 +175,25 @@ export class UserInbox {
         Date.now()
       ).toArray();
       return json({ ok: true, items: rows.map(row => ({ ...row, envelope: JSON.parse(row.envelope) })) });
+    }
+    if (url.pathname === "/receipt" && request.method === "POST") {
+      const body = await request.json();
+      if (!body.messageId || !body.roomId || !body.status) return json({ error: "INVALID_RECEIPT" }, 400);
+      const status = body.status === "read" ? 2 : body.status === "delivered" ? 1 : 0;
+      const now = Date.now();
+      this.state.storage.sql.exec(
+        "INSERT INTO outgoing_receipts(message_id,room_id,recipient_id,status,updated_at,expires_at) VALUES(?,?,?,?,?,?) ON CONFLICT(message_id) DO UPDATE SET status=MAX(outgoing_receipts.status,excluded.status),updated_at=excluded.updated_at,expires_at=excluded.expires_at",
+        String(body.messageId), String(body.roomId), String(body.recipientId || ""), status, now, now + MAX_TTL_MS
+      );
+      await this.scheduleExpiry();
+      return json({ ok: true });
+    }
+    if (url.pathname === "/receipts" && request.method === "GET") {
+      const rows = this.state.storage.sql.exec(
+        "SELECT message_id,room_id,recipient_id,status,updated_at FROM outgoing_receipts WHERE expires_at>? ORDER BY updated_at DESC LIMIT 500",
+        Date.now()
+      ).toArray();
+      return json({ ok: true, items: rows });
     }
     if (url.pathname === "/rate" && request.method === "POST") {
       const body = await request.json();
@@ -272,10 +292,12 @@ export class UserInbox {
         if (body.read === true && !row.read_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, body.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: body.messageId, roomId: row.room_id, recipientId: profileId, status: "read" });
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
         } else if (!body.read && !row.delivered_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, body.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", body.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: body.messageId, roomId: row.room_id, recipientId: profileId, status: "delivered" });
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: body.messageId, roomId: row.room_id, recipientId: profileId });
         }
       }
@@ -296,10 +318,12 @@ export class UserInbox {
         if (data.read === true && !row.read_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, data.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "read" });
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "read", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
         } else if (!data.read && !row.delivered_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, data.messageId);
           this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "delivered" });
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/notify", { type: "delivered", messageId: data.messageId, roomId: row.room_id, recipientId: profileId });
         }
       }
@@ -307,7 +331,7 @@ export class UserInbox {
     }
   }
   async scheduleExpiry() {
-    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM (SELECT expires_at FROM pending UNION ALL SELECT expires_at FROM receipts)").one();
+    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM (SELECT expires_at FROM pending UNION ALL SELECT expires_at FROM receipts UNION ALL SELECT expires_at FROM outgoing_receipts)").one();
     if (row.at) await this.state.storage.setAlarm(row.at);
     else await this.state.storage.deleteAlarm();
   }
@@ -315,6 +339,7 @@ export class UserInbox {
     const now = Date.now();
     this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", now);
     this.state.storage.sql.exec("DELETE FROM receipts WHERE expires_at <= ?", now);
+    this.state.storage.sql.exec("DELETE FROM outgoing_receipts WHERE expires_at <= ?", now);
     await this.scheduleExpiry();
   }
 }
@@ -604,6 +629,10 @@ export default {
       if (request.method === "GET" && url.pathname === "/v1/messages/pending") {
         const result = await callDo(env.USER_INBOX.getByName(profileId), "/pending", undefined, "GET");
         return json({ ...result, profileId });
+      }
+      if (request.method === "GET" && url.pathname === "/v1/messages/receipts") {
+        const result = await callDo(env.USER_INBOX.getByName(profileId), "/receipts", undefined, "GET");
+        return json(result);
       }
       if (request.method === "POST" && url.pathname === "/v1/messages/ack") {
         const body = await request.json();
