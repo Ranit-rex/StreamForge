@@ -1652,6 +1652,28 @@ fun SceneStudio(
                             Switch(checked = layer.loop, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(loop = value) } })
                         }
                     }
+                    if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Chroma key", color = CastDooPalette.Text, fontSize = 11.sp)
+                                Text("Remove a solid background color", color = CastDooPalette.Muted, fontSize = 9.sp)
+                            }
+                            Switch(checked = layer.chromaKeyEnabled, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyEnabled = value) } })
+                        }
+                        if (layer.chromaKeyEnabled) {
+                            OutlinedTextField(
+                                value = layer.chromaKeyColor,
+                                onValueChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyColor = value.filter { ch -> ch.isLetterOrDigit() || ch == '#' }.take(7)) } },
+                                enabled = !layer.locked,
+                                label = { Text("Key color · HEX") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text("Key strength · ${(layer.chromaKeyThreshold * 100).toInt()}%", color = CastDooPalette.Muted, fontSize = 10.sp)
+                            Slider(value = layer.chromaKeyThreshold, onValueChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyThreshold = value) } }, valueRange = .05f..0.65f, enabled = !layer.locked)
+                            Text("Works best with evenly lit green, blue or magenta backgrounds.", color = CastDooPalette.Muted, fontSize = 9.sp)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(onClick = { transformDialog = true }, enabled = !layer.locked, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
                             Text("Size & position", fontSize = 11.sp)
