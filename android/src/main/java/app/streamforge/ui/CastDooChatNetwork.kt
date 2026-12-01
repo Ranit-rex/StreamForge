@@ -68,8 +68,9 @@ internal object CastDooChatNetwork {
             }
         }
 
-    suspend fun registerIdentity(context: Context) {
-        request(context, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
+    suspend fun registerIdentity(context: Context): String {
+        val result = request(context, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
+        return result.optString("profileId")
     }
 
     suspend fun publicKey(context: Context, profileId: String): String {
