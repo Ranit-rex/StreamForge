@@ -758,9 +758,11 @@ private fun ChatRoom(
             val path = withContext(Dispatchers.IO) { runCatching { savePickedImage(context, uri) }.getOrNull() }
             if (path == null) Toast.makeText(context, "Could not attach this image", Toast.LENGTH_SHORT).show()
             else {
-                onChange { sendMessage(it, convo.id, text, System.currentTimeMillis(), replyTo, image = path) }
+                val now = System.currentTimeMillis()
+                val remoteId = java.util.UUID.randomUUID().toString()
+                onChange { sendMessage(it, convo.id, text, now, replyTo, image = path, remoteId = remoteId) }
                 text = ""; replyTo = 0L
-                onSent("", System.currentTimeMillis())
+                onSent("", remoteId)
             }
         }
     }
