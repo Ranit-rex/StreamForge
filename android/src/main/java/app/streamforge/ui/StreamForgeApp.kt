@@ -128,7 +128,11 @@ private val outputAspects = listOf(
     OutputAspect("16:9", "16:9", 16, 9),
     OutputAspect("9:16", "9:16", 9, 16),
     OutputAspect("1:1", "1:1", 1, 1),
+    OutputAspect("4:5", "4:5", 4, 5),
+    OutputAspect("5:4", "5:4", 5, 4),
     OutputAspect("4:3", "4:3", 4, 3),
+    OutputAspect("3:2", "3:2", 3, 2),
+    OutputAspect("2:3", "2:3", 2, 3),
     OutputAspect("3:4", "3:4", 3, 4),
     OutputAspect("21:9", "21:9", 21, 9)
 )
