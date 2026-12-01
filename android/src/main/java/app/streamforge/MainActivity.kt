@@ -255,9 +255,11 @@ class MainActivity : ComponentActivity() {
             .getString("active_provider", "").orEmpty()
         if (chatProvider == "google" || chatProvider == "supabase") {
             lifecycleScope.launch {
-                runCatching { CastDooChatNetwork.registerIdentity(this@MainActivity) }
-                    .onSuccess { id -> if (id.isNotBlank()) CastDooChatBridge.myProfileId = id }
-                    .onFailure { android.util.Log.w("CastDooChat", "Secure chat identity refresh failed", it) }
+                runCatching {
+                    val id = CastDooChatNetwork.registerIdentity(this@MainActivity)
+                    if (id.isNotBlank()) CastDooChatBridge.myProfileId = id
+                    CastDooChatNetwork.warmChat(this@MainActivity)
+                }.onFailure { android.util.Log.w("CastDooChat", "Secure chat prewarm failed", it) }
             }
         }
         trackAppSession()
