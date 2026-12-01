@@ -474,16 +474,17 @@ fun StreamForgeApp(
                                 else (if (studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · ")) + " · " + (if (studioPreviewReady) liveFps else selectedQuality.fps) + " fps" + (if (studioPreviewReady) " · standby" else ""),
                                 color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp)
                             )
-                            Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Output aspect", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Spacer(Modifier.weight(1f))
                                     Text("${streamAspect.id} · ${streamOutputSize.first} × ${streamOutputSize.second}", color = Muted, fontSize = 11.sp)
                                 }
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     outputAspects.forEach { aspect ->
                                         FilterChip(
                                             selected = streamAspect == aspect,
+                                            enabled = !isStreaming,
                                             onClick = {
                                                 streamAspect = aspect
                                                 prefs.edit().putString("stream_aspect", aspect.id).apply()
@@ -646,19 +647,6 @@ fun StreamForgeApp(
                                         .edit().putInt("quality_index", qualityOptions.indexOf(it))
                                         .putFloat("video_bitrate_mbps", targetBitrateMbps).apply()
                                 }
-                                Text("Output aspect ratio", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    outputAspects.forEach { aspect ->
-                                        FilterChip(
-                                            selected = streamAspect == aspect,
-                                            onClick = {
-                                                streamAspect = aspect
-                                                prefs.edit().putString("stream_aspect", aspect.id).apply()
-                                            },
-                                            label = { Text(aspect.label, fontSize = 11.sp) }
-                                        )
-                                    }
-                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     InfoTile("Output", "${streamOutputSize.first}×${streamOutputSize.second}", Modifier.weight(1f))
                                     InfoTile("Frame rate", "${selectedQuality.fps} FPS", Modifier.weight(1f))
@@ -811,12 +799,12 @@ fun StreamForgeApp(
                     properties = DialogProperties(usePlatformDefaultWidth = false)
                 ) {
                     Surface(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 760.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(max = 760.dp),
                         color = Panel,
                         shape = RoundedCornerShape(24.dp),
                         tonalElevation = 10.dp
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(color = LiveRed.copy(alpha = .12f), shape = RoundedCornerShape(14.dp), modifier = Modifier.size(44.dp)) {
                                     Box(contentAlignment = Alignment.Center) { Text("●", color = LiveRed, fontSize = 19.sp) }
@@ -860,7 +848,7 @@ fun StreamForgeApp(
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Audio source", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         listOf("mute" to "Mute", "game" to "Game", "mic" to "Mic", "both" to "Both").forEach { (mode, label) ->
                                             FilterChip(selected = recordAudioMode == mode, onClick = { recordAudioMode = mode }, modifier = Modifier.weight(1f), label = { Text(label, fontSize = 11.sp, maxLines = 1) })
                                         }
@@ -885,7 +873,7 @@ fun StreamForgeApp(
                                         Text(if (recordingAdvancedExpanded) "Hide advanced settings  ↑" else "Advanced settings  ↓", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                     }
                                     AnimatedVisibility(visible = recordingAdvancedExpanded) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                                 Text("Video bitrate · ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp)
                                                 Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
