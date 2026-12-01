@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "464964505379-mva1fse5r9384urhodlv96amiqnt6qd0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.castdoo.app",
+            "certificate_hash": "085eafe9eb2a007b7fd3e6d10b3f4fb5532dbeb4"
+          }
+        },
+        {
           "client_id": "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com",
           "client_type": 3
         }
