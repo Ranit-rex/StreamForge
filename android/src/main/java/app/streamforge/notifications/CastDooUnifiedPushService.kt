@@ -121,8 +121,8 @@ class CastDooUnifiedPushService : PushService() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "CastDoo updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Push announcements and important CastDoo updates"
+                NotificationChannel(CHANNEL_ID, "CastDoo messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "New private and group chat messages"
                 })
         }
     }
