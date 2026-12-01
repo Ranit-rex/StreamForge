@@ -107,8 +107,19 @@ internal fun decodeChats(raw: String?): List<ChatConvo> {
 
 internal object CastDooChatStore {
     private fun prefs(c: Context) = c.getSharedPreferences("castdoo_chat", Context.MODE_PRIVATE)
-    fun load(c: Context): List<ChatConvo> = decodeChats(prefs(c).getString("convos", null))
-    fun save(c: Context, convos: List<ChatConvo>) { prefs(c).edit().putString("convos", encodeChats(convos)).apply() }
+    fun load(c: Context): List<ChatConvo> {
+        val p = prefs(c)
+        val encrypted = p.getString("convos_encrypted", null)
+        if (!encrypted.isNullOrBlank()) return decodeChats(CastDooChatCrypto.decryptLocalText(encrypted))
+        val legacy = p.getString("convos", null)
+        val decoded = decodeChats(legacy)
+        if (!legacy.isNullOrBlank()) save(c, decoded)
+        return decoded
+    }
+    fun save(c: Context, convos: List<ChatConvo>) {
+        val encrypted = CastDooChatCrypto.encryptLocalText(encodeChats(convos))
+        prefs(c).edit().putString("convos_encrypted", encrypted).remove("convos").apply()
+    }
 }
 
 // ---- operations (all return new lists, never mutate) -----------------------------------------
