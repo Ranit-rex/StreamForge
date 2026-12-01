@@ -278,7 +278,8 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
 
     val pendingCall = CastDooChatBridge.pendingCallId
-    LaunchedEffect(pendingCall) {
+    val pendingCallAction = CastDooChatBridge.pendingCallAction
+    LaunchedEffect(pendingCall, pendingCallAction) {
         if (pendingCall.isNotBlank()) {
             incomingCallId = pendingCall
             incomingCallerId = CastDooChatBridge.pendingCallFromId
@@ -286,6 +287,20 @@ fun CastDooChatPage(onHome: () -> Unit) {
             CastDooChatBridge.pendingCallId = ""
             CastDooChatBridge.pendingCallFromId = ""
             CastDooChatBridge.pendingCallFromName = ""
+            CastDooChatBridge.pendingCallAction = ""
+            when (pendingCallAction) {
+                "decline" -> {
+                    incomingCallId = ""
+                    scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, pendingCall, "decline") } }
+                }
+                "accept" -> {
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        acceptIncomingCall()
+                    } else {
+                        incomingCallMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            }
         }
     }
 
