@@ -1150,7 +1150,11 @@ class StreamService : Service(), ConnectChecker {
         // If live and local recording are active together, finalize the recording
         // before tearing down MediaProjection and the GL/encoder graph.
         if (recording.value) {
+            recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+            recordingStartRunnable = null
+            val completedFile = recordFile
             runCatching { stream?.stopRecord() }
+            if (completedFile != null) saveRecordingToGallery(completedFile)
             recording.value = false
             recordingPaused.value = false
             recordingPauseStartedAt = 0L
