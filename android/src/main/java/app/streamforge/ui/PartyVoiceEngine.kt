@@ -196,7 +196,7 @@ internal class PartyVoiceEngine(
         val wsBase = endpoint.trimEnd('/')
             .replaceFirst("https://", "wss://")
             .replaceFirst("http://", "ws://")
-        val url = wsBase + "/api/voice/signaling?roomId=" + roomId + "&memberId=" + memberId
+        val url = wsBase + "/api/voice/signaling?roomId=" + roomId + "&memberId=" + memberId + "&displayName=" + android.net.Uri.encode(displayName)
         socket = client.newWebSocket(
             Request.Builder().url(url).header("Authorization", "Bearer " + token).build(),
             object : WebSocketListener() {
