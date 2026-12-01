@@ -448,13 +448,34 @@ private fun ChatList(
 // ------------------------------------------------------------------------------------------
 
 @Composable
+private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, convo: ChatConvo, onStarted: () -> Unit) {
+    scope.launch {
+        try {
+            val profileId = CastDooChatBridge.myProfileId
+            if (profileId.isBlank()) throw IllegalStateException("Your CastDoo profile is still loading.")
+            val token = CastDooChatNetwork.currentAccessToken(context)
+            PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, convo.id, profileId, token,
+                CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }, convo.name)
+            onStarted()
+        } catch (error: Exception) {
+            Toast.makeText(context, error.message ?: "Could not start the group call.", Toast.LENGTH_LONG).show()
+        }
+    }
+}
+@Composable
 private fun ChatRoom(
     convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, onHome: () -> Unit, onBack: () -> Unit,
-    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: () -> Unit
+    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: (String, Long) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
+    var callDialog by remember(convo.id) { mutableStateOf(false) }
+    val voiceState by PartyVoiceService.state.collectAsState()
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startChatGroupVoice(context, scope, convo) { callDialog = true }
+        else Toast.makeText(context, "Microphone permission is required for group calls.", Toast.LENGTH_LONG).show()
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     var text by remember(convo.id) { mutableStateOf(convo.draft) }
@@ -474,6 +495,7 @@ private fun ChatRoom(
     fun leave() { onChange { setDraft(it, convo.id, text) }; onBack() }
     BackHandler {
         when {
+            callDialog -> callDialog = false
             selected != null -> selected = null
             emojiOpen -> emojiOpen = false
             searching -> { searching = false; query = "" }
@@ -488,7 +510,7 @@ private fun ChatRoom(
             else {
                 onChange { sendMessage(it, convo.id, text, System.currentTimeMillis(), replyTo, image = path) }
                 text = ""; replyTo = 0L
-                onSent()
+                onSent("", System.currentTimeMillis())
             }
         }
     }
@@ -597,6 +619,24 @@ private fun ChatRoom(
                 }
             }
         }
+        if (callDialog) AlertDialog(
+            onDismissRequest = { callDialog = false },
+            title = { Text("Group voice · " + convo.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(voiceState.status, color = CastDooPalette.Text, fontSize = 14.sp)
+                    Text(if (voiceState.connected) "Signaling connected" else "Connecting securely…", color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text("Participants: " + (voiceState.speaking.size + 1), color = CastDooPalette.Muted, fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) }) { Text(if (voiceState.micEnabled) "Mute" else "Unmute") }
+                    TextButton(onClick = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) }) { Text(if (voiceState.speakerEnabled) "Speaker off" else "Speaker on") }
+                    TextButton(onClick = { PartyVoiceService.leave(context); callDialog = false }) { Text("Leave", color = CastDooPalette.Danger) }
+                }
+            }
+        )
         if (searching && sel == null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(query, "Search in this chat", { query = it; matchIndex = 0 }, Modifier.weight(1f))
             Text(if (query.isBlank()) "" else if (matches.isEmpty()) "0" else "${matchIndex + 1}/${matches.size}", color = CastDooPalette.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
@@ -667,7 +707,7 @@ private fun ChatRoom(
                         onClick = {
                             val now = System.currentTimeMillis()
                             if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
-                            else { onChange { sendMessage(it, convo.id, text, now, replyTo) }; onSent() }
+                            else { onChange { sendMessage(it, convo.id, text, now, replyTo) }; onSent(text, now) }
                             text = ""; replyTo = 0L
                             CastDooFeedback.perform(context, CastDooCue.Tap)
                         },
