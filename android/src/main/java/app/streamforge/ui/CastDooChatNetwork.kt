@@ -28,7 +28,7 @@ internal object CastDooChatNetwork {
         .pingInterval(25, TimeUnit.SECONDS)
         .build()
 
-    private suspend fun accessToken(context: Context): String = withContext(Dispatchers.IO) {
+    suspend fun currentAccessToken(context: Context): String = withContext(Dispatchers.IO) {
         val provider = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
         if (provider == "google") {
@@ -51,7 +51,7 @@ internal object CastDooChatNetwork {
 
     suspend fun request(context: Context, path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            val token = accessToken(context)
+            val token = currentAccessToken(context)
             val builder = Request.Builder().url(BASE_URL + path)
                 .header("Authorization", "Bearer " + token)
                 .header("Accept", "application/json")
@@ -135,7 +135,7 @@ internal object CastDooChatNetwork {
         onPacket: (JSONObject) -> Unit,
         onFailure: (String) -> Unit
     ): WebSocket = withContext(Dispatchers.IO) {
-        val token = accessToken(context)
+        val token = currentAccessToken(context)
         val request = Request.Builder().url(BASE_URL.replace("https://", "wss://") + "/v1/ws")
             .header("Authorization", "Bearer " + token).build()
         http.newWebSocket(request, object : WebSocketListener() {
