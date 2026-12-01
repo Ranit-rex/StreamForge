@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
@@ -288,7 +287,6 @@ fun CastDooFriendsSection() {
     val atLimit = friends.size >= 6
     var tab by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    var showChat by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SocialProfile?>(null) }
     LaunchedEffect(feedback) {
         if (feedback.isNotBlank()) {
@@ -310,14 +308,11 @@ fun CastDooFriendsSection() {
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (showChat) CastDooChatDialog(friends.map { it.displayName }) { showChat = false }
+        LaunchedEffect(friends) { CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) } }
         Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(if (atLimit) "Friend list is full (6 of 6)" else "${friends.size} of 6 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
-            }
-            IconButton(onClick = { showChat = true }) {
-                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = "Open chats", tint = CastDooPalette.Accent)
             }
             IconButton(onClick = { refresh() }, enabled = !busy) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
@@ -432,6 +427,7 @@ fun CastDooFriendsSection() {
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "More options for ${friend.displayName}", tint = CastDooPalette.Muted)
                                 }
                                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    DropdownMenuItem(text = { Text("Message") }, onClick = { menu = false; CastDooChatBridge.openWith = ChatContact(friend.id, friend.displayName) })
                                     DropdownMenuItem(text = { Text("Unfriend", color = CastDooPalette.Danger) }, onClick = { menu = false; removeTarget = friend })
                                 }
                             }

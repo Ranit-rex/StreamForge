@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.AccountCircle
@@ -152,6 +153,9 @@ fun StreamForgeApp(
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
+    val chatRequest = CastDooChatBridge.openWith
+    LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 14 }
     var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
     var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
@@ -280,15 +284,15 @@ fun StreamForgeApp(
             Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
                     Modifier.weight(1f).fillMaxWidth().statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) Modifier else Modifier.verticalScroll(rememberScrollState()))
                         .padding(
-                            horizontal = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 16.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 10.dp }
+                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 16.dp },
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 10.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else 12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else 12.dp)
                 ) {
-                    if (selectedTab != 5) StudioHeader(isStreaming, isRecording, onSettings = { selectedTab = 4 })
-                    if (isRecording && selectedTab != 5) RecordingDashboard(
+                    if (selectedTab != 5 && selectedTab != 14) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 })
+                    if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
                         onStop = onStopRecording
@@ -312,6 +316,7 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
+                        14 -> CastDooChatPage(onHome = { selectedTab = 0 })
                         5 -> PlayoviaAiPage(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
@@ -871,7 +876,7 @@ private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> 
 }
 
 @Composable
-private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings: () -> Unit) {
+private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -895,6 +900,11 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, onSettings:
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
+        }
+        IconButton(onClick = onChat, modifier = Modifier.size(48.dp)) {
+            BadgedBox(badge = { if (unreadChats > 0) Badge(containerColor = CastDooPalette.AccentPink, contentColor = CastDooPalette.Ink) { Text(if (unreadChats > 9) "9+" else "$unreadChats") } }) {
+                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = if (unreadChats > 0) "Chats, $unreadChats unread" else "Chats", tint = Accent)
+            }
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Muted)
