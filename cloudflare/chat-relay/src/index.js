@@ -205,7 +205,7 @@ export class UserInbox {
         const subs = this.state.storage.sql.exec("SELECT instance,endpoint,p256dh,auth FROM push_subscriptions").toArray();
         for (const sub of subs) {
           try {
-            const ok = await webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, roomId: body.roomId, kind: body.kind || "message", priority: "normal" });
+            const ok = await webPush(this.env, sub, { title: "CastDoo", body: body.kind === "group_invite" ? "You have a group invitation." : "You have a new message.", campaignId: body.messageId, roomId: body.kind === "direct_message" ? body.senderId : body.roomId, kind: body.kind || "message", priority: "normal" });
             if (ok === false) this.state.storage.sql.exec("DELETE FROM push_subscriptions WHERE instance=?", sub.instance);
           } catch (error) { console.error(JSON.stringify({ event: "push_delivery_failed", status: String(error?.message || error).slice(0, 80) })); }
         }
