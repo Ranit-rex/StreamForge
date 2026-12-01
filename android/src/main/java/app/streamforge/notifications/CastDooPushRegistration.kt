@@ -4,8 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import com.google.firebase.auth.FirebaseAuth
 import org.unifiedpush.android.connector.UnifiedPush
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val PUSH_INSTANCE_MESSAGE = "CastDoo notifications"
 
@@ -16,6 +18,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 object CastDooPushRegistration {
+    private val registrationInFlight = AtomicBoolean(false)
+
     fun register(context: Context) {
         val appContext = context.applicationContext
         val activityContext = context.findActivity()
@@ -23,32 +27,45 @@ object CastDooPushRegistration {
             .getString("active_provider", "").orEmpty()
         val hasSession = provider == "supabase" ||
             (provider == "google" && FirebaseAuth.getInstance().currentUser != null)
-        if (!hasSession) return
+        if (!hasSession) {
+            Log.d("CastDooPush", "Registration deferred: no active CastDoo session")
+            return
+        }
+        if (!NotificationManagerCompat.from(appContext).areNotificationsEnabled()) {
+            Log.w("CastDooPush", "Android notifications are disabled for CastDoo; push can arrive but cannot be shown")
+        }
+        if (!registrationInFlight.compareAndSet(false, true)) return
 
         try {
-            // Do not gate on getDistributors(): it only reports external installed distributors
-            // and can be empty even when the embedded FCM fallback is bundled in this APK.
-            if (UnifiedPush.getAckDistributor(appContext) != null) {
+            val acknowledged = UnifiedPush.getAckDistributor(appContext)
+            if (acknowledged != null) {
+                Log.i("CastDooPush", "Re-registering with acknowledged distributor")
                 UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
+                registrationInFlight.set(false)
             } else {
                 val activity = activityContext ?: run {
-                    Log.w("CastDooPush", "Waiting for an Activity before selecting the embedded FCM distributor")
+                    Log.w("CastDooPush", "Waiting for foreground Activity to select the embedded FCM/default distributor")
+                    registrationInFlight.set(false)
                     return
                 }
-                // This API launches a translucent selection Activity; applicationContext is invalid here.
                 UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { selected ->
-                    if (selected) {
-                        runCatching {
+                    try {
+                        if (selected) {
                             UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
-                            Log.i("CastDooPush", "UnifiedPush registration requested (external or embedded FCM)")
-                        }.onFailure { Log.e("CastDooPush", "UnifiedPush registration failed", it) }
-                    } else {
-                        Log.e("CastDooPush", "No UnifiedPush distributor or embedded FCM fallback available")
+                            Log.i("CastDooPush", "Distributor selected; registration requested")
+                        } else {
+                            Log.e("CastDooPush", "No UnifiedPush distributor or embedded FCM fallback selected")
+                        }
+                    } catch (error: Exception) {
+                        Log.e("CastDooPush", "UnifiedPush registration failed after distributor selection", error)
+                    } finally {
+                        registrationInFlight.set(false)
                     }
                 }
             }
         } catch (error: Exception) {
-            Log.e("CastDooPush", "Cloudflare push setup failed", error)
+            registrationInFlight.set(false)
+            Log.e("CastDooPush", "UnifiedPush registration setup failed", error)
         }
     }
 }
