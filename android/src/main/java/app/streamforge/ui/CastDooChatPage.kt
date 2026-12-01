@@ -115,94 +115,84 @@ fun CastDooChatPage(onHome: () -> Unit) {
             }
             return@LaunchedEffect
         }
+        if (CastDooChatBridge.friends.isEmpty()) {
+            runCatching { loadCastDooChatContacts(context) }
+                .onSuccess { CastDooChatBridge.friends = it }
+        }
         while (isActive) {
             val disconnected = CompletableDeferred<Unit>()
             try {
-                val resolved = CastDooChatNetwork.registerIdentity(context)
-                if (resolved.isNotBlank()) CastDooChatBridge.myProfileId = resolved
-            } catch (error: Exception) {
-                connection = error.message ?: "Sign in to use chat"
-            }
-            return@LaunchedEffect
-        }
-        try {
-            CastDooChatNetwork.registerIdentity(context)
-            if (CastDooChatBridge.friends.isEmpty()) {
-                runCatching { loadCastDooChatContacts(context) }
-                    .onSuccess { CastDooChatBridge.friends = it }
-            }
-            socket?.close(1000, "Reconnecting")
-            socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
-                scope.launch {
-                    val type = packet.optString("type")
-                    if (type == "envelope") {
-                        val kind = packet.optString("kind")
-                        val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
-                        val senderId = packet.optString("senderId").ifBlank { packet.optString("sender_id") }
-                        val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
-                        val createdAt = packet.optLong("createdAt", packet.optLong("created_at", System.currentTimeMillis()))
-                        val envelope = packet.optJSONObject("envelope") ?: JSONObject()
-                        try {
-                            when (kind) {
-                                "group_key" -> {
-                                    val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
-                                    val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
-                                    CastDooChatCrypto.saveGroupKey(context, roomId, groupKey)
-                                    val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
-                                    val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
-                                    val members = (0 until memberArray.length()).map { memberArray.optString(it) }
-                                    update { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
-                                }
-                                "direct_message" -> {
-                                    val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
-                                    val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
-                                        ?: ChatContact(senderId, "CastDoo User")
-                                    update {
-                                        receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId)
-                                    }
-                                }
-                                "group_message" -> {
-                                    val key = CastDooChatCrypto.groupKey(context, roomId) ?: return@launch
-                                    val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
-                                    val current = convos.firstOrNull { it.id == roomId }
-                                    val group = current ?: runCatching {
+                CastDooChatNetwork.registerIdentity(context)
+                socket?.close(1000, "Reconnecting")
+                socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
+                    scope.launch {
+                        val type = packet.optString("type")
+                        if (type == "envelope") {
+                            val kind = packet.optString("kind")
+                            val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                            val senderId = packet.optString("senderId").ifBlank { packet.optString("sender_id") }
+                            val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
+                            val createdAt = packet.optLong("createdAt", packet.optLong("created_at", System.currentTimeMillis()))
+                            val envelope = packet.optJSONObject("envelope") ?: JSONObject()
+                            try {
+                                when (kind) {
+                                    "group_key" -> {
+                                        val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                                        val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
+                                        CastDooChatCrypto.saveGroupKey(context, roomId, groupKey)
                                         val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
                                         val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                         val members = (0 until memberArray.length()).map { memberArray.optString(it) }
-                                        ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members)
-                                    }.getOrElse { ChatConvo(roomId, "Group", isGroup = true) }
-                                    update {
-                                        receiveMessage(
-                                            if (it.any { convo -> convo.id == roomId }) it else it + group,
-                                            roomId, plain, createdAt, openId == roomId
-                                        )
+                                        update { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
+                                    }
+                                    "direct_message" -> {
+                                        val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                                        val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                                            ?: ChatContact(senderId, "CastDoo User")
+                                        update {
+                                            receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId)
+                                        }
+                                    }
+                                    "group_message" -> {
+                                        val key = CastDooChatCrypto.groupKey(context, roomId) ?: return@launch
+                                        val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
+                                        val current = convos.firstOrNull { it.id == roomId }
+                                        val group = current ?: runCatching {
+                                            val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
+                                            val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
+                                            val members = (0 until memberArray.length()).map { memberArray.optString(it) }
+                                            ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members)
+                                        }.getOrElse { ChatConvo(roomId, "Group", isGroup = true) }
+                                        update {
+                                            receiveMessage(
+                                                if (it.any { convo -> convo.id == roomId }) it else it + group,
+                                                roomId, plain, createdAt, openId == roomId
+                                            )
+                                        }
                                     }
                                 }
+                                if (messageId.isNotBlank()) {
+                                    socket?.send(JSONObject().put("type", "ack").put("messageId", messageId)
+                                        .put("read", openId == if (kind == "direct_message") senderId else roomId).toString())
+                                }
+                            } catch (error: Exception) {
+                                android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
                             }
-                            if (messageId.isNotBlank()) {
-                                socket?.send(JSONObject().put("type", "ack").put("messageId", messageId)
-                                    .put("read", openId == if (kind == "direct_message") senderId else roomId).toString())
+                        } else if (type == "delivered" || type == "read") {
+                            val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                            if (roomId.isNotBlank()) update {
+                                if (type == "read") markMineRead(it, roomId) else markMineDelivered(it, roomId)
                             }
-                        } catch (error: Exception) {
-                            android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
-                        }
-                    } else if (type == "delivered" || type == "read") {
-                        val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
-                        if (roomId.isNotBlank()) update {
-                            if (type == "read") markMineRead(it, roomId) else markMineDelivered(it, roomId)
                         }
                     }
-                }
-            }, onFailure = { message ->
-                scope.launch { connection = message }
-                disconnected.complete(Unit)
-            }, onConnected = {
-                scope.launch { connection = "Encrypted chat ready" }
-            }, onClosed = {
-                disconnected.complete(Unit)
-            })
-            connection = "Connecting securely…"
-
+                }, onFailure = { message ->
+                    scope.launch { connection = message }
+                    disconnected.complete(Unit)
+                }, onConnected = {
+                    scope.launch { connection = "Encrypted chat ready" }
+                }, onClosed = {
+                    disconnected.complete(Unit)
+                })
                 connection = "Connecting securely…"
                 disconnected.await()
             } catch (error: Exception) {
