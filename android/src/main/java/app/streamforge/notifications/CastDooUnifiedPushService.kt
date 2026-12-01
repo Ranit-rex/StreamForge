@@ -32,39 +32,62 @@ private const val CASTDOO_CHAT_RELAY = "https://castdoo-chat-relay-01.gameyt444.
 
 class CastDooUnifiedPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
-        val keys = endpoint.pubKeySet ?: return
-        Thread {
-            var connection: HttpURLConnection? = null
-            try {
-                val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE).getString("active_provider", "").orEmpty()
-                val token = if (provider == "supabase") {
-                    getCastDooSupabaseAccessToken(this)
-                } else {
-                    val user = FirebaseAuth.getInstance().currentUser ?: return@Thread
-                    Tasks.await(user.getIdToken(true)).token
-                } ?: return@Thread
-                connection = (URL("$CASTDOO_CHAT_RELAY/v1/push/register").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 15000
-                    readTimeout = 15000
-                    setRequestProperty("Authorization", "Bearer $token")
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
+        val keys = endpoint.pubKeySet
+        if (keys == null) {
+            Log.e("CastDooPush", "Distributor returned an endpoint without Web Push encryption keys")
+            return
+        }
+        Thread({
+            val payload = JSONObject().put("endpoint", endpoint.url).put("p256dh", keys.pubKey)
+                .put("auth", keys.auth).put("instance", instance)
+            var lastError: Exception? = null
+            // Endpoint callbacks can race the auth callback immediately after login.
+            // Retry token acquisition and server registration instead of silently losing
+            // the only NEW_ENDPOINT event.
+            for (attempt in 0 until 8) {
+                try {
+                    val token = accessToken()
+                    if (token.isNullOrBlank()) {
+                        Thread.sleep(1000L * (attempt + 1).coerceAtMost(3))
+                        continue
+                    }
+                    var registered = false
+                    for (networkAttempt in 0 until 4) {
+                        var connection: HttpURLConnection? = null
+                        try {
+                            connection = (URL("$CASTDOO_CHAT_RELAY/v1/push/register").openConnection() as HttpURLConnection).apply {
+                                requestMethod = "POST"
+                                connectTimeout = 10000
+                                readTimeout = 12000
+                                setRequestProperty("Authorization", "Bearer $token")
+                                setRequestProperty("Content-Type", "application/json")
+                                doOutput = true
+                            }
+                            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                            val status = connection.responseCode
+                            val response = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            if (status in 200..299) {
+                                Log.i("CastDooPush", "UnifiedPush endpoint registered instance=$instance attempt=\${networkAttempt + 1}")
+                                registered = true
+                                break
+                            }
+                            lastError = IllegalStateException("Push endpoint registration rejected ($status): $response")
+                        } catch (error: Exception) {
+                            lastError = error
+                        } finally {
+                            connection?.disconnect()
+                        }
+                        Thread.sleep(1000L * (networkAttempt + 1))
+                    }
+                    if (registered) return@Thread
+                } catch (error: Exception) {
+                    lastError = error
                 }
-                val payload = JSONObject().put("endpoint", endpoint.url).put("p256dh", keys.pubKey)
-                    .put("auth", keys.auth).put("instance", instance)
-                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    val response = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    Log.e("CastDooPush", "UnifiedPush endpoint registration rejected ($status): $response")
-                } else {
-                    Log.i("CastDooPush", "UnifiedPush endpoint registered")
-                }
-            } catch (_: Exception) {
-                // The next app launch re-registers with the UnifiedPush distributor.
-            } finally { connection?.disconnect() }
-        }.start()
+                Thread.sleep(1000L * (attempt + 1).coerceAtMost(3))
+            }
+            Log.e("CastDooPush", "UnifiedPush endpoint registration exhausted retries", lastError)
+        }, "castdoo-push-endpoint-register").start()
     }
 
     private val syncLock = Any()
@@ -244,7 +267,7 @@ class CastDooUnifiedPushService : PushService() {
     }
 
     override fun onMessage(message: PushMessage, instance: String) {
-        if (!message.decrypted) return
+        if (!message.decrypted) { Log.w("CastDooPush", "Distributor delivered an undecrypted push message"); return }
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
         val title = data.optString("title").ifBlank { "CastDoo" }
         val body = data.optString("body").ifBlank { "You have a new update." }
@@ -299,6 +322,7 @@ class CastDooUnifiedPushService : PushService() {
         }
         val notification = builder.build()
         runCatching { NotificationManagerCompat.from(this).notify(campaignId.hashCode(), notification) }
+            .onFailure { Log.e("CastDooPush", "Android rejected the notification", it) }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -360,7 +384,7 @@ class CastDooUnifiedPushService : PushService() {
         const val EXTRA_SENDER_ID = "castdoo.notification.sender_id"
         const val EXTRA_SENDER_NAME = "castdoo.notification.sender_name"
         const val EXTRA_CALL_ACTION = "castdoo.notification.call_action"
-        private const val CHANNEL_ID = "castdoo_updates"
+        private const val CHANNEL_ID = "castdoo_chat_messages"
         private const val CALL_CHANNEL_ID = "castdoo_calls"
     }
 }
