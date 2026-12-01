@@ -331,14 +331,17 @@ export class GroupRoom {
       if (envelopes.length !== members.length || envelopes.some(e => !members.includes(e.recipientId) || !e.ciphertext)) return json({ error: "MISSING_RECIPIENT_ENVELOPES" }, 400);
       const senderRate = this.env.USER_INBOX.getByName(body.senderId);
       await callDo(senderRate, "/rate", { bucket: "group_message", limit: 30, windowMs: 60000 });
-      for (const item of envelopes) {
+      const groupId = this.state.storage.sql.exec("SELECT group_id FROM group_meta WHERE id=1").toArray()[0]?.group_id || "";
+      // Fan out to all member inboxes concurrently; sequential DO hops add up to
+      // noticeable 10-20s delays as groups grow.
+      await Promise.all(envelopes.map(async item => {
         const recipient = this.env.USER_INBOX.getByName(item.recipientId);
-        await callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: body.senderId, roomId: this.state.storage.sql.exec("SELECT group_id FROM group_meta WHERE id=1").toArray()[0]?.group_id || "",
+        return callDo(recipient, "/enqueue", {
+          messageId: body.messageId, senderId: body.senderId, roomId: groupId,
           kind: String(body.kind || "group_message"), expiresAt: body.expiresAt,
           envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey || "", salt: item.salt || "", nonce: item.nonce, senderId: body.senderId }
         });
-      }
+      }));
       return json({ ok: true, recipients: envelopes.length });
     }
     return json({ error: "NOT_FOUND" }, 404);
