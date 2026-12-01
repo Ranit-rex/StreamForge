@@ -1204,9 +1204,9 @@ fun SceneStudio(
                 }
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val canvasRatio = outputAspectRatio.coerceIn(0.45f, 2.4f)
-                            val canvasWidth = minOf(maxWidth * .82f, 320.dp * canvasRatio)
+                            val canvasContainerWidth = minOf(maxWidth * .82f, 320.dp * canvasRatio)
                             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.width(canvasWidth).align(Alignment.Center)) {
+                                modifier = Modifier.width(canvasContainerWidth).align(Alignment.Center)) {
                             Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(canvasRatio).background(CastDooPalette.Ink)) {
                                     SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true, outputAspectRatio = outputAspectRatio)
