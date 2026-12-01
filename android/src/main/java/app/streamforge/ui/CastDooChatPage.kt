@@ -62,8 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -105,6 +107,16 @@ fun CastDooChatPage(onHome: () -> Unit) {
     LaunchedEffect(profileId) {
         if (profileId.isBlank()) {
             connection = "Resolving your CastDoo profile…"
+            try {
+                val resolved = CastDooChatNetwork.registerIdentity(context)
+                if (resolved.isNotBlank()) CastDooChatBridge.myProfileId = resolved
+            } catch (error: Exception) {
+                connection = error.message ?: "Sign in to use chat"
+            }
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            val disconnected = CompletableDeferred<Unit>()
             try {
                 val resolved = CastDooChatNetwork.registerIdentity(context)
                 if (resolved.isNotBlank()) CastDooChatBridge.myProfileId = resolved
@@ -183,12 +195,23 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 }
             }, onFailure = { message ->
                 scope.launch { connection = message }
+                disconnected.complete(Unit)
             }, onConnected = {
                 scope.launch { connection = "Encrypted chat ready" }
+            }, onClosed = {
+                disconnected.complete(Unit)
             })
             connection = "Connecting securely…"
-        } catch (error: Exception) {
-            connection = error.message ?: "Chat server unavailable"
+
+                connection = "Connecting securely…"
+                disconnected.await()
+            } catch (error: Exception) {
+                connection = error.message ?: "Chat server unavailable"
+            } finally {
+                socket?.close(1000, "Reconnecting")
+                socket = null
+            }
+            if (isActive) delay(2000)
         }
     }
 
