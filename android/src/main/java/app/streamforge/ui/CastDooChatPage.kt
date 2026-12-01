@@ -159,12 +159,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
         else Toast.makeText(context, "Microphone permission is required to answer calls.", Toast.LENGTH_LONG).show()
     }
 
-    LaunchedEffect(networkAvailable) {
-        if (!networkAvailable) connection = "No internet access"
-        else if (connection == "No internet access") connection = "Reconnecting securely…"
-    }
-
-    LaunchedEffect(profileId) {
+    LaunchedEffect(profileId, networkAvailable) {
+        if (!networkAvailable) {
+            connection = "No internet access"
+            return@LaunchedEffect
+        }
+        if (connection == "No internet access") connection = "Reconnecting securely…"
         if (profileId.isBlank()) {
             connection = "Resolving your CastDoo profile…"
             try {
