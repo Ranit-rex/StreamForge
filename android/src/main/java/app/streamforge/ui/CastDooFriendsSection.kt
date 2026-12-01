@@ -311,6 +311,7 @@ fun CastDooFriendsSection() {
         LaunchedEffect(friends, myProfile) {
             CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) }
             CastDooChatBridge.myProfileId = myProfile?.id.orEmpty()
+            CastDooChatBridge.myDisplayName = myProfile?.displayName.orEmpty()
         }
         Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
