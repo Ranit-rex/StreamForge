@@ -3,7 +3,9 @@ on:
   push:
     branches:
       - main
+      - feature/castdoo-playstore-aab
     paths:
+      - "android/build.gradle.kts"
       - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
@@ -43,7 +45,6 @@ jobs:
           NORMALIZED="$RUNNER_TEMP/castdoo-signing/upload-normalized.jks"
           if keytool -list -storetype PKCS12 -keystore "$INPUT" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
             echo "Detected PKCS12 upload keystore; normalizing using its store password."
-            # PKCS12 uses the store password for its private key; Java ignores a separate key password.
             keytool -importkeystore -noprompt \
               -srckeystore "$INPUT" -srcstoretype PKCS12 -srcstorepass "$STORE_PASSWORD" \
               -srcalias "$KEY_ALIAS" \
