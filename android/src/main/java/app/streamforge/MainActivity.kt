@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
                     pendingBitrate = bitrate
                     pendingCaptureMode = if (Build.VERSION.SDK_INT >= 34) captureMode else "FULL"
                     if (StreamService.studioPreviewReady.value) {
-                        ContextCompat.startForegroundService(this, Intent(this, StreamService::class.java).apply {
+                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, StreamService::class.java).apply {
                             action = StreamService.ACTION_START_STREAM
                             putExtra(StreamService.EXTRA_ENDPOINT, endpoint)
                             putExtra(StreamService.EXTRA_WIDTH, width)
@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                             putExtra(StreamService.EXTRA_FPS, fps)
                             putExtra(StreamService.EXTRA_BITRATE, bitrate)
                         })
-                    } else if (!Settings.canDrawOverlays(this)) {
+                    } else if (!Settings.canDrawOverlays(this@MainActivity)) {
                         waitingForOverlayPermission = true
                         startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)), 7402)
                     } else beginBroadcastPermissions()
@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     pendingFps = fps
                     pendingBitrate = bitrate
                     pendingCaptureMode = if (Build.VERSION.SDK_INT >= 34) captureMode else "FULL"
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) requestScreenCapture()
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) requestScreenCapture()
                     else permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
                 },
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
