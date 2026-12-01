@@ -109,6 +109,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
     LaunchedEffect(authenticated) {
+        if (authenticated) CastDooPushRegistration.register(context)
         if (authenticated && interacted) CastDooFeedback.perform(context, CastDooCue.Success)
     }
 
