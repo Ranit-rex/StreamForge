@@ -190,10 +190,12 @@ internal fun markMineDelivered(convos: List<ChatConvo>, convoId: String): List<C
     convos.change(convoId) { c -> c.copy(messages = c.messages.map { if (it.mine && it.status < 1) it.copy(status = 1) else it }) }
 
 internal fun markMessageStatus(convos: List<ChatConvo>, convoId: String, messageId: String, status: Int): List<ChatConvo> {
-    val id = messageId.toLongOrNull() ?: return convos
+    if (messageId.isBlank()) return convos
     return convos.change(convoId) { c ->
         c.copy(messages = c.messages.map { message ->
-            if (message.mine && message.id == id) message.copy(status = maxOf(message.status, status.coerceIn(0, 2))) else message
+            if (message.mine && message.remoteId == messageId) {
+                message.copy(status = maxOf(message.status, status.coerceIn(0, 2)))
+            } else message
         })
     }
 }
