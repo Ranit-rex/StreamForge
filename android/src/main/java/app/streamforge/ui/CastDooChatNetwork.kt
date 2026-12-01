@@ -109,7 +109,7 @@ internal object CastDooChatNetwork {
         memberIds.distinct().forEach { publicKey(context, it) }
     }
 
-    suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String) {
+    suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String, senderName: String = "CastDoo User") {
         val started = android.os.SystemClock.elapsedRealtime()
         val keyStarted = android.os.SystemClock.elapsedRealtime()
         val publicKey = publicKey(context, recipientId)
@@ -120,6 +120,7 @@ internal object CastDooChatNetwork {
         request(context, "/v1/messages/direct", "POST", JSONObject()
             .put("recipientId", recipientId)
             .put("messageId", messageId)
+            .put("senderName", senderName.take(64))
             .put("envelope", envelope))
         android.util.Log.i("CastDooChatTiming", "sendDirect total=${android.os.SystemClock.elapsedRealtime() - started}ms key=${keyMs}ms crypto=${cryptoMs}ms")
     }
@@ -166,7 +167,7 @@ internal object CastDooChatNetwork {
             .put("envelopes", envelopes))
     }
 
-    suspend fun sendGroup(context: Context, groupId: String, members: List<String>, key: ByteArray, messageId: String, plainText: String) {
+    suspend fun sendGroup(context: Context, groupId: String, members: List<String>, key: ByteArray, messageId: String, plainText: String, senderName: String = "CastDoo User") {
         val encrypted = CastDooChatCrypto.encryptGroup(groupId, key, plainText)
         val envelopes = JSONArray()
         members.distinct().forEach { recipient ->
@@ -179,6 +180,7 @@ internal object CastDooChatNetwork {
         }
         request(context, "/v1/groups/" + groupId + "/messages", "POST", JSONObject()
             .put("messageId", messageId)
+            .put("senderName", senderName.take(64))
             .put("kind", "group_message")
             .put("envelopes", envelopes))
     }
