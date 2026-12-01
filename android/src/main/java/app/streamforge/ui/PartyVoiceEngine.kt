@@ -824,6 +824,7 @@ internal class PartyVoiceEngine(
             connection.connectTimeout = 7000
             connection.readTimeout = 7000
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer " + token)
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
             val body = connection.inputStream.bufferedReader().use { it.readText() }
