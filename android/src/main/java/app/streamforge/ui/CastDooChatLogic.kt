@@ -191,9 +191,11 @@ internal fun markMineDelivered(convos: List<ChatConvo>, convoId: String): List<C
 
 internal fun markMessageStatus(convos: List<ChatConvo>, convoId: String, messageId: String, status: Int): List<ChatConvo> {
     if (messageId.isBlank()) return convos
+    // New messages use UUIDs; retain timestamp-ID matching for messages sent by older APKs.
+    val legacyLocalId = messageId.toLongOrNull()
     return convos.change(convoId) { c ->
         c.copy(messages = c.messages.map { message ->
-            if (message.mine && message.remoteId == messageId) {
+            if (message.mine && (message.remoteId == messageId || (legacyLocalId != null && message.id == legacyLocalId))) {
                 message.copy(status = maxOf(message.status, status.coerceIn(0, 2)))
             } else message
         })
