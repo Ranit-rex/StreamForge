@@ -116,11 +116,23 @@ internal object CastDooChatCrypto {
         val key = "peer_fingerprint_" + profileId
         val existing = prefs(context).getString(key, null)
         if (existing == null) {
-            prefs(context).edit().putString(key, fingerprint).apply()
+            prefs(context).edit()
+                .putString(key, fingerprint)
+                .putString("peer_public_key_" + profileId, encodedPublicKey)
+                .apply()
             return true
         }
-        return existing == fingerprint
+        val matches = existing == fingerprint
+        if (matches) {
+            // Public keys are not secret. Cache the already-pinned key so every
+            // outgoing message does not need another relay round-trip.
+            prefs(context).edit().putString("peer_public_key_" + profileId, encodedPublicKey).apply()
+        }
+        return matches
     }
+
+    fun cachedPeerPublicKey(context: Context, profileId: String): String? =
+        prefs(context).getString("peer_public_key_" + profileId, null)
 
     private fun hkdf(secret: ByteArray, salt: ByteArray, info: ByteArray, size: Int): ByteArray {
         val extract = Mac.getInstance("HmacSHA256")
