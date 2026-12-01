@@ -16,24 +16,30 @@ import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import app.streamforge.MainActivity
+import app.streamforge.ui.getCastDooSupabaseAccessToken
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val CASTDOO_ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
+private const val CASTDOO_CHAT_RELAY = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
 
 class CastDooUnifiedPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet ?: return
-        val user = FirebaseAuth.getInstance().currentUser ?: return
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val idToken = Tasks.await(user.getIdToken(true)).token ?: return@Thread
-                connection = (URL("$CASTDOO_ADMIN_API/api/devices/register").openConnection() as HttpURLConnection).apply {
+                val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE).getString("active_provider", "").orEmpty()
+                val token = if (provider == "supabase") {
+                    getCastDooSupabaseAccessToken(this)
+                } else {
+                    val user = FirebaseAuth.getInstance().currentUser ?: return@Thread
+                    Tasks.await(user.getIdToken(true)).token
+                } ?: return@Thread
+                connection = (URL("$CASTDOO_CHAT_RELAY/v1/push/register").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 15000
-                    setRequestProperty("Authorization", "Bearer $idToken")
+                    setRequestProperty("Authorization", "Bearer $token")
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
@@ -64,6 +70,8 @@ class CastDooUnifiedPushService : PushService() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_ACTION_URL, data.optString("actionUrl"))
             putExtra(EXTRA_CAMPAIGN_ID, campaignId)
+            putExtra(EXTRA_ROOM_ID, data.optString("roomId"))
+            putExtra(EXTRA_KIND, data.optString("kind"))
         }
         val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -85,6 +93,28 @@ class CastDooUnifiedPushService : PushService() {
     }
 
     override fun onUnregistered(instance: String) {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE).getString("active_provider", "").orEmpty()
+                val token = if (provider == "supabase") getCastDooSupabaseAccessToken(this) else {
+                    val user = FirebaseAuth.getInstance().currentUser ?: return@Thread
+                    Tasks.await(user.getIdToken(true)).token
+                } ?: return@Thread
+                connection = (URL("$CASTDOO_CHAT_RELAY/v1/push/unregister").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                connection.outputStream.use { it.write(JSONObject().put("instance", instance).toString().toByteArray(Charsets.UTF_8)) }
+                connection.responseCode
+            } catch (error: Exception) {
+                Log.w("CastDooPush", "Could not remove UnifiedPush subscription", error)
+            } finally { connection?.disconnect() }
+        }.start()
         Log.w("CastDooPush", "UnifiedPush registration was removed ($instance)")
     }
 
@@ -100,6 +130,8 @@ class CastDooUnifiedPushService : PushService() {
     companion object {
         const val EXTRA_ACTION_URL = "castdoo.notification.action_url"
         const val EXTRA_CAMPAIGN_ID = "castdoo.notification.campaign_id"
+        const val EXTRA_ROOM_ID = "castdoo.notification.room_id"
+        const val EXTRA_KIND = "castdoo.notification.kind"
         private const val CHANNEL_ID = "castdoo_updates"
     }
 }
