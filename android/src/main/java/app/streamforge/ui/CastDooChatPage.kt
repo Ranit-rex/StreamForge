@@ -95,6 +95,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         CastDooChatBridge.unread = totalUnread(convos)
     }
     LaunchedEffect(Unit) {
+        runCatching { CastDooChatNetwork.loadFriends(context) }.getOrNull()?.let { CastDooChatBridge.friends = it }
         var connection: CastDooChatConnection? = null
         try {
             while (isActive) {
