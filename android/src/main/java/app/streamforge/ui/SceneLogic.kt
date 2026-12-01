@@ -724,7 +724,7 @@ internal fun buildTemplate(template: SceneTemplate, existing: List<SceneModel>, 
         SceneTemplate.BeRightBack ->
             return buildOverlayScene(template.label, "BE RIGHT BACK", "Taking a short break · Stay tuned", true, existing, idGen)
         SceneTemplate.FullScreen -> listOf(
-            SceneLayer(freshId(seen, idGen), "Game capture", "screen", "", 0f, 0f, 1f, 1f, locked = true)
+            SceneLayer(freshId(seen, idGen), "Display Capture", "screen", "", 0f, 0f, 1f, 1f, locked = true)
         )
     }
     return SceneModel(sceneId, sceneName, layers)
