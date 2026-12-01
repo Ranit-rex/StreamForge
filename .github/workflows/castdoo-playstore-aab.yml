@@ -1,5 +1,11 @@
 name: CastDoo Play Store AAB
 on:
+  push:
+    branches:
+      - feature/castdoo-playstore-aab
+    paths:
+      - "android/build.gradle.kts"
+      - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
       version_name:
@@ -16,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: feature/castdoo-playstore-aab
       - name: Validate Play upload signing secrets
         shell: bash
         env:
@@ -30,9 +38,36 @@ jobs:
           test -n "$KEY_ALIAS" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_ALIAS repository secret"; exit 1; }
           test -n "$KEY_PASSWORD" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_PASSWORD repository secret"; exit 1; }
           mkdir -p "$RUNNER_TEMP/castdoo-signing"
-          printf "%s" "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/castdoo-signing/upload.jks"
-          test -s "$RUNNER_TEMP/castdoo-signing/upload.jks"
-          echo "CASTDOO_KEYSTORE=$RUNNER_TEMP/castdoo-signing/upload.jks" >> "$GITHUB_ENV"
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/castdoo-signing/upload.input"
+          test -s "$RUNNER_TEMP/castdoo-signing/upload.input"
+          INPUT="$RUNNER_TEMP/castdoo-signing/upload.input"
+          NORMALIZED="$RUNNER_TEMP/castdoo-signing/upload-normalized.jks"
+          if keytool -list -storetype PKCS12 -keystore "$INPUT" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Detected PKCS12 upload keystore; normalizing using its store password."
+            keytool -importkeystore -noprompt \
+              -srckeystore "$INPUT" -srcstoretype PKCS12 -srcstorepass "$STORE_PASSWORD" \
+              -srcalias "$KEY_ALIAS" \
+              -destkeystore "$NORMALIZED" -deststoretype JKS \
+              -deststorepass "$STORE_PASSWORD" -destkeypass "$STORE_PASSWORD" \
+              -destalias "$KEY_ALIAS"
+            SIGNING_KEY_PASSWORD="$STORE_PASSWORD"
+          elif keytool -list -storetype JKS -keystore "$INPUT" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "Detected JKS upload keystore; normalizing with the supplied key password."
+            keytool -importkeystore -noprompt \
+              -srckeystore "$INPUT" -srcstoretype JKS -srcstorepass "$STORE_PASSWORD" \
+              -srckeypass "$KEY_PASSWORD" -srcalias "$KEY_ALIAS" \
+              -destkeystore "$NORMALIZED" -deststoretype JKS \
+              -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD" \
+              -destalias "$KEY_ALIAS"
+            SIGNING_KEY_PASSWORD="$KEY_PASSWORD"
+          else
+            echo "::error::Keystore, store password, or configured alias is invalid. Check the Base64 secret, store password, and key alias."
+            exit 1
+          fi
+          keytool -list -v -keystore "$NORMALIZED" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "CASTDOO_KEYSTORE=$NORMALIZED" >> "$GITHUB_ENV"
+          echo "CASTDOO_KEYSTORE_TYPE=JKS" >> "$GITHUB_ENV"
+          echo "CASTDOO_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -57,7 +92,7 @@ jobs:
       - name: Calculate Play Store version code
         shell: bash
         env:
-          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
           set -euo pipefail
           VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
@@ -75,14 +110,13 @@ jobs:
             -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
             -PplayStoreStorePassword="$STORE_PASSWORD" \
             -PplayStoreKeyAlias="$KEY_ALIAS" \
-            -PplayStoreKeyPassword="$KEY_PASSWORD"
+            -PplayStoreKeyPassword="$CASTDOO_SIGNING_KEY_PASSWORD"
       - name: Verify AAB package and version
         shell: bash
         run: |
           set -euo pipefail
           AAB="android/build/outputs/bundle/release/android-release.aab"
           test -s "$AAB"
-          BUNDLETOOL="$(find "$ANDROID_HOME/build-tools" -type f -name bundletool 2>/dev/null | head -n 1 || true)"
           echo "AAB ready: $AAB"
           echo "Version: $VERSION_NAME ($VERSION_CODE)"
           unzip -t "$AAB" >/dev/null
@@ -90,7 +124,7 @@ jobs:
       - name: Upload Play Store AAB
         uses: actions/upload-artifact@v7
         with:
-          name: CastDoo-Play-Store-AAB-v${{ inputs.version_name }}-${{ github.run_number }}
+          name: CastDoo-Play-Store-AAB-v${{ github.event.inputs.version_name || '1.0.0' }}-${{ github.run_number }}
           path: android/build/outputs/bundle/release/android-release.aab
           if-no-files-found: error
           archive: false
