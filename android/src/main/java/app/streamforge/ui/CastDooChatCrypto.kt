@@ -64,6 +64,18 @@ internal object CastDooChatCrypto {
         cipher.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
         return cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP))
     }
+    fun encryptLocalText(value: String): String {
+        val (iv, encrypted) = sealLocal(value.toByteArray(Charsets.UTF_8))
+        return JSONObject().put("iv", iv).put("data", encrypted).toString()
+    }
+
+    fun decryptLocalText(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        return runCatching {
+            val packet = JSONObject(value)
+            String(openLocal(packet.getString("iv"), packet.getString("data")), Charsets.UTF_8)
+        }.getOrNull()
+    }
 
     @Synchronized
     private fun identityPair(context: Context): KeyPair {
