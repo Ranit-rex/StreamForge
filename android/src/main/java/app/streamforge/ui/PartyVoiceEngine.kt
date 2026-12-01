@@ -94,6 +94,7 @@ internal class PartyVoiceEngine(
     private val screenSharingMembers = ConcurrentHashMap.newKeySet<String>()
     private val locallyMutedPeers = ConcurrentHashMap.newKeySet<String>()
     private val remoteVolumes = ConcurrentHashMap<String, Double>()
+    private val recoveringPeers = ConcurrentHashMap.newKeySet<String>()
     private val client = sharedClient
 
     @Volatile private var closed = false
@@ -209,6 +210,9 @@ internal class PartyVoiceEngine(
                     reconnectAttempts = 0
                     reconnecting = false
                     publish("Voice room ready · microphone armed")
+                    // A signaling socket can reconnect while the old ICE transports
+                    // are still dead (for example after Airplane Mode). Repair media too.
+                    peers.keys.toList().forEach { peerId -> recoverPeer(peerId, recreateIfFailed = false) }
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -612,9 +616,18 @@ internal class PartyVoiceEngine(
             updateMediaState()
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
-                PeerConnection.IceConnectionState.COMPLETED -> publish("Party audio connected")
-                PeerConnection.IceConnectionState.FAILED -> publish("Audio route failed · retrying connection")
-                PeerConnection.IceConnectionState.DISCONNECTED -> publish("Audio reconnecting…")
+                PeerConnection.IceConnectionState.COMPLETED -> {
+                    recoveringPeers.remove(peerId)
+                    publish("Party audio connected")
+                }
+                PeerConnection.IceConnectionState.FAILED -> {
+                    publish("Audio route failed · rebuilding connection…")
+                    recoverPeer(peerId, recreateIfFailed = true)
+                }
+                PeerConnection.IceConnectionState.DISCONNECTED -> {
+                    publish("Audio reconnecting…")
+                    recoverPeer(peerId, recreateIfFailed = false)
+                }
                 else -> if (!mediaConnected) publish("Connecting party audio…")
             }
         }
@@ -700,10 +713,11 @@ internal class PartyVoiceEngine(
         createOffer(peerId, pc)
     }
 
-    private fun createOffer(peerId: String, pc: PeerConnection) {
+    private fun createOffer(peerId: String, pc: PeerConnection, iceRestart: Boolean = false) {
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "true"))
+            if (iceRestart) mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
         }
         pc.createOffer(object : SdpObserverAdapter("create offer") { 
             override fun onCreateSuccess(description: SessionDescription?) {
@@ -791,6 +805,41 @@ internal class PartyVoiceEngine(
         mediaConnected = peers.values.any { pc ->
             pc.iceConnectionState() == PeerConnection.IceConnectionState.CONNECTED ||
                 pc.iceConnectionState() == PeerConnection.IceConnectionState.COMPLETED
+        }
+    }
+
+    /**
+     * Repairs the media transport independently from signaling. WebSocket
+     * reconnection alone cannot revive an ICE connection lost during an
+     * airplane-mode or Wi-Fi/mobile hand-off.
+     */
+    private fun recoverPeer(peerId: String, recreateIfFailed: Boolean) {
+        if (closed || peerId.isBlank() || peerId == LOCAL_MIC_MONITOR_ID) return
+        if (!recoveringPeers.add(peerId)) return
+        thread(name = "sf-party-ice-recover") {
+            try {
+                Thread.sleep(2_200L)
+                if (closed) return@thread
+                val pc = peers[peerId] ?: run {
+                    if (signalingConnected) ensurePeer(peerId, shouldOffer(peerId))
+                    return@thread
+                }
+                val state = pc.iceConnectionState()
+                if (state == PeerConnection.IceConnectionState.CONNECTED ||
+                    state == PeerConnection.IceConnectionState.COMPLETED) return@thread
+                if (recreateIfFailed || state == PeerConnection.IceConnectionState.FAILED) {
+                    removePeer(peerId)
+                    if (signalingConnected) ensurePeer(peerId, shouldOffer(peerId))
+                } else if (signalingConnected && shouldOffer(peerId) &&
+                    pc.signalingState() == PeerConnection.SignalingState.STABLE) {
+                    runCatching { pc.restartIce() }
+                    createOffer(peerId, pc, iceRestart = true)
+                }
+            } catch (error: Throwable) {
+                Log.w(TAG, "ICE recovery failed for $peerId", error)
+            } finally {
+                recoveringPeers.remove(peerId)
+            }
         }
     }
 
