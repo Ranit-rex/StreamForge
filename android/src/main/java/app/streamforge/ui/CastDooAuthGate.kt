@@ -172,6 +172,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         if (authenticated) {
             CastDooPushRegistration.register(context)
             runCatching { CastDooChatNetwork.registerIdentity(context) }
+                .onSuccess { if (it.isNotBlank()) CastDooChatBridge.myProfileId = it }
                 .onFailure { android.util.Log.w("CastDooChat", "Could not publish chat identity key yet", it) }
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
