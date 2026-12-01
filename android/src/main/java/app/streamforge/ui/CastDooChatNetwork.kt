@@ -35,7 +35,7 @@ internal object CastDooChatNetwork {
             val user = FirebaseAuth.getInstance().currentUser
                 ?: throw IllegalStateException("Please sign in again.")
             suspendCancellableCoroutine { continuation ->
-                user.getIdToken(true)
+                user.getIdToken(false)
                     .addOnSuccessListener { result ->
                         val token = result.token
                         if (token.isNullOrBlank()) continuation.resumeWithException(IllegalStateException("Session token missing."))
