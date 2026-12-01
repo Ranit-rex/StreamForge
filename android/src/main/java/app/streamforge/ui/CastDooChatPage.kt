@@ -379,7 +379,8 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     val callerName = incomingCallerName
                     scope.launch {
                         runCatching {
-                            CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                            val accepted = CastDooChatNetwork.updatePrivateCall(context, callId, "accept")
+                            if (accepted.optString("status") != "accepted") throw IllegalStateException("This call is no longer available.")
                             val token = CastDooChatNetwork.currentAccessToken(context)
                             val myName = CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
                             PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, callId, profileId, token, myName, "Private call · $callerName")
