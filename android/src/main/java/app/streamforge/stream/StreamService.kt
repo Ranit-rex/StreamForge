@@ -126,6 +126,7 @@ class StreamService : Service(), ConnectChecker {
     private var projection: MediaProjection? = null
     private var activeScreenSource: ScreenSource? = null
     private var recordFile: File? = null
+    @Volatile private var recordingStartRunnable: Runnable? = null
     private var requestedVideoBitrate = 4_500_000
     private var adaptiveBitrateEnabled = true
     private var activeVideoBitrate = 4_500_000
@@ -972,9 +973,20 @@ class StreamService : Service(), ConnectChecker {
             if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} recording. Choose a lower preset.")
             stream?.getGlInterface()?.setCameraOrientation(0)
             stream?.changeVideoSource(createScreenSource(projection!!))
-            configureAudioMix()
+            configureAudioMix(recordingMode = true)
             installColorFilters()
-            startRecording()
+            val countdownSeconds = getSharedPreferences("streamforge_studio", 0).getInt("record_countdown_seconds", 3).coerceIn(0, 10)
+            if (countdownSeconds > 0) {
+                status.value = "Recording starts in ${countdownSeconds}s"
+                updateOngoingNotification("Recording starts in ${countdownSeconds} seconds")
+                recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+                val startTask = Runnable {
+                    recordingStartRunnable = null
+                    if (!recording.value && projection != null) startRecording()
+                }
+                recordingStartRunnable = startTask
+                Handler(Looper.getMainLooper()).postDelayed(startTask, countdownSeconds * 1_000L)
+            } else startRecording()
         } catch (error: Exception) {
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
             projection?.stop()
@@ -1039,6 +1051,9 @@ class StreamService : Service(), ConnectChecker {
     private var recordingPauseStartedAt = 0L
 
     private fun stopRecording() {
+        recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        recordingStartRunnable = null
+        val completedFile = recordFile
         val activeStream = stream
         if (recording.value) runCatching { activeStream?.stopRecord() }
         recording.value = false
@@ -1047,8 +1062,10 @@ class StreamService : Service(), ConnectChecker {
         recordingStartedAt.value = 0L
         status.value = if (streaming.value) "LIVE" else "Recording saved"
         if (streaming.value) {
+            if (completedFile != null) saveRecordingToGallery(completedFile)
             updateOngoingNotification("LIVE · Streaming active")
         } else {
+            if (completedFile != null) saveRecordingToGallery(completedFile)
             // Stop the capture graph only after the recorder has been asked to
             // finalize its MP4. All teardown calls are guarded because Android's
             // projection/GL callbacks can arrive while the service is stopping.
@@ -1061,6 +1078,36 @@ class StreamService : Service(), ConnectChecker {
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf()
         }
+    }
+
+    private fun saveRecordingToGallery(source: File) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !source.exists()) return
+        Thread({
+            try {
+                Thread.sleep(500L)
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, source.name)
+                    put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IllegalStateException("Could not create a Movies/CastDoo entry")
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: throw IllegalStateException("Could not write the MP4")
+                val ready = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, ready, null, null)
+                status.value = "Recording saved to Movies/CastDoo"
+                source.delete()
+                if (recordFile == source) recordFile = null
+            } catch (error: Throwable) {
+                Log.w(TAG, "Could not publish recording to Movies/CastDoo", error)
+                status.value = "Recording saved in CastDoo storage"
+            }
+        }, "castdoo-save-recording").start()
     }
 
     private fun applyThermalBitrateLimit() {
@@ -1131,7 +1178,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
 
-    private fun configureAudioMix() {
+    private fun configureAudioMix(recordingMode: Boolean = false) {
         val activeStream = stream ?: return
         val activeProjection = projection
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activeProjection != null) {
@@ -1139,9 +1186,12 @@ class StreamService : Service(), ConnectChecker {
                 val mix = MixAudioSource(activeProjection)
                 activeStream.changeAudioSource(mix)
                 val prefs = getSharedPreferences("streamforge_studio", 0)
-                val mic = prefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
-                val game = prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
-                mix.microphoneVolume = if (microphoneMuted.value) 0f else mic
+                val mode = if (recordingMode) prefs.getString("record_audio_mode", "both") ?: "both" else "both"
+                val micSetting = if (recordingMode) prefs.getFloat("record_mic_gain", 1f) else prefs.getFloat("audio_mic_gain", 1f)
+                val gameSetting = if (recordingMode) prefs.getFloat("record_game_gain", 1f) else prefs.getFloat("audio_game_gain", 1f)
+                val mic = if (recordingMode && mode !in listOf("mic", "both")) 0f else micSetting.coerceIn(0f, 2f)
+                val game = if (recordingMode && mode !in listOf("game", "both")) 0f else gameSetting.coerceIn(0f, 2f)
+                mix.microphoneVolume = if (microphoneMuted.value && !recordingMode) 0f else mic
                 mix.internalVolume = game
                 mixedAudioSource = mix
                 microphoneGain.value = mic
@@ -1213,6 +1263,7 @@ class StreamService : Service(), ConnectChecker {
      * supplied gaming dashboard reference, while keeping gameplay visible.
      */
     private fun showFloatingControls() {
+        if (recording.value && !getSharedPreferences("streamforge_studio", 0).getBoolean("record_floating_controls", true)) return
         if (overlayRoot != null || !android.provider.Settings.canDrawOverlays(this)) return
         if (!streaming.value && !recording.value) return
 
@@ -1915,11 +1966,20 @@ class StreamService : Service(), ConnectChecker {
             builder.setWhen(recordingStartedAt.value).setUsesChronometer(true)
         }
         if (recording.value) {
-            val stopRecording = PendingIntent.getService(
-                this, 7402, Intent(this, StreamService::class.java).setAction(ACTION_STOP_RECORDING),
+            val toggleRecording = PendingIntent.getService(
+                this, 7402, Intent(this, StreamService::class.java).setAction(ACTION_TOGGLE_RECORDING_PAUSE),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            builder.addAction(android.R.drawable.ic_media_pause, "Stop recording", stopRecording)
+            val stopRecording = PendingIntent.getService(
+                this, 7403, Intent(this, StreamService::class.java).setAction(ACTION_STOP_RECORDING),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                if (recordingPaused.value) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause,
+                if (recordingPaused.value) "Resume" else "Pause",
+                toggleRecording
+            )
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stopRecording)
         }
         return builder.build()
     }
