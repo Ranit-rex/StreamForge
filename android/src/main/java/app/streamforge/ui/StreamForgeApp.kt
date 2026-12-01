@@ -845,7 +845,11 @@ fun StreamForgeApp(
                                         selected = recordingAspect == aspect,
                                         onClick = {
                                             recordingAspect = aspect
-                                            prefs.edit().putString("recording_aspect", aspect.id).apply()
+                                            recordOrientation = if (aspect.width < aspect.height) "portrait" else "landscape"
+                                            prefs.edit()
+                                                .putString("recording_aspect", aspect.id)
+                                                .putString("record_orientation", recordOrientation)
+                                                .apply()
                                         },
                                         label = { Text(aspect.label, fontSize = 10.sp) }
                                     )
@@ -885,7 +889,18 @@ fun StreamForgeApp(
                             Text("Orientation", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 listOf("landscape" to "Landscape", "portrait" to "Portrait").forEach { (value, label) ->
-                                    FilterChip(selected = recordOrientation == value, onClick = { recordOrientation = value }, label = { Text(label, fontSize = 10.sp) })
+                                    FilterChip(
+                                        selected = recordOrientation == value,
+                                        onClick = {
+                                            recordOrientation = value
+                                            recordingAspect = outputAspects.first { it.id == if (value == "portrait") "9:16" else "16:9" }
+                                            prefs.edit()
+                                                .putString("record_orientation", value)
+                                                .putString("recording_aspect", recordingAspect.id)
+                                                .apply()
+                                        },
+                                        label = { Text(label, fontSize = 10.sp) }
+                                    )
                                 }
                             }
                             Text("Color grading", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
@@ -916,12 +931,7 @@ fun StreamForgeApp(
                     confirmButton = {
                         TextButton(onClick = {
                             showRecordingConfirm = false
-                            val selectedRecordSize = outputDimensions(
-                                recordingQuality,
-                                if (recordOrientation == "portrait" && recordingAspect.width > recordingAspect.height) {
-                                    outputAspects.first { it.id == "9:16" }
-                                } else recordingAspect
-                            )
+                            val selectedRecordSize = outputDimensions(recordingQuality, recordingAspect)
                             val orientationWidth = selectedRecordSize.first
                             val orientationHeight = selectedRecordSize.second
                             prefs.edit()
