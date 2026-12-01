@@ -240,6 +240,11 @@ internal object CastDooChatNetwork {
         connection
     }
 
+    suspend fun registerIdentityKey(context: Context) = withContext(Dispatchers.IO) {
+        val pair = identityKeyPair(context)
+        publishIdentityKey(context, pair)
+    }
+
     suspend fun createGroup(context: Context, name: String, memberIds: List<String>): String = withContext(Dispatchers.IO) {
         val data = request(context, "POST", "/v1/groups", JSONObject()
             .put("name", name.trim().take(80).ifBlank { "New group" })
