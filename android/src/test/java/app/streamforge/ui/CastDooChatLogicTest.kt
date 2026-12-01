@@ -46,6 +46,18 @@ class CastDooChatLogicTest {
         assertEquals(0, totalUnread(markOpened(l, "a")))
     }
 
+    @Test fun serverUuidReceiptsUpdateTheMatchingOutgoingMessage() {
+        val serverId = "a4c9b8f2-77a1-4f1e-9c2d-81b0a7e6d123"
+        var l = sendMessage(base(), "a", "hello", 1)
+        val localId = l.first { it.id == "a" }.messages.single().id
+        l = l.change("a") { convo -> convo.copy(messages = convo.messages.map { it.copy(remoteId = serverId) }) }
+        l = markMessageStatus(l, "a", serverId, 1)
+        assertEquals(localId, l.first { it.id == "a" }.messages.single().id)
+        assertEquals(1, l.first { it.id == "a" }.messages.single().status)
+        l = markMessageStatus(l, "a", serverId, 2)
+        assertEquals(2, l.first { it.id == "a" }.messages.single().status)
+    }
+
     @Test fun readReceiptsAdvance() {
         var l = sendMessage(base(), "a", "hi", 1)
         l = markMineDelivered(l, "a")
