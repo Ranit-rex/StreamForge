@@ -36,6 +36,7 @@ import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
 import app.streamforge.ui.CastDooGlobalCallOverlay
+import app.streamforge.ui.PartyVoiceService
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
 import app.streamforge.notifications.CastDooPushRegistration
@@ -356,26 +357,28 @@ class MainActivity : ComponentActivity() {
                     foregroundCallSocket = CastDooChatNetwork.connect(
                         this@MainActivity,
                         onPacket = { packet ->
-                            when (packet.optString("type")) {
-                                "incoming_call" -> {
-                                    CastDooChatBridge.pendingCallId = packet.optString("callId")
-                                    CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
-                                    CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank {
-                                        packet.optString("senderName", "CastDoo User")
+                            runOnUiThread {
+                                when (packet.optString("type")) {
+                                    "incoming_call" -> {
+                                        CastDooChatBridge.pendingCallId = packet.optString("callId")
+                                        CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
+                                        CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank {
+                                            packet.optString("senderName", "CastDoo User")
+                                        }
+                                        CastDooChatBridge.pendingCallAction = ""
                                     }
-                                    CastDooChatBridge.pendingCallAction = ""
-                                }
-                                "call_accepted" -> {
-                                    if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
-                                        CastDooChatBridge.activePrivateCallStatus = "Call accepted · connecting…"
+                                    "call_accepted" -> {
+                                        if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                            CastDooChatBridge.activePrivateCallStatus = "Call accepted · connecting…"
+                                        }
                                     }
-                                }
-                                "call_declined", "call_missed", "call_ended" -> {
-                                    if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
-                                        PartyVoiceService.leave(this@MainActivity)
-                                        CastDooChatBridge.activePrivateCallId = ""
-                                        CastDooChatBridge.activePrivateCallName = ""
-                                        CastDooChatBridge.activePrivateCallStatus = ""
+                                    "call_declined", "call_missed", "call_ended" -> {
+                                        if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                            PartyVoiceService.leave(this@MainActivity)
+                                            CastDooChatBridge.activePrivateCallId = ""
+                                            CastDooChatBridge.activePrivateCallName = ""
+                                            CastDooChatBridge.activePrivateCallStatus = ""
+                                        }
                                     }
                                 }
                             }
