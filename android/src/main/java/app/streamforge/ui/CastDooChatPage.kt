@@ -1,6 +1,8 @@
 package app.streamforge.ui
 
 import android.graphics.Bitmap
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -67,6 +70,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONObject
+import android.util.Base64
+import okhttp3.WebSocket
 
 private val CHAT_REPLIES = listOf("Haha nice", "Going live in 10, join in?", "Send me the scene when it's ready", "On my way", "Sounds good", "Can you share the stream link?", "Let me check and tell you")
 private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🔥")
@@ -75,18 +81,20 @@ private val EMOJIS = listOf(
     "👍", "👎", "👏", "🙏", "💪", "🔥", "🎉", "❤️", "💙", "💜", "✨", "⭐",
     "🎮", "🎧", "🎤", "📹", "📺", "🚀", "💯", "✅", "❌", "👀", "🙌", "🤝"
 )
-private val SAMPLE_CONTACTS = listOf(ChatContact("sample-aria", "Aria"), ChatContact("sample-kai", "Kai"), ChatContact("sample-mira", "Mira"))
 
 private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
-/** Chat tab. Messages are stored on this phone. Replies are simulated until the chat server is connected. */
+/** Chat tab. Encrypted messages are relayed through CastDoo's Cloudflare chat server. */
 @Composable
 fun CastDooChatPage(onHome: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var convos by remember { mutableStateOf(CastDooChatStore.load(context)) }
     var openId by remember { mutableStateOf<String?>(null) }
+    var socket by remember { mutableStateOf<WebSocket?>(null) }
+    var connection by remember { mutableStateOf("Connecting securely…") }
     val typing = remember { mutableStateMapOf<String, Boolean>() }
+    val profileId = CastDooChatBridge.myProfileId
 
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
         convos = f(convos)
@@ -94,16 +102,86 @@ fun CastDooChatPage(onHome: () -> Unit) {
         CastDooChatBridge.unread = totalUnread(convos)
     }
 
-    fun simulateReply(id: String) {
-        scope.launch {
-            delay(700)
-            update { markMineDelivered(it, id) }
-            typing[id] = true
-            delay(1500)
-            typing[id] = false
-            update { markMineRead(receiveMessage(it, id, CHAT_REPLIES[(System.currentTimeMillis() % CHAT_REPLIES.size).toInt()], System.currentTimeMillis(), openId == id), id) }
-            if (openId == id) update { markOpened(it, id) }
+    LaunchedEffect(profileId) {
+        if (profileId.isBlank()) {
+            connection = "Sign in to use chat"
+            return@LaunchedEffect
         }
+        try {
+            CastDooChatNetwork.registerIdentity(context)
+            socket?.close(1000, "Reconnecting")
+            socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
+                scope.launch {
+                    val type = packet.optString("type")
+                    if (type == "envelope") {
+                        val kind = packet.optString("kind")
+                        val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                        val senderId = packet.optString("senderId").ifBlank { packet.optString("sender_id") }
+                        val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
+                        val createdAt = packet.optLong("createdAt", packet.optLong("created_at", System.currentTimeMillis()))
+                        val envelope = packet.optJSONObject("envelope") ?: JSONObject()
+                        try {
+                            when (kind) {
+                                "group_key" -> {
+                                    val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                                    val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
+                                    CastDooChatCrypto.saveGroupKey(context, roomId, groupKey)
+                                    val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
+                                    val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
+                                    val members = (0 until memberArray.length()).map { memberArray.optString(it) }
+                                    update { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
+                                }
+                                "direct_message" -> {
+                                    val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                                    val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                                        ?: ChatContact(senderId, "CastDoo User")
+                                    update {
+                                        receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId)
+                                    }
+                                }
+                                "group_message" -> {
+                                    val key = CastDooChatCrypto.groupKey(context, roomId) ?: return@launch
+                                    val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
+                                    val current = convos.firstOrNull { it.id == roomId }
+                                    val group = current ?: runCatching {
+                                        val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
+                                        val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
+                                        val members = (0 until memberArray.length()).map { memberArray.optString(it) }
+                                        ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members)
+                                    }.getOrElse { ChatConvo(roomId, "Group", isGroup = true) }
+                                    update {
+                                        receiveMessage(
+                                            if (it.any { convo -> convo.id == roomId }) it else it + group,
+                                            roomId, plain, createdAt, openId == roomId
+                                        )
+                                    }
+                                }
+                            }
+                            if (messageId.isNotBlank()) {
+                                socket?.send(JSONObject().put("type", "ack").put("messageId", messageId)
+                                    .put("read", openId == if (kind == "direct_message") senderId else roomId).toString())
+                            }
+                        } catch (error: Exception) {
+                            android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
+                        }
+                    } else if (type == "delivered" || type == "read") {
+                        val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                        if (roomId.isNotBlank()) update {
+                            if (type == "read") markMineRead(it, roomId) else markMineDelivered(it, roomId)
+                        }
+                    }
+                }
+            }, onFailure = { message ->
+                scope.launch { connection = message }
+            })
+            connection = "Encrypted chat ready"
+        } catch (error: Exception) {
+            connection = error.message ?: "Chat server unavailable"
+        }
+    }
+
+    DisposableEffect(socket) {
+        onDispose { socket?.close(1000, "Chat screen closed") }
     }
 
     val pending = CastDooChatBridge.openWith
@@ -114,14 +192,51 @@ fun CastDooChatPage(onHome: () -> Unit) {
             CastDooChatBridge.openWith = null
         }
     }
-    BackHandler { if (openId != null) openId = null else onHome() }
 
+    val pendingRoom = CastDooChatBridge.pendingRoomId
+    LaunchedEffect(pendingRoom) {
+        if (pendingRoom.isNotBlank()) {
+            val kind = CastDooChatBridge.pendingRoomKind
+            if (kind.startsWith("group")) {
+                runCatching {
+                    val meta = CastDooChatNetwork.request(context, "/v1/groups/" + pendingRoom)
+                    val array = meta.optJSONArray("members") ?: org.json.JSONArray()
+                    val members = (0 until array.length()).map { array.optString(it) }
+                    update { ensureGroupConvo(it, pendingRoom, meta.optString("name").ifBlank { "Group" }, members) }
+                }
+            } else {
+                val contact = CastDooChatBridge.friends.firstOrNull { it.id == pendingRoom }
+                    ?: ChatContact(pendingRoom, "CastDoo User")
+                update { ensureConvo(it, contact) }
+            }
+            openId = pendingRoom
+            CastDooChatBridge.pendingRoomId = ""
+            CastDooChatBridge.pendingRoomKind = ""
+        }
+    }
+
+    BackHandler { if (openId != null) openId = null else onHome() }
     val open = openId?.let { id -> convos.firstOrNull { it.id == id } }
     if (open == null) {
         ChatList(
-            convos = convos, typing = typing, onHome = onHome,
+            convos = convos, typing = typing, connection = connection, onHome = onHome,
             onOpen = { id -> update { markOpened(it, id) }; openId = id },
             onStart = { contact -> update { markOpened(ensureConvo(it, contact), contact.id) }; openId = contact.id },
+            onCreateGroup = { name, contacts ->
+                scope.launch {
+                    try {
+                        val members = contacts.map { it.id }.distinct()
+                        val groupId = CastDooChatNetwork.createGroup(context, name, members)
+                        val key = CastDooChatCrypto.newGroupKey()
+                        CastDooChatCrypto.saveGroupKey(context, groupId, key)
+                        CastDooChatNetwork.distributeGroupKey(context, groupId, members, key)
+                        update { ensureGroupConvo(it, groupId, name, (members + profileId).distinct()) }
+                        openId = groupId
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Could not create group.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
             onChange = { f -> update(f) }
         )
     } else {
@@ -129,7 +244,21 @@ fun CastDooChatPage(onHome: () -> Unit) {
             convo = open, all = convos, isTyping = typing[open.id] == true, onHome = onHome,
             onBack = { openId = null },
             onChange = { f -> update(f) },
-            onSent = { simulateReply(open.id) }
+            onSent = { text, messageId ->
+                if (text.isNotBlank()) scope.launch {
+                    try {
+                        if (open.isGroup) {
+                            val key = CastDooChatCrypto.groupKey(context, open.id)
+                                ?: throw IllegalStateException("This group’s encryption key is missing.")
+                            CastDooChatNetwork.sendGroup(context, open.id, open.members.filter { it != profileId }, key, messageId.toString(), text)
+                        } else {
+                            CastDooChatNetwork.sendDirect(context, open.id, messageId.toString(), text)
+                        }
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "Message could not be sent.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
         )
     }
 }
