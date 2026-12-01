@@ -26,6 +26,11 @@ import app.streamforge.ui.CastDooChatBridge
 import app.streamforge.ui.CastDooChatNetwork
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import okhttp3.WebSocket
 import app.streamforge.ui.CastDooAuthGate
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
@@ -49,6 +54,8 @@ class MainActivity : ComponentActivity() {
     private var pendingChangeCaptureSource = false
     private var pendingCaptureMode = "GAME"
     private var waitingForOverlayPermission = false
+    private var foregroundCallSocketJob: Job? = null
+    private var foregroundCallSocket: WebSocket? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -266,6 +273,7 @@ class MainActivity : ComponentActivity() {
         CastDooChatBridge.refreshChats += 1
         CastDooPushRegistration.register(this)
         CastDooFcmRegistration.register(this)
+        startForegroundCallListener()
         // Re-publish this device's E2EE public key on every foreground return.
         // This recovers from transient registration failures without opening Chat manually.
         val chatProvider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
@@ -318,9 +326,80 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        stopForegroundCallListener()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        stopForegroundCallListener()
         FirebaseAuth.getInstance().removeAuthStateListener(pushAuthListener)
         super.onDestroy()
+    }
+
+    /**
+     * Keep a lightweight authenticated inbox socket while the app is foregrounded.
+     * ChatPage has its own message socket; this listener is for call events anywhere
+     * in Studio/Scene/Party/Profile so the incoming-call dialog is never chat-only.
+     */
+    private fun startForegroundCallListener() {
+        if (foregroundCallSocketJob?.isActive == true) return
+        foregroundCallSocketJob = lifecycleScope.launch {
+            val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+                .getString("active_provider", "").orEmpty()
+            if (provider != "google" && provider != "supabase") return@launch
+            while (isActive) {
+                val disconnected = CompletableDeferred<Unit>()
+                try {
+                    val profileId = CastDooChatNetwork.registerIdentity(this@MainActivity)
+                    if (profileId.isNotBlank()) CastDooChatBridge.myProfileId = profileId
+                    foregroundCallSocket = CastDooChatNetwork.connect(
+                        this@MainActivity,
+                        onPacket = { packet ->
+                            when (packet.optString("type")) {
+                                "incoming_call" -> {
+                                    CastDooChatBridge.pendingCallId = packet.optString("callId")
+                                    CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
+                                    CastDooChatBridge.pendingCallFromName = packet.optString("callerName").ifBlank {
+                                        packet.optString("senderName", "CastDoo User")
+                                    }
+                                    CastDooChatBridge.pendingCallAction = ""
+                                }
+                                "call_accepted" -> {
+                                    if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                        CastDooChatBridge.activePrivateCallStatus = "Call accepted · connecting…"
+                                    }
+                                }
+                                "call_declined", "call_missed", "call_ended" -> {
+                                    if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                        PartyVoiceService.leave(this@MainActivity)
+                                        CastDooChatBridge.activePrivateCallId = ""
+                                        CastDooChatBridge.activePrivateCallName = ""
+                                        CastDooChatBridge.activePrivateCallStatus = ""
+                                    }
+                                }
+                            }
+                        },
+                        onFailure = { disconnected.complete(Unit) },
+                        onClosed = { disconnected.complete(Unit) }
+                    )
+                    disconnected.await()
+                } catch (error: Exception) {
+                    android.util.Log.w("CastDooCalls", "Foreground call listener reconnecting", error)
+                } finally {
+                    foregroundCallSocket?.close(1000, "Foreground listener reconnect")
+                    foregroundCallSocket = null
+                }
+                if (isActive) delay(1500)
+            }
+        }
+    }
+
+    private fun stopForegroundCallListener() {
+        foregroundCallSocketJob?.cancel()
+        foregroundCallSocketJob = null
+        foregroundCallSocket?.close(1000, "Activity paused")
+        foregroundCallSocket = null
     }
 
     private fun beginBroadcastPermissions() {
