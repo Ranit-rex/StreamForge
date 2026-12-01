@@ -223,7 +223,7 @@ fun StreamForgeApp(
     var microphoneGain by remember { mutableFloatStateOf(prefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)) }
     var gameGain by remember { mutableFloatStateOf(prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)) }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
-    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", 0)) { qualityOptions[0] }) }
+    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", if (lowRamDevice) 6 else 0)) { qualityOptions[if (lowRamDevice) 6 else 0] }) }
     var recordingAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("recording_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", 18f).coerceIn(1f, 25f)) }
     var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
@@ -350,6 +350,13 @@ fun StreamForgeApp(
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
+                        paused = isRecordingPaused,
+                        onTogglePause = {
+                            context.startService(
+                                Intent(context, StreamService::class.java)
+                                    .setAction(StreamService.ACTION_TOGGLE_RECORDING_PAUSE)
+                            )
+                        },
                         onStop = onStopRecording
                     )
 
@@ -805,13 +812,18 @@ fun StreamForgeApp(
             if (showRecordingConfirm) {
                 AlertDialog(
                     onDismissRequest = { showRecordingConfirm = false },
-                    title = { Text("Recording settings") },
+                    title = { Text("Set up recording", fontWeight = FontWeight.Bold) },
                     text = {
                         Column(
                             Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            Text("Quality", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                            Text("Video quality", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(
+                                if (lowRamDevice) "Optimized preset selected for this device. You can still choose a higher quality."
+                                else "Choose the output quality and frame rate.",
+                                color = Muted, fontSize = 10.sp
+                            )
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 qualityOptions.forEachIndexed { index, option ->
                                     FilterChip(
@@ -1068,7 +1080,13 @@ fun StudioPreviewSurface(
 }
 
 @Composable
-private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> Unit) {
+private fun RecordingDashboard(
+    elapsed: Long,
+    resolution: String,
+    paused: Boolean,
+    onTogglePause: () -> Unit,
+    onStop: () -> Unit
+) {
     Surface(
         color = CastDooPalette.DangerSurface,
         shape = RoundedCornerShape(14.dp),
@@ -1076,10 +1094,16 @@ private fun RecordingDashboard(elapsed: Long, resolution: String, onStop: () -> 
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(color = LiveRed, shape = CircleShape, modifier = Modifier.size(9.dp)) {}
+            Surface(color = if (paused) CastDooPalette.Warning else LiveRed, shape = CircleShape, modifier = Modifier.size(9.dp)) {}
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Recording · ${formatDuration(elapsed)}", color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(
+                    (if (paused) "Paused" else "Recording") + " · ${formatDuration(elapsed)}",
+                    color = AppText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp
+                )
                 Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 11.sp)
+            }
+            TextButton(onClick = onTogglePause) {
+                Text(if (paused) "Resume" else "Pause", color = Accent, fontWeight = FontWeight.SemiBold)
             }
             TextButton(onClick = onStop) { Text("Stop", color = LiveRed, fontWeight = FontWeight.SemiBold) }
         }
