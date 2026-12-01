@@ -132,7 +132,9 @@ class CastDooUnifiedPushService : PushService() {
                                 }
                                 "group_key" -> {
                                     val rawKey = CastDooChatCrypto.decryptFor(this, profileId, envelope)
-                                    CastDooChatCrypto.saveGroupKey(this, roomId, Base64.decode(rawKey, Base64.NO_WRAP))
+                                    if (!CastDooChatCrypto.saveGroupKeyDurably(this, roomId, Base64.decode(rawKey, Base64.NO_WRAP))) {
+                                        throw IllegalStateException("Group encryption key did not commit")
+                                    }
                                     val meta = authorizedJson(token, "/v1/groups/" + java.net.URLEncoder.encode(roomId, "UTF-8"))
                                     val members = meta.optJSONArray("members") ?: org.json.JSONArray()
                                     val ids = (0 until members.length()).map { members.optString(it) }
