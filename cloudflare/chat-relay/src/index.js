@@ -248,10 +248,15 @@ export class GroupRoom {
       const profileId = request.headers.get("x-profile-id") || "";
       if (!this.isMember(profileId)) return json({ error: "NOT_MEMBER" }, 403);
       if (this.state.getWebSockets().length >= MAX_CALL_PARTICIPANTS) return json({ error: "CALL_FULL" }, 409);
+      const displayName = request.headers.get("x-display-name") || profileId;
+      const peers = this.state.getWebSockets().map(peer => peer.deserializeAttachment()).filter(item => item?.profileId);
       const pair = new WebSocketPair();
       const client = pair[0], server = pair[1];
       this.state.acceptWebSocket(server);
-      server.serializeAttachment({ profileId });
+      server.serializeAttachment({ profileId, displayName });
+      server.send(JSON.stringify({ type: "ready", peers: peers.map(item => ({ memberId: item.profileId, displayName: item.displayName || item.profileId, muted: false, screenSharing: false })) }));
+      const joined = JSON.stringify({ type: "peer-joined", memberId: profileId, displayName });
+      for (const peer of this.state.getWebSockets()) { if (peer !== server) { try { peer.send(joined); } catch {} } }
       return new Response(null, { status: 101, webSocket: client });
     }
     if (url.pathname === "/init" && request.method === "POST") {
@@ -313,17 +318,22 @@ export class GroupRoom {
   async webSocketMessage(ws, message) {
     let packet;
     try { packet = JSON.parse(message); } catch { return; }
-    if (!["call_join", "call_offer", "call_answer", "call_ice", "call_leave", "call_mute"].includes(packet.type)) return;
-    const senderId = ws.deserializeAttachment()?.profileId || "";
-    const payload = JSON.stringify({ ...packet, senderId });
+    if (!["offer", "answer", "ice", "speaking", "mute", "screen-share", "call_join", "call_offer", "call_answer", "call_ice", "call_leave", "call_mute"].includes(packet.type)) return;
+    const attachment = ws.deserializeAttachment() || {};
+    const senderId = attachment.profileId || "";
+    const payload = JSON.stringify({ ...packet, from: senderId, memberId: senderId, senderId });
+    const targetId = typeof packet.to === "string" ? packet.to : "";
     for (const peer of this.state.getWebSockets()) {
       if (peer === ws) continue;
+      const target = peer.deserializeAttachment()?.profileId || "";
+      if (targetId && target !== targetId) continue;
       try { peer.send(payload); } catch {}
     }
   }
   async webSocketClose(ws) {
-    const senderId = ws.deserializeAttachment()?.profileId || "";
-    const payload = JSON.stringify({ type: "call_leave", senderId });
+    const attachment = ws.deserializeAttachment() || {};
+    const senderId = attachment.profileId || "";
+    const payload = JSON.stringify({ type: "peer-left", memberId: senderId, senderId });
     for (const peer of this.state.getWebSockets()) { try { peer.send(payload); } catch {} }
   }
 }
@@ -333,6 +343,7 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     if (url.pathname === "/health") return json({ ok: true, service: "castdoo-chat-relay-01", version: 1, at: Date.now() });
+    if (url.pathname === "/api/voice/ice-servers") return json({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] });
     try {
       const { profileId } = await identity(request, env);
       if (request.method === "POST" && url.pathname === "/v1/keys") {
@@ -355,6 +366,16 @@ export default {
         const stub = env.USER_INBOX.getByName(profileId);
         const res = await stub.fetch("https://do.castdoo/push/remove", { method: "POST", body: JSON.stringify(body) });
         return json(await res.json());
+      }
+      if (request.method === "GET" && url.pathname === "/api/voice/signaling") {
+        const groupId = url.searchParams.get("roomId") || "";
+        if (!groupId) return json({ error: "ROOM_ID_REQUIRED" }, 400);
+        const stub = env.GROUP_ROOM.getByName(groupId);
+        const target = new URL("https://do.castdoo/call");
+        const headers = new Headers(request.headers);
+        headers.set("x-profile-id", profileId);
+        headers.set("x-display-name", url.searchParams.get("displayName") || profileId);
+        return stub.fetch(new Request(target, { headers }));
       }
       if (request.method === "GET" && url.pathname === "/v1/ws") {
         const stub = env.USER_INBOX.getByName(profileId);
