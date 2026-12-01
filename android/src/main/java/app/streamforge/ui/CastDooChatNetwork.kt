@@ -124,7 +124,7 @@ internal object CastDooChatNetwork {
                 .put("salt", "")
                 .put("nonce", encrypted.getString("nonce")))
         }
-        request(context, "/v1/groups/\$groupId/messages", "POST", JSONObject()
+        request(context, "/v1/groups/" + groupId + "/messages", "POST", JSONObject()
             .put("messageId", messageId)
             .put("kind", "group_message")
             .put("envelopes", envelopes))
