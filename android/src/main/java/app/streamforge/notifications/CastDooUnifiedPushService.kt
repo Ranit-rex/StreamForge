@@ -103,7 +103,7 @@ class CastDooUnifiedPushService : PushService() {
 
     /** Push is a wake-up hint; ciphertext stays in the server queue until local encrypted storage commits. */
     private fun syncPendingChatMessages() {
-        Thread(name = "castdoo-push-chat-sync") {
+        Thread({
             synchronized(syncLock) {
                 try {
                     val token = accessToken() ?: return@synchronized
@@ -171,7 +171,7 @@ class CastDooUnifiedPushService : PushService() {
                     Log.w("CastDooPush", "Background chat sync will retry when CastDoo reconnects", error)
                 }
             }
-        }.start()
+        }, "castdoo-push-chat-sync").start()
     }
 
     override fun onMessage(message: PushMessage, instance: String) {
