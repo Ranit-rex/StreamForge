@@ -1153,22 +1153,24 @@ fun SceneStudio(
                 Spacer(Modifier.weight(1f))
                 Text(selectedAspect, color = CastDooPalette.Muted, fontSize = 11.sp)
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("16:9", "9:16", "1:1", "4:3", "3:4", "21:9").forEach { ratio ->
                     FilterChip(
                         selected = selectedAspect == ratio,
+                        enabled = !isStreaming,
                         onClick = { onAspectChange(ratio) },
                         label = { Text(ratio, fontSize = 10.sp) }
                     )
                 }
             }
+            if (isStreaming) Text("Stop the live session to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Source", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                     StudioPreviewSurface(
-                        outputAspectRatio = outputAspectRatio,
+                        outputAspectRatio = 16f / 9f,
                         previewReady = previewReady,
                         isStreaming = isStreaming,
                         sourceMonitorOnly = true,
@@ -1194,10 +1196,13 @@ fun SceneStudio(
                         Text("⋯", fontSize = 10.sp)
                     }
                 }
-                        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val canvasRatio = outputAspectRatio.coerceIn(0.45f, 2.4f)
+                            val canvasWidth = minOf(maxWidth * .82f, 320.dp * canvasRatio)
+                            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.width(canvasWidth).align(Alignment.Center)) {
                             Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f)).background(CastDooPalette.Ink)) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(canvasRatio).background(CastDooPalette.Ink)) {
                                     SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true)
                                     Canvas(
                                         Modifier.fillMaxSize()
@@ -1377,6 +1382,7 @@ fun SceneStudio(
                                 }
                                 if (sourceMessage.isNotBlank()) Text(sourceMessage, color = CastDooPalette.AccentAlt, fontSize = 10.sp)
                                 if (scene.layers.isEmpty()) Text("Your gameplay, camera and other sources will appear here. Add a source to build this scene.", color = CastDooPalette.AccentAlt, fontSize = 11.sp)
+                            }
                             }
                         }
             }
