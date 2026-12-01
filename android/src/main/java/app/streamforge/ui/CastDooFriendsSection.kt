@@ -195,7 +195,7 @@ fun CastDooFriendsSection() {
         }
     }
 
-    LaunchedEffect(activeProvider) { refresh() }
+    LaunchedEffect(activeProvider, networkAvailable) { if (networkAvailable) refresh() }
 
     fun searchPeople() {
         val term = query.trim()
