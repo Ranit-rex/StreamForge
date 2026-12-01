@@ -600,11 +600,11 @@ fun SceneCompositionPreview(modifier: Modifier = Modifier, compact: Boolean = fa
                         native.drawRoundRect(rect, 12f, 12f, paint)
                         paint.color = android.graphics.Color.rgb(255, 134, 89)
                         paint.textSize = (rect.height() * .15f).coerceIn(20f, 54f)
-                        val title = "GAMEPLAY"
+                        val title = "DISPLAY CAPTURE"
                         native.drawText(title, rect.centerX() - paint.measureText(title) / 2f, rect.centerY() - 5f, paint)
                         paint.color = android.graphics.Color.LTGRAY
                         paint.textSize = (rect.height() * .065f).coerceIn(12f, 24f)
-                        val hint = "Your screen appears here when capture is active"
+                        val hint = "Your gameplay, camera and other sources will appear here."
                         native.drawText(hint, rect.centerX() - paint.measureText(hint) / 2f, rect.centerY() + 26f, paint)
                     }
                     "text", "timer" -> {
@@ -968,6 +968,7 @@ fun SceneStudio(
     var editingWebsiteLayerId by remember { mutableStateOf<Long?>(null) }
     var assetsDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
+    var renameLayerDialog by remember { mutableStateOf(false) }
     var transformDialog by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var sourceMessage by remember { mutableStateOf("") }
@@ -1100,13 +1101,13 @@ fun SceneStudio(
         }
         if (kind == "screen" && current.layers.any { it.kind == "screen" }) {
             selected = current.layers.first { it.kind == "screen" }.id
-            sourceMessage = "This scene already has Game Capture. Unlock it before moving or resizing."
+            sourceMessage = "This scene already has Display Capture. Unlock it before moving or resizing."
             return
         }
         val count = current.layers.count { it.kind == kind } + 1
         val item = SceneLayer(
             System.nanoTime(),
-            when (kind) { "text" -> "Text ${count}"; "camera" -> "Camera ${count}"; "timer" -> "Timer ${count}"; else -> "Game Capture" },
+            when (kind) { "text" -> "Text ${count}"; "camera" -> "Camera ${count}"; "timer" -> "Timer ${count}"; else -> "Display Capture" },
             kind,
             if (kind == "text") "YOUR TEXT" else if (kind == "timer") "00:00" else if (kind == "website") websiteAddress.trim().let { if (it.startsWith("http://", true) || it.startsWith("https://", true)) it else "https://$it" } else "",
             if (kind == "screen") 0f else .08f,
@@ -1354,7 +1355,7 @@ fun SceneStudio(
                                     }
                                 }
                                 if (sourceMessage.isNotBlank()) Text(sourceMessage, color = CastDooPalette.AccentAlt, fontSize = 10.sp)
-                                if (scene.layers.isEmpty()) Text("This scene is empty. Tap + Add to place game capture, text or an image.", color = CastDooPalette.AccentAlt, fontSize = 11.sp)
+                                if (scene.layers.isEmpty()) Text("Your gameplay, camera and other sources will appear here. Add a source to build this scene.", color = CastDooPalette.AccentAlt, fontSize = 11.sp)
                             }
                         }
             }
@@ -1520,6 +1521,12 @@ fun SceneStudio(
                 } else {
                     Text(layer.name, color = CastDooPalette.Accent, fontSize = 11.sp, maxLines = 1)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedButton(
+                            onClick = { draft = layer.name; renameLayerDialog = true },
+                            enabled = !layer.locked,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) { Text("Rename", fontSize = 11.sp) }
                         OutlinedButton(
                             onClick = {
                                 CastDooFeedback.perform(context, CastDooCue.Warning)
@@ -1759,7 +1766,7 @@ fun SceneStudio(
         onDismissRequest = { addDialog = false }, title = { Text("Add to this scene") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("Choose what you want to place on the canvas.", color = CastDooPalette.Muted, fontSize = 11.sp)
-            listOf("screen" to "Game capture / screen", "text" to "Text overlay", "timer" to "Live timer", "image" to "Image or animated GIF", "video" to "Video overlay", "camera" to "Phone camera (front)", "website" to "Website / browser").forEach { (kind, label) ->
+            listOf("screen" to "Display Capture", "text" to "Text overlay", "timer" to "Live timer", "image" to "Image or animated GIF", "video" to "Video overlay", "camera" to "Phone camera (front)", "website" to "Website / browser").forEach { (kind, label) ->
                 TextButton(onClick = {
                     addDialog = false
                     if (kind == "website") {
@@ -1829,5 +1836,17 @@ fun SceneStudio(
         text = { OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) replaceScenes(renameScene(scenes.toList(), index, draft)); renameDialog = false }) { Text("Save") } },
         dismissButton = { TextButton(onClick = { renameDialog = false }) { Text("Cancel") } }
+    )
+    if (renameLayerDialog && layer != null) AlertDialog(
+        onDismissRequest = { renameLayerDialog = false },
+        title = { Text("Rename layer") },
+        text = { OutlinedTextField(value = draft, onValueChange = { draft = it.take(MAX_NAME_LENGTH) }, singleLine = true) },
+        confirmButton = {
+            TextButton(onClick = {
+                if (draft.isNotBlank()) updateLayer(layer.id) { it.copy(name = draft.trim()) }
+                renameLayerDialog = false
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { renameLayerDialog = false }) { Text("Cancel") } }
     )
 }
