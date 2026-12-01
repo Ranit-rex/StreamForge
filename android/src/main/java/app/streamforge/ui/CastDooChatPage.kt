@@ -713,7 +713,7 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
 @Composable
 private fun ChatRoom(
     convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, onHome: () -> Unit, onBack: () -> Unit,
-    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, Long) -> Unit
+    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -961,7 +961,11 @@ private fun ChatRoom(
                         onClick = {
                             val now = System.currentTimeMillis()
                             if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
-                            else { onChange { sendMessage(it, convo.id, text, now, replyTo) }; onSent(text, now) }
+                            else {
+                                val remoteId = java.util.UUID.randomUUID().toString()
+                                onChange { sendMessage(it, convo.id, text, now, replyTo, remoteId = remoteId) }
+                                onSent(text, remoteId)
+                            }
                             text = ""; replyTo = 0L
                             CastDooFeedback.perform(context, CastDooCue.Tap)
                         },
