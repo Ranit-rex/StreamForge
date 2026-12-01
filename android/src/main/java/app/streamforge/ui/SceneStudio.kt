@@ -409,7 +409,13 @@ private fun formatSceneVideoTime(milliseconds: Int): String {
 
 
 @Composable
-fun SceneCompositionPreview(modifier: Modifier = Modifier, compact: Boolean = false, forceDecode: Boolean = false, editorMode: Boolean = false) {
+fun SceneCompositionPreview(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    forceDecode: Boolean = false,
+    editorMode: Boolean = false,
+    outputAspectRatio: Float = 16f / 9f
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -555,7 +561,7 @@ fun SceneCompositionPreview(modifier: Modifier = Modifier, compact: Boolean = fa
         }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+        BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f)).background(Color.Black)) {
             val previewWidth = maxWidth
             val previewHeight = maxHeight
             Canvas(Modifier.matchParentSize()) {
@@ -1203,7 +1209,7 @@ fun SceneStudio(
                                 modifier = Modifier.width(canvasWidth).align(Alignment.Center)) {
                             Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(canvasRatio).background(CastDooPalette.Ink)) {
-                                    SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true)
+                                    SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true, outputAspectRatio = outputAspectRatio)
                                     Canvas(
                                         Modifier.fillMaxSize()
                                             .pointerInput(index) {
