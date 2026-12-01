@@ -38,4 +38,4 @@ A second Worker must use the same API contract and the same identity-key/message
 
 ## Security notes
 
-The current Android client uses ephemeral P-256 ECDH plus AES-256-GCM for per-recipient envelopes, and Android Keystore-backed AES-GCM for local history. This is end-to-end encryption against relay-side plaintext access, but it is not yet a Signal Double Ratchet implementation. Key-change verification and ratchet-based forward secrecy are follow-up hardening items before describing it as WhatsApp-equivalent security.
+The current Android client uses ephemeral P-256 ECDH plus AES-256-GCM for per-recipient envelopes, and Android Keystore-backed AES-GCM for local history. Peer-key fingerprints are pinned on first use and silent key replacement is blocked (trust-on-first-use; no manual safety-number verification UI yet). This is end-to-end encryption against relay-side plaintext access, but it is not yet a Signal Double Ratchet implementation. Ratchet-based forward secrecy and audited key verification are follow-up hardening items before describing it as WhatsApp-equivalent security.
