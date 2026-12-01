@@ -123,8 +123,8 @@ async function webPush(env, sub, payload) {
       "authorization": "vapid t=" + jwt + ", k=" + env.VAPID_PUBLIC_KEY,
       "content-encoding": "aes128gcm",
       "content-type": "application/octet-stream",
-      "ttl": "60",
-      "urgency": "normal"
+      "ttl": "86400",
+      "urgency": "high"
     },
     body
   });
