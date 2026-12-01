@@ -351,9 +351,24 @@ export default {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders() });
     if (url.pathname === "/health") return json({ ok: true, service: "castdoo-chat-relay-01", version: 1, at: Date.now() });
-    if (url.pathname === "/api/voice/ice-servers") return json({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }] });
     try {
       const { profileId } = await identity(request, env);
+      if (request.method === "GET" && url.pathname === "/api/voice/ice-servers") {
+        const user = env.USER_INBOX.getByName(profileId);
+        await callDo(user, "/rate", { bucket: "turn_credentials", limit: 10, windowMs: 60000 });
+        const turnResponse = await fetch("https://rtc.live.cloudflare.com/v1/turn/keys/" + env.TURN_KEY_ID + "/credentials/generate-ice-servers", {
+          method: "POST",
+          headers: { "authorization": "Bearer " + env.TURN_KEY_SECRET, "content-type": "application/json" },
+          body: JSON.stringify({ ttl: 86400 })
+        });
+        if (!turnResponse.ok) return json({ error: "TURN_CREDENTIALS_UNAVAILABLE" }, 502);
+        const turnData = await turnResponse.json();
+        const iceServers = (turnData.iceServers || []).map(item => ({
+          ...item,
+          urls: Array.isArray(item.urls) ? item.urls.filter(value => !String(value).includes(":53")) : item.urls
+        }));
+        return json({ iceServers });
+      }
       if (request.method === "POST" && url.pathname === "/v1/keys") {
         const body = await request.json();
         const stub = env.USER_INBOX.getByName(profileId);
