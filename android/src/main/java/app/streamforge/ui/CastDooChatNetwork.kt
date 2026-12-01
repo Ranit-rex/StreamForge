@@ -75,7 +75,11 @@ internal object CastDooChatNetwork {
 
     suspend fun publicKey(context: Context, profileId: String): String {
         val data = request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
-        return data.getString("publicKey")
+        val key = data.getString("publicKey")
+        if (!CastDooChatCrypto.pinPeerKey(context, profileId, key)) {
+            throw IllegalStateException("This contact's encryption key changed. Verify their identity before sending.")
+        }
+        return key
     }
 
     suspend fun sendDirect(context: Context, recipientId: String, messageId: String, plainText: String) {
