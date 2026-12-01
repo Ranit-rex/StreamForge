@@ -394,7 +394,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun startRecordingWithCountdown(start: () -> Unit) {
         val seconds = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
-            .getInt("record_countdown_seconds", 3).coerceIn(0, 10)
+            .getInt("record_countdown_seconds", 3).coerceIn(0, 60)
         if (seconds == 0) {
             start()
             return
