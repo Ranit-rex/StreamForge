@@ -588,7 +588,7 @@ export default {
       }
       if (request.method === "GET" && url.pathname === "/v1/messages/pending") {
         const result = await callDo(env.USER_INBOX.getByName(profileId), "/pending", undefined, "GET");
-        return json(result);
+        return json({ ...result, profileId });
       }
       if (request.method === "POST" && url.pathname === "/v1/messages/ack") {
         const body = await request.json();
