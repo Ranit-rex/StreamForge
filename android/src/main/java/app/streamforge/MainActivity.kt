@@ -6,9 +6,19 @@ import android.media.projection.MediaProjectionManager
 import android.media.projection.MediaProjectionConfig
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.provider.Settings
+import android.view.Gravity
+import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.graphics.Color as AndroidColor
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -49,6 +59,9 @@ class MainActivity : ComponentActivity() {
     private var pendingChangeCaptureSource = false
     private var pendingCaptureMode = "GAME"
     private var waitingForOverlayPermission = false
+    private val recordingCountdownHandler = Handler(Looper.getMainLooper())
+    private var recordingCountdownOverlay: android.view.View? = null
+    private var recordingCountdownTask: Runnable? = null
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -103,7 +116,13 @@ class MainActivity : ComponentActivity() {
                 putExtra(StreamService.EXTRA_BITRATE, pendingBitrate)
             }
             try {
-                ContextCompat.startForegroundService(this, serviceIntent)
+                if (recordingOnly) {
+                    startRecordingWithCountdown {
+                        ContextCompat.startForegroundService(this, serviceIntent)
+                    }
+                } else {
+                    ContextCompat.startForegroundService(this, serviceIntent)
+                }
             } catch (error: Exception) {
                 StreamService.status.value = "Could not launch capture service: ${error.message ?: error.javaClass.simpleName}"
             }
@@ -209,7 +228,9 @@ class MainActivity : ComponentActivity() {
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
-                        sendServiceAction(StreamService.ACTION_START_RECORDING)
+                        startRecordingWithCountdown {
+                            sendServiceAction(StreamService.ACTION_START_RECORDING)
+                        }
                     } else {
                         beginStandaloneRecording(width, height, fps, bitrate)
                     }
@@ -355,6 +376,113 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, StreamService::class.java).setAction(action)
         if (Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent)
         else startService(intent)
+    }
+
+    /**
+     * Lightweight native full-screen countdown, shown after screen-capture permission.
+     * The overlay stays above the app while the capture service starts, then removes itself.
+     */
+    private fun startRecordingWithCountdown(start: () -> Unit) {
+        val seconds = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
+            .getInt("record_countdown_seconds", 3).coerceIn(0, 10)
+        if (seconds == 0) {
+            start()
+            return
+        }
+
+        val manager = getSystemService(android.app.ActivityManager::class.java)
+        val memoryInfo = android.app.ActivityManager.MemoryInfo()
+        manager?.getMemoryInfo(memoryInfo)
+        val lowRam = manager?.isLowRamDevice == true ||
+            (memoryInfo.totalMem > 0L && memoryInfo.totalMem <= 2_500_000_000L)
+
+        recordingCountdownTask?.let(recordingCountdownHandler::removeCallbacks)
+        recordingCountdownOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val root = findViewById<ViewGroup>(android.R.id.content) ?: run {
+            start()
+            return
+        }
+        val dp = { value: Int -> (value * resources.displayMetrics.density).toInt() }
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(AndroidColor.BLACK)
+            isClickable = true
+            isFocusable = true
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        val number = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 92f
+            setTextColor(AndroidColor.WHITE)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(AndroidColor.rgb(24, 24, 29))
+                setStroke(dp(3), AndroidColor.rgb(128, 101, 216))
+            }
+        }
+        val title = TextView(this).apply {
+            text = "GET READY"
+            textSize = 14f
+            setTextColor(AndroidColor.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            letterSpacing = .08f
+            setPadding(0, dp(22), 0, dp(8))
+        }
+        val brand = TextView(this).apply {
+            text = "CASTDOO SCREEN RECORDER"
+            textSize = 10f
+            setTextColor(AndroidColor.rgb(155, 155, 165))
+            gravity = Gravity.CENTER
+            letterSpacing = .12f
+        }
+        content.addView(number, LinearLayout.LayoutParams(dp(228), dp(228)))
+        content.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        content.addView(brand, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        overlay.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        recordingCountdownOverlay = overlay
+        WindowInsetsControllerCompat(window, window.decorView)
+            .hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+
+        var remaining = seconds
+        val task = object : Runnable {
+            override fun run() {
+                if (remaining > 0) {
+                    number.text = remaining.toString()
+                    if (!lowRam) {
+                        number.scaleX = .82f
+                        number.scaleY = .82f
+                        number.alpha = .75f
+                        number.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(230L).start()
+                    }
+                    remaining--
+                    recordingCountdownHandler.postDelayed(this, 1000L)
+                } else {
+                    number.text = "REC"
+                    number.textSize = 52f
+                    title.text = "RECORDING STARTING"
+                    if (!lowRam) {
+                        number.scaleX = .9f
+                        number.scaleY = .9f
+                        number.animate().scaleX(1.04f).scaleY(1.04f).setDuration(180L).start()
+                    }
+                    start()
+                    recordingCountdownHandler.postDelayed({
+                        (overlay.parent as? ViewGroup)?.removeView(overlay)
+                        if (recordingCountdownOverlay === overlay) recordingCountdownOverlay = null
+                        WindowInsetsControllerCompat(window, window.decorView)
+                            .show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                    }, if (lowRam) 280L else 650L)
+                    recordingCountdownTask = null
+                }
+            }
+        }
+        recordingCountdownTask = task
+        recordingCountdownHandler.post(task)
     }
 
     private fun beginStandaloneRecording(width: Int, height: Int, fps: Int, bitrate: Int) {
