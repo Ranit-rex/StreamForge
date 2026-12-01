@@ -105,6 +105,21 @@ internal object CastDooChatNetwork {
             .put("envelope", envelope))
     }
 
+    suspend fun startPrivateCall(context: Context, recipientId: String, displayName: String): String {
+        val result = request(context, "/v1/calls", "POST", JSONObject()
+            .put("recipientId", recipientId)
+            .put("displayName", displayName))
+        return result.getString("callId")
+    }
+
+    suspend fun updatePrivateCall(context: Context, callId: String, action: String): JSONObject {
+        require(action in setOf("accept", "decline", "end"))
+        return request(context, "/v1/calls/" + java.net.URLEncoder.encode(callId, "UTF-8") + "/" + action, "POST", JSONObject())
+    }
+
+    suspend fun privateCall(context: Context, callId: String): JSONObject =
+        request(context, "/v1/calls/" + java.net.URLEncoder.encode(callId, "UTF-8"))
+
     suspend fun createGroup(context: Context, name: String, members: List<String>): String {
         val data = request(context, "/v1/groups", "POST", JSONObject()
             .put("name", name)
