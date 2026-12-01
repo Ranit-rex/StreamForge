@@ -269,9 +269,27 @@ class StreamService : Service(), ConnectChecker {
 
     /** Resolve a supported H.264 profile; requested UI qualities are not hardware guarantees. */
     private fun resolveEncoderProfile(requestedWidth: Int, requestedHeight: Int, requestedFps: Int): EncoderProfile {
-        val supportedSizes = if (lowRamDevice) listOf(1280 to 720, 854 to 480) else listOf(3840 to 2160, 2560 to 1440, 1920 to 1080, 1280 to 720, 854 to 480)
-        val sizes = supportedSizes.filter { it.first <= requestedWidth && it.second <= requestedHeight }
-            .sortedByDescending { it.first * it.second }
+        // Build candidate sizes from the requested output ratio instead of only
+        // landscape presets. This keeps portrait, square and ultrawide outputs real
+        // encoder dimensions rather than stretching a 16:9 stream into the preview.
+        val requestedRatio = requestedWidth.toFloat() / requestedHeight.coerceAtLeast(1)
+        val requestedLongEdge = maxOf(requestedWidth, requestedHeight)
+        val edgePresets = (if (lowRamDevice) listOf(1280, 854) else listOf(3840, 2560, 1920, 1280, 854))
+            .filter { it <= requestedLongEdge }
+        val sizes = edgePresets.map { longEdge ->
+            val width: Int
+            val height: Int
+            if (requestedRatio >= 1f) {
+                width = longEdge
+                height = (longEdge / requestedRatio).toInt()
+            } else {
+                height = longEdge
+                width = (longEdge * requestedRatio).toInt()
+            }
+            (width.coerceAtLeast(2) / 2 * 2) to (height.coerceAtLeast(2) / 2 * 2)
+        }.filter { (width, height) ->
+            width >= 320 && height >= 320 && width <= requestedWidth && height <= requestedHeight
+        }.sortedByDescending { it.first * it.second }
         val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
             info.isEncoder && info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
         }
