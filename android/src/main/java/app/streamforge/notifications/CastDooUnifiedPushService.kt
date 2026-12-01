@@ -16,24 +16,32 @@ import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import app.streamforge.MainActivity
+import app.streamforge.ui.getCastDooSupabaseAccessToken
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val CASTDOO_ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
+private const val CASTDOO_CHAT_RELAY = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
 
 class CastDooUnifiedPushService : PushService() {
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet ?: return
-        val user = FirebaseAuth.getInstance().currentUser ?: return
+        val appContext = applicationContext
         Thread {
             var connection: HttpURLConnection? = null
             try {
-                val idToken = Tasks.await(user.getIdToken(true)).token ?: return@Thread
-                connection = (URL("$CASTDOO_ADMIN_API/api/devices/register").openConnection() as HttpURLConnection).apply {
+                val provider = appContext.getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+                    .getString("active_provider", "").orEmpty()
+                val token = if (provider == "supabase") {
+                    getCastDooSupabaseAccessToken(appContext)
+                } else {
+                    val user = FirebaseAuth.getInstance().currentUser ?: return@Thread
+                    Tasks.await(user.getIdToken(true)).token
+                } ?: return@Thread
+                connection = (URL("$CASTDOO_CHAT_RELAY/v1/push/register").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 15000
                     readTimeout = 15000
-                    setRequestProperty("Authorization", "Bearer $idToken")
+                    setRequestProperty("Authorization", "Bearer $token")
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
@@ -43,12 +51,10 @@ class CastDooUnifiedPushService : PushService() {
                 val status = connection.responseCode
                 if (status !in 200..299) {
                     val response = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    Log.e("CastDooPush", "UnifiedPush endpoint registration rejected ($status): $response")
-                } else {
-                    Log.i("CastDooPush", "UnifiedPush endpoint registered")
-                }
-            } catch (_: Exception) {
-                // The next app launch re-registers with the UnifiedPush distributor.
+                    Log.e("CastDooPush", "Cloudflare push registration rejected ($status): $response")
+                } else Log.i("CastDooPush", "UnifiedPush endpoint registered with Cloudflare")
+            } catch (error: Exception) {
+                Log.e("CastDooPush", "Cloudflare push registration failed", error)
             } finally { connection?.disconnect() }
         }.start()
     }
@@ -57,23 +63,27 @@ class CastDooUnifiedPushService : PushService() {
         if (!message.decrypted) return
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
         val title = data.optString("title").ifBlank { "CastDoo" }
-        val body = data.optString("body").ifBlank { "You have a new update." }
-        val campaignId = data.optString("campaignId").ifBlank { title }
+        val body = data.optString("body").ifBlank { "You have a new message." }
+        val messageId = data.optString("campaignId").ifBlank { title }
+        val roomId = data.optString("roomId")
+        val kind = data.optString("kind")
         createNotificationChannel()
         val openApp = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_ACTION_URL, data.optString("actionUrl"))
-            putExtra(EXTRA_CAMPAIGN_ID, campaignId)
+            putExtra(EXTRA_ACTION_URL, "castdoo://chat")
+            putExtra(EXTRA_CAMPAIGN_ID, messageId)
+            putExtra(EXTRA_CHAT_ROOM_ID, roomId)
+            putExtra(EXTRA_CHAT_KIND, kind)
         }
-        val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
+        val pendingIntent = PendingIntent.getActivity(this, messageId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title).setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(if (data.optString("priority") == "high") NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true).setContentIntent(pendingIntent).build()
-        runCatching { NotificationManagerCompat.from(this).notify(campaignId.hashCode(), notification) }
+        runCatching { NotificationManagerCompat.from(this).notify(messageId.hashCode(), notification) }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
@@ -91,8 +101,8 @@ class CastDooUnifiedPushService : PushService() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "CastDoo updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = "Push announcements and important CastDoo updates"
+                NotificationChannel(CHANNEL_ID, "CastDoo messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "New private and group messages"
                 })
         }
     }
@@ -100,6 +110,8 @@ class CastDooUnifiedPushService : PushService() {
     companion object {
         const val EXTRA_ACTION_URL = "castdoo.notification.action_url"
         const val EXTRA_CAMPAIGN_ID = "castdoo.notification.campaign_id"
+        const val EXTRA_CHAT_ROOM_ID = "castdoo.notification.chat_room_id"
+        const val EXTRA_CHAT_KIND = "castdoo.notification.chat_kind"
         private const val CHANNEL_ID = "castdoo_updates"
     }
 }
