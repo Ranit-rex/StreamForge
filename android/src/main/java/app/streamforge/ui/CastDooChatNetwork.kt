@@ -74,6 +74,9 @@ internal object CastDooChatNetwork {
     }
 
     suspend fun publicKey(context: Context, profileId: String): String {
+        CastDooChatCrypto.cachedPeerPublicKey(context, profileId)?.let { cached ->
+            if (CastDooChatCrypto.pinPeerKey(context, profileId, cached)) return cached
+        }
         val data = try {
             request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
         } catch (error: Exception) {
