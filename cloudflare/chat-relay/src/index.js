@@ -239,6 +239,8 @@ export class GroupRoom {
     this.env = env;
     state.blockConcurrencyWhile(async () => {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS group_meta (id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, owner_id TEXT NOT NULL, created_at INTEGER NOT NULL)");
+      const columns = state.storage.sql.exec("PRAGMA table_info(group_meta)").toArray().map(row => row.name);
+      if (!columns.includes("group_id")) state.storage.sql.exec("ALTER TABLE group_meta ADD COLUMN group_id TEXT");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS members (profile_id TEXT PRIMARY KEY, role TEXT NOT NULL, joined_at INTEGER NOT NULL)");
     });
   }
@@ -263,7 +265,7 @@ export class GroupRoom {
       const body = await request.json();
       const members = [...new Set([body.ownerId, ...(body.members || [])].filter(Boolean))];
       if (!body.ownerId || members.length > MAX_GROUP_MEMBERS) return json({ error: "INVALID_GROUP" }, 400);
-      this.state.storage.sql.exec("INSERT OR REPLACE INTO group_meta(id,name,owner_id,created_at) VALUES(1,?,?,?)", String(body.name || "New group").slice(0, 80), body.ownerId, Date.now());
+      this.state.storage.sql.exec("INSERT OR REPLACE INTO group_meta(id,name,owner_id,created_at,group_id) VALUES(1,?,?,?,?)", String(body.name || "New group").slice(0, 80), body.ownerId, Date.now(), body.groupId);
       this.state.storage.sql.exec("DELETE FROM members");
       for (const id of members) this.state.storage.sql.exec("INSERT OR REPLACE INTO members(profile_id,role,joined_at) VALUES(?,?,?)", id, id === body.ownerId ? "owner" : "member", Date.now());
       return json({ ok: true, members });
@@ -271,7 +273,7 @@ export class GroupRoom {
     if (url.pathname === "/meta" && request.method === "GET") {
       const profileId = url.searchParams.get("profileId") || "";
       if (!this.isMember(profileId)) return json({ error: "NOT_MEMBER" }, 403);
-      const meta = this.state.storage.sql.exec("SELECT name,owner_id,created_at FROM group_meta WHERE id=1").toArray()[0];
+      const meta = this.state.storage.sql.exec("SELECT group_id,name,owner_id,created_at FROM group_meta WHERE id=1").toArray()[0];
       if (!meta) return json({ error: "NOT_FOUND" }, 404);
       return json({ ...meta, members: this.members() });
     }
@@ -304,7 +306,7 @@ export class GroupRoom {
       for (const item of envelopes) {
         const recipient = this.env.USER_INBOX.getByName(item.recipientId);
         await callDo(recipient, "/enqueue", {
-          messageId: body.messageId, senderId: body.senderId, roomId: this.state.id.toString(),
+          messageId: body.messageId, senderId: body.senderId, roomId: this.state.storage.sql.exec("SELECT group_id FROM group_meta WHERE id=1").toArray()[0]?.group_id || "",
           kind: String(body.kind || "group_message"), expiresAt: body.expiresAt,
           envelope: { ciphertext: item.ciphertext, ephemeralPublicKey: item.ephemeralPublicKey || "", salt: item.salt || "", nonce: item.nonce, senderId: body.senderId }
         });
@@ -405,7 +407,7 @@ export default {
         await callDo(sender, "/rate", { bucket: "create_group", limit: 5, windowMs: 3600000 });
         const groupId = crypto.randomUUID();
         const stub = env.GROUP_ROOM.getByName(groupId);
-        const result = await callDo(stub, "/init", { name: body.name, ownerId: profileId, members });
+        const result = await callDo(stub, "/init", { groupId, name: body.name, ownerId: profileId, members });
         return json({ ok: true, groupId, ...result }, 201);
       }
       const groupMatch = url.pathname.match(/^\/v1\/groups\/([^/]+)(?:\/(.*))?$/);
