@@ -289,12 +289,17 @@ private fun SearchField(value: String, hint: String, onChange: (String) -> Unit,
 
 @Composable
 private fun ChatList(
-    convos: List<ChatConvo>, typing: Map<String, Boolean>, onHome: () -> Unit,
-    onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit, onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit
+    convos: List<ChatConvo>, typing: Map<String, Boolean>, connection: String, onHome: () -> Unit,
+    onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit,
+    onCreateGroup: (String, List<ChatContact>) -> Unit,
+    onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("all") }
     var picker by remember { mutableStateOf(false) }
+    var groupPicker by remember { mutableStateOf(false) }
+    var groupName by remember { mutableStateOf("") }
+    val selectedGroupMembers = remember { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ChatConvo?>(null) }
     val unread = totalUnread(convos)
@@ -310,13 +315,13 @@ private fun ChatList(
         )
     }
     if (picker) {
-        val contacts = CastDooChatBridge.friends.ifEmpty { SAMPLE_CONTACTS }
+        val contacts = CastDooChatBridge.friends
         AlertDialog(
             onDismissRequest = { picker = false },
             title = { Text("New chat") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (CastDooChatBridge.friends.isEmpty()) Text("You have no friends yet, so these are sample contacts for testing.", color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+                    if (contacts.isEmpty()) Text("Add friends first to start a private chat.", color = CastDooPalette.Muted, fontSize = 13.sp)
                     contacts.forEach { c ->
                         Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; onStart(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Avatar(c.name, 40)
@@ -328,6 +333,42 @@ private fun ChatList(
             confirmButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } }
         )
     }
+    if (groupPicker) {
+        val contacts = CastDooChatBridge.friends
+        AlertDialog(
+            onDismissRequest = { groupPicker = false },
+            title = { Text("Create group") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = groupName, onValueChange = { groupName = it.take(60) }, singleLine = true, label = { Text("Group name") })
+                    Text("Choose at least 2 friends", color = CastDooPalette.Muted, fontSize = 12.sp)
+                    contacts.forEach { person ->
+                        Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                            if (person.id in selectedGroupMembers) selectedGroupMembers.remove(person.id) else selectedGroupMembers.add(person.id)
+                        }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = person.id in selectedGroupMembers, onCheckedChange = { checked ->
+                                if (checked) { if (person.id !in selectedGroupMembers) selectedGroupMembers.add(person.id) }
+                                else selectedGroupMembers.remove(person.id)
+                            })
+                            Avatar(person.name, 34)
+                            Text(person.name, Modifier.padding(start = 10.dp), color = CastDooPalette.Text, fontSize = 14.sp)
+                        }
+                    }
+                    if (contacts.isEmpty()) Text("Add friends before creating a group.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = groupName.isNotBlank() && selectedGroupMembers.size >= 2, onClick = {
+                    val selected = contacts.filter { it.id in selectedGroupMembers }
+                    onCreateGroup(groupName.trim(), selected)
+                    groupPicker = false
+                    groupName = ""
+                    selectedGroupMembers.clear()
+                }) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { groupPicker = false }) { Text("Cancel") } }
+        )
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -335,7 +376,7 @@ private fun ChatList(
                 IconButton(onClick = onHome) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to home", tint = CastDooPalette.Text) }
                 Column(Modifier.weight(1f)) {
                     Text("Chats", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(if (unread > 0) "$unread unread" else "Test mode: replies are simulated", color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text(if (unread > 0) "$unread unread · $connection" else connection, color = CastDooPalette.Muted, fontSize = 12.sp)
                 }
                 IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
             }
@@ -349,7 +390,7 @@ private fun ChatList(
             if (shown.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(if (convos.isEmpty()) "No chats yet" else "Nothing here", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (convos.isEmpty()) "Tap New chat to message a friend." else "Try another filter or search.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    Text(if (convos.isEmpty()) "Start a private chat or create a group." else "Try another filter or search.", color = CastDooPalette.Muted, fontSize = 13.sp)
                 }
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
@@ -361,7 +402,7 @@ private fun ChatList(
                         ) {
                             Avatar(c.name, 50)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(c.name, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(c.name + if (c.isGroup) " · " + c.members.size + " members" else "", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 val t = typing[c.id] == true
                                 Text(
                                     if (t) "typing…" else if (c.draft.isNotBlank()) "Draft: ${c.draft}" else previewOf(c),
@@ -391,10 +432,14 @@ private fun ChatList(
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { picker = true }, containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)
-        ) { Text("New chat", fontWeight = FontWeight.SemiBold) }
+        Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+            ExtendedFloatingActionButton(
+                onClick = { groupPicker = true }, containerColor = CastDooPalette.Surface, contentColor = CastDooPalette.Accent
+            ) { Text("New group", fontWeight = FontWeight.SemiBold) }
+            ExtendedFloatingActionButton(
+                onClick = { picker = true }, containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface
+            ) { Text("New chat", fontWeight = FontWeight.SemiBold) }
+        }
     }
 }
 
