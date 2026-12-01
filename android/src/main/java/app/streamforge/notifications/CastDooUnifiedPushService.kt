@@ -81,7 +81,7 @@ class CastDooUnifiedPushService : PushService() {
         val connection = (URL("$CASTDOO_CHAT_RELAY$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 7000
-            readTimeout = 9000
+            readTimeout = 25000
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "application/json")
             if (body != null) {
