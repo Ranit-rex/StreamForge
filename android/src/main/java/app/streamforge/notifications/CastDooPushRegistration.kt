@@ -38,8 +38,9 @@ object CastDooPushRegistration {
 
         try {
             val acknowledged = UnifiedPush.getAckDistributor(appContext)
-            if (acknowledged != null) {
-                Log.i("CastDooPush", "Re-registering with acknowledged distributor")
+            val saved = UnifiedPush.getSavedDistributor(appContext)
+            if (acknowledged != null || saved != null) {
+                Log.i("CastDooPush", "Re-registering with saved distributor (acknowledged=${acknowledged != null})")
                 UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
                 registrationInFlight.set(false)
             } else {
