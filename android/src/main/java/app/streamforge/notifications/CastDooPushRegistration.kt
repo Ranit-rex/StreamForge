@@ -17,10 +17,8 @@ object CastDooPushRegistration {
         if (!hasSession) return
 
         try {
-            if (UnifiedPush.getDistributors(appContext).isEmpty()) {
-                Log.w("CastDooPush", "No UnifiedPush distributor installed. Install ntfy or another distributor for background notifications.")
-                return
-            }
+            // Do not gate on getDistributors(): it only reports external installed distributors
+            // and can be empty even when the embedded FCM fallback is bundled in this APK.
             if (UnifiedPush.getAckDistributor(appContext) != null) {
                 UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
             } else {
@@ -28,9 +26,10 @@ object CastDooPushRegistration {
                     if (selected) {
                         runCatching {
                             UnifiedPush.register(appContext, messageForDistributor = PUSH_INSTANCE_MESSAGE)
-                        }.onFailure { Log.e("CastDooPush", "Cloudflare push registration failed", it) }
+                            Log.i("CastDooPush", "UnifiedPush registration requested (external or embedded FCM)")
+                        }.onFailure { Log.e("CastDooPush", "UnifiedPush registration failed", it) }
                     } else {
-                        Log.w("CastDooPush", "No UnifiedPush distributor selected")
+                        Log.e("CastDooPush", "No UnifiedPush distributor or embedded FCM fallback available")
                     }
                 }
             }
