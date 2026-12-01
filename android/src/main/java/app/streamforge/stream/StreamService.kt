@@ -101,6 +101,7 @@ class StreamService : Service(), ConnectChecker {
         val status = MutableStateFlow("Ready")
         val streaming = MutableStateFlow(false)
         val recording = MutableStateFlow(false)
+        val recordingPrepared = MutableStateFlow(false)
         val recordingPaused = MutableStateFlow(false)
         val studioPreviewReady = MutableStateFlow(false)
         val recordingStartedAt = MutableStateFlow(0L)
@@ -957,6 +958,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startLocalRecording(intent: Intent) {
+        recordingPrepared.value = false
         if (streaming.value || recording.value) {
             startRecording()
             return
@@ -1004,11 +1006,13 @@ class StreamService : Service(), ConnectChecker {
             stream?.changeVideoSource(createScreenSource(projection!!))
             configureAudioMix(recordingMode = true)
             installColorFilters()
-            // MainActivity owns the only countdown and starts this service at its deadline.
-            // Do not wait here again: that used to add a second full countdown after the UI reached zero.
+            // Prepare the projection and encoder before the countdown. MainActivity starts
+            // the MP4 muxer at the exact countdown deadline, with no encoder warm-up afterward.
             recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
             recordingStartRunnable = null
-            startRecording()
+            status.value = "Ready to record"
+            updateOngoingNotification("Ready · countdown starting")
+            recordingPrepared.value = true
         } catch (error: Exception) {
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
             projection?.stop()
@@ -1019,6 +1023,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startRecording() {
+        recordingPrepared.value = false
         val activeStream = stream ?: return
         if (activeStream.isRecording) return
         val directory = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
