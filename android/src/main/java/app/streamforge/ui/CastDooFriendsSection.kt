@@ -537,3 +537,8 @@ private fun FriendRow(profile: SocialProfile, trailing: @Composable () -> Unit) 
         trailing()
     }
 }
+
+internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact> {
+    val response = castDooSocialCall(context, JSONObject().put("action", "friends"))
+    return parseSocialProfiles(response.optJSONArray("friends")).map { ChatContact(it.id, it.displayName) }
+}
