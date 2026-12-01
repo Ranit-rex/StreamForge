@@ -321,8 +321,8 @@ class StreamService : Service(), ConnectChecker {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         if (projectionData == null) {
             status.value = "Screen permission was not granted"
@@ -379,8 +379,8 @@ class StreamService : Service(), ConnectChecker {
 
     private fun startScreenStream(intent: Intent) {
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(800_000, 35_000_000)
         val usePreparedPreview = studioPreviewReady.value && projection != null
@@ -968,8 +968,8 @@ class StreamService : Service(), ConnectChecker {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(1_000_000, 25_000_000)
         if (resultCode != android.app.Activity.RESULT_OK || projectionData == null) {
