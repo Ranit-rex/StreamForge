@@ -232,9 +232,10 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                 if (messageId.isNotBlank()) {
                                     val readNow = openId == if (kind == "direct_message") senderId else roomId
                                     val ackBody = JSONObject().put("messageId", messageId).put("read", readNow)
-                                    socket?.send(JSONObject(ackBody.toString()).put("type", "ack").toString())
-                                    // HTTP ACK is the durable fallback if the WebSocket frame is dropped.
-                                    scope.launch {
+                                    val socketAckQueued = socket?.send(JSONObject(ackBody.toString()).put("type", "ack").toString()) == true
+                                    // Use HTTP only when the WebSocket cannot queue the ACK. Sending both
+                                    // on every message caused duplicate Durable Object work and races.
+                                    if (!socketAckQueued) scope.launch {
                                         runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
                                             .onFailure { android.util.Log.w("CastDooChat", "HTTP delivery/read ACK will retry on reconnect", it) }
                                     }
@@ -347,8 +348,8 @@ fun CastDooChatPage(onHome: () -> Unit) {
         incomingMessages.forEach { message ->
             if (readAcked.add(message.remoteId)) {
                 val ackBody = JSONObject().put("messageId", message.remoteId).put("read", true)
-                activeSocket.send(JSONObject(ackBody.toString()).put("type", "ack").toString())
-                scope.launch {
+                val socketAckQueued = activeSocket.send(JSONObject(ackBody.toString()).put("type", "ack").toString())
+                if (!socketAckQueued) scope.launch {
                     runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
                         .onFailure { android.util.Log.w("CastDooChat", "Read receipt HTTP retry needed", it) }
                 }
