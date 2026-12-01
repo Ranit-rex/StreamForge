@@ -72,6 +72,8 @@ class CastDooUnifiedPushService : PushService() {
             putExtra(EXTRA_CAMPAIGN_ID, campaignId)
             putExtra(EXTRA_ROOM_ID, data.optString("roomId"))
             putExtra(EXTRA_KIND, data.optString("kind"))
+            putExtra(EXTRA_SENDER_ID, data.optString("senderId"))
+            putExtra(EXTRA_SENDER_NAME, data.optString("senderName"))
         }
         val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -132,6 +134,8 @@ class CastDooUnifiedPushService : PushService() {
         const val EXTRA_CAMPAIGN_ID = "castdoo.notification.campaign_id"
         const val EXTRA_ROOM_ID = "castdoo.notification.room_id"
         const val EXTRA_KIND = "castdoo.notification.kind"
+        const val EXTRA_SENDER_ID = "castdoo.notification.sender_id"
+        const val EXTRA_SENDER_NAME = "castdoo.notification.sender_name"
         private const val CHANNEL_ID = "castdoo_updates"
     }
 }
