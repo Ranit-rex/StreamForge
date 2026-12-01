@@ -25,6 +25,7 @@ import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
+import app.streamforge.notifications.CastDooPushRegistration
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -100,6 +101,11 @@ class MainActivity : ComponentActivity() {
             pendingRecordingOnly = false
             StreamService.status.value = "Screen sharing was cancelled or permission was denied"
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CastDooPushRegistration.register(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
