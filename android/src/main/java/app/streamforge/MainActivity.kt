@@ -329,6 +329,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        recordingCountdownTask?.let(recordingCountdownHandler::removeCallbacks)
+        recordingCountdownOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        recordingCountdownOverlay = null
         FirebaseAuth.getInstance().removeAuthStateListener(pushAuthListener)
         super.onDestroy()
     }
