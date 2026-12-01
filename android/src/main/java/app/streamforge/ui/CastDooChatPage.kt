@@ -161,7 +161,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         )
     } else {
         ChatRoom(
-            convo = open, all = convos, isTyping = typing[open.id] == true, onHome = onHome,
+            convo = open, all = convos, isTyping = typing[open.id] == true, connectionStatus = connectionStatus, onHome = onHome,
             onBack = { openId = null }, onChange = { f -> update(f) },
             onSent = { message ->
                 if (message.isNotBlank()) scope.launch {
@@ -364,7 +364,7 @@ private fun ChatList(
 
 @Composable
 private fun ChatRoom(
-    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, onHome: () -> Unit, onBack: () -> Unit,
+    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, connectionStatus: String, onHome: () -> Unit, onBack: () -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onSent: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -496,7 +496,7 @@ private fun ChatRoom(
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(convo.name, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(if (isTyping) "typing…" else if (starredOnly) "Starred messages" else "Online", color = if (isTyping) CastDooPalette.Accent else CastDooPalette.Success, fontSize = 12.sp)
+                        Text(if (isTyping) "typing…" else if (starredOnly) "Starred messages" else connectionStatus, color = if (isTyping) CastDooPalette.Accent else if (connectionStatus == "Connected") CastDooPalette.Success else CastDooPalette.Muted, fontSize = 12.sp)
                     }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, contentDescription = "Search in chat", tint = CastDooPalette.Text) }
                     IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
