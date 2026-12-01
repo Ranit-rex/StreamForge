@@ -50,6 +50,7 @@ internal fun CastDooGlobalCallOverlay() {
     var busy by remember { mutableStateOf(false) }
     var awaitingMicForCall by remember { mutableStateOf("") }
     var showNotificationSettings by remember { mutableStateOf(false) }
+    var incomingMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     fun clearIncoming() {
         CastDooChatBridge.pendingCallId = ""
@@ -125,6 +126,23 @@ internal fun CastDooGlobalCallOverlay() {
                         onPacket = { packet ->
                             android.os.Handler(context.mainLooper).post {
                                 when (packet.optString("type")) {
+                                    "envelope" -> {
+                                        val kind = packet.optString("kind")
+                                        if (!CastDooChatBridge.chatPageActive && (kind == "direct_message" || kind == "group_message")) {
+                                            scope.launch {
+                                                runCatching {
+                                                    val profileId = CastDooChatBridge.myProfileId.ifBlank { CastDooChatNetwork.registerIdentity(context) }
+                                                    val senderId = packet.optString("senderId")
+                                                    val envelope = packet.optJSONObject("envelope") ?: JSONObject()
+                                                    val message = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                                                    val fallback = CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "CastDoo User"
+                                                    val sender = packet.optString("senderName").ifBlank { fallback }
+                                                    val label = if (kind == "group_message") "$sender · Group message" else sender
+                                                    incomingMessage = label to message
+                                                }.onFailure { android.util.Log.w("CastDooMessages", "Could not prepare foreground message popup", it) }
+                                            }
+                                        }
+                                    }
                                     "incoming_call" -> {
                                         CastDooChatBridge.pendingCallId = packet.optString("callId")
                                         CastDooChatBridge.pendingCallFromId = packet.optString("callerId").ifBlank { packet.optString("senderId") }
@@ -177,6 +195,13 @@ internal fun CastDooGlobalCallOverlay() {
         }
     }
 
+    LaunchedEffect(incomingMessage) {
+        if (incomingMessage != null) {
+            delay(6500)
+            incomingMessage = null
+        }
+    }
+
     val incomingId = CastDooChatBridge.pendingCallId
     val incomingAction = CastDooChatBridge.pendingCallAction
     val callerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
@@ -218,6 +243,17 @@ internal fun CastDooGlobalCallOverlay() {
                 TextButton(enabled = !busy, onClick = { decline(incomingId) }) { Text("Decline") }
             }
         )
+    }
+
+    incomingMessage?.let { (sender, message) ->
+        if (!CastDooChatBridge.chatPageActive) {
+            AlertDialog(
+                onDismissRequest = { incomingMessage = null },
+                title = { Text(sender) },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = { incomingMessage = null }) { Text("Dismiss") } }
+            )
+        }
     }
 
     if (showNotificationSettings && incomingId.isBlank() && CastDooChatBridge.activePrivateCallId.isBlank()) {
