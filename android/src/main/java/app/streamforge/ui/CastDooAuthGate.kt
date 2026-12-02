@@ -21,6 +21,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.clickable
@@ -34,6 +35,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -628,6 +631,8 @@ private fun LoginShowcase(modifier: Modifier = Modifier) {
                 label = "login-feature"
             ) { i ->
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LoginScene(i)
+                    Spacer(Modifier.height(4.dp))
                     Text(features[i].title, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text(features[i].line, color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 20.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(top = 4.dp)) {
@@ -639,6 +644,63 @@ private fun LoginShowcase(modifier: Modifier = Modifier) {
                             ) {}
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Small looping animation per feature so the login screen shows what the app does. */
+@Composable
+private fun LoginScene(kind: Int) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "login-scene")
+    val phase by t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)), label = "phase")
+    val pulse by t.animateFloat(0.35f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse")
+    val drift by t.animateFloat(-1f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(5200, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift")
+    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(16.dp)).background(CastDooPalette.LightBackground)) {
+        val w = size.width; val h = size.height
+        // soft drifting colour behind everything
+        drawCircle(CastDooPalette.GlowBlue.copy(alpha = .28f), radius = h * .7f, center = androidx.compose.ui.geometry.Offset(w * (.25f + .06f * drift), h * .35f))
+        drawCircle(CastDooPalette.GlowPink.copy(alpha = .26f), radius = h * .6f, center = androidx.compose.ui.geometry.Offset(w * (.78f - .06f * drift), h * .7f))
+        val cx = w / 2f; val cy = h / 2f
+        when (kind) {
+            0 -> {
+                // phone with live pill and an audio meter
+                val pw = h * .62f; val ph = h * .86f
+                drawRoundRect(CastDooPalette.Ink, topLeft = androidx.compose.ui.geometry.Offset(cx - pw / 2, cy - ph / 2), size = androidx.compose.ui.geometry.Size(pw, ph), cornerRadius = androidx.compose.ui.geometry.CornerRadius(14f, 14f))
+                drawRoundRect(Brush.verticalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)), topLeft = androidx.compose.ui.geometry.Offset(cx - pw / 2 + 5f, cy - ph / 2 + 5f), size = androidx.compose.ui.geometry.Size(pw - 10f, ph - 10f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10f, 10f))
+                drawCircle(CastDooPalette.Danger.copy(alpha = pulse), radius = 6f, center = androidx.compose.ui.geometry.Offset(cx - pw / 2 + 18f, cy - ph / 2 + 18f))
+                for (i in 0 until 5) {
+                    val bar = .25f + .75f * kotlin.math.abs(kotlin.math.sin((phase * 2f + i * .23f) * Math.PI.toFloat()))
+                    val bh = (ph * .3f) * bar
+                    drawRoundRect(Color.White.copy(alpha = .9f), topLeft = androidx.compose.ui.geometry.Offset(cx - 24f + i * 12f, cy + ph * .3f - bh), size = androidx.compose.ui.geometry.Size(7f, bh), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f, 3f))
+                }
+                // broadcast waves leaving the phone
+                for (k in 0 until 2) {
+                    val p = (phase + k * .5f) % 1f
+                    drawCircle(CastDooPalette.Accent.copy(alpha = (1f - p) * .5f), radius = ph * .55f + p * w * .22f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+                }
+            }
+            1 -> {
+                val r = h * .3f
+                drawCircle(CastDooPalette.Surface, radius = r + 10f, center = androidx.compose.ui.geometry.Offset(cx, cy))
+                drawArc(CastDooPalette.AccentPink, -90f, 360f * phase, false, topLeft = androidx.compose.ui.geometry.Offset(cx - r - 6f, cy - r - 6f), size = androidx.compose.ui.geometry.Size((r + 6f) * 2, (r + 6f) * 2), style = androidx.compose.ui.graphics.drawscope.Stroke(7f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                drawCircle(CastDooPalette.Danger.copy(alpha = pulse), radius = r * .6f, center = androidx.compose.ui.geometry.Offset(cx, cy))
+            }
+            else -> {
+                // three friends with a speaking ripple on the middle one
+                val tints = listOf(CastDooPalette.BlueTint, CastDooPalette.PinkTint, CastDooPalette.LavenderTint)
+                val rr = h * .2f
+                for (k in 0 until 2) {
+                    val p = (phase + k * .5f) % 1f
+                    drawCircle(CastDooPalette.Accent.copy(alpha = (1f - p) * .45f), radius = rr + p * rr * 1.4f, center = androidx.compose.ui.geometry.Offset(cx, cy), style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+                }
+                listOf(-1, 1, 0).forEach { pos ->
+                    val bob = if (pos == 0) 0f else 4f * kotlin.math.sin((phase + pos * .25f) * 2f * Math.PI.toFloat())
+                    val c = androidx.compose.ui.geometry.Offset(cx + pos * rr * 1.7f, cy + bob)
+                    drawCircle(tints[pos + 1], radius = rr, center = c)
+                    drawCircle(Color.White.copy(alpha = .9f), radius = rr * .8f, center = c, style = androidx.compose.ui.graphics.drawscope.Stroke(3f))
+                    drawCircle(CastDooPalette.Ink.copy(alpha = .55f), radius = rr * .28f, center = androidx.compose.ui.geometry.Offset(c.x, c.y - rr * .15f))
                 }
             }
         }
