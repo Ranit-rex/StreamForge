@@ -589,6 +589,7 @@ private fun SearchField(value: String, hint: String, onChange: (String) -> Unit,
 private fun ConnectionLine(connection: String, extra: String = "") {
     val ready = connection == "Encrypted chat ready"
     val failed = !ready && !connection.contains("…")
+    if (!ready && !failed) return
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(7.dp).clip(CircleShape).background(if (ready) CastDooPalette.Success else if (failed) CastDooPalette.Danger else CastDooPalette.Warning))
         Text(
@@ -1072,7 +1073,7 @@ private fun ChatRoom(
                     Column(Modifier.weight(1f).castDooPress(cue = CastDooCue.Tap) { infoOpen = true; keyboard?.hide() }) {
                         Text(convo.name, color = Chat.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (isTyping) "typing…" else if (starredOnly) "Starred messages" else if (convo.isGroup) "${convo.members.size} members" else if (chatReady) "End-to-end encrypted" else "Waiting for connection",
+                            if (isTyping) "typing…" else if (starredOnly) "Starred messages" else if (convo.isGroup) "${convo.members.size} members" else if (chatReady) "End-to-end encrypted" else "Private chat",
                             color = if (isTyping) Chat.accent else Chat.muted, fontSize = 12.sp, maxLines = 1
                         )
                     }
@@ -1089,6 +1090,10 @@ private fun ChatRoom(
                         HeaderIcon(Icons.Outlined.MoreVert, "More options") { menuOpen = true }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Go to home") }, onClick = { menuOpen = false; onHome() })
+                            if (!convo.isGroup) {
+                                DropdownMenuItem(text = { Text("Block user", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; infoOpen = true })
+                                DropdownMenuItem(text = { Text("Report user") }, onClick = { menuOpen = false; infoOpen = true })
+                            }
                             DropdownMenuItem(text = { Text(if (starredOnly) "Show all messages" else "Starred messages") }, onClick = { starredOnly = !starredOnly; menuOpen = false })
                             DropdownMenuItem(text = { Text(if (convo.muted) "Unmute" else "Mute") }, onClick = { onChange { setMuted(it, convo.id, !convo.muted) }; menuOpen = false })
                             DropdownMenuItem(text = { Text(if (convo.archived) "Unarchive" else "Archive") }, onClick = { onChange { setArchived(it, convo.id, !convo.archived) }; menuOpen = false })
