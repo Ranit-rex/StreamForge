@@ -283,9 +283,11 @@ fun StreamForgeApp(
                         .then(if (selectedTab == 2 || selectedTab == 5) Modifier else Modifier.verticalScroll(rememberScrollState()))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 16.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 10.dp }
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; 0 -> 6.dp; else -> 10.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else 12.dp)
+                    verticalArrangement = Arrangement.spacedBy(
+                        when (selectedTab) { 2, 5 -> 0.dp; 0 -> 8.dp; else -> 12.dp }
+                    )
                 ) {
                     if (selectedTab != 5) StudioHeader(isStreaming, isRecording, onSettings = { selectedTab = 4 })
                     if (isRecording && selectedTab != 5) RecordingDashboard(
@@ -463,7 +465,7 @@ fun StreamForgeApp(
                                                     }
                                                 }
                                             },
-                                            modifier = Modifier.weight(1.25f).height(56.dp),
+                                            modifier = Modifier.weight(1.25f).height(50.dp),
                                             enabled = isStreaming || (!isRecording && streamKey.isNotBlank() && (server.startsWith("rtmp://") || server.startsWith("rtmps://"))),
                                             colors = ButtonDefaults.buttonColors(containerColor = if (isStreaming) CastDooPalette.DangerSurface else Accent, contentColor = if (isStreaming) CastDooPalette.Danger else CastDooPalette.LightSurface),
                                             shape = RoundedCornerShape(28.dp)
@@ -473,7 +475,7 @@ fun StreamForgeApp(
                                                 CastDooFeedback.perform(context, if (isRecording) CastDooCue.EndLive else CastDooCue.Record)
                                                 if (isRecording) onStopRecording() else showRecordingConfirm = true
                                             },
-                                            modifier = Modifier.weight(1f).height(56.dp),
+                                            modifier = Modifier.weight(1f).height(50.dp),
                                             shape = RoundedCornerShape(28.dp),
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isRecording) LiveRed else AppText)
                                         ) { Text(if (isRecording) "Stop" else "Record", fontWeight = FontWeight.Medium, fontSize = 14.sp) }
@@ -769,15 +771,19 @@ fun StreamForgeApp(
                     onDismissRequest = { showRecordingConfirm = false },
                     title = { Text("Start screen recording?") },
                     text = {
-                        Text("CastDoo will capture your selected screen/app and save an MP4 locally at ${selectedQuality.label} with a ${targetBitrateMbps.toInt()} Mbps target. Android will show its screen-capture permission prompt next.")
+                        Text(
+                            "CastDoo records the selected screen or app and saves an MP4 locally at ${selectedQuality.label}. Android will ask you to confirm screen capture next.",
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
                     },
                     confirmButton = {
                         TextButton(onClick = {
                             showRecordingConfirm = false
                             onStartRecording(selectedQuality.width, selectedQuality.height, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt())
-                        }) { Text("CONTINUE") }
+                        }) { Text("NEXT") }
                     },
-                    dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("CANCEL") } },
+                    dismissButton = { TextButton(onClick = { showRecordingConfirm = false }) { Text("BACK") } },
                     containerColor = Panel,
                     titleContentColor = AppText,
                     textContentColor = Muted
