@@ -51,7 +51,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
-    var legalPage by remember { mutableStateOf("") }
 
     LaunchedEffect(authenticated) {
         if (authenticated) {
@@ -140,19 +139,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
 
-    if (legalPage.isNotBlank()) {
-        val privacy = legalPage == "privacy"
-        AlertDialog(
-            onDismissRequest = { legalPage = "" },
-            title = { Text(if (privacy) "Privacy policy" else "Terms & conditions") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(if (privacy) AUTH_PRIVACY_TEXT else AUTH_TERMS_TEXT, fontSize = 12.sp, lineHeight = 18.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { legalPage = "" }) { Text("Close") } }
-        )
-    }
 
     if (checking) {
         CastDooBackdrop(base = CastDooPalette.LightBackground) {
@@ -199,7 +185,9 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable {
-                                    legalPage = "terms"
+                                    runCatching {
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://playovia.xyz/castdoo-terms.html")))
+                                    }.onFailure { errorText = "Could not open Terms & Conditions." }
                                 }
                             )
                             Text("and", color = CastDooPalette.Muted, fontSize = 13.sp)
@@ -209,7 +197,9 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable {
-                                    legalPage = "privacy"
+                                    runCatching {
+                                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://playovia.xyz/castdoo-privacy.html")))
+                                    }.onFailure { errorText = "Could not open Privacy Policy." }
                                 }
                             )
                         }
