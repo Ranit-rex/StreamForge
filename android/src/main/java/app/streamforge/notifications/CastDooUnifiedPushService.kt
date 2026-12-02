@@ -273,8 +273,13 @@ class CastDooUnifiedPushService : PushService() {
         if (!message.decrypted) { Log.w("CastDooPush", "Distributor delivered an undecrypted push message"); return }
         val data = runCatching { JSONObject(message.content.toString(Charsets.UTF_8)) }.getOrNull() ?: return
         val isIncomingCall = data.optString("kind") == "incoming_call"
+        val senderId = data.optString("senderId").ifBlank { data.optString("callerId") }
         val senderName = data.optString("senderName").ifBlank { data.optString("callerName") }
-        val title = data.optString("title").ifBlank { senderName.ifBlank { "CastDoo" } }
+        val resolvedSenderName = senderName.takeUnless { it.isBlank() || it == "CastDoo User" }
+            ?: CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name
+            ?: "CastDoo User"
+        val title = data.optString("title").takeUnless { it.isBlank() || it == "CastDoo User" }
+            ?: resolvedSenderName.ifBlank { "CastDoo" }
         val body = data.optString("body").ifBlank { if (isIncomingCall) "is calling you on CastDoo." else "sent you a message." }
         val campaignId = data.optString("campaignId").ifBlank { title }
         if (!syncPushedEnvelope(data)) syncPendingChatMessages()
@@ -288,10 +293,15 @@ class CastDooUnifiedPushService : PushService() {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_ACTION_URL, data.optString("actionUrl"))
             putExtra(EXTRA_CAMPAIGN_ID, campaignId)
-            putExtra(EXTRA_ROOM_ID, callId.ifBlank { data.optString("roomId") })
+            val notificationRoomId = when {
+                isIncomingCall -> callId.ifBlank { data.optString("roomId") }
+                data.optString("kind") == "direct_message" -> senderId.ifBlank { data.optString("roomId") }
+                else -> data.optString("messageRoomId").ifBlank { data.optString("roomId") }
+            }
+            putExtra(EXTRA_ROOM_ID, notificationRoomId)
             putExtra(EXTRA_KIND, data.optString("kind"))
-            putExtra(EXTRA_SENDER_ID, data.optString("senderId").ifBlank { data.optString("callerId") })
-            putExtra(EXTRA_SENDER_NAME, data.optString("senderName").ifBlank { data.optString("callerName") })
+            putExtra(EXTRA_SENDER_ID, senderId)
+            putExtra(EXTRA_SENDER_NAME, resolvedSenderName)
         }
         val pendingIntent = PendingIntent.getActivity(this, campaignId.hashCode(), openApp,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
