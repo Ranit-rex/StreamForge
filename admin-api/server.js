@@ -768,7 +768,7 @@ async function handler(req,res) {
           method:"DELETE",
           headers:{
             apikey:SUPABASE_SERVICE_KEY,
-            authorization:"Bearer " + SUPABASE_SERVICE_KEY,
+            ...(SUPABASE_SERVICE_KEY.startsWith("sb_secret_") ? {} : {authorization:"Bearer " + SUPABASE_SERVICE_KEY}),
             Prefer:"return=minimal"
           },
           signal:AbortSignal.timeout(12000)
