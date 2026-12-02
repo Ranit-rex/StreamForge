@@ -275,6 +275,39 @@ async function handler(req,res) {
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Could not submit the report"}); }
   }
 
+  if (req.method === "DELETE" && url.pathname === "/api/account") {
+    try {
+      const identity = await firebaseUser(req);
+      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
+      const uid = identity.uid;
+      const d = await database();
+      const firestore = getFirestore();
+      const userRef = firestore.collection("users").doc(uid);
+      const [friendships, publicIds] = await Promise.all([
+        firestore.collection("friendships").where("members", "array-contains", uid).get(),
+        firestore.collection("publicIds").where("uid", "==", uid).get()
+      ]);
+      const batch = firestore.batch();
+      batch.delete(userRef);
+      batch.delete(firestore.collection("publicProfiles").doc(uid));
+      friendships.docs.forEach(doc => batch.delete(doc.ref));
+      publicIds.docs.forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+      await Promise.all([
+        d.collection("app_users").deleteMany({uid}),
+        d.collection("push_devices").deleteMany({uid}),
+        d.collection("notifications").deleteMany({uid}),
+        d.collection("support_reports").deleteMany({uid}),
+        d.collection("admin_events").deleteMany({uid})
+      ]);
+      await getAuth().deleteUser(uid);
+      return send(res,200,{deleted:true});
+    } catch(error) {
+      console.error("account_deletion_failed", error?.message || error);
+      return send(res,error.status||500,{error:error.status ? error.message : "Account deletion could not be completed. Please try again."});
+    }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/admin/unpair") {
     try {
       const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
