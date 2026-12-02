@@ -208,6 +208,30 @@ internal fun CastDooActiveCallScreen(
     }
 }
 
+/** Compact call control shown while the person navigates to another CastDoo section. */
+@Composable
+internal fun CastDooMiniCallBanner(title: String, status: String, onResume: () -> Unit, onEnd: () -> Unit) {
+    Popup(
+        alignment = Alignment.TopCenter, offset = IntOffset(0, 88),
+        onDismissRequest = {}, properties = PopupProperties(focusable = true, dismissOnClickOutside = false)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CallInkRaised)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f).clickable(onClick = onResume)) {
+                Text(title, color = OnCall, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status.ifBlank { "Call in progress · tap to return" }, color = OnCallSoft, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("Return", color = CastDooPalette.GlowBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onResume).padding(horizontal = 8.dp, vertical = 8.dp))
+            Text("End", color = CastDooPalette.Danger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable(onClick = onEnd).padding(horizontal = 8.dp, vertical = 8.dp))
+        }
+    }
+}
+
 /** A message that arrives while the person is outside Chat. Slides in at the top and fades after a few seconds. */
 @Composable
 internal fun CastDooMessageBanner(sender: String, message: String, onDismiss: () -> Unit, onOpenChat: () -> Unit = onDismiss) {
