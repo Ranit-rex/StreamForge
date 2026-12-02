@@ -404,8 +404,6 @@ fun StreamForgeApp(
                                 }
                             }
                         )
-                        RewardedAdsPanel()
-                        ProblemReporterPanel()
                         }
                         else -> {
                             val serverOk = server.trim().startsWith("rtmp://") || server.trim().startsWith("rtmps://")
@@ -981,30 +979,6 @@ private fun SettingsPanel(
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
-    SectionHeading("RELEASE CHANNEL", "Choose which CastDoo updates you receive")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Update feed", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = releaseTrack == "stable",
-                    onClick = { onReleaseTrack("stable") },
-                    label = { Text("Stable · Live") }
-                )
-                FilterChip(
-                    selected = releaseTrack == "beta",
-                    onClick = { onReleaseTrack("beta") },
-                    label = { Text("Beta · Test") }
-                )
-            }
-            Text(
-                "This changes only the update feed. CastDoo stays one app with the same installed package.",
-                color = Muted,
-                fontSize = 10.sp,
-                lineHeight = 15.sp
-            )
-        }
-    }
     SectionHeading("APPEARANCE", "Theme & colour bank")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1247,10 +1221,6 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.weight(1f)) { onNavigate(5) }
-            QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.weight(1f)) { onNavigate(10) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("✂", "Video Editor", "Trim & export videos", Modifier.weight(1f)) { onNavigate(11) }
             QuickTile("◎", "Destinations", "Link creator accounts", Modifier.weight(1f)) { onNavigate(7) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
