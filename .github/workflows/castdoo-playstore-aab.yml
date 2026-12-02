@@ -6,6 +6,7 @@ on:
     paths:
       - "android/build.gradle.kts"
       - "android/google-services.json"
+      - "android/src/main/java/app/streamforge/ui/**"
       - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
