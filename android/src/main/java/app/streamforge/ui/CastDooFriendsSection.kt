@@ -153,7 +153,7 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
     }
 }
 
-private suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject {
+internal suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject {
     val profileId = payload.optString("targetProfileId")
     val request = JSONObject().put("action", endpoint)
     if (endpoint == "block" || endpoint == "unblock") {
@@ -643,6 +643,13 @@ private fun FriendRow(profile: SocialProfile, trailing: @Composable () -> Unit) 
 }
 
 internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact> {
+    val profile = castDooSocialCall(context, JSONObject().put("action", "sync_profile")).optJSONObject("profile")
+    if (profile != null) {
+        CastDooChatBridge.myProfileId = profile.optString("id")
+        CastDooChatBridge.myDisplayName = profile.optString("display_name").ifBlank { "CastDoo User" }
+    }
     val response = castDooSocialCall(context, JSONObject().put("action", "friends"))
-    return parseSocialProfiles(response.optJSONArray("friends")).map { ChatContact(it.id, it.displayName) }
+    val contacts = parseSocialProfiles(response.optJSONArray("friends")).map { ChatContact(it.id, it.displayName) }
+    CastDooChatBridge.friends = contacts
+    return contacts
 }
