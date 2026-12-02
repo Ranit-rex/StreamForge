@@ -169,7 +169,7 @@ fun PhotoEditorPanel() {
     }
 
     Column(
-        Modifier.fillMaxSize().background(photoEditorBackground).verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().background(photoEditorBackground).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
