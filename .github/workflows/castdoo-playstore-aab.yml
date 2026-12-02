@@ -14,7 +14,7 @@ on:
       version_name:
         description: "Play Store version name"
         required: true
-        default: "1.0.0"
+        default: "1.0.1"
 permissions:
   contents: read
 concurrency:
@@ -99,10 +99,10 @@ jobs:
       - name: Calculate Play Store version code
         shell: bash
         env:
-          VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
+          VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.1' }}
         run: |
           set -euo pipefail
-          VERSION_CODE=1
+          VERSION_CODE=2
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Build signed Play Store AAB
@@ -131,7 +131,7 @@ jobs:
       - name: Upload Play Store AAB
         uses: actions/upload-artifact@v7
         with:
-          name: CastDoo-Play-Store-AAB-v${{ github.event.inputs.version_name || '1.0.0' }}-${{ github.run_number }}
+          name: CastDoo-Play-Store-AAB-v${{ github.event.inputs.version_name || '1.0.1' }}-${{ github.run_number }}
           path: android/build/outputs/bundle/release/android-release.aab
           if-no-files-found: error
           archive: false
