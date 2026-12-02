@@ -86,8 +86,8 @@ function responseError(error) {
   const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
     message === "PROFILE_NOT_FOUND" ? 403 :
     message === "INBOX_FULL" ? 429 :
-    message === "NOT_MEMBER" || message === "NOT_FRIEND" ? 403 :
-    message === "NOT_FOUND" ? 404 : 400;
+    message === "NOT_MEMBER" || message === "NOT_FRIEND" || message === "NOT_ALLOWED" ? 403 :
+    message === "NOT_FOUND" || message === "MESSAGE_NOT_FOUND" ? 404 : 400;
   return json({ ok: false, error: message }, status);
 }
 async function callDo(stub, path, body, method = "POST") {
@@ -151,6 +151,7 @@ export class UserInbox {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS pending (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, kind TEXT NOT NULL, envelope TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, read_at INTEGER, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS outgoing_receipts (message_id TEXT PRIMARY KEY, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, status INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS message_actions (message_id TEXT NOT NULL, actor_id TEXT NOT NULL, room_id TEXT NOT NULL, action TEXT NOT NULL, value TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(message_id,actor_id,action))");
       // Migrate ciphertext already queued before receipt tracking was introduced.
       state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
@@ -166,7 +167,33 @@ export class UserInbox {
       server.serializeAttachment({ profileId: url.searchParams.get("profileId") || "" });
       const pending = this.state.storage.sql.exec("SELECT message_id, sender_id, room_id, kind, envelope, created_at, expires_at FROM pending WHERE expires_at > ? ORDER BY created_at LIMIT 100", Date.now()).toArray();
       for (const row of pending) server.send(JSON.stringify({ type: "envelope", ...row, envelope: JSON.parse(row.envelope) }));
+      const actions = this.state.storage.sql.exec("SELECT message_id,actor_id,room_id,action,value,created_at FROM message_actions WHERE expires_at>? ORDER BY created_at LIMIT 500", Date.now()).toArray();
+      for (const row of actions) server.send(JSON.stringify({ type: "message_action", ...row }));
       return new Response(null, { status: 101, webSocket: client });
+    }
+    if (url.pathname === "/message-meta" && request.method === "GET") {
+      const messageId = url.searchParams.get("messageId") || "";
+      const row = this.state.storage.sql.exec("SELECT sender_id,room_id,recipient_id FROM receipts WHERE message_id=?", messageId).toArray()[0];
+      return row ? json({ ok: true, senderId: row.sender_id, roomId: row.room_id, recipientId: row.recipient_id }) : json({ error: "MESSAGE_NOT_FOUND" }, 404);
+    }
+    if (url.pathname === "/action" && request.method === "POST") {
+      const body = await request.json();
+      const messageId = String(body.messageId || "");
+      const actorId = String(body.actorId || "");
+      const roomId = String(body.roomId || "");
+      const action = String(body.action || "");
+      const value = String(body.value || "").slice(0, 16);
+      if (!messageId || !actorId || !roomId || !["delete_for_everyone", "reaction"].includes(action)) return json({ error: "INVALID_MESSAGE_ACTION" }, 400);
+      const now = Date.now();
+      const expiresAt = now + MAX_TTL_MS;
+      this.state.storage.sql.exec(
+        "INSERT INTO message_actions(message_id,actor_id,room_id,action,value,created_at,expires_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(message_id,actor_id,action) DO UPDATE SET value=excluded.value,created_at=excluded.created_at,expires_at=excluded.expires_at",
+        messageId, actorId, roomId, action, value, now, expiresAt
+      );
+      const packet = JSON.stringify({ type: "message_action", messageId, actorId, roomId, action, value, createdAt: now });
+      for (const ws of this.state.getWebSockets()) { try { ws.send(packet); } catch {} }
+      await this.scheduleExpiry();
+      return json({ ok: true });
     }
     if (url.pathname === "/pending" && request.method === "GET") {
       const rows = this.state.storage.sql.exec(
@@ -349,7 +376,7 @@ export class UserInbox {
     }
   }
   async scheduleExpiry() {
-    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM (SELECT expires_at FROM pending UNION ALL SELECT expires_at FROM receipts UNION ALL SELECT expires_at FROM outgoing_receipts)").one();
+    const row = this.state.storage.sql.exec("SELECT MIN(expires_at) AS at FROM (SELECT expires_at FROM pending UNION ALL SELECT expires_at FROM receipts UNION ALL SELECT expires_at FROM outgoing_receipts UNION ALL SELECT expires_at FROM message_actions)").one();
     if (row.at) await this.state.storage.setAlarm(row.at);
     else await this.state.storage.deleteAlarm();
   }
@@ -358,6 +385,7 @@ export class UserInbox {
     this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", now);
     this.state.storage.sql.exec("DELETE FROM receipts WHERE expires_at <= ?", now);
     this.state.storage.sql.exec("DELETE FROM outgoing_receipts WHERE expires_at <= ?", now);
+    this.state.storage.sql.exec("DELETE FROM message_actions WHERE expires_at <= ?", now);
     await this.scheduleExpiry();
   }
 }
@@ -642,6 +670,46 @@ export default {
           })));
           return json(result);
         }
+      }
+      if (request.method === "POST" && url.pathname === "/v1/messages/action") {
+        const body = await request.json();
+        const targetId = String(body.targetId || "");
+        const messageId = String(body.messageId || "");
+        const action = String(body.action || "");
+        const value = String(body.value || "").slice(0, 16);
+        if (!targetId || !messageId || !["delete_for_everyone", "reaction"].includes(action)) return json({ error: "INVALID_MESSAGE_ACTION" }, 400);
+        await requireFriends(request, env, profileId, [targetId]);
+        const peerMeta = await callDo(env.USER_INBOX.getByName(targetId), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
+        const selfMeta = await callDo(env.USER_INBOX.getByName(profileId), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
+        const sentByActor = peerMeta?.senderId === profileId && peerMeta?.recipientId === targetId && peerMeta?.roomId === targetId;
+        const receivedByActor = selfMeta?.senderId === targetId && selfMeta?.recipientId === profileId && selfMeta?.roomId === profileId;
+        if (action === "delete_for_everyone" && !sentByActor) return json({ error: "NOT_ALLOWED" }, 403);
+        if (action === "reaction" && !sentByActor && !receivedByActor) return json({ error: "MESSAGE_NOT_FOUND" }, 404);
+        await callDo(env.USER_INBOX.getByName(targetId), "/action", { messageId, actorId: profileId, roomId: profileId, action, value });
+        return json({ ok: true });
+      }
+      const groupActionMatch = url.pathname.match(/^\\/v1\\/groups\\/([^/]+)\\/actions$/);
+      if (request.method === "POST" && groupActionMatch) {
+        const groupId = decodeURIComponent(groupActionMatch[1]);
+        const body = await request.json();
+        const messageId = String(body.messageId || "");
+        const action = String(body.action || "");
+        const value = String(body.value || "").slice(0, 16);
+        if (!messageId || !["delete_for_everyone", "reaction"].includes(action)) return json({ error: "INVALID_MESSAGE_ACTION" }, 400);
+        const stub = env.GROUP_ROOM.getByName(groupId);
+        const meta = await callDo(stub, "/meta?profileId=" + encodeURIComponent(profileId), undefined, "GET");
+        const members = (meta.members || []).filter(id => id !== profileId);
+        if (!members.length) return json({ ok: true, recipients: 0 });
+        const selfMeta = await callDo(env.USER_INBOX.getByName(profileId), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
+        const firstPeerMeta = await callDo(env.USER_INBOX.getByName(members[0]), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
+        const sentByActor = firstPeerMeta?.senderId === profileId && firstPeerMeta?.roomId === groupId;
+        const receivedByActor = selfMeta?.roomId === groupId && selfMeta?.recipientId === profileId;
+        if (action === "delete_for_everyone" && !sentByActor) return json({ error: "NOT_ALLOWED" }, 403);
+        if (action === "reaction" && !sentByActor && !receivedByActor) return json({ error: "MESSAGE_NOT_FOUND" }, 404);
+        await Promise.all(members.map(targetId => callDo(env.USER_INBOX.getByName(targetId), "/action", {
+          messageId, actorId: profileId, roomId: groupId, action, value
+        })));
+        return json({ ok: true, recipients: members.length });
       }
       if (request.method === "POST" && url.pathname === "/v1/chat/warm") {
         const started = performance.now();
