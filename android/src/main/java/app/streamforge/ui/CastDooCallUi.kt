@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CallEnd
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
@@ -152,7 +153,8 @@ internal fun CastDooIncomingCallScreen(name: String, busy: Boolean, subtitle: St
 internal fun CastDooActiveCallScreen(
     title: String, status: String, connected: Boolean, micOn: Boolean, speakerOn: Boolean,
     onMic: () -> Unit, onSpeaker: () -> Unit, onEnd: () -> Unit,
-    endLabel: String = "End call", note: String = "", onMinimize: (() -> Unit)? = null
+    endLabel: String = "End call", note: String = "", onMinimize: (() -> Unit)? = null,
+    onAddPeople: (() -> Unit)? = null
 ) {
     var seconds by remember { mutableIntStateOf(0) }
     LaunchedEffect(connected) {
@@ -198,6 +200,7 @@ internal fun CastDooActiveCallScreen(
                         if (speakerOn) "Turn speaker off" else "Turn speaker on",
                         if (speakerOn) OnCall else Color(0x26FFFFFF), if (speakerOn) CallInk else OnCall, onClick = onSpeaker
                     )
+                    if (onAddPeople != null) RoundAction(Icons.Outlined.PersonAdd, "Add people", "Invite friends to this call", Color(0x26FFFFFF), OnCall, onClick = onAddPeople)
                     RoundAction(Icons.Outlined.CallEnd, endLabel, endLabel, CastDooPalette.Danger, OnCall, onClick = onEnd)
                 }
             }
