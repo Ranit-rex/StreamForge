@@ -20,6 +20,7 @@ private const val CASTDOO_SAFETY_API = "https://streamforge-admin-api-y6ie.onren
 private fun sendSafetyRequest(
     path: String,
     payload: JSONObject?,
+    method: String = "POST",
     callback: (Boolean, String) -> Unit
 ) {
     val user = FirebaseAuth.getInstance().currentUser
@@ -37,7 +38,7 @@ private fun sendSafetyRequest(
             var connection: HttpURLConnection? = null
             val result = runCatching {
                 connection = (URL(CASTDOO_SAFETY_API + path).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
+                    requestMethod = method
                     connectTimeout = 12000
                     readTimeout = 15000
                     setRequestProperty("Authorization", "Bearer $token")
@@ -170,4 +171,78 @@ fun UserSafetyActions(
         },
         dismissButton = { TextButton(enabled = !busy, onClick = { showBlock = false }) { Text("Cancel") } }
     )
+}
+
+private data class CastDooBlockedUser(val targetUid: String, val targetMemberId: String, val name: String, val source: String)
+
+@Composable
+fun BlockedUsersSection() {
+    var rows by remember { mutableStateOf(emptyList<CastDooBlockedUser>()) }
+    var loading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var busyRef by remember { mutableStateOf("") }
+
+    fun refresh() {
+        loading = true
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) { loading = false; message = "Sign in to manage blocked users."; return }
+        user.getIdToken(true).addOnSuccessListener { tokenResult ->
+            val token = tokenResult.token
+            if (token.isNullOrBlank()) { loading = false; message = "Could not verify your account."; return@addOnSuccessListener }
+            Thread {
+                var connection: HttpURLConnection? = null
+                val result = runCatching {
+                    connection = (URL(CASTDOO_SAFETY_API + "/api/user-safety/blocks").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 15000
+                        setRequestProperty("Authorization", "Bearer " + token)
+                    }
+                    val code = connection!!.responseCode
+                    val response = (if (code in 200..299) connection!!.inputStream else connection!!.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val json = JSONObject(response)
+                    if (code !in 200..299) throw IllegalStateException(json.optString("error").ifBlank { "Could not load blocked users." })
+                    val array = json.optJSONArray("blocks")
+                    buildList {
+                        if (array != null) for (i in 0 until array.length()) {
+                            val item = array.optJSONObject(i) ?: continue
+                            add(CastDooBlockedUser(item.optString("targetUid"), item.optString("targetMemberId"), item.optString("targetName", "CastDoo user"), item.optString("source", "app")))
+                        }
+                    }
+                }
+                connection?.disconnect()
+                Handler(Looper.getMainLooper()).post {
+                    loading = false
+                    result.onSuccess { rows = it; message = "" }.onFailure { message = it.localizedMessage ?: "Could not load blocked users." }
+                }
+            }.start()
+        }.addOnFailureListener { loading = false; message = it.localizedMessage ?: "Could not verify your account." }
+    }
+
+    LaunchedEffect(Unit) { refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Blocked users", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (rows.isEmpty() && !loading) Text("No blocked users.", color = CastDooPalette.Muted, fontSize = 12.sp)
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(row.name, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(if (row.targetUid.isNotBlank()) "CastDoo account" else "Party member", color = CastDooPalette.Muted, fontSize = 11.sp)
+                }
+                TextButton(enabled = busyRef != row.targetUid.ifBlank { row.targetMemberId }, onClick = {
+                    val ref = row.targetUid.ifBlank { row.targetMemberId }
+                    busyRef = ref
+                    val payload = JSONObject().put("targetUid", row.targetUid).put("targetMemberId", row.targetMemberId).put("targetName", row.name).put("source", row.source).put("blocked", false)
+                    sendSafetyRequest("/api/user-safety/block", payload) { ok, resultMessage ->
+                        busyRef = ""
+                        message = resultMessage
+                        if (ok) refresh()
+                    }
+                }) { Text("Unblock", color = CastDooPalette.Accent, fontSize = 12.sp) }
+            }
+            HorizontalDivider(color = CastDooPalette.Rule)
+        }
+        if (message.isNotBlank()) Text(message, color = CastDooPalette.Muted, fontSize = 11.sp)
+    }
 }
