@@ -52,6 +52,11 @@ internal fun CastDooGlobalCallOverlay() {
     var awaitingMicForCall by remember { mutableStateOf("") }
     var showNotificationSettings by remember { mutableStateOf(false) }
     var incomingMessage by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    LaunchedEffect(CastDooChatBridge.chatPageActive, CastDooChatBridge.activeVoiceCallMinimized) {
+        if (CastDooChatBridge.chatPageActive && CastDooChatBridge.activeVoiceCallMinimized) {
+            CastDooChatBridge.activeVoiceCallMinimized = false
+        }
+    }
 
     fun clearIncoming() {
         CastDooChatBridge.pendingCallId = ""
@@ -93,7 +98,9 @@ internal fun CastDooGlobalCallOverlay() {
                 )
                 CastDooChatBridge.activePrivateCallId = callId
                 CastDooChatBridge.activePrivateCallName = callerName
+                CastDooChatBridge.activePrivateCallPeerId = CastDooChatBridge.pendingCallFromId
                 CastDooChatBridge.activePrivateCallStatus = "Connecting…"
+                CastDooChatBridge.activeVoiceCallMinimized = false
                 clearIncoming()
             } catch (error: Exception) {
                 Toast.makeText(context, error.message ?: "Could not answer call", Toast.LENGTH_LONG).show()
@@ -279,7 +286,7 @@ internal fun CastDooGlobalCallOverlay() {
     }
 
     val activeId = CastDooChatBridge.activePrivateCallId
-    if (!CastDooChatBridge.chatPageActive && activeId.isNotBlank()) {
+    if (!CastDooChatBridge.chatPageActive && activeId.isNotBlank() && !CastDooChatBridge.activeVoiceCallMinimized) {
         CastDooActiveCallScreen(
             title = CastDooChatBridge.activePrivateCallName.ifBlank { "Private call" },
             status = CastDooChatBridge.activePrivateCallStatus.ifBlank { voiceState.status },
@@ -295,6 +302,59 @@ internal fun CastDooGlobalCallOverlay() {
                 CastDooChatBridge.activePrivateCallId = ""
                 CastDooChatBridge.activePrivateCallName = ""
                 CastDooChatBridge.activePrivateCallStatus = ""
+                CastDooChatBridge.activePrivateCallPeerId = ""
+                CastDooChatBridge.activeVoiceCallMinimized = false
+            },
+            onMinimize = { CastDooChatBridge.activeVoiceCallMinimized = true }
+        )
+    }
+
+    val activeGroupId = CastDooChatBridge.activeGroupCallRoomId
+    if (!CastDooChatBridge.chatPageActive && activeGroupId.isNotBlank() && !CastDooChatBridge.activeVoiceCallMinimized) {
+        CastDooActiveCallScreen(
+            title = CastDooChatBridge.activeGroupCallName.ifBlank { "Group call" },
+            status = voiceState.status, connected = voiceState.mediaConnected,
+            micOn = voiceState.micEnabled, speakerOn = voiceState.speakerEnabled,
+            onMic = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) },
+            onSpeaker = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) },
+            onEnd = {
+                PartyVoiceService.leave(context)
+                CastDooChatBridge.activeGroupCallRoomId = ""
+                CastDooChatBridge.activeGroupCallName = ""
+                CastDooChatBridge.activeVoiceCallMinimized = false
+            },
+            endLabel = "Leave", note = "Group voice call · up to 8 participants",
+            onMinimize = { CastDooChatBridge.activeVoiceCallMinimized = true }
+        )
+    }
+
+    if (CastDooChatBridge.activeVoiceCallMinimized && (activeId.isNotBlank() || activeGroupId.isNotBlank())) {
+        CastDooMiniCallBanner(
+            title = if (activeId.isNotBlank()) CastDooChatBridge.activePrivateCallName.ifBlank { "Private call" }
+                else CastDooChatBridge.activeGroupCallName.ifBlank { "Group call" },
+            status = voiceState.status,
+            onResume = {
+                if (activeId.isNotBlank()) {
+                    val peerId = CastDooChatBridge.activePrivateCallPeerId
+                    if (peerId.isNotBlank()) CastDooChatBridge.openWith = ChatContact(peerId, CastDooChatBridge.activePrivateCallName)
+                } else {
+                    CastDooChatBridge.pendingRoomId = activeGroupId
+                    CastDooChatBridge.pendingRoomKind = "group_message"
+                }
+                if (CastDooChatBridge.chatPageActive) CastDooChatBridge.activeVoiceCallMinimized = false
+            },
+            onEnd = {
+                val callId = CastDooChatBridge.activePrivateCallId
+                scope.launch {
+                    if (callId.isNotBlank()) runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") }
+                    PartyVoiceService.leave(context)
+                    CastDooChatBridge.activePrivateCallId = ""
+                    CastDooChatBridge.activePrivateCallName = ""
+                    CastDooChatBridge.activePrivateCallPeerId = ""
+                    CastDooChatBridge.activeGroupCallRoomId = ""
+                    CastDooChatBridge.activeGroupCallName = ""
+                    CastDooChatBridge.activeVoiceCallMinimized = false
+                }
             }
         )
     }
