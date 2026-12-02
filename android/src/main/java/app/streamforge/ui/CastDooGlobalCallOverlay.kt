@@ -51,7 +51,7 @@ internal fun CastDooGlobalCallOverlay() {
     var busy by remember { mutableStateOf(false) }
     var awaitingMicForCall by remember { mutableStateOf("") }
     var showNotificationSettings by remember { mutableStateOf(false) }
-    var incomingMessage by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var incomingMessage by remember { mutableStateOf<Triple<String, String, String>?>(null) }
 
     fun clearIncoming() {
         CastDooChatBridge.pendingCallId = ""
@@ -122,6 +122,10 @@ internal fun CastDooGlobalCallOverlay() {
                 try {
                     val profileId = CastDooChatNetwork.registerIdentity(context)
                     if (profileId.isNotBlank()) CastDooChatBridge.myProfileId = profileId
+                    if (CastDooChatBridge.friends.isEmpty()) {
+                        runCatching { loadCastDooChatContacts(context) }
+                            .onFailure { android.util.Log.w("CastDooCalls", "Could not warm social names", it) }
+                    }
                     callSocket = CastDooChatNetwork.connect(
                         context,
                         onPacket = { packet ->
@@ -205,7 +209,9 @@ internal fun CastDooGlobalCallOverlay() {
 
     val incomingId = CastDooChatBridge.pendingCallId
     val incomingAction = CastDooChatBridge.pendingCallAction
-    val callerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
+    val callerName = CastDooChatBridge.pendingCallFromName.takeUnless { it.isBlank() || it == "CastDoo User" }
+        ?: CastDooChatBridge.friends.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
+        ?: "CastDoo User"
 
     LaunchedEffect(incomingId, incomingAction, CastDooChatBridge.chatPageActive) {
         if (CastDooChatBridge.chatPageActive || incomingId.isBlank()) return@LaunchedEffect
@@ -238,9 +244,17 @@ internal fun CastDooGlobalCallOverlay() {
         )
     }
 
-    incomingMessage?.let { (sender, message) ->
+    incomingMessage?.let { (targetId, sender, message) ->
         if (!CastDooChatBridge.chatPageActive) {
-            CastDooMessageBanner(sender, message, onDismiss = { incomingMessage = null })
+            CastDooMessageBanner(sender, message, onDismiss = { incomingMessage = null }, onOpenChat = {
+                if (sender.endsWith("· Group message")) {
+                    CastDooChatBridge.pendingRoomId = targetId
+                    CastDooChatBridge.pendingRoomKind = "group_message"
+                } else {
+                    CastDooChatBridge.openWith = ChatContact(targetId, sender)
+                }
+                incomingMessage = null
+            })
         }
     }
 
