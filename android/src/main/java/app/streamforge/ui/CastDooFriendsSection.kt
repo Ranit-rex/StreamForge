@@ -25,6 +25,7 @@ import com.google.firebase.firestore.SetOptions
 
 private data class CastDooFriendRow(
     val id: String,
+    val uid: String,
     val name: String,
     val photoUrl: String,
     val publicId: String,
@@ -71,6 +72,7 @@ fun CastDooFriendsSection() {
                     val isSender = from == uid
                     CastDooFriendRow(
                         id = doc.id,
+                        uid = if (isSender) doc.getString("toUid").orEmpty() else doc.getString("fromUid").orEmpty(),
                         name = doc.getString(if (isSender) "toName" else "fromName") ?: "CastDoo User",
                         photoUrl = doc.getString(if (isSender) "toPhoto" else "fromPhoto").orEmpty(),
                         publicId = doc.getString(if (isSender) "toPublicId" else "fromPublicId").orEmpty(),
@@ -80,6 +82,7 @@ fun CastDooFriendsSection() {
                 incoming = rows.filter { it.getString("status") == "pending" && it.getString("toUid") == uid }.map { doc ->
                     CastDooFriendRow(
                         id = doc.id,
+                        uid = doc.getString("fromUid").orEmpty(),
                         name = doc.getString("fromName") ?: "CastDoo User",
                         photoUrl = doc.getString("fromPhoto").orEmpty(),
                         publicId = doc.getString("fromPublicId").orEmpty(),
@@ -341,6 +344,7 @@ fun CastDooFriendsSection() {
         if (feedback.isNotBlank()) {
             Text(feedback, color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp))
         }
+        BlockedUsersSection()
     }
 }
 
@@ -358,6 +362,7 @@ private fun FriendRow(friend: CastDooFriendRow, trailing: @Composable () -> Unit
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(friend.name, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Text("ID ${friend.publicId}", color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1)
+            UserSafetyActions(targetName = friend.name, targetUid = friend.uid, source = "friends", compact = true)
         }
         trailing()
     }
