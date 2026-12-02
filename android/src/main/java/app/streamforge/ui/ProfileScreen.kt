@@ -69,7 +69,8 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var legalPage by remember { mutableStateOf("") }
+    var showDeleteAccount by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
     var showPlans by remember { mutableStateOf(false) }
 
     LaunchedEffect(user?.uid) {
@@ -141,24 +142,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
         dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel") } }
     )
 
-    if (legalPage.isNotBlank()) {
-        val isPrivacy = legalPage == "privacy"
-        AlertDialog(
-            onDismissRequest = { legalPage = "" },
-            title = { Text(if (isPrivacy) "Privacy policy" else "Terms & conditions") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        if (isPrivacy) CASTDOO_PRIVACY_TEXT else CASTDOO_TERMS_TEXT,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { legalPage = "" }) { Text("Close") } }
-        )
-    }
     if (showPlans) AlertDialog(
         onDismissRequest = { showPlans = false },
         title = { Text("CastDoo plans") },
@@ -176,6 +159,65 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             }
         },
         confirmButton = { TextButton(onClick = { showPlans = false }) { Text("Got it") } }
+    )
+
+    if (showDeleteAccount) AlertDialog(
+        onDismissRequest = { if (!deletingAccount) showDeleteAccount = false },
+        title = { Text("Delete your CastDoo account?") },
+        text = { Text("This permanently deletes your CastDoo sign-in, profile, friends and account-linked service records. Local recordings saved on this phone are not deleted. This action cannot be undone.") },
+        confirmButton = {
+            TextButton(enabled = !deletingAccount, onClick = {
+                val current = auth.currentUser
+                if (current == null) {
+                    showDeleteAccount = false
+                    message = "Please sign in again before deleting your account."
+                } else {
+                    deletingAccount = true
+                    current.getIdToken(true).addOnSuccessListener { tokenResult ->
+                        val token = tokenResult.token
+                        if (token.isNullOrBlank()) {
+                            deletingAccount = false
+                            message = "Could not verify your account. Please try again."
+                        } else {
+                            Thread {
+                                var connection: java.net.HttpURLConnection? = null
+                                val outcome = runCatching {
+                                    connection = (java.net.URL("https://streamforge-admin-api-y6ie.onrender.com/api/account").openConnection() as java.net.HttpURLConnection).apply {
+                                        requestMethod = "DELETE"
+                                        connectTimeout = 15000
+                                        readTimeout = 20000
+                                        setRequestProperty("Authorization", "Bearer $token")
+                                    }
+                                    val code = connection!!.responseCode
+                                    val response = (if (code in 200..299) connection!!.inputStream else connection!!.errorStream)
+                                        ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                    if (code !in 200..299) {
+                                        val serverMessage = runCatching { org.json.JSONObject(response).optString("error") }.getOrNull()
+                                        throw IllegalStateException(serverMessage?.takeIf { it.isNotBlank() } ?: "Account deletion failed (HTTP $code).")
+                                    }
+                                    true
+                                }
+                                connection?.disconnect()
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    deletingAccount = false
+                                    showDeleteAccount = false
+                                    outcome.onSuccess {
+                                        android.widget.Toast.makeText(context, "Your CastDoo account has been deleted.", android.widget.Toast.LENGTH_LONG).show()
+                                        auth.signOut()
+                                    }.onFailure { error ->
+                                        message = error.localizedMessage ?: "Account deletion failed. Please try again."
+                                    }
+                                }
+                            }.start()
+                        }
+                    }.addOnFailureListener { error ->
+                        deletingAccount = false
+                        message = error.localizedMessage ?: "Could not verify your account."
+                    }
+                }
+            }) { Text(if (deletingAccount) "Deleting…" else "Delete account", color = CastDooPalette.Danger) }
+        },
+        dismissButton = { TextButton(enabled = !deletingAccount, onClick = { showDeleteAccount = false }) { Text("Cancel") } }
     )
 
     if (showSignOut) AlertDialog(
@@ -280,9 +322,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "CastDoo Free", "See what Plus and Studio add") { showPlans = true }
                 }
                 ProfileGroup("Legal") {
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { legalPage = "privacy" }
+                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://playovia.xyz/castdoo-privacy.html"))) }.onFailure { message = "Could not open Privacy Policy." } }
                     ProfileDivider()
-                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { legalPage = "terms" }
+                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://playovia.xyz/castdoo-terms.html"))) }.onFailure { message = "Could not open Terms & Conditions." } }
                 }
                 OutlinedButton(
                     onClick = { showSignOut = true },
@@ -302,7 +344,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     sounds = CastDooFeedback.soundsEnabled
                 }
                 ProfileGroup("Streaming") {
-                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio, theme and updates") { onOpenSettings() }
+                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio and theme") { onOpenSettings() }
                 }
                 ProfileGroup("Your phone") {
                     ProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "App permissions", "Camera, microphone, screen and more") {
@@ -312,6 +354,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     ProfileRow(Icons.Outlined.Notifications, CastDooPalette.PinkTint, "Notifications", "Choose what CastDoo can send you") {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                     }
+                }
+                ProfileGroup("Account") {
+                    ProfileRow(Icons.Outlined.Lock, CastDooPalette.PinkTint, "Delete account", "Permanently remove your CastDoo account") { showDeleteAccount = true }
                 }
                 ProfileGroup("Touch and sound") {
                     ProfileSwitchRow("Haptic feedback", "Short vibrations when you tap, switch scenes or go live", haptics) {
