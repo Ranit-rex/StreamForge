@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlinx.coroutines.CompletableDeferred
@@ -120,8 +121,8 @@ internal fun CastDooGlobalCallOverlay() {
     }
 
     // One foreground inbox connection keeps call events live even when ChatPage is not mounted.
-    LaunchedEffect(activeProvider, lifecycleOwner) {
-        if (activeProvider == "google" || activeProvider == "supabase") {
+    LaunchedEffect(activeProvider, lifecycleOwner, CastDooChatBridge.chatPageActive) {
+        if ((activeProvider == "google" || activeProvider == "supabase") && !CastDooChatBridge.chatPageActive) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 val disconnected = CompletableDeferred<Unit>()
@@ -130,8 +131,10 @@ internal fun CastDooGlobalCallOverlay() {
                     val profileId = CastDooChatNetwork.registerIdentity(context)
                     if (profileId.isNotBlank()) CastDooChatBridge.myProfileId = profileId
                     if (CastDooChatBridge.friends.isEmpty()) {
-                        runCatching { loadCastDooChatContacts(context) }
-                            .onFailure { android.util.Log.w("CastDooCalls", "Could not warm social names", it) }
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { loadCastDooChatContacts(context) }
+                                .onFailure { android.util.Log.w("CastDooCalls", "Could not warm social names", it) }
+                        }
                     }
                     callSocket = CastDooChatNetwork.connect(
                         context,
