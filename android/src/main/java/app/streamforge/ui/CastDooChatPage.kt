@@ -60,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -209,23 +212,14 @@ fun CastDooChatPage(onHome: () -> Unit) {
             }
             return@LaunchedEffect
         }
-        if (CastDooChatBridge.friends.isEmpty()) {
-            runCatching { loadCastDooChatContacts(context) }
-                .onSuccess { CastDooChatBridge.friends = it }
-        }
         while (isActive) {
             val disconnected = CompletableDeferred<Unit>()
+            val callbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             try {
-                val resolvedProfileId = CastDooChatNetwork.registerIdentity(context)
-                if (resolvedProfileId.isNotBlank() && resolvedProfileId != profileId) {
-                    profileId = resolvedProfileId
-                    CastDooChatBridge.myProfileId = resolvedProfileId
-                    return@LaunchedEffect
-                }
-                CastDooChatNetwork.warmChat(context)
+                // WebSocket startup wakes the relay; skip serial warm-up and repeat identity writes.
                 socket?.close(1000, "Reconnecting")
                 socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
-                    scope.launch {
+                    callbackScope.launch {
                         val type = packet.optString("type")
                         if (type == "envelope") {
                             val kind = packet.optString("kind")
@@ -278,7 +272,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                     val socketAckQueued = socket?.send(JSONObject(ackBody.toString()).put("type", "ack").toString()) == true
                                     // Use HTTP only when the WebSocket cannot queue the ACK. Sending both
                                     // on every message caused duplicate Durable Object work and races.
-                                    if (!socketAckQueued) scope.launch {
+                                    if (!socketAckQueued) callbackScope.launch {
                                         runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
                                             .onFailure { android.util.Log.w("CastDooChat", "HTTP delivery/read ACK will retry on reconnect", it) }
                                     }
@@ -349,10 +343,10 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         }
                     }
                 }, onFailure = { message ->
-                    scope.launch { connection = message }
+                    callbackScope.launch { connection = message }
                     disconnected.complete(Unit)
                 }, onConnected = {
-                    scope.launch {
+                    callbackScope.launch {
                         connection = "Encrypted chat ready"
                         runCatching {
                             val receiptData = CastDooChatNetwork.request(context, "/v1/messages/receipts")
@@ -376,6 +370,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
             } catch (error: Exception) {
                 connection = error.message ?: "Chat server unavailable"
             } finally {
+                callbackScope.cancel()
                 socket?.close(1000, "Reconnecting")
                 socket = null
             }
@@ -388,11 +383,10 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
 
     LaunchedEffect(profileId) {
-        if (profileId.isBlank()) return@LaunchedEffect
-        while (isActive) {
-            delay(45_000)
-            runCatching { CastDooChatNetwork.warmChat(context) }
-        }
+        if (profileId.isBlank() || CastDooChatBridge.friends.isNotEmpty()) return@LaunchedEffect
+        runCatching { loadCastDooChatContacts(context) }
+            .onSuccess { CastDooChatBridge.friends = it }
+            .onFailure { android.util.Log.w("CastDooChat", "Contacts will load after reconnect", it) }
     }
 
     val pendingCall = CastDooChatBridge.pendingCallId
@@ -533,17 +527,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 }
             },
             onSent = { text, messageId ->
-                if (text.isNotBlank()) scope.launch {
-                    try {
-                        if (open.isGroup) {
-                            val key = CastDooChatCrypto.groupKey(context, open.id)
-                                ?: throw IllegalStateException("This group’s encryption key is missing.")
-                            CastDooChatNetwork.sendGroup(context, open.id, open.members.filter { it != profileId }, key, messageId.toString(), text, CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" })
-                        } else {
-                            CastDooChatNetwork.sendDirect(context, open.id, messageId.toString(), text, CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" })
-                        }
-                    } catch (error: Exception) {
-                        Toast.makeText(context, error.message ?: "Message could not be sent.", Toast.LENGTH_LONG).show()
+                if (text.isNotBlank()) {
+                    CastDooChatNetwork.sendMessageInBackground(
+                        context, open.id, open.isGroup, open.members, profileId, messageId.toString(), text,
+                        CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
+                    ) { error ->
+                        Toast.makeText(context.applicationContext, error, Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -840,7 +829,7 @@ private fun ChatList(
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Chats", color = Chat.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                    ConnectionLine(connection, if (unread > 0) "$unread unread" else "")
+                    if (unread > 0) Text("$unread unread", color = Chat.muted, fontSize = 12.sp)
                 }
             }
             if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved conversations remain available.")
@@ -994,7 +983,17 @@ private fun ChatRoom(
     var clearAsk by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
     var blockUserAsk by remember { mutableStateOf(false) }
+    var unblockUserAsk by remember { mutableStateOf(false) }
+    var blockedByMe by remember(convo.id) { mutableStateOf(false) }
     var busyBlockUser by remember { mutableStateOf(false) }
+
+    LaunchedEffect(convo.id, convo.isGroup) {
+        if (!convo.isGroup) {
+            runCatching { castDooSafetyRequest(context, "is_blocked", JSONObject().put("targetProfileId", convo.id)) }
+                .onSuccess { blockedByMe = it.optBoolean("blocked") }
+                .onFailure { android.util.Log.w("CastDooSafety", "Block status lookup failed", it) }
+        }
+    }
     val uiPrefs = remember { context.getSharedPreferences("castdoo_chat_ui", android.content.Context.MODE_PRIVATE) }
     var wallpaper by remember { mutableStateOf(uiPrefs.getString("wallpaper", "dusk") ?: "dusk") }
     var textScale by remember { mutableStateOf(uiPrefs.getFloat("text_scale", 1f)) }
@@ -1088,6 +1087,7 @@ private fun ChatRoom(
                     runCatching {
                         castDooSafetyRequest(context, "block", JSONObject().put("targetProfileId", convo.id).put("targetName", convo.name))
                     }.onSuccess {
+                        blockedByMe = true
                         Toast.makeText(context, convo.name + " blocked.", Toast.LENGTH_SHORT).show()
                         blockUserAsk = false
                         onBack()
@@ -1099,6 +1099,29 @@ private fun ChatRoom(
             }) { Text(if (busyBlockUser) "Blocking…" else "Block", color = CastDooPalette.Danger) }
         },
         dismissButton = { TextButton(enabled = !busyBlockUser, onClick = { blockUserAsk = false }) { Text("Cancel") } }
+    )
+    if (unblockUserAsk) AlertDialog(
+        onDismissRequest = { if (!busyBlockUser) unblockUserAsk = false },
+        title = { Text("Unblock " + convo.name + "?") },
+        text = { Text("They will be able to contact you and send friend requests again.") },
+        confirmButton = {
+            TextButton(enabled = !busyBlockUser, onClick = {
+                scope.launch {
+                    busyBlockUser = true
+                    runCatching {
+                        castDooSafetyRequest(context, "unblock", JSONObject().put("targetProfileId", convo.id))
+                    }.onSuccess {
+                        blockedByMe = false
+                        Toast.makeText(context, convo.name + " unblocked.", Toast.LENGTH_SHORT).show()
+                        unblockUserAsk = false
+                    }.onFailure {
+                        Toast.makeText(context, it.message ?: "Could not unblock user.", Toast.LENGTH_LONG).show()
+                    }
+                    busyBlockUser = false
+                }
+            }) { Text(if (busyBlockUser) "Unblocking…" else "Unblock") }
+        },
+        dismissButton = { TextButton(enabled = !busyBlockUser, onClick = { unblockUserAsk = false }) { Text("Cancel") } }
     )
     if (infoOpen) ChatSheet("Chat info", onDismiss = { infoOpen = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1128,7 +1151,7 @@ private fun ChatRoom(
             InfoToggle("Pin to top", convo.pinned) { onChange { l -> setPinned(l, convo.id, it) } }
             if (!convo.isGroup) {
                 HorizontalDivider(color = Chat.rule)
-                CastDooUserSafetyActions(convo.id, convo.name, "private_chat")
+                CastDooUserSafetyActions(convo.id, convo.name, "private_chat", onBlocked = { blockedByMe = true })
             } else {
                 val otherMembers = convo.members.filter { it.isNotBlank() && it != CastDooChatBridge.myProfileId }
                 if (otherMembers.isNotEmpty()) {
@@ -1261,7 +1284,10 @@ private fun ChatRoom(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Go to home") }, onClick = { menuOpen = false; onHome() })
                             if (!convo.isGroup) {
-                                DropdownMenuItem(text = { Text("Block user", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; blockUserAsk = true })
+                                DropdownMenuItem(
+                                    text = { Text(if (blockedByMe) "Unblock user" else "Block user", color = CastDooPalette.Danger) },
+                                    onClick = { menuOpen = false; if (blockedByMe) unblockUserAsk = true else blockUserAsk = true }
+                                )
                                 DropdownMenuItem(text = { Text("Report user") }, onClick = { menuOpen = false; infoOpen = true })
                             }
                             DropdownMenuItem(text = { Text(if (starredOnly) "Show all messages" else "Starred messages") }, onClick = { starredOnly = !starredOnly; menuOpen = false })

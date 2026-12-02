@@ -156,7 +156,7 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
 internal suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject {
     val profileId = payload.optString("targetProfileId")
     val request = JSONObject().put("action", endpoint)
-    if (endpoint == "block" || endpoint == "unblock") {
+    if (endpoint == "block" || endpoint == "unblock" || endpoint == "is_blocked") {
         request.put("profile_id", profileId)
     } else if (endpoint == "report") {
         request.put("target_profile_id", profileId)

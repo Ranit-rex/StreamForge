@@ -2,9 +2,12 @@ package app.streamforge.ui
 
 import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,6 +22,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal object CastDooChatNetwork {
+    private val messageSendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     const val BASE_URL = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
@@ -123,6 +127,34 @@ internal object CastDooChatNetwork {
             .put("senderName", senderName.take(64))
             .put("envelope", envelope))
         android.util.Log.i("CastDooChatTiming", "sendDirect total=${android.os.SystemClock.elapsedRealtime() - started}ms key=${keyMs}ms crypto=${cryptoMs}ms")
+    }
+
+    fun sendMessageInBackground(
+        context: Context,
+        conversationId: String,
+        isGroup: Boolean,
+        memberIds: List<String>,
+        profileId: String,
+        messageId: String,
+        text: String,
+        senderName: String,
+        onFailure: (String) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        messageSendScope.launch {
+            val result = runCatching {
+                if (isGroup) {
+                    val key = CastDooChatCrypto.groupKey(appContext, conversationId)
+                        ?: throw IllegalStateException("This group’s encryption key is missing.")
+                    sendGroup(appContext, conversationId, memberIds.filter { it != profileId }, key, messageId, text, senderName)
+                } else {
+                    sendDirect(appContext, conversationId, messageId, text, senderName)
+                }
+            }
+            result.exceptionOrNull()?.let { error ->
+                withContext(Dispatchers.Main.immediate) { onFailure(error.message ?: "Message could not be sent.") }
+            }
+        }
     }
 
     suspend fun startPrivateCall(context: Context, recipientId: String, displayName: String): String {

@@ -940,45 +940,41 @@ fun StreamForgeApp(
                                                 Text("Your MP4 is saved to this device when you stop.", color = Muted, fontSize = 12.sp)
                                             }
                                         }
+                                        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (recPage > 0) {
+                                                OutlinedButton(onClick = { recPage -= 1 }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 9.dp)) { Text("Back") }
+                                            }
+                                            if (recPage < lastPage) {
+                                                Button(onClick = { recPage += 1 }, modifier = Modifier.weight(1.6f).height(46.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
+                                                    shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 9.dp)
+                                                ) { Text("Next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                                            } else {
+                                                Button(
+                                                    onClick = {
+                                                        closeSetup()
+                                                        val selectedRecordSize = outputDimensions(recordingQuality, streamAspect)
+                                                        prefs.edit()
+                                                            .putString("record_audio_mode", recordAudioMode)
+                                                            .putFloat("record_mic_gain", recordMicGain)
+                                                            .putFloat("record_game_gain", recordGameGain)
+                                                            .putInt("record_countdown_seconds", recordCountdownSeconds)
+                                                            .putBoolean("record_floating_controls", recordFloatingControls)
+                                                            .putString("record_color_preset", recordColorPreset)
+                                                            .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
+                                                            .apply()
+                                                        onStartRecording(selectedRecordSize.first, selectedRecordSize.second, recordingQuality.fps, (recordingBitrateMbps * 1_000_000f).toInt())
+                                                    },
+                                                    modifier = Modifier.weight(1.6f).height(46.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
+                                                    shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 9.dp)
+                                                ) { Text("Start recording", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            // Footer actions stay below the scrollable setup options.
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (recPage > 0) {
-                                    OutlinedButton(onClick = { recPage -= 1 }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 9.dp)) { Text("Back") }
-                                }
-                                if (recPage < lastPage) {
-                                    Button(
-                                        onClick = { recPage += 1 },
-                                        modifier = Modifier.weight(1.6f),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(vertical = 9.dp)
-                                    ) { Text("Next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                                } else {
-                                    Button(
-                                        onClick = {
-                                            closeSetup()
-                                            val selectedRecordSize = outputDimensions(recordingQuality, streamAspect)
-                                            prefs.edit()
-                                                .putString("record_audio_mode", recordAudioMode)
-                                                .putFloat("record_mic_gain", recordMicGain)
-                                                .putFloat("record_game_gain", recordGameGain)
-                                                .putInt("record_countdown_seconds", recordCountdownSeconds)
-                                                .putBoolean("record_floating_controls", recordFloatingControls)
-                                                .putString("record_color_preset", recordColorPreset)
-                                                .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
-                                                .apply()
-                                            onStartRecording(selectedRecordSize.first, selectedRecordSize.second, recordingQuality.fps, (recordingBitrateMbps * 1_000_000f).toInt())
-                                        },
-                                        modifier = Modifier.weight(1.6f),
-                                        colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
-                                        shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(vertical = 9.dp)
-                                    ) { Text("Start recording", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
-                                }
-                            }
+
 
                         }
                     }
