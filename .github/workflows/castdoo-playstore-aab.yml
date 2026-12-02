@@ -1,11 +1,15 @@
-name: CastDoo Play Store AAB
+name: CastDoo Play Store AAB (Latest UI)
 on:
   push:
     branches:
-      - feature/castdoo-ui-studio-fixes
+      - feature/castdoo-ui-polish
     paths:
-      - "android/build.gradle.kts"
-      - "android/google-services.json"
+      - "android/**"
+      - "admin/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
       - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
@@ -16,15 +20,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: castdoo-playstore-aab-${{ github.ref }}
+  group: castdoo-playstore-aab-latest-ui-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: feature/castdoo-ui-studio-fixes
       - name: Validate Play upload signing secrets
         shell: bash
         env:
@@ -129,7 +131,7 @@ jobs:
       - name: Upload Play Store AAB
         uses: actions/upload-artifact@v7
         with:
-          name: CastDoo-Play-Store-AAB-v${{ github.event.inputs.version_name || '1.0.0' }}-${{ github.run_number }}
+          name: CastDoo-Play-Store-AAB-latest-ui-v${{ github.event.inputs.version_name || '1.0.0' }}-${{ github.run_number }}
           path: android/build/outputs/bundle/release/android-release.aab
           if-no-files-found: error
           archive: false
