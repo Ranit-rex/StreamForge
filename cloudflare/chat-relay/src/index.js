@@ -410,7 +410,7 @@ export class GroupRoom {
       const profileId = url.searchParams.get("profileId") || "";
       const callId = url.searchParams.get("callId") || "";
       const row = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,caller_name,status,created_at,expires_at FROM call_sessions WHERE call_id=?", callId).toArray()[0];
-      if (!row || (profileId !== row.caller_id && profileId !== row.callee_id)) return json({ error: "NOT_FOUND" }, 404);
+      if (!row || !this.isMember(profileId)) return json({ error: "NOT_FOUND" }, 404);
       return json({ ok: true, ...row });
     }
     if (url.pathname === "/call-status" && request.method === "POST") {
@@ -418,15 +418,19 @@ export class GroupRoom {
       const row = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,status FROM call_sessions WHERE call_id=?", String(body.callId || "")).toArray()[0];
       const actor = String(body.profileId || "");
       const next = String(body.status || "");
-      if (!row || (actor !== row.caller_id && actor !== row.callee_id)) return json({ error: "NOT_FOUND" }, 404);
-      if (["accepted", "declined"].includes(next) && actor !== row.callee_id) return json({ error: "NOT_MEMBER" }, 403);
+      if (!row || !this.isMember(actor)) return json({ error: "NOT_FOUND" }, 404);
       if (!["accepted", "declined", "ended"].includes(next)) return json({ error: "INVALID_CALL_STATUS" }, 400);
-      if (["ended", "declined", "missed"].includes(row.status)) return json({ ok: true, status: row.status, callerId: row.caller_id, calleeId: row.callee_id });
+      if (["ended", "declined", "missed"].includes(row.status)) return json({ ok: true, status: row.status, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+      if (next === "accepted" && actor === row.caller_id) return json({ error: "NOT_MEMBER" }, 403);
+      if (next === "declined" && actor !== row.callee_id && actor !== row.caller_id) {
+        this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", actor);
+        return json({ ok: true, status: "declined", callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+      }
       const now = Date.now();
       const expiresAt = next === "accepted" ? now + 4 * 60 * 60 * 1000 : now + 60000;
       this.state.storage.sql.exec("UPDATE call_sessions SET status=?,expires_at=? WHERE call_id=?", next, expiresAt, body.callId);
       await this.state.storage.setAlarm(expiresAt);
-      return json({ ok: true, status: next, callerId: row.caller_id, calleeId: row.callee_id });
+      return json({ ok: true, status: next, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
     }
     if (url.pathname === "/init" && request.method === "POST") {
       const body = await request.json();
@@ -618,11 +622,13 @@ export default {
           const status = action === "accept" ? "accepted" : action === "decline" ? "declined" : "ended";
           const result = await callDo(stub, "/call-status", { callId, profileId, status });
           if (result.status !== status) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
-          const otherId = profileId === result.callerId ? result.calleeId : result.callerId;
-          if (otherId) await callDo(env.USER_INBOX.getByName(otherId), "/notify", {
+          const recipients = status === "accepted" || status === "ended"
+            ? (result.members || []).filter(id => id !== profileId)
+            : [profileId === result.callerId ? result.calleeId : result.callerId].filter(Boolean);
+          await Promise.all(recipients.map(otherId => callDo(env.USER_INBOX.getByName(otherId), "/notify", {
             type: status === "accepted" ? "call_accepted" : status === "declined" ? "call_declined" : "call_ended",
             callId, roomId: callId, callerId: result.callerId, calleeId: result.calleeId
-          });
+          })));
           return json(result);
         }
       }
@@ -697,8 +703,21 @@ export default {
         }
         if (request.method === "POST" && action === "members") {
           const body = await request.json();
-          await requireFriends(request, env, profileId, Array.isArray(body.members) ? body.members : []);
-          const result = await callDo(stub, "/members/add", { ...body, actorId: profileId });
+          const requested = [...new Set((Array.isArray(body.members) ? body.members : []).filter(id => typeof id === "string" && id && id !== profileId))];
+          await requireFriends(request, env, profileId, requested);
+          const before = await callDo(stub, "/meta?profileId=" + encodeURIComponent(profileId), undefined, "GET");
+          const existing = new Set(before.members || []);
+          const additions = requested.filter(id => !existing.has(id));
+          const result = await callDo(stub, "/members/add", { ...body, members: requested, actorId: profileId });
+          if (body.callInvite === true && additions.length) {
+            const callerName = String(body.displayName || "CastDoo User").slice(0, 64);
+            await Promise.all(additions.map(targetId => callDo(env.USER_INBOX.getByName(targetId), "/notify", {
+              type: "incoming_call", push: true, callId: groupId, roomId: groupId,
+              callerId: profileId, senderId: profileId, callerName, senderName: callerName,
+              title: callerName, body: "invited you to join a CastDoo call.",
+              campaignId: groupId + ":" + targetId, kind: "incoming_call"
+            })));
+          }
           return json(result);
         }
         if (request.method === "DELETE" && action.startsWith("members/")) {
