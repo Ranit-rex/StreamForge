@@ -171,11 +171,20 @@ internal fun CastDooGlobalCallOverlay() {
                                         }
                                     }
                                     "call_declined", "call_missed", "call_ended" -> {
-                                        if (packet.optString("callId") == CastDooChatBridge.activePrivateCallId) {
+                                        val endedId = packet.optString("callId")
+                                        if (endedId.isNotBlank() && (endedId == CastDooChatBridge.activePrivateCallId || endedId == CastDooChatBridge.activeGroupCallRoomId)) {
                                             PartyVoiceService.leave(context)
-                                            CastDooChatBridge.activePrivateCallId = ""
-                                            CastDooChatBridge.activePrivateCallName = ""
-                                            CastDooChatBridge.activePrivateCallStatus = ""
+                                            if (endedId == CastDooChatBridge.activePrivateCallId) {
+                                                CastDooChatBridge.activePrivateCallId = ""
+                                                CastDooChatBridge.activePrivateCallName = ""
+                                                CastDooChatBridge.activePrivateCallPeerId = ""
+                                                CastDooChatBridge.activePrivateCallStatus = ""
+                                            }
+                                            if (endedId == CastDooChatBridge.activeGroupCallRoomId) {
+                                                CastDooChatBridge.activeGroupCallRoomId = ""
+                                                CastDooChatBridge.activeGroupCallName = ""
+                                            }
+                                            CastDooChatBridge.activeVoiceCallMinimized = false
                                         }
                                     }
                                 }
