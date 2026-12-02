@@ -357,7 +357,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
         if (pendingCall.isNotBlank()) {
             incomingCallId = pendingCall
             incomingCallerId = CastDooChatBridge.pendingCallFromId
-            incomingCallerName = CastDooChatBridge.pendingCallFromName.ifBlank { "CastDoo User" }
+            incomingCallerName = CastDooChatBridge.pendingCallFromName.takeUnless { it.isBlank() || it == "CastDoo User" }
+                ?: CastDooChatBridge.friends.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
+                ?: "CastDoo User"
             CastDooChatBridge.pendingCallId = ""
             CastDooChatBridge.pendingCallFromId = ""
             CastDooChatBridge.pendingCallFromName = ""
