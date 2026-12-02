@@ -995,6 +995,10 @@ private fun ChatRoom(
             }
             InfoToggle("Mute notifications", convo.muted) { onChange { l -> setMuted(l, convo.id, it) } }
             InfoToggle("Pin to top", convo.pinned) { onChange { l -> setPinned(l, convo.id, it) } }
+            if (!convo.isGroup) {
+                HorizontalDivider(color = Chat.rule)
+                CastDooUserSafetyActions(convo.id, convo.name, "private_chat")
+            }
             HorizontalDivider(color = Chat.rule)
             InfoAction("Search in chat") { infoOpen = false; searching = true }
             InfoAction(if (starredOnly) "Show all messages" else "Starred messages") { starredOnly = !starredOnly; infoOpen = false }
