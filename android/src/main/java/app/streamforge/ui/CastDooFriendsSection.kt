@@ -180,7 +180,7 @@ internal fun CastDooUserSafetyActions(targetProfileId: String, targetName: Strin
     var details by remember(targetProfileId) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
-    val reasons = listOf("Harassment or bullying", "Hate or abusive content", "Spam or scam", "Inappropriate content", "Impersonation", "Other")
+    val reasons = listOf("Child safety concern", "Harassment or bullying", "Hate or abusive content", "Spam or scam", "Inappropriate content", "Impersonation", "Other")
     if (targetProfileId.isBlank()) return
     Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
         TextButton(enabled = !busy, onClick = { reportOpen = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
@@ -204,6 +204,7 @@ internal fun CastDooUserSafetyActions(targetProfileId: String, targetName: Strin
                     }
                 }
                 OutlinedTextField(value = details, onValueChange = { details = it.take(1000) }, label = { Text("Details (optional)") }, minLines = 2, maxLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                Text("For suspected child sexual abuse material, do not download, copy, forward or attach it. Identify the account and describe the concern only.", color = CastDooPalette.Muted, fontSize = 10.sp)
             }
         },
         confirmButton = {
