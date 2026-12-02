@@ -207,14 +207,14 @@ internal fun CastDooActiveCallScreen(
 
 /** A message that arrives while the person is outside Chat. Slides in at the top and fades after a few seconds. */
 @Composable
-internal fun CastDooMessageBanner(sender: String, message: String, onDismiss: () -> Unit) {
+internal fun CastDooMessageBanner(sender: String, message: String, onDismiss: () -> Unit, onOpenChat: () -> Unit = onDismiss) {
     Popup(
         alignment = Alignment.TopCenter, offset = IntOffset(0, 96),
         onDismissRequest = onDismiss, properties = PopupProperties(focusable = false, dismissOnClickOutside = false)
     ) {
         Row(
             Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CallInk)
-                .clickable(onClick = onDismiss).padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable(onClick = onOpenChat).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(CastDooPalette.GlowBlue, CastDooPalette.GlowPink))), contentAlignment = Alignment.Center) {
