@@ -153,6 +153,96 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
     }
 }
 
+private suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject =
+    withContext(Dispatchers.IO) {
+        val token = castDooSocialToken(context)
+        val request = Request.Builder()
+            .url("https://streamforge-admin-api-y6ie.onrender.com/api/user-safety/" + endpoint)
+            .addHeader("Authorization", "Bearer $token")
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(castDooSocialJson))
+            .build()
+        castDooSocialHttp.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            if (!response.isSuccessful) throw IllegalStateException(json.optString("error").ifBlank { "Safety request failed." })
+            json
+        }
+    }
+
+@Composable
+internal fun CastDooUserSafetyActions(targetProfileId: String, targetName: String, source: String, onBlocked: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var reportOpen by remember(targetProfileId) { mutableStateOf(false) }
+    var blockOpen by remember(targetProfileId) { mutableStateOf(false) }
+    var reason by remember(targetProfileId) { mutableStateOf("Harassment or bullying") }
+    var details by remember(targetProfileId) { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+    val reasons = listOf("Harassment or bullying", "Hate or abusive content", "Spam or scam", "Inappropriate content", "Impersonation", "Other")
+    if (targetProfileId.isBlank()) return
+    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(enabled = !busy, onClick = { reportOpen = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+            Text("Report", color = CastDooPalette.Danger, fontSize = 10.sp)
+        }
+        TextButton(enabled = !busy, onClick = { blockOpen = true }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+            Text("Block", color = CastDooPalette.Danger, fontSize = 10.sp)
+        }
+    }
+    if (feedback.isNotBlank()) Text(feedback, color = CastDooPalette.Muted, fontSize = 10.sp)
+    if (reportOpen) AlertDialog(
+        onDismissRequest = { if (!busy) reportOpen = false },
+        title = { Text("Report $targetName") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Why are you reporting this user?", color = CastDooPalette.Muted, fontSize = 12.sp)
+                reasons.forEach { item ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = reason == item, onClick = { reason = item }, enabled = !busy)
+                        Text(item, color = CastDooPalette.Text, fontSize = 13.sp)
+                    }
+                }
+                OutlinedTextField(value = details, onValueChange = { details = it.take(1000) }, label = { Text("Details (optional)") }, minLines = 2, maxLines = 4, enabled = !busy, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching {
+                        castDooSafetyRequest(context, "report", JSONObject().put("targetProfileId", targetProfileId).put("targetName", targetName.take(80)).put("source", source.take(40)).put("reason", reason).put("details", details.trim()))
+                    }.onSuccess { feedback = it.optString("message", "Report submitted."); reportOpen = false }
+                        .onFailure { feedback = it.message ?: "Could not submit report." }
+                    busy = false
+                }
+            }) { Text(if (busy) "Sending…" else "Submit report") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { reportOpen = false }) { Text("Cancel") } }
+    )
+    if (blockOpen) AlertDialog(
+        onDismissRequest = { if (!busy) blockOpen = false },
+        title = { Text("Block $targetName?") },
+        text = { Text("They will be added to your blocked users. You can unblock them later from your blocked users list.") },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    runCatching {
+                        castDooSafetyRequest(context, "block", JSONObject().put("targetProfileId", targetProfileId).put("targetName", targetName.take(80)).put("blocked", true))
+                    }.onSuccess {
+                        feedback = it.optString("message", "User blocked.")
+                        blockOpen = false
+                        onBlocked?.invoke()
+                    }.onFailure { feedback = it.message ?: "Could not block user." }
+                    busy = false
+                }
+            }) { Text(if (busy) "Blocking…" else "Block user", color = CastDooPalette.Danger) }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { blockOpen = false }) { Text("Cancel") } }
+    )
+}
+
 @Composable
 fun CastDooFriendsSection() {
     val context = LocalContext.current
@@ -369,11 +459,14 @@ fun CastDooFriendsSection() {
                     results.forEachIndexed { index, person ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
                         FriendRow(person, trailing = {
-                            when {
+                            Column(horizontalAlignment = Alignment.End) {
+                                CastDooUserSafetyActions(person.id, person.displayName, "friend_search")
+                                when {
                                 friends.any { it.id == person.id } -> FriendPill("Friends", filled = false, enabled = false) {}
                                 outgoing.any { it.recipient?.id == person.id } -> FriendPill("Requested", filled = false, enabled = false) {}
                                 incoming.any { it.sender?.id == person.id } -> FriendPill("Review request", filled = false) { tab = 1; results = emptyList(); query = "" }
                                 else -> FriendPill("Add", filled = true, enabled = !busy && !atLimit, cue = CastDooCue.Select) { sendRequest(person) }
+                                }
                             }
                         })
                     }
@@ -427,6 +520,8 @@ fun CastDooFriendsSection() {
                     friends.forEachIndexed { index, friend ->
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
                         FriendRow(friend, trailing = {
+                            Column(horizontalAlignment = Alignment.End) {
+                            CastDooUserSafetyActions(friend.id, friend.displayName, "friends")
                             var menu by remember { mutableStateOf(false) }
                             Box {
                                 IconButton(onClick = { menu = true }, enabled = !busy) {
@@ -436,6 +531,7 @@ fun CastDooFriendsSection() {
                                     DropdownMenuItem(text = { Text("Message") }, onClick = { menu = false; CastDooChatBridge.openWith = ChatContact(friend.id, friend.displayName) })
                                     DropdownMenuItem(text = { Text("Unfriend", color = CastDooPalette.Danger) }, onClick = { menu = false; removeTarget = friend })
                                 }
+                            }
                             }
                         })
                     }
@@ -450,9 +546,12 @@ fun CastDooFriendsSection() {
                         val sender = request.sender ?: return@forEachIndexed
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
                         FriendRow(sender, trailing = {
+                            Column(horizontalAlignment = Alignment.End) {
+                            CastDooUserSafetyActions(sender.id, sender.displayName, "friend_request")
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FriendPill("Decline", filled = false, enabled = !busy) { respond(request, false) }
                                 FriendPill("Accept", filled = true, enabled = !busy && !atLimit, cue = CastDooCue.Success) { respond(request, true) }
+                            }
                             }
                         })
                     }
@@ -466,7 +565,10 @@ fun CastDooFriendsSection() {
                         val target = request.recipient ?: return@forEachIndexed
                         if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
                         FriendRow(target, trailing = {
-                            FriendPill("Cancel", filled = false, enabled = !busy) { cancelRequest(request) }
+                            Column(horizontalAlignment = Alignment.End) {
+                                CastDooUserSafetyActions(target.id, target.displayName, "sent_request")
+                                FriendPill("Cancel", filled = false, enabled = !busy) { cancelRequest(request) }
+                            }
                         })
                     }
                 }
