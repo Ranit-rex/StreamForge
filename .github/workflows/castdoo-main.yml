@@ -17,6 +17,7 @@ on:
       # Message-action and call UI updates are included in the same validation build.
       # Final validation also covers persisted message actions and call minimization.
       # Keep the APK workflow synchronized with the latest source commit.
+      # The shared inbox socket is also checked for duplicate-connection regressions.
       - "android/**"
       - "admin/**"
       - "build.gradle.kts"
