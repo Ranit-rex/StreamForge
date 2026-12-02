@@ -90,6 +90,7 @@ import java.util.Date
 import java.util.Locale
 import org.json.JSONObject
 import android.util.Base64
+import android.widget.Toast
 import okhttp3.WebSocket
 
 private val CHAT_REPLIES = listOf("Haha nice", "Going live in 10, join in?", "Send me the scene when it's ready", "On my way", "Sounds good", "Can you share the stream link?", "Let me check and tell you")

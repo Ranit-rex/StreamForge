@@ -2,7 +2,7 @@ name: CastDoo Play Store AAB
 on:
   push:
     branches:
-      - feature/castdoo-playstore-aab
+      - feature/castdoo-ui-studio-fixes
     paths:
       - "android/build.gradle.kts"
       - "android/google-services.json"
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feature/castdoo-playstore-aab
+          ref: feature/castdoo-ui-studio-fixes
       - name: Validate Play upload signing secrets
         shell: bash
         env:
@@ -66,6 +66,10 @@ jobs:
             exit 1
           fi
           keytool -list -v -keystore "$NORMALIZED" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          ACTUAL_SHA1="$(keytool -list -v -keystore "$NORMALIZED" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          EXPECTED_UPLOAD_SHA1="085EAFE9EB2A007B7FD3E6D10B3F4FB5532DBEB4"
+          test "$ACTUAL_SHA1" = "$EXPECTED_UPLOAD_SHA1" || { echo "::error::The supplied keystore does not match the registered Play upload key."; exit 1; }
+          echo "Verified Play upload-key SHA-1: $ACTUAL_SHA1"
           echo "CASTDOO_KEYSTORE=$NORMALIZED" >> "$GITHUB_ENV"
           echo "CASTDOO_KEYSTORE_TYPE=JKS" >> "$GITHUB_ENV"
           echo "CASTDOO_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
@@ -96,7 +100,7 @@ jobs:
           VERSION_NAME: ${{ github.event.inputs.version_name || '1.0.0' }}
         run: |
           set -euo pipefail
-          VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=1
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
       - name: Build signed Play Store AAB
