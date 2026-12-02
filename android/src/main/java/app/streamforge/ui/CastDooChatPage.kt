@@ -293,7 +293,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             val value = packet.optString("value")
                             if (roomId.isNotBlank() && messageId.isNotBlank()) {
                                 var applied = false
-                                repeat(6) {
+                                for (attempt in 0 until 6) {
                                     val latest = CastDooChatStore.load(context)
                                     val messageExists = latest.any { convo -> convo.id == roomId && convo.messages.any { it.remoteId == messageId } }
                                     if (messageExists) {
