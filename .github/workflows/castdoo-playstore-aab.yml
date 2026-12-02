@@ -7,6 +7,7 @@ on:
       - "android/build.gradle.kts"
       - "android/google-services.json"
       - "android/src/main/java/app/streamforge/ui/**"
+      - "android/src/main/java/app/streamforge/ui/**"
       - ".github/workflows/castdoo-playstore-aab.yml"
   workflow_dispatch:
     inputs:
@@ -25,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: feature/castdoo-ui-studio-fixes
+          ref: feature/castdoo-ui-polish
       - name: Validate Play upload signing secrets
         shell: bash
         env:
