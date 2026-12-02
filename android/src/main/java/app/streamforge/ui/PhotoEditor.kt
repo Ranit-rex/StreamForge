@@ -89,7 +89,7 @@ private val photoEditorAccent = Color(0xFF6658D3)
  * until export, while crop, tonal controls and text layers are stored as editor state.
  */
 @Composable
-fun PhotoEditorPanel() {
+fun PhotoEditorLegacyPanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf<Bitmap?>(null) }
