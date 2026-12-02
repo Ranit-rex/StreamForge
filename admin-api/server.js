@@ -728,6 +728,62 @@ async function handler(req,res) {
       return send(res,200,{registered:true});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device registration failed"}); }
   }
+  if (req.method === "DELETE" && url.pathname === "/api/account") {
+    try {
+      const identity = await firebaseUser(req);
+      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are not configured."});
+      const uid = identity.uid;
+      const email = String(identity.email || "").trim().toLowerCase();
+      const d = await database();
+      const firestore = getFirestore();
+      const userRef = firestore.collection("users").doc(uid);
+      const [friendships, publicIds] = await Promise.all([
+        firestore.collection("friendships").where("members", "array-contains", uid).get(),
+        firestore.collection("publicIds").where("uid", "==", uid).get()
+      ]);
+      const batch = firestore.batch();
+      batch.delete(userRef);
+      batch.delete(firestore.collection("publicProfiles").doc(uid));
+      friendships.docs.forEach(doc => batch.delete(doc.ref));
+      publicIds.docs.forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+
+      await Promise.all([
+        d.collection("castdoo_profiles").updateMany({friends:uid},{$pull:{friends:uid}}),
+        d.collection("castdoo_profiles").deleteOne({uid}),
+        d.collection("castdoo_friend_requests").deleteMany({$or:[
+          {senderUid:uid},{recipientUid:uid},
+          ...(email ? [{senderEmail:email},{recipientEmail:email}] : [])
+        ]}),
+        d.collection("app_users").deleteMany({uid}),
+        d.collection("push_devices").deleteMany({uid}),
+        d.collection("notifications").deleteMany({uid}),
+        d.collection("support_reports").deleteMany({uid}),
+        d.collection("admin_events").deleteMany({uid})
+      ]);
+
+      if (SUPABASE_SERVICE_KEY) {
+        const params = new URLSearchParams({firebase_uid:"eq." + uid});
+        const response = await fetch(SUPABASE_URL + "/rest/v1/profiles?" + params.toString(), {
+          method:"DELETE",
+          headers:{
+            apikey:SUPABASE_SERVICE_KEY,
+            authorization:"Bearer " + SUPABASE_SERVICE_KEY,
+            Prefer:"return=minimal"
+          },
+          signal:AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw Object.assign(new Error("Could not remove the linked CastDoo profile."),{status:502});
+      }
+
+      await getAuth().deleteUser(uid);
+      return send(res,200,{deleted:true});
+    } catch(error) {
+      console.error("account_deletion_failed", error?.message || error);
+      return send(res,error.status||500,{error:error.status ? error.message : "Account deletion could not be completed. Please try again."});
+    }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/admin/unpair") {
     try {
       const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
