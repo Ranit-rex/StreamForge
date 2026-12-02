@@ -546,22 +546,22 @@ fun CastDooChatPage(onHome: () -> Unit) {
 // Shared pieces
 // ------------------------------------------------------------------------------------------
 
-private val AVATAR_TINTS = listOf(Color(0xFF2F4B7A), Color(0xFF7A3558), Color(0xFF4A4380), Color(0xFF2F6B5A), Color(0xFF7A5232))
+private val AVATAR_TINTS = listOf(Color(0xFFDCE9F8), Color(0xFFF9DDE9), Color(0xFFE4E0FB), Color(0xFFD8F1E6), Color(0xFFFBE5D3))
 private val READ_TICK = Color(0xFF9BE7FF)
 
-/** Dark charcoal chat theme: gray base, blue for what you send, pink as the small accent. */
-internal val CastDooChatBackground = Color(0xFF191A21)
+/** Light chat theme: clean white base, blue for what you send, pink as the small accent. */
+internal val CastDooChatBackground = Color(0xFFFFFFFF)
 private object Chat {
     val bg = CastDooChatBackground
-    val surface = Color(0xFF252732)
-    val raised = Color(0xFF31343F)
-    val rule = Color(0xFF3A3D4A)
-    val text = Color(0xFFEEF2FA)
-    val muted = Color(0xFF9EA5BC)
-    val onAccent = Color(0xFFF5F8FF)
-    val accent = Color(0xFF5B9BFF)
-    val blueSoft = Color(0xFF2A3C5C)
-    val match = Color(0xFF5A4630)
+    val surface = Color(0xFFF0F2F7)
+    val raised = Color(0xFFE6E9F1)
+    val rule = Color(0xFFE1E4EC)
+    val text = Color(0xFF1E1F27)
+    val muted = Color(0xFF666B80)
+    val onAccent = Color(0xFFFFFFFF)
+    val accent = Color(0xFF246FE5)
+    val blueSoft = Color(0xFFDCE9F8)
+    val match = Color(0xFFFFE6BF)
 }
 
 @Composable
@@ -1106,10 +1106,10 @@ private fun ChatRoom(
         }
 
         val wallBrush = when (wallpaper) {
-            "pink" -> Brush.verticalGradient(listOf(Color(0xFF191A21), Color(0xFF2B1D2A)))
-            "blue" -> Brush.verticalGradient(listOf(Color(0xFF191A21), Color(0xFF172438)))
-            "plain" -> Brush.verticalGradient(listOf(Color(0xFF191A21), Color(0xFF191A21)))
-            else -> Brush.verticalGradient(listOf(Color(0xFF1B1C24), Color(0xFF22243A)))
+            "pink" -> Brush.verticalGradient(listOf(Color(0xFFFBF3F7), Color(0xFFF5E4EE)))
+            "blue" -> Brush.verticalGradient(listOf(Color(0xFFF3F8FF), Color(0xFFE3EEFC)))
+            "plain" -> Brush.verticalGradient(listOf(Color.White, Color.White))
+            else -> Brush.verticalGradient(listOf(Color(0xFFF5F7FC), Color(0xFFE9EEF9)))
         }
         val atBottom by remember(rows.size) { derivedStateOf { (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= rows.size - 1 } }
         Box(Modifier.weight(1f).fillMaxWidth().background(wallBrush)) {
@@ -1231,8 +1231,8 @@ private fun Bubble(m: ChatEntry, replied: ChatEntry?, first: Boolean, last: Bool
     Column(Modifier.fillMaxWidth().padding(top = if (first) 6.dp else 0.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         Box(
             Modifier.widthIn(max = 300.dp).clip(shape)
-                .background(if (m.mine) CastDooPalette.Accent else if (matched) Chat.match else Chat.surface)
-                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else Modifier)
+                .background(if (m.mine) CastDooPalette.Accent else if (matched) Chat.match else Color.White)
+                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else if (!m.mine) Modifier.border(1.dp, Chat.rule, shape) else Modifier)
                 .pointerInput(m.id) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLong() }) }
         ) {
             Column(Modifier.padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 5.dp)) {

@@ -804,17 +804,17 @@ fun StreamForgeApp(
             }
             if (showRecordingConfirm) {
                 var recPage by remember { mutableIntStateOf(0) }
-                val lastPage = 3
+                val lastPage = 1
                 val closeSetup = { showRecordingConfirm = false; recordingAdvancedExpanded = false }
                 Dialog(
                     onDismissRequest = closeSetup,
-                    properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+                    properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = true)
                 ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
                         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
                             Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    when (recPage) { 0 -> "Video quality"; 1 -> "Audio"; 2 -> "Color and look"; else -> "Ready to record" },
+                                    if (recPage == 0) "Quality and audio" else "Look and start",
                                     color = AppText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = closeSetup) { Text("Cancel", color = Muted) }
@@ -830,8 +830,9 @@ fun StreamForgeApp(
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 androidx.compose.animation.Crossfade(targetState = recPage, label = "record-page") { page ->
                                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        when (page) {
-                                            0 -> {
+                                        if (page == 0) {
+                                            run {
+                                                Text("Video quality", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                                 Text("Pick the resolution and frame rate for the MP4.", color = Muted, fontSize = 13.sp)
                                                 val labelFor = { option: StreamQuality ->
                                                     when {
@@ -862,7 +863,9 @@ fun StreamForgeApp(
                                                 Text("Video bitrate  ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 13.sp)
                                                 Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
                                             }
-                                            1 -> {
+                                            run {
+                                                HorizontalDivider(color = Muted.copy(alpha = .2f))
+                                                Text("Audio", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                                 Text("Choose what the recording captures.", color = Muted, fontSize = 13.sp)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf("mute" to "Mute", "game" to "Game", "mic" to "Mic", "both" to "Both").forEach { (mode, label) ->
@@ -879,7 +882,9 @@ fun StreamForgeApp(
                                                 }
                                                 if (recordAudioMode == "mute") Text("The MP4 will have no sound.", color = Muted, fontSize = 12.sp)
                                             }
-                                            2 -> {
+                                        } else {
+                                            run {
+                                                Text("Color and look", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                                 Text("Same controls as live streaming. They apply to the recording.", color = Muted, fontSize = 13.sp)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf("natural" to "Natural", "cinematic" to "Cinema", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
@@ -908,7 +913,9 @@ fun StreamForgeApp(
                                                     recordColorPreset = "custom"; applyStudioColor(colorBrightness, colorContrast, colorSaturation, value)
                                                 }
                                             }
-                                            else -> {
+                                            run {
+                                                HorizontalDivider(color = Muted.copy(alpha = .2f))
+                                                Text("Start", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                                                 Text("The timer shows over your game or any app you switch to.", color = Muted, fontSize = 13.sp)
                                                 Text("Start delay  ${if (recordCountdownSeconds == 0) "none" else "${recordCountdownSeconds} seconds"}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -940,7 +947,7 @@ fun StreamForgeApp(
                                     }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (recPage > 0) {
                                     OutlinedButton(onClick = { recPage -= 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 13.dp)) { Text("Back") }
                                 }
