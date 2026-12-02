@@ -702,6 +702,7 @@ fun StreamForgeApp(
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
                                 QuickTile("▤", "Recordings", "", Modifier.weight(1f)) { selectedTab = 3 }
                                 QuickTile("⚙", "Settings", "", Modifier.weight(1f)) { selectedTab = 4 }
+                                QuickTile("▧", "Photo Editor", "Create thumbnails", Modifier.weight(1f)) { selectedTab = 15 }
                             }
 
                             StudioAccordion("", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
