@@ -76,6 +76,8 @@ async function database() {
       db.collection("user_blocks").createIndex({ actorUid: 1, targetRef: 1 }, { unique: true }),
       db.collection("user_blocks").createIndex({ actorUid: 1, createdAt: -1 }),
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
+      db.collection("user_blocks").createIndex({ actorId: 1, targetProfileId: 1 }, { unique: true }),
+      db.collection("user_blocks").createIndex({ actorId: 1, createdAt: -1 }),
       db.collection("admin_pairing_attempts").createIndex({ expireAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("admin_pairing_attempts").createIndex({ ipHash: 1 }, { unique: true })
     ]);
@@ -789,68 +791,55 @@ async function handler(req,res) {
     }
   }
 
-  if (url.pathname === "/api/user-safety/report" && req.method === "POST") {
+  if (url.pathname.startsWith("/api/user-safety/")) {
     try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
-      const input = await body(req);
-      const targetUid = String(input.targetUid || "").trim().slice(0,128);
-      const targetMemberId = String(input.targetMemberId || "").trim().slice(0,128);
-      const targetName = String(input.targetName || "CastDoo user").trim().slice(0,80);
-      const reason = String(input.reason || "").trim().slice(0,80);
-      const details = String(input.details || "").trim().slice(0,1000);
-      const source = String(input.source || "app").trim().slice(0,40);
-      if ((!targetUid && !targetMemberId) || (targetUid && targetUid === identity.uid)) return send(res,400,{error:"Choose another user to report."});
-      if (!reason) return send(res,400,{error:"Choose a report reason."});
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res,401,{error:"Sign in to use safety controls."});
       const d = await database();
-      const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const recent = await d.collection("support_reports").countDocuments({uid:identity.uid,category:"user_safety",createdAt:{$gte:since}});
-      if (recent >= 10) return send(res,429,{error:"You've reached the daily report limit. Please try again later."});
-      const report = {
-        reportId:crypto.randomUUID(),uid:identity.uid,email:String(identity.email || "").slice(0,200),
-        category:"user_safety",reportType:"user_report",targetUid:targetUid || null,
-        targetMemberId:targetMemberId || null,targetName,source,reason,
-        description:details || reason,status:"open",createdAt:new Date()
-      };
-      await d.collection("support_reports").insertOne(report);
-      await d.collection("admin_events").insertOne({type:"user_safety.report_created",uid:identity.uid,targetUid:targetUid || null,createdAt:report.createdAt});
-      return send(res,201,{submitted:true,message:"Report submitted. Thank you for helping keep CastDoo safe."});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Could not submit the user report."}); }
-  }
-  if (url.pathname === "/api/user-safety/block" && req.method === "POST") {
-    try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
-      const input = await body(req);
-      const targetUid = String(input.targetUid || "").trim().slice(0,128);
-      const targetMemberId = String(input.targetMemberId || "").trim().slice(0,128);
-      const targetName = String(input.targetName || "CastDoo user").trim().slice(0,80);
-      const source = String(input.source || "app").trim().slice(0,40);
-      const blocked = input.blocked !== false;
-      if ((!targetUid && !targetMemberId) || (targetUid && targetUid === identity.uid)) return send(res,400,{error:"You cannot block your own account."});
-      const targetRef = targetUid ? "uid:" + targetUid : "member:" + targetMemberId;
-      const d = await database();
-      if (blocked) {
+      if (url.pathname === "/api/user-safety/report" && req.method === "POST") {
+        const input = await body(req);
+        const targetProfileId = String(input.targetProfileId || "").trim().slice(0,128);
+        const targetName = String(input.targetName || "CastDoo user").trim().slice(0,80);
+        const reason = String(input.reason || "").trim().slice(0,80);
+        const details = String(input.details || "").trim().slice(0,1000);
+        const source = String(input.source || "app").trim().slice(0,40);
+        if (!targetProfileId || targetProfileId === identity.id) return send(res,400,{error:"Choose another user to report."});
+        if (!reason) return send(res,400,{error:"Choose a report reason."});
+        const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const recent = await d.collection("support_reports").countDocuments({uid:identity.id,category:"user_safety",createdAt:{$gte:since}});
+        if (recent >= 10) return send(res,429,{error:"Daily report limit reached. Please try again later."});
+        const report = {
+          reportId:crypto.randomUUID(),uid:identity.id,authProvider:identity.provider,
+          category:"user_safety",reportType:"user_report",targetProfileId,targetName,source,reason,
+          description:details || reason,status:"open",createdAt:new Date()
+        };
+        await d.collection("support_reports").insertOne(report);
+        await d.collection("admin_events").insertOne({type:"user_safety.report_created",uid:identity.id,targetProfileId,createdAt:report.createdAt});
+        return send(res,201,{submitted:true,message:"Report submitted. Thank you for helping keep CastDoo safe."});
+      }
+      if (url.pathname === "/api/user-safety/block" && req.method === "POST") {
+        const input = await body(req);
+        const targetProfileId = String(input.targetProfileId || "").trim().slice(0,128);
+        const targetName = String(input.targetName || "CastDoo user").trim().slice(0,80);
+        if (!targetProfileId || targetProfileId === identity.id) return send(res,400,{error:"You cannot block your own account."});
+        if (input.blocked === false) {
+          await d.collection("user_blocks").deleteOne({actorId:identity.id,targetProfileId});
+          return send(res,200,{blocked:false,message:"User unblocked."});
+        }
         await d.collection("user_blocks").updateOne(
-          {actorUid:identity.uid,targetRef},
-          {$set:{actorUid:identity.uid,targetRef,targetUid:targetUid || null,targetMemberId:targetMemberId || null,targetName,source,updatedAt:new Date()},$setOnInsert:{createdAt:new Date()}},
+          {actorId:identity.id,targetProfileId},
+          {$set:{actorId:identity.id,authProvider:identity.provider,targetProfileId,targetName,updatedAt:new Date()},$setOnInsert:{createdAt:new Date()}},
           {upsert:true}
         );
-        await d.collection("admin_events").insertOne({type:"user_safety.user_blocked",uid:identity.uid,targetUid:targetUid || null,createdAt:new Date()});
+        await d.collection("admin_events").insertOne({type:"user_safety.user_blocked",uid:identity.id,targetProfileId,createdAt:new Date()});
         return send(res,200,{blocked:true,message:"User blocked."});
       }
-      await d.collection("user_blocks").deleteOne({actorUid:identity.uid,targetRef});
-      return send(res,200,{blocked:false,message:"User unblocked."});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Could not update your blocked users."}); }
-  }
-  if (url.pathname === "/api/user-safety/blocks" && req.method === "GET") {
-    try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
-      const d = await database();
-      const blocks = await d.collection("user_blocks").find({actorUid:identity.uid}).sort({createdAt:-1}).limit(200).toArray();
-      return send(res,200,{blocks:blocks.map(({_id,actorUid,...item})=>item)});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Could not load blocked users."}); }
+      if (url.pathname === "/api/user-safety/blocks" && req.method === "GET") {
+        const blocks = await d.collection("user_blocks").find({actorId:identity.id}).sort({createdAt:-1}).limit(200).toArray();
+        return send(res,200,{blocks:blocks.map(({_id,actorId,...item})=>item)});
+      }
+      return send(res,404,{error:"Safety endpoint not found."});
+    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"User safety request failed."}); }
   }
 
   if (req.method === "POST" && url.pathname === "/api/admin/unpair") {
