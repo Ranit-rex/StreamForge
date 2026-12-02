@@ -776,7 +776,9 @@ async function handler(req,res) {
         if (!response.ok) throw Object.assign(new Error("Could not remove the linked CastDoo profile."),{status:502});
       }
 
-      await getAuth().deleteUser(uid);
+      await getAuth().deleteUser(uid).catch(error => {
+        if (error?.code !== "auth/user-not-found") throw error;
+      });
       return send(res,200,{deleted:true});
     } catch(error) {
       console.error("account_deletion_failed", error?.message || error);
