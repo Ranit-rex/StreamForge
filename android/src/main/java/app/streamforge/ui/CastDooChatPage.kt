@@ -967,7 +967,10 @@ private fun ChatRoom(
     fun leave() { onChange { setDraft(it, convo.id, text) }; onBack() }
     BackHandler {
         when {
-            callDialog -> callDialog = false
+            callDialog -> {
+                callDialog = false
+                CastDooChatBridge.activeVoiceCallMinimized = true
+            }
             selected != null -> selected = null
             emojiOpen -> emojiOpen = false
             searching -> { searching = false; query = "" }
