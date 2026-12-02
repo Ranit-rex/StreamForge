@@ -387,7 +387,7 @@ fun StreamForgeApp(
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
-                        8 -> MoreToolsPanel(onNavigate = { if (it != 5 || aiEnabled) selectedTab = it })
+                        8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it })
                         4 -> {
                         SettingsPanel(
                             uiThemeMode = uiThemeMode,
@@ -1506,7 +1506,7 @@ private fun CaptureModeCard(title: String, detail: String, selected: Boolean, mo
 }
 
 @Composable
-private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
+private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeading("WORKSPACE", "More tools")
         Text("Everything beyond your main broadcast controls, grouped in one place.", color = Muted, fontSize = 11.sp)
@@ -1514,9 +1514,15 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
             QuickTile("▤", "Recordings", "Play, export & delete", Modifier.weight(1f)) { onNavigate(3) }
             QuickTile("⚙", "Settings", "Quality & behaviour", Modifier.weight(1f)) { onNavigate(4) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.weight(1f)) { onNavigate(5) }
-            QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.weight(1f)) { onNavigate(10) }
+        if (aiEnabled) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.weight(1f)) { onNavigate(5) }
+                QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.weight(1f)) { onNavigate(10) }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.fillMaxWidth()) { onNavigate(10) }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("✂", "Video Editor", "Trim & export videos", Modifier.weight(1f)) { onNavigate(11) }
