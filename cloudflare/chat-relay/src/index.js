@@ -688,7 +688,7 @@ export default {
         await callDo(env.USER_INBOX.getByName(targetId), "/action", { messageId, actorId: profileId, roomId: profileId, action, value });
         return json({ ok: true });
       }
-      const groupActionMatch = url.pathname.match(/^\\/v1\\/groups\\/([^/]+)\\/actions$/);
+      const groupActionMatch = url.pathname.match(new RegExp("^/v1/groups/([^/]+)/actions$"));
       if (request.method === "POST" && groupActionMatch) {
         const groupId = decodeURIComponent(groupActionMatch[1]);
         const body = await request.json();
