@@ -30,6 +30,38 @@
           }
         },
         {
+          "client_id": "464964505379-dkv8jrqieh1elkjnqhjua9h76ml48kqa.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.castdoo.app",
+            "certificate_hash": "93a836f96aaf026f53ea43473a5f07e2e28274db"
+          }
+        },
+        {
+          "client_id": "464964505379-g9o7qc1hsfbhqcln05lr4f7iuvcodr74.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.castdoo.app",
+            "certificate_hash": "9eb01d8914f9fb93399d38b785b1b06ee8555865"
+          }
+        },
+        {
+          "client_id": "464964505379-mok7rsatpfgfo1eogpnhgdpv18hvukt9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.castdoo.app",
+            "certificate_hash": "50c346359d937f03927155d61d71b12a4460b153"
+          }
+        },
+        {
+          "client_id": "464964505379-mva1fse5r9384urhodlv96amiqnt6qd0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.castdoo.app",
+            "certificate_hash": "085eafe9eb2a007b7fd3e6d10b3f4fb5532dbeb4"
+          }
+        },
+        {
           "client_id": "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com",
           "client_type": 3
         }
