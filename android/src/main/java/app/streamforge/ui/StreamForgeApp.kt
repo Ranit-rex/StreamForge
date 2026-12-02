@@ -186,12 +186,12 @@ fun StreamForgeApp(
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
+    LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
+    var previousAiTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(aiEnabled) {
         prefs.edit().putBoolean("ai_enabled", aiEnabled).apply()
         if (!aiEnabled && selectedTab == 5) selectedTab = previousAiTab.coerceIn(0, 15)
     }
-    LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
-    var previousAiTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
     val chatRequest = CastDooChatBridge.openWith
     LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 14 }
