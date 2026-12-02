@@ -1841,3 +1841,5 @@ private fun SetupRow(
         }
     }
 }
+
+// Play Store AAB build trigger: keep the upload bundle aligned with this latest UI source.
