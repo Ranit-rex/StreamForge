@@ -286,6 +286,22 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             } catch (error: Exception) {
                                 android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
                             }
+                        } else if (type == "message_action") {
+                            val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                            val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
+                            val action = packet.optString("action")
+                            val value = packet.optString("value")
+                            if (roomId.isNotBlank() && messageId.isNotBlank()) updateDurably { current ->
+                                current.map { convo ->
+                                    if (convo.id != roomId) convo else convo.copy(messages = convo.messages.map { message ->
+                                        if (message.remoteId != messageId) message else when (action) {
+                                            "delete_for_everyone" -> message.copy(text = "", image = "", reaction = "", deleted = true)
+                                            "reaction" -> message.copy(reaction = value)
+                                            else -> message
+                                        }
+                                    })
+                                }
+                            }
                         } else if (type == "delivered" || type == "read") {
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
                             val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
@@ -1020,7 +1036,19 @@ private fun ChatRoom(
             text = { Text(if (mine) "You can remove it for yourself or for everyone in this chat." else "This removes it from your phone only.") },
             confirmButton = {
                 Column {
-                    if (mine) TextButton(onClick = { onChange { deleteForEveryone(it, convo.id, mid) }; deleteId = 0L; selected = null }) { Text("Delete for everyone", color = CastDooPalette.Danger) }
+                    if (mine) TextButton(onClick = {
+                        val remoteId = convo.messages.firstOrNull { it.id == mid }?.remoteId.orEmpty()
+                        if (remoteId.isBlank()) {
+                            Toast.makeText(context, "This message is not synced yet.", Toast.LENGTH_SHORT).show()
+                        } else scope.launch {
+                            runCatching { CastDooChatNetwork.syncMessageAction(context, convo.id, convo.isGroup, remoteId, "delete_for_everyone") }
+                                .onSuccess {
+                                    onChange { deleteForEveryone(it, convo.id, mid) }
+                                    deleteId = 0L
+                                    selected = null
+                                }.onFailure { Toast.makeText(context, it.message ?: "Could not delete for everyone.", Toast.LENGTH_LONG).show() }
+                        }
+                    }) { Text("Delete for everyone", color = CastDooPalette.Danger) }
                     TextButton(onClick = { onChange { deleteForMe(it, convo.id, mid) }; deleteId = 0L; selected = null }) { Text("Delete for me", color = CastDooPalette.Danger) }
                 }
             },
@@ -1170,7 +1198,20 @@ private fun ChatRoom(
                     if (!sel.deleted) Surface(color = Chat.surface, shape = RoundedCornerShape(50), modifier = Modifier.align(Alignment.CenterHorizontally)) {
                         Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             QUICK_REACTIONS.forEach { e ->
-                                Text(e, fontSize = 24.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onChange { toggleReaction(it, convo.id, sel.id, e) }; selected = null }.padding(horizontal = 8.dp, vertical = 6.dp))
+                                Text(e, fontSize = 24.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Select) {
+                                    val remoteId = sel.remoteId
+                                    val nextReaction = if (sel.reaction == e) "" else e
+                                    if (remoteId.isBlank()) {
+                                        onChange { toggleReaction(it, convo.id, sel.id, e) }
+                                        selected = null
+                                    } else scope.launch {
+                                        runCatching { CastDooChatNetwork.syncMessageAction(context, convo.id, convo.isGroup, remoteId, "reaction", nextReaction) }
+                                            .onSuccess {
+                                                onChange { toggleReaction(it, convo.id, sel.id, e) }
+                                                selected = null
+                                            }.onFailure { Toast.makeText(context, it.message ?: "Could not sync reaction.", Toast.LENGTH_LONG).show() }
+                                    }
+                                }.padding(horizontal = 8.dp, vertical = 6.dp))
                             }
                         }
                     }
