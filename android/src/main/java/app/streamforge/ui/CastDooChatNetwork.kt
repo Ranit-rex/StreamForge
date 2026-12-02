@@ -144,6 +144,18 @@ internal object CastDooChatNetwork {
             JSONObject().put("members", JSONArray(members)).put("callInvite", true).put("displayName", displayName.take(64)))
     }
 
+    suspend fun syncMessageAction(context: Context, conversationId: String, isGroup: Boolean, messageId: String, action: String, value: String = ""): JSONObject {
+        require(action == "delete_for_everyone" || action == "reaction")
+        val body = JSONObject().put("messageId", messageId).put("action", action).put("value", value.take(16))
+        val path = if (isGroup) {
+            "/v1/groups/" + java.net.URLEncoder.encode(conversationId, "UTF-8") + "/actions"
+        } else {
+            body.put("targetId", conversationId)
+            "/v1/messages/action"
+        }
+        return request(context, path, "POST", body)
+    }
+
     suspend fun privateCall(context: Context, callId: String): JSONObject =
         request(context, "/v1/calls/" + java.net.URLEncoder.encode(callId, "UTF-8"))
 
