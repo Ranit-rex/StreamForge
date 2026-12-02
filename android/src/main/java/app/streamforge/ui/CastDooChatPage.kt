@@ -130,6 +130,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
     // Keep the resolved profile ID in Compose state. The previous immutable snapshot
     // stayed blank after cold-start identity resolution, so the socket effect never retried.
     var profileId by remember { mutableStateOf(CastDooChatBridge.myProfileId) }
+    var inviteCallOpen by remember { mutableStateOf(false) }
+    var inviteCallBusy by remember { mutableStateOf(false) }
+    val selectedCallInvitees = remember { mutableStateListOf<String>() }
 
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
         convos = f(convos)
@@ -537,8 +540,54 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 CastDooChatBridge.activePrivateCallId = ""
                 CastDooChatBridge.activePrivateCallName = ""
                 CastDooChatBridge.activePrivateCallStatus = ""
-            }
+            },
+            onAddPeople = { selectedCallInvitees.clear(); inviteCallOpen = true }
         )
+    }
+    if (inviteCallOpen) ChatSheet("Add people to call", onDismiss = { if (!inviteCallBusy) inviteCallOpen = false }) {
+        val candidates = CastDooChatBridge.friends.filter { it.id != openId }
+        if (candidates.isEmpty()) {
+            Text("Add friends before inviting them to a call.", color = Chat.muted, fontSize = 14.sp)
+        } else {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                candidates.forEach { person ->
+                    val checked = person.id in selectedCallInvitees
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !inviteCallBusy) {
+                            if (checked) selectedCallInvitees.remove(person.id) else selectedCallInvitees.add(person.id)
+                        }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Avatar(person.name, 40)
+                        Text(person.name, color = Chat.text, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                        Checkbox(checked = checked, onCheckedChange = { value ->
+                            if (value) selectedCallInvitees.add(person.id) else selectedCallInvitees.remove(person.id)
+                        }, enabled = !inviteCallBusy)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { inviteCallOpen = false }, enabled = !inviteCallBusy) { Text("Cancel") }
+                TextButton(enabled = selectedCallInvitees.isNotEmpty() && !inviteCallBusy, onClick = {
+                    scope.launch {
+                        inviteCallBusy = true
+                        runCatching {
+                            CastDooChatNetwork.addCallParticipants(
+                                context, activeCallId, selectedCallInvitees.toList(),
+                                CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
+                            )
+                        }.onSuccess {
+                            Toast.makeText(context, "Call invitations sent.", Toast.LENGTH_SHORT).show()
+                            inviteCallOpen = false
+                            selectedCallInvitees.clear()
+                        }.onFailure {
+                            Toast.makeText(context, it.message ?: "Could not invite friends.", Toast.LENGTH_LONG).show()
+                        }
+                        inviteCallBusy = false
+                    }
+                }) { Text(if (inviteCallBusy) "Inviting…" else "Invite") }
+            }
+        }
     }
 }
 
