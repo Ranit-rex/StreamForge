@@ -665,7 +665,7 @@ export default {
                 ? (result.members || []).filter(id => id !== profileId)
                 : [profileId === result.callerId ? result.calleeId : result.callerId].filter(Boolean);
           await Promise.all(recipients.map(otherId => callDo(env.USER_INBOX.getByName(otherId), "/notify", {
-            type: status === "accepted" ? "call_accepted" : status === "declined" ? "call_declined" : "call_ended",
+            type: status === "accepted" ? "call_accepted" : status === "declined" && result.left ? "call_member_declined" : status === "declined" ? "call_declined" : "call_ended",
             callId, roomId: callId, callerId: result.callerId, calleeId: result.calleeId
           })));
           return json(result);
