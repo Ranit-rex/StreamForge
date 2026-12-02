@@ -291,16 +291,31 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
                             val action = packet.optString("action")
                             val value = packet.optString("value")
-                            if (roomId.isNotBlank() && messageId.isNotBlank()) updateDurably { current ->
-                                current.map { convo ->
-                                    if (convo.id != roomId) convo else convo.copy(messages = convo.messages.map { message ->
-                                        if (message.remoteId != messageId) message else when (action) {
-                                            "delete_for_everyone" -> message.copy(text = "", image = "", reaction = "", deleted = true)
-                                            "reaction" -> message.copy(reaction = value)
-                                            else -> message
+                            if (roomId.isNotBlank() && messageId.isNotBlank()) {
+                                var applied = false
+                                repeat(6) {
+                                    val latest = CastDooChatStore.load(context)
+                                    val messageExists = latest.any { convo -> convo.id == roomId && convo.messages.any { it.remoteId == messageId } }
+                                    if (messageExists) {
+                                        val result = runCatching {
+                                            updateDurably { current ->
+                                                current.map { convo ->
+                                                    if (convo.id != roomId) convo else convo.copy(messages = convo.messages.map { message ->
+                                                        if (message.remoteId != messageId) message else when (action) {
+                                                            "delete_for_everyone" -> message.copy(text = "", image = "", reaction = "", deleted = true)
+                                                            "reaction" -> message.copy(reaction = value)
+                                                            else -> message
+                                                        }
+                                                    })
+                                                }
+                                            }
                                         }
-                                    })
+                                        if (result.isSuccess) { applied = true; break }
+                                        result.exceptionOrNull()?.let { android.util.Log.w("CastDooChat", "Could not persist message action", it) }
+                                    }
+                                    delay(150)
                                 }
+                                if (!applied) android.util.Log.w("CastDooChat", "Message action arrived before its message or could not be saved: $messageId")
                             }
                         } else if (type == "delivered" || type == "read") {
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
