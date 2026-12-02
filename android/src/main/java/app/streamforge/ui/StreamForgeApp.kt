@@ -185,6 +185,11 @@ fun StreamForgeApp(
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
+    var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
+    LaunchedEffect(aiEnabled) {
+        prefs.edit().putBoolean("ai_enabled", aiEnabled).apply()
+        if (!aiEnabled && selectedTab == 5) selectedTab = previousAiTab.coerceIn(0, 15)
+    }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
@@ -370,10 +375,10 @@ fun StreamForgeApp(
                         )
                         3 -> RecordingLibrary()
                         14 -> CastDooChatPage(onHome = { selectedTab = 0 })
-                        5 -> PlayoviaAiPage(
+                        5 -> if (aiEnabled) PlayoviaAiPage(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
-                        )
+                        ) else Box(Modifier.fillMaxSize())
                         6 -> LiveChatPanel(onConfigure = { selectedTab = 10 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel()
@@ -382,7 +387,7 @@ fun StreamForgeApp(
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
-                        8 -> MoreToolsPanel(onNavigate = { selectedTab = it })
+                        8 -> MoreToolsPanel(onNavigate = { if (it != 5 || aiEnabled) selectedTab = it })
                         4 -> {
                         SettingsPanel(
                             uiThemeMode = uiThemeMode,
@@ -437,6 +442,8 @@ fun StreamForgeApp(
                                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                 }
                             },
+                            aiEnabled = aiEnabled,
+                            onAiEnabled = { aiEnabled = it },
                              brightness = colorBrightness, contrast = colorContrast,
                             saturation = colorSaturation, sharpness = colorSharpness,
                             onColor = { b, c, s, sh ->
@@ -752,7 +759,7 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (selectedTab != 5) {
+            if (selectedTab != 5 && aiEnabled) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
@@ -1252,6 +1259,7 @@ private fun SettingsPanel(
     audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
     audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
     keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
+    aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
@@ -1280,6 +1288,16 @@ private fun SettingsPanel(
                 }
             }
             Text("Your theme and accent are saved on this device.", color = Muted, fontSize = 10.sp)
+        }
+    }
+    SectionHeading("AI ASSISTANT", "Resource usage")
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("AI assistant", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("When disabled, the AI page and floating shortcut stay unloaded.", color = Muted, fontSize = 10.sp)
+            }
+            Switch(checked = aiEnabled, onCheckedChange = onAiEnabled)
         }
     }
     SectionHeading("OUTPUT", "Video & encoder settings")
