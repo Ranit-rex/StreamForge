@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.MediaCodec
 import android.media.MediaCodecList
 import android.os.Build
+import android.os.SystemClock
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -31,6 +32,8 @@ internal class HardwareVideoFrameDecoder(
     private var inputEnded = false
     private var outputEnded = false
     private var closed = false
+    private var maxOutWidth = 960f
+    private var maxOutHeight = 540f
 
     init {
         extractor.setDataSource(context, uri, null)
@@ -43,6 +46,8 @@ internal class HardwareVideoFrameDecoder(
             .coerceAtLeast(1L)
         frameRate = (if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) format.getInteger(MediaFormat.KEY_FRAME_RATE) else 30)
             .coerceIn(5, 60)
+        // Heavier CPU conversion budget for 60 fps sources so decode keeps real-time pace.
+        if (frameRate > 30) { maxOutWidth = 640f; maxOutHeight = 360f }
         extractor.selectTrack(trackIndex)
         // Request flexible YUV output so frames can be composited into the
         // existing scene bitmap without a CPU seek/decode for every timestamp.
@@ -123,6 +128,88 @@ internal class HardwareVideoFrameDecoder(
         return null
     }
 
+
+    /**
+     * Real-time playback loop. Frames are released on the wall clock using their
+     * presentation timestamps, so the clip plays at its true speed no matter how
+     * often the scene compositor redraws. Late frames are dropped without the
+     * expensive YUV->Bitmap conversion so playback never drifts into slow motion.
+     * Runs on the caller's (dedicated) thread until [isRunning] returns false.
+     */
+    fun runPaced(isRunning: () -> Boolean, loop: () -> Boolean, onFrame: (Bitmap) -> Unit) {
+        val info = MediaCodec.BufferInfo()
+        val frameDurationMs = (1000L / frameRate.coerceAtLeast(1)).coerceAtLeast(1L)
+        var baseWall = -1L
+        var basePtsUs = 0L
+        var lastOutputAt = SystemClock.uptimeMillis()
+        var lastPublishedAt = 0L
+        var restarts = 0
+        while (isRunning() && !closed) {
+            var fed = 0
+            while (!inputEnded && fed < 4) {
+                val inputIndex = decoder.dequeueInputBuffer(0)
+                if (inputIndex < 0) break
+                val input = decoder.getInputBuffer(inputIndex) ?: break
+                input.clear()
+                val size = extractor.readSampleData(input, 0)
+                if (size < 0) {
+                    decoder.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    inputEnded = true
+                } else {
+                    decoder.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+                    extractor.advance()
+                }
+                fed++
+            }
+            val index = decoder.dequeueOutputBuffer(info, 10_000L)
+            if (index < 0) {
+                if (index == MediaCodec.INFO_TRY_AGAIN_LATER && SystemClock.uptimeMillis() - lastOutputAt > 3000L) {
+                    if (restarts++ >= 3) throw IllegalStateException("Hardware decoder stopped producing frames")
+                    restartAtBeginning()
+                    baseWall = -1L
+                    lastOutputAt = SystemClock.uptimeMillis()
+                }
+                continue
+            }
+            lastOutputAt = SystemClock.uptimeMillis()
+            if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                decoder.releaseOutputBuffer(index, false)
+                if (loop()) {
+                    restartAtBeginning()
+                    baseWall = -1L
+                    continue
+                }
+                // Not looping: hold the last frame until the layer is removed.
+                while (isRunning() && !closed) Thread.sleep(100L)
+                return
+            }
+            val ptsUs = info.presentationTimeUs
+            var now = SystemClock.uptimeMillis()
+            if (baseWall < 0L) { baseWall = now; basePtsUs = ptsUs }
+            var due = baseWall + (ptsUs - basePtsUs) / 1000L
+            if (due - now > 250L || now - due > 1000L) {
+                // Timestamp jump or long stall: re-anchor instead of fast-forwarding.
+                baseWall = now - (ptsUs - basePtsUs) / 1000L
+                due = now
+            }
+            if (due > now) {
+                Thread.sleep(due - now)
+                now = SystemClock.uptimeMillis()
+            }
+            val lateMs = now - due
+            var bitmap: Bitmap? = null
+            if (info.size > 0 && (lateMs <= frameDurationMs * 2 || now - lastPublishedAt > 100L)) {
+                runCatching { decoder.getOutputImage(index)?.use { bitmap = imageToBitmap(it) } }
+            }
+            decoder.releaseOutputBuffer(index, false)
+            bitmap?.let {
+                lastPublishedAt = now
+                restarts = 0
+                onFrame(it)
+            }
+        }
+    }
+
     /** Restart this same selected hardware codec without changing the source format. */
     @Synchronized
     fun restartPlayback() {
@@ -173,7 +260,7 @@ internal class HardwareVideoFrameDecoder(
         // Scene overlays are composited into a preview-sized layer, not shown
         // full-screen as a source clip. Convert directly to a bounded bitmap so
         // 4K clips do not allocate and walk 8 million pixels on every frame.
-        val scale = minOf(1f, 640f / width.coerceAtLeast(1), 360f / height.coerceAtLeast(1))
+        val scale = minOf(1f, maxOutWidth / width.coerceAtLeast(1), maxOutHeight / height.coerceAtLeast(1))
         val outWidth = (width * scale).toInt().coerceAtLeast(1)
         val outHeight = (height * scale).toInt().coerceAtLeast(1)
         val pixels = IntArray(outWidth * outHeight)

@@ -819,112 +819,90 @@ fun StreamForgeApp(
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text("Record your screen", color = AppText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("Choose quality, audio and start delay", color = Muted, fontSize = 12.sp)
+                                    Text("Everything is below. Change what you need, then start.", color = Muted, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { showRecordingConfirm = false; recordingAdvancedExpanded = false }) {
                                     Text("Close", color = Muted, fontSize = 12.sp)
                                 }
                             }
-                            Divider(color = Muted.copy(alpha = .18f))
-                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Video quality", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.weight(1f))
-                                        Text(if (lowRamDevice) "Device saver" else "MP4", color = Muted, fontSize = 11.sp)
-                                    }
-                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        qualityOptions.forEachIndexed { index, option ->
-                                            val short = when {
-                                                option.width >= 3840 -> "4K"
-                                                option.width >= 2560 -> "1440p"
-                                                option.width >= 1920 && option.fps >= 60 -> "1080p 60"
-                                                option.width >= 1920 -> "1080p"
-                                                option.width >= 1280 && option.fps >= 60 -> "720p 60"
-                                                option.width >= 1280 -> "720p"
-                                                else -> "480p"
-                                            }
-                                            FilterChip(selected = recordingQuality == option, onClick = {
-                                                recordingQuality = option
-                                                prefs.edit().putInt("recording_quality_index", index).apply()
-                                                recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
-                                            }, label = { Text(short, fontSize = 11.sp) })
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                RecordingGroup("Video quality", if (lowRamDevice) "Device saver on" else "MP4") {
+                                    val labelFor = { option: StreamQuality ->
+                                        when {
+                                            option.width >= 3840 -> "4K"
+                                            option.width >= 2560 -> "1440p"
+                                            option.width >= 1920 && option.fps >= 60 -> "1080p 60"
+                                            option.width >= 1920 -> "1080p"
+                                            option.width >= 1280 && option.fps >= 60 -> "720p 60"
+                                            option.width >= 1280 -> "720p"
+                                            else -> "480p"
                                         }
                                     }
-                                    Text("${outputDimensions(recordingQuality, streamAspect).first} × ${outputDimensions(recordingQuality, streamAspect).second}   ·   ${recordingQuality.fps} FPS", color = Muted, fontSize = 11.sp)
+                                    qualityOptions.withIndex().toList().chunked(4).forEach { rowItems ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            rowItems.forEach { (index, option) ->
+                                                FilterChip(selected = recordingQuality == option, modifier = Modifier.weight(1f), onClick = {
+                                                    recordingQuality = option
+                                                    prefs.edit().putInt("recording_quality_index", index).apply()
+                                                    recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
+                                                }, label = { Text(labelFor(option), fontSize = 11.sp, maxLines = 1) })
+                                            }
+                                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                    val size = outputDimensions(recordingQuality, streamAspect)
+                                    Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS, ${streamAspect.label}", color = Muted, fontSize = 11.sp)
+                                    Text("Video bitrate  ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp)
+                                    Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Audio source", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RecordingGroup("Audio", null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         listOf("mute" to "Mute", "game" to "Game", "mic" to "Mic", "both" to "Both").forEach { (mode, label) ->
                                             FilterChip(selected = recordAudioMode == mode, onClick = { recordAudioMode = mode }, modifier = Modifier.weight(1f), label = { Text(label, fontSize = 11.sp, maxLines = 1) })
                                         }
                                     }
+                                    if (recordAudioMode == "mic" || recordAudioMode == "both") {
+                                        Text("Microphone volume  ${(recordMicGain * 100).toInt()}%", color = AppText, fontSize = 12.sp)
+                                        Slider(value = recordMicGain, onValueChange = { recordMicGain = it }, valueRange = 0f..2f)
+                                    }
+                                    if (recordAudioMode == "game" || recordAudioMode == "both") {
+                                        Text("Game volume  ${(recordGameGain * 100).toInt()}%", color = AppText, fontSize = 12.sp)
+                                        Slider(value = recordGameGain, onValueChange = { recordGameGain = it }, valueRange = 0f..2f)
+                                    }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text("Start countdown", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.weight(1f))
-                                        Surface(color = Accent.copy(alpha = .12f), shape = RoundedCornerShape(8.dp)) {
-                                            Text(if (recordCountdownSeconds == 0) "Off" else "${recordCountdownSeconds}s", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                RecordingGroup("Start delay", if (recordCountdownSeconds == 0) "Starts immediately" else "${recordCountdownSeconds} seconds") {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(0, 3, 5, 10, 30).forEach { seconds ->
+                                            FilterChip(selected = recordCountdownSeconds == seconds, onClick = { recordCountdownSeconds = seconds }, modifier = Modifier.weight(1f),
+                                                label = { Text(if (seconds == 0) "Now" else "${seconds}s", fontSize = 11.sp, maxLines = 1) })
                                         }
                                     }
                                     Slider(value = recordCountdownSeconds.toFloat(), onValueChange = { recordCountdownSeconds = it.toInt().coerceIn(0, 60) }, valueRange = 0f..60f, steps = 59)
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Start now", color = Muted, fontSize = 10.sp)
-                                        Text("60 seconds", color = Muted, fontSize = 10.sp)
-                                    }
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TextButton(onClick = { recordingAdvancedExpanded = !recordingAdvancedExpanded }, contentPadding = PaddingValues(0.dp)) {
-                                        Text(if (recordingAdvancedExpanded) "Hide advanced settings  ↑" else "Advanced settings  ↓", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    }
-                                    AnimatedVisibility(visible = recordingAdvancedExpanded) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                Text("Video bitrate · ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 12.sp)
-                                                Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
-                                            }
-                                            if (recordAudioMode == "mic" || recordAudioMode == "both") {
-                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text("Microphone · ${(recordMicGain * 100).toInt()}%", color = Muted, fontSize = 12.sp)
-                                                    Slider(value = recordMicGain, onValueChange = { recordMicGain = it }, valueRange = 0f..2f)
+                                RecordingGroup("Look", null) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf("natural" to "Natural", "cinematic" to "Cinema", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
+                                            FilterChip(selected = recordColorPreset == preset, modifier = Modifier.weight(1f), onClick = {
+                                                recordColorPreset = preset
+                                                val values = when (preset) {
+                                                    "cinematic" -> listOf(.98f, 1.12f, .86f, .12f)
+                                                    "vivid" -> listOf(1.02f, 1.08f, 1.24f, .22f)
+                                                    "soft" -> listOf(1.04f, .96f, .90f, .05f)
+                                                    else -> listOf(1f, 1f, 1f, 0f)
                                                 }
-                                            }
-                                            if (recordAudioMode == "game" || recordAudioMode == "both") {
-                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text("Game audio · ${(recordGameGain * 100).toInt()}%", color = Muted, fontSize = 12.sp)
-                                                    Slider(value = recordGameGain, onValueChange = { recordGameGain = it }, valueRange = 0f..2f)
-                                                }
-                                            }
-                                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                                Text("Color look", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    listOf("natural" to "Natural", "cinematic" to "Cinema", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
-                                                        FilterChip(selected = recordColorPreset == preset, onClick = {
-                                                            recordColorPreset = preset
-                                                            val values = when (preset) {
-                                                                "cinematic" -> listOf(.98f, 1.12f, .86f, .12f)
-                                                                "vivid" -> listOf(1.02f, 1.08f, 1.24f, .22f)
-                                                                "soft" -> listOf(1.04f, .96f, .90f, .05f)
-                                                                else -> listOf(1f, 1f, 1f, 0f)
-                                                            }
-                                                            applyStudioColor(values[0], values[1], values[2], values[3])
-                                                        }, label = { Text(label, fontSize = 11.sp) })
-                                                    }
-                                                }
-                                            }
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text("Floating controls", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                    Text("Pause or stop while using other apps", color = Muted, fontSize = 10.sp)
-                                                }
-                                                Switch(checked = recordFloatingControls, onCheckedChange = { recordFloatingControls = it })
-                                            }
+                                                applyStudioColor(values[0], values[1], values[2], values[3])
+                                            }, label = { Text(label, fontSize = 11.sp, maxLines = 1) })
                                         }
                                     }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text("Floating controls", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text("Pause or stop while you use other apps", color = Muted, fontSize = 11.sp)
+                                        }
+                                        Switch(checked = recordFloatingControls, onCheckedChange = { recordFloatingControls = it })
+                                    }
                                 }
-                                Text("Your MP4 is saved to the device after you stop recording.", color = Muted, fontSize = 11.sp)
+                                Text("Your MP4 is saved to this device when you stop.", color = Muted, fontSize = 11.sp)
                             }
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 TextButton(onClick = { showRecordingConfirm = false; recordingAdvancedExpanded = false }, modifier = Modifier.weight(1f)) {
@@ -974,7 +952,13 @@ fun StudioPreviewSurface(
     sourceMonitorOnly: Boolean = false
 ) {
     Surface(color = Color.Black, shape = if (compact) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = if (compact) 0.dp else 8.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f))) {
+        // The preview always occupies one fixed 16:9 slot. Changing the output aspect only
+        // resizes the picture inside it (fit + centred), so the page layout never jumps and a
+        // portrait format can't grow to fill the whole screen.
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
+            val ratio = outputAspectRatio.coerceIn(0.45f, 2.4f)
+            val fitWidth = if (ratio >= maxWidth / maxHeight) maxWidth else maxHeight * ratio
+            Box(Modifier.align(Alignment.Center).width(fitWidth).aspectRatio(ratio)) {
             if (isStreaming || (sourceMonitorOnly && previewReady)) {
                 AndroidView(
                     factory = { viewContext ->
@@ -1018,6 +1002,21 @@ fun StudioPreviewSurface(
                     Text(if (sourceMonitorOnly) "● LIVE SCENE PREVIEW" else "● AUTO PREVIEW", color = Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun RecordingGroup(title: String, note: String?, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = AppText.copy(alpha = .05f), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.weight(1f))
+                if (note != null) Text(note, color = Muted, fontSize = 11.sp)
+            }
+            content()
         }
     }
 }

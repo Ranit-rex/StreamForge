@@ -353,41 +353,69 @@ private fun SceneVideoPlaybackCard(
     uri: String,
     loop: Boolean,
     autoPlay: Boolean,
-    onUseHardware: () -> Unit,
     volume: Float,
     muted: Boolean,
     onVolumeChange: (Float) -> Unit,
     onMuteChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    val state = remember(uri) { SceneVideoPlayback.get(context, uri, loop, autoPlay) }
-    LaunchedEffect(state, autoPlay) { SceneVideoPlayback.setAutoPlay(state, autoPlay) }
-    LaunchedEffect(state, volume, muted) { SceneVideoPlayback.setAudio(state, volume, muted) }
-    LaunchedEffect(state) {
-        while (isActive) {
-            SceneVideoPlayback.refresh(state)
-            delay(250L)
+    // The bar must drive the same player that the preview uses for the selected mode,
+    // otherwise it shows a clock nobody is playing (frozen bar, pause does nothing).
+    val prefs = remember { context.getSharedPreferences("streamforge_studio", 0) }
+    var mode by remember { mutableStateOf(prefs.getString("video_preview_mode", "decode") ?: "decode") }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { shared, key ->
+            if (key == "video_preview_mode") mode = shared.getString(key, "decode") ?: "decode"
         }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val hardware = mode == "hardware"
+    val decodeState = remember(uri, hardware) { if (hardware) null else SceneVideoPlayback.get(context, uri, loop, autoPlay) }
+    val hardwareState = remember(uri, hardware) { if (hardware) HardwareScenePlayback.get(context, uri, loop, autoPlay) else null }
+    LaunchedEffect(decodeState, autoPlay) { decodeState?.let { SceneVideoPlayback.setAutoPlay(it, autoPlay) } }
+    LaunchedEffect(decodeState, volume, muted) { decodeState?.let { SceneVideoPlayback.setAudio(it, volume, muted) } }
+    LaunchedEffect(hardwareState, volume, muted, loop) {
+        hardwareState?.let { HardwareScenePlayback.setCardAudio(it, loop, volume, muted) }
+    }
+    LaunchedEffect(decodeState, hardwareState) {
+        while (isActive) {
+            decodeState?.let { SceneVideoPlayback.refresh(it) }
+            hardwareState?.let { HardwareScenePlayback.refresh(it) }
+            delay(200L)
+        }
+    }
+    val ready = decodeState?.ready?.value ?: hardwareState?.ready?.value ?: false
+    val playing = decodeState?.playing?.value ?: hardwareState?.playing?.value ?: false
+    val positionMs = decodeState?.positionMs?.value ?: hardwareState?.positionMs?.value ?: 0
+    val durationMs = decodeState?.durationMs?.value ?: hardwareState?.durationMs?.value ?: 0
+    fun seekTo(value: Int) {
+        decodeState?.let { SceneVideoPlayback.seek(it, value) }
+        hardwareState?.let { HardwareScenePlayback.seek(it, value) }
+    }
+    fun togglePlay() {
+        decodeState?.let { SceneVideoPlayback.toggle(it) }
+        hardwareState?.let { HardwareScenePlayback.toggle(it) }
     }
     Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 4.dp, vertical = 1.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             // Line 1: timeline and play/pause.
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(19.dp)) {
-                Text(formatSceneVideoTime(state.positionMs.value), color = CastDooPalette.Text, fontSize = 8.sp)
+                Text(formatSceneVideoTime(positionMs), color = CastDooPalette.Text, fontSize = 8.sp)
                 Slider(
-                    value = state.positionMs.value.toFloat().coerceIn(0f, state.durationMs.value.toFloat().coerceAtLeast(1f)),
-                    onValueChange = { onUseHardware(); SceneVideoPlayback.seek(state, it.toInt()) },
-                    valueRange = 0f..state.durationMs.value.toFloat().coerceAtLeast(1f),
-                    enabled = state.ready.value,
+                    value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1f)),
+                    onValueChange = { seekTo(it.toInt()) },
+                    valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f),
+                    enabled = ready,
                     modifier = Modifier.weight(1f).height(13.dp)
                 )
-                Text(formatSceneVideoTime(state.durationMs.value), color = CastDooPalette.Muted, fontSize = 8.sp)
+                Text(formatSceneVideoTime(durationMs), color = CastDooPalette.Muted, fontSize = 8.sp)
                 androidx.compose.material3.IconButton(
-                    onClick = { onUseHardware(); SceneVideoPlayback.toggle(state) },
-                    enabled = state.ready.value,
+                    onClick = { togglePlay() },
+                    enabled = ready,
                     modifier = Modifier.size(19.dp)
                 ) {
-                    Text(if (state.playing.value) "Ⅱ" else "▶", color = CastDooPalette.Text, fontSize = 11.sp)
+                    Text(if (playing) "Ⅱ" else "▶", color = CastDooPalette.Text, fontSize = 11.sp)
                 }
             }
             // Line 2: mute and volume.
@@ -841,7 +869,15 @@ private object HardwareScenePlayback {
     @Synchronized
     fun toggle(state: State) {
         state.wantsPlayback = !state.wantsPlayback
-        state.player.playWhenReady = state.attached && state.wantsPlayback
+        // The scene editor card has no video surface, so playback must not depend on attachment.
+        state.player.playWhenReady = state.wantsPlayback
+        state.playing.value = state.wantsPlayback && state.player.playbackState == Player.STATE_READY
+    }
+
+    @Synchronized
+    fun setCardAudio(state: State, loop: Boolean, volume: Float, muted: Boolean) {
+        state.player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+        state.player.volume = if (muted) 0f else volume.coerceIn(0f, 1f)
     }
 
     @Synchronized
@@ -1425,7 +1461,6 @@ fun SceneStudio(
         val selectedVideo = scene.layers.firstOrNull { it.id == selected && it.kind == "video" }
         if (selectedVideo != null) {
             SceneVideoPlaybackCard(uri = selectedVideo.text, loop = selectedVideo.loop, autoPlay = selectedVideo.autoPlay, volume = selectedVideo.soundVolume, muted = selectedVideo.soundMuted,
-                onUseHardware = { prefs.edit().putString("video_preview_mode", "hardware").apply() },
                 onVolumeChange = { value -> updateLayer(selectedVideo.id) { it.copy(soundVolume = value) } },
                 onMuteChange = { value -> updateLayer(selectedVideo.id) { it.copy(soundMuted = value) } })
         }

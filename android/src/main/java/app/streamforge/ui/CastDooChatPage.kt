@@ -69,6 +69,27 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Done
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.font.FontStyle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -484,76 +505,122 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
 
     if (incomingCallId.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = {
+        CastDooIncomingCallScreen(
+            name = incomingCallerName.ifBlank { "CastDoo User" },
+            busy = false,
+            onAnswer = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) acceptIncomingCall()
+                else incomingCallMicPermission.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onDecline = {
                 val callId = incomingCallId
                 incomingCallId = ""
                 scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "decline") } }
-            },
-            title = { Text("Incoming private call") },
-            text = { Text("${incomingCallerName.ifBlank { "CastDoo User" }} is calling you on CastDoo.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) acceptIncomingCall()
-                    else incomingCallMicPermission.launch(Manifest.permission.RECORD_AUDIO)
-                }) { Text("Accept") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    val callId = incomingCallId
-                    incomingCallId = ""
-                    scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "decline") } }
-                }) { Text("Decline") }
             }
         )
     }
 
     if (activeCallId.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Private voice call") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(activeCallStatus, color = CastDooPalette.Text, fontSize = 14.sp)
-                    Text(callVoiceState.status, color = CastDooPalette.Muted, fontSize = 12.sp)
-                    Text(if (callVoiceState.mediaConnected) "Audio connected" else "Waiting for audio connection…", color = CastDooPalette.Muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !callVoiceState.micEnabled) }) { Text(if (callVoiceState.micEnabled) "Mute" else "Unmute") }
-                    TextButton(onClick = { PartyVoiceService.setSpeakerEnabled(context, !callVoiceState.speakerEnabled) }) { Text(if (callVoiceState.speakerEnabled) "Speaker off" else "Speaker on") }
-                    TextButton(onClick = {
-                        val callId = activeCallId
-                        scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
-                        PartyVoiceService.leave(context)
-                        activeCallId = ""
-                        CastDooChatBridge.activePrivateCallId = ""
-                        CastDooChatBridge.activePrivateCallName = ""
-                        CastDooChatBridge.activePrivateCallStatus = ""
-                    }) { Text("End call", color = CastDooPalette.Danger) }
-                }
+        CastDooActiveCallScreen(
+            title = CastDooChatBridge.activePrivateCallName.ifBlank { "Private call" },
+            status = activeCallStatus,
+            connected = callVoiceState.mediaConnected,
+            micOn = callVoiceState.micEnabled,
+            speakerOn = callVoiceState.speakerEnabled,
+            onMic = { PartyVoiceService.setMicEnabled(context, !callVoiceState.micEnabled) },
+            onSpeaker = { PartyVoiceService.setSpeakerEnabled(context, !callVoiceState.speakerEnabled) },
+            onEnd = {
+                val callId = activeCallId
+                scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
+                PartyVoiceService.leave(context)
+                activeCallId = ""
+                CastDooChatBridge.activePrivateCallId = ""
+                CastDooChatBridge.activePrivateCallName = ""
+                CastDooChatBridge.activePrivateCallStatus = ""
             }
         )
     }
 }
 
+// ------------------------------------------------------------------------------------------
+// Shared pieces
+// ------------------------------------------------------------------------------------------
+
+private val AVATAR_TINTS = listOf(
+    CastDooPalette.BlueTint, CastDooPalette.PinkTint, CastDooPalette.LavenderTint, CastDooPalette.MintTint, CastDooPalette.PeachTint
+)
+private val READ_TICK = Color(0xFF9BE7FF)
+
 @Composable
-private fun Avatar(name: String, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(CastDooPalette.BlueTint, CastDooPalette.PinkTint))), contentAlignment = Alignment.Center) {
-        Text(name.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = (size * 0.4f).sp, fontWeight = FontWeight.Bold)
+private fun Avatar(name: String, size: Int, group: Boolean = false) {
+    val tint = AVATAR_TINTS[(name.hashCode().and(0x7fffffff)) % AVATAR_TINTS.size]
+    Box(Modifier.size(size.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
+        if (group) Icon(Icons.Outlined.Groups, contentDescription = null, tint = CastDooPalette.Text, modifier = Modifier.size((size * 0.5f).dp))
+        else Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Text, fontSize = (size * 0.4f).sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun SearchField(value: String, hint: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(50), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.Search, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp))
             BasicTextField(value, { onChange(it.take(40)) }, singleLine = true, modifier = Modifier.weight(1f),
                 textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 14.sp),
                 decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, color = CastDooPalette.Muted, fontSize = 14.sp); inner() } })
             if (value.isNotEmpty()) Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp).castDooPress(cue = CastDooCue.Tap) { onChange("") })
+        }
+    }
+}
+
+/** A calm status line instead of a raw connection string. */
+@Composable
+private fun ConnectionLine(connection: String, extra: String = "") {
+    val ready = connection == "Encrypted chat ready"
+    val failed = !ready && !connection.contains("…")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(if (ready) CastDooPalette.Success else if (failed) CastDooPalette.Danger else CastDooPalette.Warning))
+        Text(
+            (if (ready) "Encrypted" else connection) + if (extra.isNotBlank()) " · $extra" else "",
+            color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Bottom sheet built from a dialog, so it needs no experimental APIs. */
+@Composable
+private fun ChatSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                color = CastDooPalette.LightBackground, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).navigationBarsPadding().imePadding()
+                    .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = {})
+            ) {
+                Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 16.dp)) {
+                    Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(CircleShape).background(CastDooPalette.Rule))
+                    Spacer(Modifier.height(14.dp))
+                    Text(title, color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TypingDots() {
+    val t = rememberInfiniteTransition(label = "typing")
+    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+            repeat(3) { i ->
+                val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(600, delayMillis = i * 160), RepeatMode.Reverse), label = "dot$i")
+                Box(Modifier.size(7.dp).clip(CircleShape).background(CastDooPalette.Muted.copy(alpha = a)))
+            }
         }
     }
 }
@@ -577,6 +644,7 @@ private fun ChatList(
     val selectedGroupMembers = remember { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ChatConvo?>(null) }
+    var fabOpen by remember { mutableStateOf(false) }
     val unread = totalUnread(convos)
     val shown = visibleChats(convos, query, archived = filter == "archived", unreadOnly = filter == "unread")
 
@@ -591,110 +659,128 @@ private fun ChatList(
     }
     if (picker) {
         val contacts = CastDooChatBridge.friends
-        AlertDialog(
-            onDismissRequest = { picker = false },
-            title = { Text("New chat") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (contacts.isEmpty()) Text("Add friends first to start a private chat.", color = CastDooPalette.Muted, fontSize = 13.sp)
-                    contacts.forEach { c ->
-                        Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; onStart(c) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Avatar(c.name, 40)
-                            Text(c.name, color = CastDooPalette.Text, fontSize = 15.sp)
-                        }
+        ChatSheet("New chat", onDismiss = { picker = false }) {
+            if (contacts.isEmpty()) Text("Add friends first to start a private chat.", color = CastDooPalette.Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                contacts.forEach { c ->
+                    Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; onStart(c) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Avatar(c.name, 44)
+                        Text(c.name, color = CastDooPalette.Text, fontSize = 16.sp)
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } }
-        )
+            }
+        }
     }
     if (groupPicker) {
         val contacts = CastDooChatBridge.friends
-        AlertDialog(
-            onDismissRequest = { groupPicker = false },
-            title = { Text("Create group") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = groupName, onValueChange = { groupName = it.take(60) }, singleLine = true, label = { Text("Group name") })
-                    Text("Choose at least 2 friends", color = CastDooPalette.Muted, fontSize = 12.sp)
-                    contacts.forEach { person ->
-                        Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
-                            if (person.id in selectedGroupMembers) selectedGroupMembers.remove(person.id) else selectedGroupMembers.add(person.id)
-                        }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = person.id in selectedGroupMembers, onCheckedChange = { checked ->
-                                if (checked) { if (person.id !in selectedGroupMembers) selectedGroupMembers.add(person.id) }
-                                else selectedGroupMembers.remove(person.id)
-                            })
-                            Avatar(person.name, 34)
-                            Text(person.name, Modifier.padding(start = 10.dp), color = CastDooPalette.Text, fontSize = 14.sp)
+        ChatSheet("New group", onDismiss = { groupPicker = false }) {
+            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                BasicTextField(
+                    value = groupName, onValueChange = { groupName = it.take(60) }, singleLine = true,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp),
+                    textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 15.sp),
+                    decorationBox = { inner -> Box { if (groupName.isEmpty()) Text("Group name", color = CastDooPalette.Muted, fontSize = 15.sp); inner() } }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(if (selectedGroupMembers.isEmpty()) "Pick friends to add" else "${selectedGroupMembers.size} selected", color = CastDooPalette.Muted, fontSize = 13.sp)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                contacts.forEach { person ->
+                    val on = person.id in selectedGroupMembers
+                    Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                        if (on) selectedGroupMembers.remove(person.id) else selectedGroupMembers.add(person.id)
+                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Avatar(person.name, 42)
+                        Text(person.name, Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 15.sp)
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(if (on) CastDooPalette.Accent else CastDooPalette.SurfaceRaised), contentAlignment = Alignment.Center) {
+                            if (on) Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = CastDooPalette.LightSurface, modifier = Modifier.size(15.dp))
                         }
                     }
-                    if (contacts.isEmpty()) Text("Add friends before creating a group.", color = CastDooPalette.Muted, fontSize = 13.sp)
                 }
-            },
-            confirmButton = {
-                TextButton(enabled = groupName.isNotBlank() && selectedGroupMembers.size >= 1, onClick = {
+                if (contacts.isEmpty()) Text("Add friends before creating a group.", color = CastDooPalette.Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            val canCreate = groupName.isNotBlank() && selectedGroupMembers.size >= 1
+            Surface(
+                color = if (canCreate) CastDooPalette.Accent else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().castDooPress(enabled = canCreate, cue = CastDooCue.Success) {
                     val selected = contacts.filter { it.id in selectedGroupMembers }
                     onCreateGroup(groupName.trim(), selected)
                     groupPicker = false
                     groupName = ""
                     selectedGroupMembers.clear()
-                }) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { groupPicker = false }) { Text("Cancel") } }
-        )
+                }
+            ) {
+                Box(Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                    Text("Create group", color = if (canCreate) CastDooPalette.LightSurface else CastDooPalette.Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onHome) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to home", tint = CastDooPalette.Text) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(CastDooPalette.Surface).castDooPress(cue = CastDooCue.Select, onClick = onHome),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to home", tint = CastDooPalette.Text, modifier = Modifier.size(20.dp)) }
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Chats", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text(if (unread > 0) "$unread unread · $connection" else connection, color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text("Chats", color = CastDooPalette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    ConnectionLine(connection, if (unread > 0) "$unread unread" else "")
                 }
-                IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
             }
             if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved conversations remain available.")
+            Spacer(Modifier.height(14.dp))
             SearchField(query, "Search chats and messages", { query = it })
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All", "unread" to "Unread", "archived" to "Archived").forEach { (key, label) ->
-                    FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(label) })
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                listOf("all" to "All", "unread" to if (unread > 0) "Unread ($unread)" else "Unread", "archived" to "Archived").forEach { (key, label) ->
+                    val on = filter == key
+                    Column(Modifier.castDooPress(cue = CastDooCue.Select) { filter = key }.padding(vertical = 8.dp)) {
+                        Text(label, color = if (on) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+                        Spacer(Modifier.height(5.dp))
+                        Box(Modifier.height(2.dp).width(if (on) 22.dp else 0.dp).background(CastDooPalette.AccentPink))
+                    }
                 }
             }
             if (shown.isEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (convos.isEmpty()) "No chats yet" else "Nothing here", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (convos.isEmpty()) "Start a private chat or create a group." else "Try another filter or search.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                Column(Modifier.fillMaxWidth().padding(top = 56.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(72.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(32.dp))
+                    }
+                    Text(if (convos.isEmpty()) "No chats yet" else "Nothing here", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (convos.isEmpty()) "Start a private chat or create a group." else "Try another tab or search.", color = CastDooPalette.Muted, fontSize = 14.sp)
                 }
             }
-            LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
+            LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp)) {
                 items(shown, key = { it.id }) { c ->
                     Box {
+                        val t = typing[c.id] == true
+                        val last = c.messages.lastOrNull()
                         Row(
-                            Modifier.fillMaxWidth().pointerInput(c.id) { detectTapGestures(onTap = { onOpen(c.id) }, onLongPress = { menuFor = c.id }) }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            Modifier.fillMaxWidth().pointerInput(c.id) { detectTapGestures(onTap = { onOpen(c.id) }, onLongPress = { menuFor = c.id }) }.padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Avatar(c.name, 50)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(c.name + if (c.isGroup) " · " + c.members.size + " members" else "", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                val t = typing[c.id] == true
+                            Avatar(c.name, 54, group = c.isGroup)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(c.name, Modifier.weight(1f, fill = false), color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (c.pinned) Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = CastDooPalette.Muted, modifier = Modifier.size(13.dp))
+                                    if (c.muted) Icon(Icons.Outlined.NotificationsOff, contentDescription = "Muted", tint = CastDooPalette.Muted, modifier = Modifier.size(13.dp))
+                                }
                                 Text(
-                                    if (t) "typing…" else if (c.draft.isNotBlank()) "Draft: ${c.draft}" else previewOf(c),
+                                    if (t) "typing…" else if (c.draft.isNotBlank()) "Draft: ${c.draft}" else if (c.isGroup && c.messages.isEmpty()) "${c.members.size} members" else previewOf(c),
                                     color = if (t) CastDooPalette.Accent else if (c.unread > 0) CastDooPalette.Text else CastDooPalette.Muted,
-                                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (c.unread > 0) FontWeight.Medium else FontWeight.Normal
+                                    fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (c.unread > 0) FontWeight.Medium else FontWeight.Normal
                                 )
                             }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(c.messages.lastOrNull()?.let { clock(it.at) } ?: "", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (c.muted) Text("Muted", color = CastDooPalette.Muted, fontSize = 10.sp)
-                                    if (c.pinned) Text("Pinned", color = CastDooPalette.Accent, fontSize = 10.sp)
-                                    if (c.unread > 0) Surface(color = CastDooPalette.AccentPink, shape = CircleShape) {
-                                        Text("${c.unread}", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), color = CastDooPalette.Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(last?.let { clock(it.at) } ?: "", color = if (c.unread > 0) CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 12.sp)
+                                if (c.unread > 0) Box(Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).clip(CircleShape).background(CastDooPalette.AccentPink), contentAlignment = Alignment.Center) {
+                                    Text(if (c.unread > 99) "99+" else "${c.unread}", Modifier.padding(horizontal = 6.dp), color = CastDooPalette.Ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                } else Spacer(Modifier.height(20.dp))
                             }
                         }
                         DropdownMenu(expanded = menuFor == c.id, onDismissRequest = { menuFor = null }) {
@@ -704,17 +790,31 @@ private fun ChatList(
                             DropdownMenuItem(text = { Text("Delete chat", color = CastDooPalette.Danger) }, onClick = { deleteTarget = c; menuFor = null })
                         }
                     }
-                    HorizontalDivider(Modifier.padding(start = 62.dp), color = CastDooPalette.Rule)
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-            ExtendedFloatingActionButton(
-                onClick = { groupPicker = true }, containerColor = CastDooPalette.Surface, contentColor = CastDooPalette.Accent
-            ) { Text("New group", fontWeight = FontWeight.SemiBold) }
-            ExtendedFloatingActionButton(
-                onClick = { picker = true }, containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface
-            ) { Text("New chat", fontWeight = FontWeight.SemiBold) }
+        Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+            AnimatedVisibility(fabOpen) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+                    listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
+                        Surface(
+                            color = CastDooPalette.Surface, shape = RoundedCornerShape(50), shadowElevation = 3.dp,
+                            modifier = Modifier.castDooPress(cue = CastDooCue.Select) { fabOpen = false; if (which == 0) groupPicker = true else picker = true }
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(icon, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(20.dp))
+                                Text(label, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+            val turn by animateFloatAsState(if (fabOpen) 45f else 0f, tween(200), label = "fab-turn")
+            Box(
+                Modifier.size(58.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt)))
+                    .castDooPress(cue = CastDooCue.Tap) { fabOpen = !fabOpen },
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Outlined.Add, contentDescription = if (fabOpen) "Close menu" else "New chat or group", tint = CastDooPalette.LightSurface, modifier = Modifier.size(28.dp).rotate(turn)) }
         }
     }
 }
@@ -737,6 +837,12 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
         }
     }
 }
+
+@Composable
+private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color = CastDooPalette.Text, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = description, tint = tint) }
+}
+
 @Composable
 private fun ChatRoom(
     convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, connection: String, onHome: () -> Unit, onBack: () -> Unit,
@@ -811,24 +917,21 @@ private fun ChatRoom(
     val replyMsg = convo.messages.firstOrNull { it.id == replyTo }
 
     forwardId.takeIf { it != 0L }?.let { mid ->
-        AlertDialog(
-            onDismissRequest = { forwardId = 0L }, title = { Text("Forward to") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    all.filter { it.id != convo.id }.ifEmpty { emptyList() }.forEach { c ->
-                        Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
-                            onChange { forwardMessage(it, convo.id, mid, c.id, System.currentTimeMillis()) }
-                            forwardId = 0L; selected = null
-                            Toast.makeText(context, "Forwarded to ${c.name}", Toast.LENGTH_SHORT).show()
-                        }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Avatar(c.name, 36); Text(c.name, color = CastDooPalette.Text, fontSize = 15.sp)
-                        }
+        ChatSheet("Forward to", onDismiss = { forwardId = 0L }) {
+            val targets = all.filter { it.id != convo.id }
+            if (targets.isEmpty()) Text("Start another chat first, then forward to it.", color = CastDooPalette.Muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                targets.forEach { c ->
+                    Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                        onChange { forwardMessage(it, convo.id, mid, c.id, System.currentTimeMillis()) }
+                        forwardId = 0L; selected = null
+                        Toast.makeText(context, "Forwarded to ${c.name}", Toast.LENGTH_SHORT).show()
+                    }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Avatar(c.name, 42, group = c.isGroup); Text(c.name, color = CastDooPalette.Text, fontSize = 15.sp)
                     }
-                    if (all.size < 2) Text("Start another chat first, then forward to it.", color = CastDooPalette.Muted, fontSize = 13.sp)
                 }
-            },
-            confirmButton = { TextButton(onClick = { forwardId = 0L }) { Text("Cancel") } }
-        )
+            }
+        }
     }
     deleteId.takeIf { it != 0L }?.let { mid ->
         val mine = convo.messages.firstOrNull { it.id == mid }?.mine == true
@@ -849,51 +952,66 @@ private fun ChatRoom(
         confirmButton = { TextButton(onClick = { onChange { clearChat(it, convo.id) }; clearAsk = false }) { Text("Clear", color = CastDooPalette.Danger) } },
         dismissButton = { TextButton(onClick = { clearAsk = false }) { Text("Keep") } }
     )
+    if (callDialog) CastDooActiveCallScreen(
+        title = convo.name, status = voiceState.status, connected = voiceState.mediaConnected,
+        micOn = voiceState.micEnabled, speakerOn = voiceState.speakerEnabled,
+        onMic = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) },
+        onSpeaker = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) },
+        onEnd = { PartyVoiceService.leave(context); callDialog = false },
+        endLabel = "Leave", note = "Voice only · up to 8 participants", onMinimize = { callDialog = false }
+    )
 
     Column(Modifier.fillMaxSize()) {
         if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved messages are still on this device.")
         // Top bar: normal, or actions for the selected message.
-        Surface(color = CastDooPalette.Surface, shadowElevation = 1.dp) {
+        Surface(color = CastDooPalette.LightBackground) {
             if (sel != null) {
-                Column {
+                Column(Modifier.padding(bottom = 8.dp)) {
                     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { selected = null }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel selection", tint = CastDooPalette.Text) }
-                        Spacer(Modifier.weight(1f))
+                        HeaderIcon(Icons.Outlined.Close, "Cancel selection") { selected = null }
+                        Text("1 selected", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         if (!sel.deleted) {
-                            IconButton(onClick = { replyTo = sel.id; editing = 0L; selected = null }) { Icon(Icons.Outlined.Reply, contentDescription = "Reply", tint = CastDooPalette.Text) }
-                            if (sel.text.isNotEmpty()) IconButton(onClick = { clipboard.setText(AnnotatedString(sel.text)); selected = null; Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() }) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = CastDooPalette.Text) }
-                            IconButton(onClick = { onChange { toggleStar(it, convo.id, sel.id) }; selected = null }) {
-                                Icon(if (sel.starred) Icons.Filled.Star else Icons.Outlined.StarBorder, contentDescription = if (sel.starred) "Remove star" else "Star", tint = if (sel.starred) CastDooPalette.Warning else CastDooPalette.Text)
-                            }
-                            IconButton(onClick = { forwardId = sel.id }) { Icon(Icons.Outlined.Forward, contentDescription = "Forward", tint = CastDooPalette.Text) }
-                            if (sel.mine && sel.image.isEmpty()) IconButton(onClick = { editing = sel.id; replyTo = 0L; text = sel.text; selected = null }) { Icon(Icons.Outlined.Edit, contentDescription = "Edit", tint = CastDooPalette.Text) }
+                            HeaderIcon(Icons.Outlined.Reply, "Reply") { replyTo = sel.id; editing = 0L; selected = null }
+                            if (sel.text.isNotEmpty()) HeaderIcon(Icons.Outlined.ContentCopy, "Copy") { clipboard.setText(AnnotatedString(sel.text)); selected = null; Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show() }
+                            HeaderIcon(if (sel.starred) Icons.Filled.Star else Icons.Outlined.StarBorder, if (sel.starred) "Remove star" else "Star", if (sel.starred) CastDooPalette.Warning else CastDooPalette.Text) { onChange { toggleStar(it, convo.id, sel.id) }; selected = null }
+                            HeaderIcon(Icons.Outlined.Forward, "Forward") { forwardId = sel.id }
+                            if (sel.mine && sel.image.isEmpty()) HeaderIcon(Icons.Outlined.Edit, "Edit") { editing = sel.id; replyTo = 0L; text = sel.text; selected = null }
                         }
-                        IconButton(onClick = { deleteId = sel.id }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = CastDooPalette.Danger) }
+                        HeaderIcon(Icons.Outlined.Delete, "Delete", CastDooPalette.Danger) { deleteId = sel.id }
                     }
-                    if (!sel.deleted) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        QUICK_REACTIONS.forEach { e ->
-                            Text(e, fontSize = 24.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onChange { toggleReaction(it, convo.id, sel.id, e) }; selected = null }.padding(6.dp))
+                    if (!sel.deleted) Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(50), modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            QUICK_REACTIONS.forEach { e ->
+                                Text(e, fontSize = 24.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onChange { toggleReaction(it, convo.id, sel.id, e) }; selected = null }.padding(horizontal = 8.dp, vertical = 6.dp))
+                            }
                         }
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { leave() }) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to chats", tint = CastDooPalette.Text) }
-                    Avatar(convo.name, 38)
-                    Spacer(Modifier.width(10.dp))
+                Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HeaderIcon(Icons.Default.ArrowBack, "Back to chats") { leave() }
+                    Avatar(convo.name, 40, group = convo.isGroup)
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(convo.name, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(if (isTyping) "typing…" else if (starredOnly) "Starred messages" else "Online", color = if (isTyping) CastDooPalette.Accent else CastDooPalette.Success, fontSize = 12.sp)
+                        Text(convo.name, color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (isTyping) "typing…" else if (starredOnly) "Starred messages" else if (convo.isGroup) "${convo.members.size} members" else if (chatReady) "End-to-end encrypted" else "Waiting for connection",
+                            color = if (isTyping) CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1
+                        )
                     }
-                    if (!convo.isGroup) IconButton(enabled = chatReady, onClick = {
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPrivateCall()
-                        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = if (chatReady) CastDooPalette.Accent else CastDooPalette.Muted) }
-                    IconButton(onClick = { searching = !searching; if (!searching) query = "" }) { Icon(Icons.Outlined.Search, contentDescription = "Search in chat", tint = CastDooPalette.Text) }
-                    IconButton(onClick = onHome) { Icon(Icons.Outlined.Home, contentDescription = "Go to home", tint = CastDooPalette.Accent) }
+                    if (!convo.isGroup) Box(
+                        Modifier.size(40.dp).clip(CircleShape).background(if (chatReady) CastDooPalette.BlueTint else CastDooPalette.SurfaceRaised)
+                            .castDooPress(enabled = chatReady, cue = CastDooCue.Tap) {
+                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPrivateCall()
+                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = if (chatReady) CastDooPalette.Accent else CastDooPalette.Muted, modifier = Modifier.size(20.dp)) }
+                    HeaderIcon(Icons.Outlined.Search, "Search in chat") { searching = !searching; if (!searching) query = "" }
                     Box {
-                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More options", tint = CastDooPalette.Text) }
+                        HeaderIcon(Icons.Outlined.MoreVert, "More options") { menuOpen = true }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("Go to home") }, onClick = { menuOpen = false; onHome() })
                             DropdownMenuItem(text = { Text(if (starredOnly) "Show all messages" else "Starred messages") }, onClick = { starredOnly = !starredOnly; menuOpen = false })
                             DropdownMenuItem(text = { Text(if (convo.muted) "Unmute" else "Mute") }, onClick = { onChange { setMuted(it, convo.id, !convo.muted) }; menuOpen = false })
                             DropdownMenuItem(text = { Text(if (convo.archived) "Unarchive" else "Archive") }, onClick = { onChange { setArchived(it, convo.id, !convo.archived) }; menuOpen = false })
@@ -903,24 +1021,7 @@ private fun ChatRoom(
                 }
             }
         }
-        if (callDialog) AlertDialog(
-            onDismissRequest = { callDialog = false },
-            title = { Text("Group voice · " + convo.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(voiceState.status, color = CastDooPalette.Text, fontSize = 14.sp)
-                    Text(if (voiceState.connected) "Signaling connected" else "Connecting securely…", color = CastDooPalette.Muted, fontSize = 12.sp)
-                    Text("Voice only · up to 8 participants", color = CastDooPalette.Muted, fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) }) { Text(if (voiceState.micEnabled) "Mute" else "Unmute") }
-                    TextButton(onClick = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) }) { Text(if (voiceState.speakerEnabled) "Speaker off" else "Speaker on") }
-                    TextButton(onClick = { PartyVoiceService.leave(context); callDialog = false }) { Text("Leave", color = CastDooPalette.Danger) }
-                }
-            }
-        )
+        HorizontalDivider(color = CastDooPalette.Rule.copy(alpha = .6f))
         if (searching && sel == null) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             SearchField(query, "Search in this chat", { query = it; matchIndex = 0 }, Modifier.weight(1f))
             Text(if (query.isBlank()) "" else if (matches.isEmpty()) "0" else "${matchIndex + 1}/${matches.size}", color = CastDooPalette.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
@@ -931,21 +1032,30 @@ private fun ChatRoom(
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (rows.isEmpty()) {
                 Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Avatar(convo.name, 64)
-                    Spacer(Modifier.height(10.dp))
-                    Text(if (starredOnly) "No starred messages" else "Say hi to ${convo.name}", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (starredOnly) "Long-press a message and tap the star." else "End-to-end encrypted conversation.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    Avatar(convo.name, 72, group = convo.isGroup)
+                    Spacer(Modifier.height(14.dp))
+                    Text(if (starredOnly) "No starred messages" else "Say hi to ${convo.name}", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (!starredOnly) Icon(Icons.Outlined.Lock, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(14.dp))
+                        Text(if (starredOnly) "Long-press a message and tap the star." else "Messages are end-to-end encrypted.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                items(rows, key = { if (it is ChatEntry) "m${it.id}" else "d$it" }) { row ->
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(rows, key = { _, it -> if (it is ChatEntry) "m${it.id}" else "d$it" }) { index, row ->
                     if (row is String) {
-                        Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(50)) { Text(row, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), color = CastDooPalette.Muted, fontSize = 11.sp) }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HorizontalDivider(Modifier.weight(1f), color = CastDooPalette.Rule.copy(alpha = .6f))
+                            Text(row, color = CastDooPalette.Muted, fontSize = 12.sp)
+                            HorizontalDivider(Modifier.weight(1f), color = CastDooPalette.Rule.copy(alpha = .6f))
                         }
                     } else if (row is ChatEntry) {
+                        val before = (rows.getOrNull(index - 1) as? ChatEntry)?.takeIf { it.mine == row.mine }
+                        val after = (rows.getOrNull(index + 1) as? ChatEntry)?.takeIf { it.mine == row.mine }
                         Bubble(
                             m = row, replied = convo.messages.firstOrNull { it.id == row.replyTo },
+                            first = before == null, last = after == null,
                             highlighted = row.id == selected || (query.isNotBlank() && row.id == matches.getOrNull(matchIndex)),
                             matched = query.isNotBlank() && row.id in matches,
                             onTap = { if (selected != null) selected = if (selected == row.id) null else row.id },
@@ -953,65 +1063,65 @@ private fun ChatRoom(
                         )
                     }
                 }
-                if (isTyping) item {
-                    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CastDooPalette.Rule)) {
-                        Text("typing…", Modifier.padding(horizontal = 14.dp, vertical = 8.dp), color = CastDooPalette.Muted, fontSize = 13.sp)
-                    }
-                }
+                if (isTyping) item { Box(Modifier.padding(top = 6.dp)) { TypingDots() } }
             }
         }
 
         // Composer sits at the bottom and rides above the keyboard.
-        Column(Modifier.fillMaxWidth().background(CastDooPalette.LightBackground).padding(horizontal = 10.dp).padding(top = 4.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().background(CastDooPalette.LightBackground).padding(horizontal = 10.dp).padding(top = 6.dp, bottom = 8.dp)) {
             if (replyMsg != null || editing != 0L) {
-                Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                    Row(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(3.dp).height(30.dp).background(CastDooPalette.Accent))
-                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                            Text(if (editing != 0L) "Editing message" else if (replyMsg?.mine == true) "Replying to yourself" else "Replying to ${convo.name}", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (editing != 0L) "Change the text and tap send" else (replyMsg?.text?.ifEmpty { "Photo" } ?: ""), color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(3.dp).height(32.dp).clip(CircleShape).background(CastDooPalette.AccentPink))
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(if (editing != 0L) "Editing message" else if (replyMsg?.mine == true) "Replying to yourself" else "Replying to ${convo.name}", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (editing != 0L) "Change the text and tap send" else (replyMsg?.text?.ifEmpty { "Photo" } ?: ""), color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { replyTo = 0L; if (editing != 0L) { editing = 0L; text = "" } }) { Icon(Icons.Outlined.Close, contentDescription = "Cancel", tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp)) }
                     }
                 }
             }
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(26.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.defaultMinSize(minHeight = 50.dp).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) keyboard?.hide() }) { Icon(Icons.Outlined.EmojiEmotions, contentDescription = "Emoji", tint = if (emojiOpen) CastDooPalette.Accent else CastDooPalette.Muted) }
-                    BasicTextField(
-                        value = text, onValueChange = { text = it.take(CHAT_MAX_LENGTH) }, maxLines = 5,
-                        modifier = Modifier.weight(1f).padding(vertical = 8.dp),
-                        textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 15.sp, lineHeight = 20.sp),
-                        cursorBrush = Brush.verticalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)),
-                        decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message ${convo.name}", color = CastDooPalette.Muted, fontSize = 15.sp); inner() } }
-                    )
-                    if (text.isBlank() && editing == 0L) IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a photo", tint = CastDooPalette.Muted) }
-                    val ready = text.isNotBlank() && chatReady
-                    Surface(
-                        onClick = {
-                            val now = System.currentTimeMillis()
-                            if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
-                            else {
-                                val remoteId = java.util.UUID.randomUUID().toString()
-                                onChange { sendMessage(it, convo.id, text, now, replyTo, remoteId = remoteId) }
-                                onSent(text, remoteId)
-                            }
-                            text = ""; replyTo = 0L
-                            CastDooFeedback.perform(context, CastDooCue.Tap)
-                        },
-                        enabled = ready, color = Color.Transparent, shape = CircleShape
-                    ) {
-                        Box(
-                            Modifier.size(40.dp).background(if (ready) Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt)) else Brush.linearGradient(listOf(CastDooPalette.SurfaceRaised, CastDooPalette.SurfaceRaised)), CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = if (ready) CastDooPalette.LightSurface else CastDooPalette.Muted, modifier = Modifier.size(18.dp)) }
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(26.dp), modifier = Modifier.weight(1f)) {
+                    Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) keyboard?.hide() }) { Icon(Icons.Outlined.EmojiEmotions, contentDescription = "Emoji", tint = if (emojiOpen) CastDooPalette.Accent else CastDooPalette.Muted) }
+                        BasicTextField(
+                            value = text, onValueChange = { text = it.take(CHAT_MAX_LENGTH) }, maxLines = 5,
+                            modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                            textStyle = TextStyle(color = CastDooPalette.Text, fontSize = 16.sp, lineHeight = 21.sp),
+                            cursorBrush = Brush.verticalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink)),
+                            decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message", color = CastDooPalette.Muted, fontSize = 16.sp); inner() } }
+                        )
+                        if (text.isBlank() && editing == 0L) IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a photo", tint = CastDooPalette.Muted) }
                     }
                 }
+                val ready = text.isNotBlank() && chatReady
+                Surface(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
+                        else {
+                            val remoteId = java.util.UUID.randomUUID().toString()
+                            onChange { sendMessage(it, convo.id, text, now, replyTo, remoteId = remoteId) }
+                            onSent(text, remoteId)
+                        }
+                        text = ""; replyTo = 0L
+                        CastDooFeedback.perform(context, CastDooCue.Tap)
+                    },
+                    enabled = ready, color = Color.Transparent, shape = CircleShape
+                ) {
+                    Box(
+                        Modifier.size(48.dp).background(if (ready) Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt)) else Brush.linearGradient(listOf(CastDooPalette.SurfaceRaised, CastDooPalette.SurfaceRaised)), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = if (ready) CastDooPalette.LightSurface else CastDooPalette.Muted, modifier = Modifier.size(20.dp)) }
+                }
             }
-            if (emojiOpen) Column(Modifier.fillMaxWidth().height(170.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
-                EMOJIS.chunked(8).forEach { line ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        line.forEach { e -> Text(e, fontSize = 26.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Tap) { text += e }.padding(6.dp)) }
+            if (emojiOpen) Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(Modifier.fillMaxWidth().height(170.dp).verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
+                    EMOJIS.chunked(8).forEach { line ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            line.forEach { e -> Text(e, fontSize = 26.sp, modifier = Modifier.castDooPress(cue = CastDooCue.Tap) { text += e }.padding(6.dp)) }
+                        }
                     }
                 }
             }
@@ -1020,40 +1130,46 @@ private fun ChatRoom(
 }
 
 @Composable
-private fun Bubble(m: ChatEntry, replied: ChatEntry?, highlighted: Boolean, matched: Boolean, onTap: () -> Unit, onLong: () -> Unit) {
-    val shape = if (m.mine) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
+private fun Bubble(m: ChatEntry, replied: ChatEntry?, first: Boolean, last: Boolean, highlighted: Boolean, matched: Boolean, onTap: () -> Unit, onLong: () -> Unit) {
+    val big = 18.dp
+    val small = 5.dp
+    val tail = 4.dp
+    // Messages in a run hug each other: only the outer corners stay round, and only the last one gets the tail.
+    val shape = if (m.mine) RoundedCornerShape(topStart = big, topEnd = if (first) big else small, bottomEnd = if (last) tail else small, bottomStart = big)
+    else RoundedCornerShape(topStart = if (first) big else small, topEnd = big, bottomEnd = big, bottomStart = if (last) tail else small)
     val ink = if (m.mine) CastDooPalette.LightSurface else CastDooPalette.Text
-    val soft = if (m.mine) CastDooPalette.LightSurface.copy(alpha = .82f) else CastDooPalette.Muted
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
+    val soft = if (m.mine) CastDooPalette.LightSurface.copy(alpha = .8f) else CastDooPalette.Muted
+    Column(Modifier.fillMaxWidth().padding(top = if (first) 6.dp else 0.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         Box(
             Modifier.widthIn(max = 300.dp).clip(shape)
-                .then(if (m.mine) Modifier.background(Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentAlt))) else Modifier.background(if (matched) CastDooPalette.PeachTint else CastDooPalette.Surface))
-                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else if (!m.mine) Modifier.border(1.dp, CastDooPalette.Rule, shape) else Modifier)
+                .background(if (m.mine) CastDooPalette.Accent else if (matched) CastDooPalette.PeachTint else CastDooPalette.Surface)
+                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else Modifier)
                 .pointerInput(m.id) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLong() }) }
         ) {
             Column(Modifier.padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 5.dp)) {
-                if (m.forwarded) Text("Forwarded", color = soft, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                if (replied != null && !m.deleted) Row(Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(8.dp)).background(if (m.mine) Color(0x33FFFFFF) else CastDooPalette.SurfaceRaised)) {
-                    Box(Modifier.width(3.dp).height(32.dp).background(if (m.mine) CastDooPalette.LightSurface else CastDooPalette.Accent))
-                    Text(if (replied.deleted) "Message deleted" else replied.text.ifEmpty { "Photo" }, Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = soft, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (m.forwarded) Text("Forwarded", color = soft, fontSize = 11.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                if (replied != null && !m.deleted) Row(Modifier.padding(bottom = 5.dp).clip(RoundedCornerShape(10.dp)).background(if (m.mine) Color(0x26FFFFFF) else CastDooPalette.SurfaceRaised)) {
+                    Box(Modifier.width(3.dp).height(34.dp).background(if (m.mine) CastDooPalette.LightSurface else CastDooPalette.AccentPink))
+                    Text(if (replied.deleted) "Message deleted" else replied.text.ifEmpty { "Photo" }, Modifier.padding(horizontal = 9.dp, vertical = 7.dp), color = soft, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (m.deleted) Text("This message was deleted", color = soft, fontSize = 14.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                 else {
                     if (m.image.isNotEmpty()) ChatImage(m.image)
                     if (m.text.isNotEmpty()) Text(m.text, color = ink, fontSize = 15.sp, lineHeight = 21.sp)
                 }
-                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (m.starred) Icon(Icons.Filled.Star, contentDescription = "Starred", tint = if (m.mine) CastDooPalette.LightSurface else CastDooPalette.Warning, modifier = Modifier.size(11.dp))
                     if (m.edited && !m.deleted) Text("edited", color = soft, fontSize = 10.sp)
                     Text(clock(m.at), color = soft, fontSize = 10.sp)
-                    if (m.mine && !m.deleted) {
-                        Text(when (m.status) { 0 -> "Sent"; 1 -> "Delivered"; else -> "Read" }, color = soft, fontSize = 9.sp)
-                        Text(if (m.status == 0) "✓" else "✓✓", color = if (m.status == 2) CastDooPalette.PinkTint else soft, fontSize = 11.sp, fontWeight = if (m.status == 2) FontWeight.Bold else FontWeight.Normal)
-                    }
+                    if (m.mine && !m.deleted) Icon(
+                        if (m.status == 0) Icons.Outlined.Done else Icons.Outlined.DoneAll,
+                        contentDescription = when (m.status) { 0 -> "Sent"; 1 -> "Delivered"; else -> "Read" },
+                        tint = if (m.status == 2) READ_TICK else soft, modifier = Modifier.size(14.dp)
+                    )
                 }
             }
         }
-        if (m.reaction.isNotEmpty()) Surface(color = CastDooPalette.Surface, shape = CircleShape, border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.offset(y = (-6).dp).padding(horizontal = 8.dp)) {
+        if (m.reaction.isNotEmpty()) Surface(color = CastDooPalette.Surface, shape = CircleShape, shadowElevation = 1.dp, modifier = Modifier.offset(y = (-7).dp).padding(horizontal = 8.dp)) {
             Text(m.reaction, Modifier.padding(horizontal = 6.dp, vertical = 1.dp), fontSize = 13.sp)
         }
     }

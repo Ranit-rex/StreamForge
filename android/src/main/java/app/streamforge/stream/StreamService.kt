@@ -164,6 +164,33 @@ class StreamService : Service(), ConnectChecker {
     private val videoLastPtsProgressAt = ConcurrentHashMap<String, Long>()
     // Allow one in-place hardware decoder restart before considering any alternate path.
     private val videoHardwareRestartCounts = ConcurrentHashMap<String, Int>()
+    // Hardware mode plays each clip on its own real-time thread (see HardwareVideoPlayer).
+    private val hardwarePlayers = ConcurrentHashMap<String, HardwareVideoPlayer>()
+
+    private val hardwarePlayerFailedAt = ConcurrentHashMap<String, Long>()
+
+    private fun ensureHardwarePlayer(uriString: String, loop: Boolean) {
+        if (SystemClock.uptimeMillis() - (hardwarePlayerFailedAt[uriString] ?: 0L) < 3000L) return
+        val existing = hardwarePlayers[uriString]
+        if (existing != null) { existing.loop = loop; return }
+        val player = HardwareVideoPlayer(
+            this, Uri.parse(uriString), loop,
+            onInfo = { duration, fps -> videoDurationMs[uriString] = duration; videoSourceFps[uriString] = fps },
+            onFrame = { frame ->
+                synchronized(videoFrameLock) {
+                    videoFrameBitmaps.put(uriString, frame)?.let { previous ->
+                        if (previous !== frame && !previous.isRecycled) previous.recycle()
+                    }
+                }
+            },
+            onFailed = { hardwarePlayerFailedAt[uriString] = SystemClock.uptimeMillis(); hardwarePlayers.remove(uriString) }
+        )
+        if (hardwarePlayers.putIfAbsent(uriString, player) == null) player.start()
+    }
+
+    private fun stopHardwarePlayer(uriString: String) {
+        hardwarePlayers.remove(uriString)?.close()
+    }
     private val videoFrameLock = Any()
     @Volatile private var requestedVideoUris: Set<String> = emptySet()
     private val gifStartedAt = mutableMapOf<String, Long>()
@@ -635,7 +662,8 @@ class StreamService : Service(), ConnectChecker {
             // concurrently with an in-flight decode operation.
             runCatching {
                 videoDecodeExecutor.execute {
-                    val stale = videoDecoders.keys.filter { it !in visibleVideoUris }
+                    hardwarePlayers.keys.filter { it !in visibleVideoUris }.forEach { stopHardwarePlayer(it) }
+                    val stale = (videoDecoders.keys + videoFrameBitmaps.keys).distinct().filter { it !in visibleVideoUris }
                     stale.forEach { uri ->
                         videoDecoders.remove(uri)?.let { runCatching { it.close() } }
                         videoFallbackRetrievers.remove(uri)?.let { runCatching { it.release() } }
@@ -789,7 +817,14 @@ class StreamService : Service(), ConnectChecker {
                     val targetFps = (if (manualFps == 0) sourceFps else manualFps).coerceIn(5, 60)
                     val frameInterval = (1000L / targetFps).coerceAtLeast(16L)
                     val lastFrameAt = videoLastFrameAt[uriString] ?: 0L
-                    if (now - lastFrameAt >= frameInterval && videoDecodePending.add(uriString)) {
+                    val hardwareMode = (getSharedPreferences("streamforge_studio", 0)
+                        .getString("video_preview_mode", "decode") ?: "decode") == "hardware"
+                    if (hardwareMode) {
+                        videoDecoders.remove(uriString)?.let { runCatching { it.close() } }
+                        videoFallbackRetrievers.remove(uriString)?.let { runCatching { it.release() } }
+                        ensureHardwarePlayer(uriString, item.optBoolean("loop", true))
+                    } else stopHardwarePlayer(uriString)
+                    if (!hardwareMode && now - lastFrameAt >= frameInterval && videoDecodePending.add(uriString)) {
                         videoLastFrameAt[uriString] = now
                         val shouldLoop = item.optBoolean("loop", true)
                         videoDecodeExecutor.execute {
@@ -2147,6 +2182,7 @@ class StreamService : Service(), ConnectChecker {
         // even if a device decoder takes longer than the worker grace period.
         videoDecoders.values.toList().forEach { runCatching { it.close() } }
         videoDecoders.clear()
+        hardwarePlayers.keys.toList().forEach { stopHardwarePlayer(it) }
         videoFallbackRetrievers.values.forEach { runCatching { it.release() } }
         videoFallbackRetrievers.clear()
         videoNullFrameCounts.clear()

@@ -223,37 +223,24 @@ internal fun CastDooGlobalCallOverlay() {
     }
 
     if (!CastDooChatBridge.chatPageActive && incomingId.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = { if (!busy) decline(incomingId) },
-            title = { Text("Incoming CastDoo call") },
-            text = { Text("$callerName is calling you. You can answer without opening Chat.") },
-            confirmButton = {
-                TextButton(
-                    enabled = !busy,
-                    onClick = {
-                        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            accept(incomingId, callerName)
-                        } else {
-                            awaitingMicForCall = incomingId
-                            micPermission.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
-                ) { Text(if (busy) "Please wait…" else "Answer") }
+        CastDooIncomingCallScreen(
+            name = callerName,
+            busy = busy,
+            onAnswer = {
+                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    accept(incomingId, callerName)
+                } else {
+                    awaitingMicForCall = incomingId
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
             },
-            dismissButton = {
-                TextButton(enabled = !busy, onClick = { decline(incomingId) }) { Text("Decline") }
-            }
+            onDecline = { decline(incomingId) }
         )
     }
 
     incomingMessage?.let { (sender, message) ->
         if (!CastDooChatBridge.chatPageActive) {
-            AlertDialog(
-                onDismissRequest = { incomingMessage = null },
-                title = { Text(sender) },
-                text = { Text(message) },
-                confirmButton = { TextButton(onClick = { incomingMessage = null }) { Text("Dismiss") } }
-            )
+            CastDooMessageBanner(sender, message, onDismiss = { incomingMessage = null })
         }
     }
 
@@ -277,32 +264,21 @@ internal fun CastDooGlobalCallOverlay() {
 
     val activeId = CastDooChatBridge.activePrivateCallId
     if (!CastDooChatBridge.chatPageActive && activeId.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = {},
-            title = { Text("Private call · ${CastDooChatBridge.activePrivateCallName}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(CastDooChatBridge.activePrivateCallStatus.ifBlank { voiceState.status })
-                    Text(if (voiceState.mediaConnected) "Audio connected" else voiceState.status)
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) }) {
-                        Text(if (voiceState.micEnabled) "Mute" else "Unmute")
-                    }
-                    TextButton(onClick = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) }) {
-                        Text(if (voiceState.speakerEnabled) "Speaker off" else "Speaker on")
-                    }
-                    TextButton(onClick = {
-                        val callId = CastDooChatBridge.activePrivateCallId
-                        scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
-                        PartyVoiceService.leave(context)
-                        CastDooChatBridge.activePrivateCallId = ""
-                        CastDooChatBridge.activePrivateCallName = ""
-                        CastDooChatBridge.activePrivateCallStatus = ""
-                    }) { Text("End") }
-                }
+        CastDooActiveCallScreen(
+            title = CastDooChatBridge.activePrivateCallName.ifBlank { "Private call" },
+            status = CastDooChatBridge.activePrivateCallStatus.ifBlank { voiceState.status },
+            connected = voiceState.mediaConnected,
+            micOn = voiceState.micEnabled,
+            speakerOn = voiceState.speakerEnabled,
+            onMic = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) },
+            onSpeaker = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) },
+            onEnd = {
+                val callId = CastDooChatBridge.activePrivateCallId
+                scope.launch { runCatching { CastDooChatNetwork.updatePrivateCall(context, callId, "end") } }
+                PartyVoiceService.leave(context)
+                CastDooChatBridge.activePrivateCallId = ""
+                CastDooChatBridge.activePrivateCallName = ""
+                CastDooChatBridge.activePrivateCallStatus = ""
             }
         )
     }
