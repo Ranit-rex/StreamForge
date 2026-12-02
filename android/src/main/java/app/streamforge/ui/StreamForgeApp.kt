@@ -623,9 +623,6 @@ fun StreamForgeApp(
                                 QuickTile("⚙", "Settings", "", Modifier.weight(1f)) { selectedTab = 4 }
                             }
 
-                            StudioAccordion("", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
-                                LiveChatPanel(onConfigure = { selectedTab = 10 })
-                            }
                         }
                     }
                 }
