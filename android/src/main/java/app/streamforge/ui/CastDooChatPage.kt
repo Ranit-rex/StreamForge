@@ -4,11 +4,7 @@ import android.graphics.Bitmap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
-import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,7 +25,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Call
@@ -903,20 +898,6 @@ private fun ChatRoom(
         }
     }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            val path = withContext(Dispatchers.IO) { runCatching { savePickedImage(context, uri) }.getOrNull() }
-            if (path == null) Toast.makeText(context, "Could not attach this image", Toast.LENGTH_SHORT).show()
-            else {
-                val now = System.currentTimeMillis()
-                val remoteId = java.util.UUID.randomUUID().toString()
-                onChange { sendMessage(it, convo.id, text, now, replyTo, image = path, remoteId = remoteId) }
-                text = ""; replyTo = 0L
-                onSent("", remoteId)
-            }
-        }
-    }
-
     val matches = remember(convo.messages, query) { searchInChat(convo, query) }
     val visible = remember(convo.messages, starredOnly) { if (starredOnly) convo.messages.filter { it.starred } else convo.messages }
     val rows: List<Any> = remember(visible) {
@@ -1198,7 +1179,6 @@ private fun ChatRoom(
                             cursorBrush = Brush.verticalGradient(listOf(Chat.accent, CastDooPalette.AccentPink)),
                             decorationBox = { inner -> Box { if (text.isEmpty()) Text("Message", color = Chat.muted, fontSize = 16.sp); inner() } }
                         )
-                        if (text.isBlank() && editing == 0L) IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Send a photo", tint = Chat.muted) }
                     }
                 }
                 val ready = text.isNotBlank() && chatReady
@@ -1290,17 +1270,4 @@ private fun ChatImage(path: String) {
         val b = bitmap
         if (b != null) Image(b.asImageBitmap(), contentDescription = "Photo in chat", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
-}
-
-/** Copies a picked image into app storage, scaled down so chats stay small. */
-private fun savePickedImage(context: android.content.Context, uri: Uri): String? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
-    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return null
-    val dir = File(context.filesDir, "chat_media").apply { mkdirs() }
-    val file = File(dir, "img_${System.currentTimeMillis()}.jpg")
-    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-    return file.absolutePath
 }

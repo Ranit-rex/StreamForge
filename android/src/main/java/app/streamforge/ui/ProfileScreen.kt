@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -51,6 +52,10 @@ private val ProfileCardAlt = CastDooPalette.SurfaceRaised
 private val ProfileBlue = CastDooPalette.Accent
 private val ProfileGreen = CastDooPalette.Success
 private val ProfileMuted = CastDooPalette.Muted
+
+private const val CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
+private const val CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
+private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
 fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
@@ -94,8 +99,12 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var legalPage by remember { mutableStateOf("") }
     var showPlans by remember { mutableStateOf(false) }
+
+    fun openWebsite(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { message = "Could not open the website. Please try again." }
+    }
 
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
         if (user == null) {
@@ -172,24 +181,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
         dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel") } }
     )
 
-    if (legalPage.isNotBlank()) {
-        val isPrivacy = legalPage == "privacy"
-        AlertDialog(
-            onDismissRequest = { legalPage = "" },
-            title = { Text(if (isPrivacy) "Privacy policy" else "Terms & conditions") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(
-                        if (isPrivacy) CASTDOO_PRIVACY_TEXT else CASTDOO_TERMS_TEXT,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.sp,
-                        lineHeight = 18.sp
-                    )
-                }
-            },
-            confirmButton = { TextButton(onClick = { legalPage = "" }) { Text("Close") } }
-        )
-    }
     if (showPlans) AlertDialog(
         onDismissRequest = { showPlans = false },
         title = { Text("CastDoo plans") },
@@ -324,9 +315,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "CastDoo Free", "See what Plus and Studio add") { showPlans = true }
                 }
                 ProfileGroup("Legal") {
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { legalPage = "privacy" }
+                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
                     ProfileDivider()
-                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { legalPage = "terms" }
+                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { openWebsite(CASTDOO_TERMS_URL) }
                 }
                 OutlinedButton(
                     onClick = { showSignOut = true },
@@ -346,7 +337,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     sounds = CastDooFeedback.soundsEnabled
                 }
                 ProfileGroup("Streaming") {
-                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio, theme and updates") { onOpenSettings() }
+                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio and appearance") { onOpenSettings() }
                 }
                 ProfileGroup("Your phone") {
                     ProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "App permissions", "Camera, microphone, screen and more") {
@@ -368,6 +359,11 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                         sounds = it
                         CastDooFeedback.setPreferences(context, haptics, sounds)
                         if (it) CastDooFeedback.perform(context, CastDooCue.Success)
+                    }
+                }
+                ProfileGroup("Account") {
+                    ProfileRow(Icons.Outlined.Delete, CastDooPalette.PinkTint, "Request account deletion", "Open the CastDoo deletion request page") {
+                        openWebsite(CASTDOO_ACCOUNT_DELETION_URL)
                     }
                 }
             }
@@ -464,30 +460,3 @@ private fun ProfileSwitchRow(title: String, subtitle: String, checked: Boolean, 
         Switch(checked = checked, onCheckedChange = onChecked)
     }
 }
-
-private const val CASTDOO_PRIVACY_TEXT = """CASTDOO PRIVACY POLICY
-
-CastDoo processes your Google account ID, name, email and profile photo to create and secure your account. Depending on the features you use, it may also process your CastDoo ID, friends and invitations, settings, notification device tokens, streaming sessions and technical diagnostics.
-
-We use this information to sign you in, provide app features, deliver notifications, prevent abuse, maintain security and improve reliability. Google and Firebase provide authentication and selected app data services. MongoDB Atlas stores service records and notification device registrations. Firebase Cloud Messaging and UnifiedPush may be used to deliver notifications.
-
-We do not intend to sell personal information. Data may be processed by infrastructure providers or disclosed when legally required. Records are retained for as long as needed to operate the service, meet legal obligations and protect security. Account deletion and data export controls are being added; until available, contact the support channel published inside the app for account requests.
-
-No online service can guarantee absolute security. This notice should be reviewed against the final operating entity, local laws, retention settings and actual service configuration before public release.
-"""
-
-private const val CASTDOO_TERMS_TEXT = """CASTDOO TERMS AND CONDITIONS
-
-By creating or using a CastDoo account, you agree to use the service lawfully and respectfully.
-
-1. Keep your Google account secure and provide accurate profile information.
-2. Do not use CastDoo to break laws, infringe rights, harass people, distribute harmful content or disrupt the service.
-3. You are responsible for content you stream, record, upload, share or send and must have the rights and permissions needed to use it.
-4. Features may change or be interrupted. Unlimited storage, bandwidth or uninterrupted service is not guaranteed.
-5. Sign in and some features rely on Google, Firebase and other providers whose terms may also apply.
-6. Access may be restricted when reasonably necessary to protect users, the service or comply with law.
-7. Account deletion and subscription cancellation controls will be provided in app before paid subscriptions are enabled.
-8. These terms may be updated as the service changes.
-
-This is a prototype service notice, not legal advice. Review it for the final operating entity and applicable jurisdictions.
-"""

@@ -165,7 +165,6 @@ fun StreamForgeApp(
  ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
-    val releaseTrack by CastDooReleaseChannel.current
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
     var server by remember { mutableStateOf(prefs.getString("stream_server", null) ?: platformPreset(platform)) }
     var streamKey by remember { mutableStateOf("") }
@@ -241,7 +240,6 @@ fun StreamForgeApp(
     var recordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var destinationExpanded by remember { mutableStateOf(false) }
     var audioExpanded by remember { mutableStateOf(false) }
-    var studioChatExpanded by remember { mutableStateOf(false) }
     var studioColorExpanded by remember { mutableStateOf(false) }
     var qualityExpanded by remember { mutableStateOf(false) }
     var colorExpanded by remember { mutableStateOf(false) }
@@ -435,8 +433,6 @@ fun StreamForgeApp(
                                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                 }
                             },
-                            releaseTrack = releaseTrack,
-                             onReleaseTrack = { CastDooReleaseChannel.setChannel(context, it) },
                              brightness = colorBrightness, contrast = colorContrast,
                             saturation = colorSaturation, sharpness = colorSharpness,
                             onColor = { b, c, s, sh ->
@@ -461,8 +457,6 @@ fun StreamForgeApp(
                                 }
                             }
                         )
-                        RewardedAdsPanel()
-                        ProblemReporterPanel()
                         }
                         else -> {
                             val serverOk = server.trim().startsWith("rtmp://") || server.trim().startsWith("rtmps://")
@@ -702,12 +696,8 @@ fun StreamForgeApp(
                                 QuickTile("▦", "Scenes", "", Modifier.weight(1f)) { selectedTab = 2 }
                                 QuickTile("▤", "Recordings", "", Modifier.weight(1f)) { selectedTab = 3 }
                                 QuickTile("⚙", "Settings", "", Modifier.weight(1f)) { selectedTab = 4 }
-                                QuickTile("▧", "Photo Editor", "Create thumbnails", Modifier.weight(1f)) { selectedTab = 15 }
                             }
 
-                            StudioAccordion("", "Live chat", "Viewer messages and chat connection", studioChatExpanded, { studioChatExpanded = !studioChatExpanded }) {
-                                LiveChatPanel(onConfigure = { selectedTab = 10 })
-                            }
                         }
                     }
                 }
@@ -813,15 +803,15 @@ fun StreamForgeApp(
                     properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = true)
                 ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = Background) {
-                        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     if (recPage == 0) "Quality and audio" else "Look and start",
-                                    color = AppText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
+                                     color = AppText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)
                                 )
                                 TextButton(onClick = closeSetup) { Text("Cancel", color = Muted) }
                             }
-                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 repeat(lastPage + 1) { dot ->
                                     Box(
                                         Modifier.weight(if (dot == recPage) 2f else 1f).height(4.dp)
@@ -831,11 +821,11 @@ fun StreamForgeApp(
                             }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 androidx.compose.animation.Crossfade(targetState = recPage, label = "record-page") { page ->
-                                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         if (page == 0) {
                                             run {
-                                                Text("Video quality", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                                Text("Pick the resolution and frame rate for the MP4.", color = Muted, fontSize = 13.sp)
+                                                Text("Video quality", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("Pick the resolution and frame rate for the MP4.", color = Muted, fontSize = 11.sp)
                                                 val labelFor = { option: StreamQuality ->
                                                     when {
                                                         option.width >= 3840 -> "4K"
@@ -862,32 +852,32 @@ fun StreamForgeApp(
                                                 val size = outputDimensions(recordingQuality, streamAspect)
                                                 Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS, ${streamAspect.label}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                                 if (lowRamDevice) Text("Device saver is on, so lower presets are suggested.", color = Muted, fontSize = 12.sp)
-                                                Text("Video bitrate  ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 13.sp)
+                                                Text("Video bitrate  ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 11.sp)
                                                 Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
                                             }
                                             run {
                                                 HorizontalDivider(color = Muted.copy(alpha = .2f))
-                                                Text("Audio", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                                Text("Choose what the recording captures.", color = Muted, fontSize = 13.sp)
+                                                Text("Audio", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("Choose what the recording captures.", color = Muted, fontSize = 11.sp)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf("mute" to "Mute", "game" to "Game", "mic" to "Mic", "both" to "Both").forEach { (mode, label) ->
                                                         FilterChip(selected = recordAudioMode == mode, onClick = { recordAudioMode = mode }, modifier = Modifier.weight(1f), label = { Text(label, fontSize = 13.sp, maxLines = 1) })
                                                     }
                                                 }
                                                 if (recordAudioMode == "mic" || recordAudioMode == "both") {
-                                                    Text("Microphone volume  ${(recordMicGain * 100).toInt()}%", color = AppText, fontSize = 13.sp)
+                                                    Text("Microphone volume  ${(recordMicGain * 100).toInt()}%", color = AppText, fontSize = 11.sp)
                                                     Slider(value = recordMicGain, onValueChange = { recordMicGain = it }, valueRange = 0f..2f)
                                                 }
                                                 if (recordAudioMode == "game" || recordAudioMode == "both") {
-                                                    Text("Game volume  ${(recordGameGain * 100).toInt()}%", color = AppText, fontSize = 13.sp)
+                                                    Text("Game volume  ${(recordGameGain * 100).toInt()}%", color = AppText, fontSize = 11.sp)
                                                     Slider(value = recordGameGain, onValueChange = { recordGameGain = it }, valueRange = 0f..2f)
                                                 }
                                                 if (recordAudioMode == "mute") Text("The MP4 will have no sound.", color = Muted, fontSize = 12.sp)
                                             }
                                         } else {
                                             run {
-                                                Text("Color and look", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                                Text("Same controls as live streaming. They apply to the recording.", color = Muted, fontSize = 13.sp)
+                                                Text("Color and look", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("Same controls as live streaming. They apply to the recording.", color = Muted, fontSize = 11.sp)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf("natural" to "Natural", "cinematic" to "Cinema", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
                                                         FilterChip(selected = recordColorPreset == preset, modifier = Modifier.weight(1f), onClick = {
@@ -917,9 +907,9 @@ fun StreamForgeApp(
                                             }
                                             run {
                                                 HorizontalDivider(color = Muted.copy(alpha = .2f))
-                                                Text("Start", color = AppText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                                Text("The timer shows over your game or any app you switch to.", color = Muted, fontSize = 13.sp)
-                                                Text("Start delay  ${if (recordCountdownSeconds == 0) "none" else "${recordCountdownSeconds} seconds"}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("Start", color = AppText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                                Text("The timer shows over your game or any app you switch to.", color = Muted, fontSize = 11.sp)
+                                                Text("Start delay  ${if (recordCountdownSeconds == 0) "none" else "${recordCountdownSeconds} seconds"}", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf(0, 3, 5, 10, 30).forEach { seconds ->
                                                         FilterChip(selected = recordCountdownSeconds == seconds, onClick = { recordCountdownSeconds = seconds }, modifier = Modifier.weight(1f),
@@ -929,7 +919,7 @@ fun StreamForgeApp(
                                                 Slider(value = recordCountdownSeconds.toFloat(), onValueChange = { recordCountdownSeconds = it.toInt().coerceIn(0, 60) }, valueRange = 0f..60f, steps = 59)
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                        Text("Floating controls", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text("Floating controls", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                         Text("Pause or stop while you use other apps", color = Muted, fontSize = 12.sp)
                                                     }
                                                     Switch(checked = recordFloatingControls, onCheckedChange = { recordFloatingControls = it })
@@ -937,7 +927,7 @@ fun StreamForgeApp(
                                                 val size = outputDimensions(recordingQuality, streamAspect)
                                                 Surface(color = AppText.copy(alpha = .05f), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                        Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                         Text("${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps, ${streamAspect.label}", color = Muted, fontSize = 12.sp)
                                                         Text(when (recordAudioMode) { "mute" -> "No audio"; "game" -> "Game audio"; "mic" -> "Microphone"; else -> "Game audio and microphone" }, color = Muted, fontSize = 12.sp)
                                                         Text("Look: ${recordColorPreset.replaceFirstChar { it.uppercase() }}", color = Muted, fontSize = 12.sp)
@@ -949,9 +939,9 @@ fun StreamForgeApp(
                                     }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (recPage > 0) {
-                                    OutlinedButton(onClick = { recPage -= 1 }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 13.dp)) { Text("Back") }
+                                    OutlinedButton(onClick = { recPage -= 1 }, modifier = Modifier.weight(1f).height(46.dp), shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(vertical = 9.dp)) { Text("Back") }
                                 }
                                 if (recPage < lastPage) {
                                     Button(
@@ -959,7 +949,7 @@ fun StreamForgeApp(
                                         modifier = Modifier.weight(1.6f),
                                         colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Color.White),
                                         shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(vertical = 13.dp)
+                                        contentPadding = PaddingValues(vertical = 9.dp)
                                     ) { Text("Next", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                                 } else {
                                     Button(
@@ -980,7 +970,7 @@ fun StreamForgeApp(
                                         modifier = Modifier.weight(1.6f),
                                         colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
                                         shape = RoundedCornerShape(14.dp),
-                                        contentPadding = PaddingValues(vertical = 13.dp)
+                                        contentPadding = PaddingValues(vertical = 9.dp)
                                     ) { Text("Start recording", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                                 }
                             }
@@ -1221,34 +1211,9 @@ private fun SettingsPanel(
     audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
     audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
     keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
-    releaseTrack: String, onReleaseTrack: (String) -> Unit,
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
-    SectionHeading("RELEASE CHANNEL", "Choose which CastDoo updates you receive")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Update feed", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = releaseTrack == "stable",
-                    onClick = { onReleaseTrack("stable") },
-                    label = { Text("Stable · Live") }
-                )
-                FilterChip(
-                    selected = releaseTrack == "beta",
-                    onClick = { onReleaseTrack("beta") },
-                    label = { Text("Beta · Test") }
-                )
-            }
-            Text(
-                "This changes only the update feed. CastDoo stays one app with the same installed package.",
-                color = Muted,
-                fontSize = 10.sp,
-                lineHeight = 15.sp
-            )
-        }
-    }
     SectionHeading("APPEARANCE", "Theme & colour bank")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

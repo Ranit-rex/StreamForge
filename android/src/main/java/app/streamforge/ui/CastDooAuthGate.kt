@@ -3,6 +3,8 @@ package app.streamforge.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -64,6 +66,8 @@ import androidx.security.crypto.MasterKey
 private const val CASTDOO_WEB_CLIENT_ID =
     "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com"
 private const val CASTDOO_TERMS_VERSION = "1.0"
+private const val CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
+private const val CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
 private const val SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co"
 private const val SUPABASE_FUNCTION = "$SUPABASE_URL/functions/v1/castdoo-social"
 private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
@@ -87,7 +91,11 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
-    var legalPage by remember { mutableStateOf("") }
+
+    fun openLegalPage(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { errorText = "Could not open the legal page. Please try again." }
+    }
     var authMode by remember { mutableStateOf("login") }
     var showEmailForm by remember { mutableStateOf(false) }
     var identifier by remember { mutableStateOf("") }
@@ -245,20 +253,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
 
-    if (legalPage.isNotBlank()) {
-        val privacy = legalPage == "privacy"
-        AlertDialog(
-            onDismissRequest = { legalPage = "" },
-            title = { Text(if (privacy) "Privacy policy" else "Terms & conditions") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text(if (privacy) AUTH_PRIVACY_TEXT else AUTH_TERMS_TEXT, fontSize = 12.sp, lineHeight = 18.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { legalPage = "" }) { Text("Close") } }
-        )
-    }
-
     if (checking) {
         CastDooBackdrop(base = CastDooPalette.LightBackground) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -371,10 +365,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 11.sp)
                                         Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 11.sp,
-                                            modifier = Modifier.clickable { legalPage = "terms" })
+                                            modifier = Modifier.clickable { openLegalPage(CASTDOO_TERMS_URL) })
                                     }
                                     Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 11.sp,
-                                        modifier = Modifier.clickable { legalPage = "privacy" })
+                                        modifier = Modifier.clickable { openLegalPage(CASTDOO_PRIVACY_URL) })
                                 }
                             }
                         }
@@ -500,10 +494,10 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("I agree to the ", color = CastDooPalette.Muted, fontSize = 12.sp)
                                     Text("Terms & Conditions", color = CastDooPalette.Accent, fontSize = 12.sp,
-                                        modifier = Modifier.clickable { legalPage = "terms" })
+                                        modifier = Modifier.clickable { openLegalPage(CASTDOO_TERMS_URL) })
                                 }
                                 Text("and have read the Privacy Policy", color = CastDooPalette.Muted, fontSize = 12.sp,
-                                    modifier = Modifier.clickable { legalPage = "privacy" })
+                                    modifier = Modifier.clickable { openLegalPage(CASTDOO_PRIVACY_URL) })
                             }
                         }
 
@@ -929,30 +923,3 @@ private fun createCastDooProfile(
             onComplete(false, error.localizedMessage ?: "Could not create your CastDoo profile.")
         }
 }
-
-private const val AUTH_PRIVACY_TEXT = """CASTDOO PRIVACY POLICY
-
-CastDoo processes your Google account ID, name, email and profile photo to create and secure your account. Depending on features used, it may also process your CastDoo ID, friends and invitations, settings, notification device tokens, streaming sessions and technical diagnostics.
-
-We use this information to authenticate you, provide requested features, deliver notifications, prevent abuse, maintain security and improve reliability. Google and Firebase provide authentication and selected app data services. MongoDB Atlas stores service records and notification device registrations. Firebase Cloud Messaging and UnifiedPush may be used to deliver notifications.
-
-We do not intend to sell personal information. Data may be processed by infrastructure providers or disclosed when legally required. Records are retained as needed to operate the service, meet legal obligations and protect security. Contact the support channel inside the app for account requests.
-
-No online service can guarantee absolute security. This notice should be reviewed against the final operating entity, local laws, retention practices and actual service configuration before public release.
-"""
-
-private const val AUTH_TERMS_TEXT = """CASTDOO TERMS AND CONDITIONS
-
-By creating or using a CastDoo account, you agree to use the service lawfully and respectfully.
-
-1. Keep your account secure and provide accurate profile information.
-2. Do not use CastDoo to break laws, infringe rights, harass people, distribute harmful content or disrupt the service.
-3. You are responsible for content you stream, record, upload, share or send and must have the rights and permissions needed to use it.
-4. Features may change or be interrupted. Unlimited storage, bandwidth or uninterrupted service is not guaranteed.
-5. Sign in and some features rely on Google, Firebase, Supabase and other providers whose terms may also apply.
-6. Access may be restricted when reasonably necessary to protect users, the service or comply with law.
-7. Account deletion and subscription cancellation controls will be provided in app before paid subscriptions are enabled.
-8. These terms may be updated as the service changes.
-
-This is a prototype service notice, not legal advice. Review it for the final operating entity and applicable jurisdictions.
-"""
