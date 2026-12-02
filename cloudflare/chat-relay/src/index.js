@@ -455,10 +455,11 @@ export class GroupRoom {
     if (url.pathname === "/members/add" && request.method === "POST") {
       const body = await request.json();
       const meta = this.state.storage.sql.exec("SELECT owner_id FROM group_meta WHERE id=1").toArray()[0];
-      if (!meta || body.actorId !== meta.owner_id) return json({ error: "NOT_MEMBER" }, 403);
+      const activeCall = this.state.storage.sql.exec("SELECT call_id FROM call_sessions WHERE call_id=(SELECT group_id FROM group_meta WHERE id=1) AND status IN ('ringing','accepted')").toArray()[0];
+      const actorAllowed = activeCall ? this.isMember(String(body.actorId || "")) : body.actorId === meta?.owner_id;
+      if (!meta || !actorAllowed) return json({ error: "NOT_MEMBER" }, 403);
       const current = this.members();
       const additions = [...new Set((body.members || []).filter((id) => typeof id === "string" && id))].filter(id => !current.includes(id));
-      const activeCall = this.state.storage.sql.exec("SELECT call_id FROM call_sessions WHERE call_id=(SELECT group_id FROM group_meta WHERE id=1) AND status IN ('ringing','accepted')").toArray()[0];
       const memberLimit = activeCall ? MAX_CALL_PARTICIPANTS : MAX_GROUP_MEMBERS;
       if (current.length + additions.length > memberLimit) return json({ error: activeCall ? "CALL_FULL" : "GROUP_FULL" }, 409);
       for (const id of additions) this.state.storage.sql.exec("INSERT OR IGNORE INTO members(profile_id,role,joined_at) VALUES(?,?,?)", id, "member", Date.now());
