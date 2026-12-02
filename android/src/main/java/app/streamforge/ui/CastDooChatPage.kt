@@ -326,7 +326,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                 activeCallStatus = if (type == "call_declined") "Call declined" else if (type == "call_missed") "No answer" else "Call ended"
                                 CastDooChatBridge.activePrivateCallId = ""
                                 CastDooChatBridge.activePrivateCallName = ""
+                                CastDooChatBridge.activePrivateCallPeerId = ""
                                 CastDooChatBridge.activePrivateCallStatus = ""
+                                CastDooChatBridge.activeVoiceCallMinimized = false
                                 Toast.makeText(context, activeCallStatus, Toast.LENGTH_SHORT).show()
                             }
                         }
