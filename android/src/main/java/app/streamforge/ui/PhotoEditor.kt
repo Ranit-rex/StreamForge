@@ -448,7 +448,7 @@ private fun renderPhotoExport(
     val cropped = Bitmap.createBitmap(source, left, top, cropWidth, cropHeight)
     val output = Bitmap.createBitmap(aspect.width, aspect.height, Bitmap.Config.ARGB_8888)
     val canvas = NativeCanvas(output)
-    val colorMatrix = ColorMatrix().apply { setToSaturation(saturation.coerceIn(0f, 2f)) }
+    val colorMatrix = ColorMatrix().apply { setSaturation(saturation.coerceIn(0f, 2f)) }
     val c = contrast.coerceIn(0.5f, 1.8f)
     val b = (brightness.coerceIn(0.5f, 1.5f) - 1f) * 255f
     colorMatrix.postConcat(ColorMatrix(floatArrayOf(
