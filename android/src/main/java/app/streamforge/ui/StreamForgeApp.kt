@@ -1512,17 +1512,11 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
         }
         if (aiEnabled) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.weight(1f)) { onNavigate(5) }
-                QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.weight(1f)) { onNavigate(10) }
-            }
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                QuickTile("☷", "Chat Connect", "YouTube chat setup", Modifier.fillMaxWidth()) { onNavigate(10) }
+                QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.fillMaxWidth()) { onNavigate(5) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("✂", "Video Editor", "Trim & export videos", Modifier.weight(1f)) { onNavigate(11) }
-            QuickTile("▧", "Photo & Thumbnail", "Layers, crop & text", Modifier.weight(1f)) { onNavigate(15) }
+            QuickTile("▧", "Photo & Thumbnail", "Layers, crop & text", Modifier.fillMaxWidth()) { onNavigate(15) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("◎", "Destinations", "Link creator accounts", Modifier.weight(1f)) { onNavigate(7) }
