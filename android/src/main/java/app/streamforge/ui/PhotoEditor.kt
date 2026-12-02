@@ -100,6 +100,7 @@ fun PhotoEditorPanel() {
     var saturation by remember { mutableFloatStateOf(1f) }
     var activeTool by remember { mutableStateOf("Adjust") }
     var draftText by remember { mutableStateOf("YOUR TITLE") }
+    var draftTextColor by remember { mutableIntStateOf(NativeColor.WHITE) }
     var selectedLayerId by remember { mutableStateOf<Long?>(null) }
     var exporting by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Import a photo to create a thumbnail or edit an image.") }
@@ -141,7 +142,7 @@ fun PhotoEditorPanel() {
     }
 
     fun addTextLayer() {
-        val layer = PhotoTextLayer(System.nanoTime(), draftText.ifBlank { "Your title" }.take(90))
+        val layer = PhotoTextLayer(System.nanoTime(), draftText.ifBlank { "Your title" }.take(90), color = draftTextColor)
         layers.add(layer)
         selectedLayerId = layer.id
         activeTool = "Layers"
@@ -194,11 +195,15 @@ fun PhotoEditorPanel() {
                         Text(if (source == null) "Import" else "Replace")
                     }
                 }
-                Box(
+                BoxWithConstraints(
                     Modifier.fillMaxWidth().height(250.dp).clip(RoundedCornerShape(13.dp))
                         .background(Color(0xFF20232D)),
                     contentAlignment = Alignment.Center
                 ) {
+                    val availableRatio = maxWidth.value / maxHeight.value
+                    val canvasWidth = if (selectedAspect.ratio >= availableRatio) maxWidth else maxHeight * selectedAspect.ratio
+                    val canvasHeight = canvasWidth / selectedAspect.ratio
+                    Box(Modifier.width(canvasWidth).height(canvasHeight), contentAlignment = Alignment.Center) {
                     val image = source
                     if (image == null) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -210,7 +215,7 @@ fun PhotoEditorPanel() {
                         Image(
                             bitmap = image.asImageBitmap(),
                             contentDescription = "Photo editing canvas",
-                            modifier = Modifier.fillMaxWidth().aspectRatio(selectedAspect.ratio).padding(8.dp),
+                            modifier = Modifier.fillMaxSize().padding(8.dp),
                             contentScale = ContentScale.Crop,
                             colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                                 androidx.compose.ui.graphics.ColorMatrix(
@@ -228,6 +233,7 @@ fun PhotoEditorPanel() {
                                 Text(layer.text, color = Color(layer.color).copy(alpha = layer.opacity), fontSize = (layer.size / 4f).coerceIn(14f, 34f).sp, fontWeight = FontWeight.Black, maxLines = 2)
                             }
                         }
+                    }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,7 +314,10 @@ fun PhotoEditorPanel() {
                         Text("Text color", color = photoEditorMuted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             listOf(NativeColor.WHITE, NativeColor.YELLOW, NativeColor.RED, NativeColor.CYAN, NativeColor.BLACK).forEach { color ->
-                                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(color)).border(1.dp, Color(0xFFBFC4D0), CircleShape).clickable { addTextLayerWithColor(color, layers, selectedLayerId) })
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(Color(color)).border(1.dp, Color(0xFFBFC4D0), CircleShape).clickable {
+                                    draftTextColor = color
+                                    addTextLayerWithColor(color, layers, selectedLayerId)
+                                })
                             }
                         }
                         Button(onClick = { addTextLayer() }, enabled = source != null && draftText.isNotBlank(), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = photoEditorAccent)) {
