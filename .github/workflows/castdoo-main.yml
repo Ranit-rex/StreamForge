@@ -118,3 +118,5 @@ jobs:
 # Rebuild trigger: latest shared Kotlin compile fix is included.
 # Rebuild after recording footer, chat send lifecycle, and unblock menu updates.
 
+
+# Source validation: recording controls, chat send queue, and unblock menu.
