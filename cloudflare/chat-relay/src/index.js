@@ -424,7 +424,11 @@ export class GroupRoom {
       if (next === "accepted" && actor === row.caller_id) return json({ error: "NOT_MEMBER" }, 403);
       if (next === "declined" && actor !== row.callee_id && actor !== row.caller_id) {
         this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", actor);
-        return json({ ok: true, status: "declined", callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+        return json({ ok: true, status: "declined", left: true, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+      }
+      if (next === "ended" && actor !== row.caller_id) {
+        this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", actor);
+        return json({ ok: true, status: "ended", left: true, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
       }
       const now = Date.now();
       const expiresAt = next === "accepted" ? now + 4 * 60 * 60 * 1000 : now + 60000;
@@ -454,7 +458,9 @@ export class GroupRoom {
       if (!meta || body.actorId !== meta.owner_id) return json({ error: "NOT_MEMBER" }, 403);
       const current = this.members();
       const additions = [...new Set((body.members || []).filter((id) => typeof id === "string" && id))].filter(id => !current.includes(id));
-      if (current.length + additions.length > MAX_GROUP_MEMBERS) return json({ error: "GROUP_FULL" }, 409);
+      const activeCall = this.state.storage.sql.exec("SELECT call_id FROM call_sessions WHERE call_id=(SELECT group_id FROM group_meta WHERE id=1) AND status IN ('ringing','accepted')").toArray()[0];
+      const memberLimit = activeCall ? MAX_CALL_PARTICIPANTS : MAX_GROUP_MEMBERS;
+      if (current.length + additions.length > memberLimit) return json({ error: activeCall ? "CALL_FULL" : "GROUP_FULL" }, 409);
       for (const id of additions) this.state.storage.sql.exec("INSERT OR IGNORE INTO members(profile_id,role,joined_at) VALUES(?,?,?)", id, "member", Date.now());
       return json({ ok: true, members: this.members() });
     }
@@ -622,9 +628,13 @@ export default {
           const status = action === "accept" ? "accepted" : action === "decline" ? "declined" : "ended";
           const result = await callDo(stub, "/call-status", { callId, profileId, status });
           if (result.status !== status) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
-          const recipients = status === "accepted" || status === "ended"
+          const recipients = status === "accepted"
             ? (result.members || []).filter(id => id !== profileId)
-            : [profileId === result.callerId ? result.calleeId : result.callerId].filter(Boolean);
+            : status === "ended" && result.left
+              ? []
+              : status === "ended"
+                ? (result.members || []).filter(id => id !== profileId)
+                : [profileId === result.callerId ? result.calleeId : result.callerId].filter(Boolean);
           await Promise.all(recipients.map(otherId => callDo(env.USER_INBOX.getByName(otherId), "/notify", {
             type: status === "accepted" ? "call_accepted" : status === "declined" ? "call_declined" : "call_ended",
             callId, roomId: callId, callerId: result.callerId, calleeId: result.calleeId
