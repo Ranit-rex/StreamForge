@@ -19,6 +19,7 @@ on:
       # Keep the APK workflow synchronized with the latest source commit.
       # The shared inbox socket is also checked for duplicate-connection regressions.
       # Validate the current head after all queued source updates.
+      # Retry the final verification from a fresh runner if the previous runner stalls.
       # AI-disabled navigation is also part of the release check.
       - "android/**"
       - "admin/**"
