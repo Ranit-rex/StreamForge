@@ -376,6 +376,7 @@ fun StreamForgeApp(
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel()
                         11 -> VideoEditorPanel()
+                        15 -> PhotoEditorPanel()
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
@@ -727,7 +728,7 @@ fun StreamForgeApp(
                     destinations.forEach { (tab, label, icon) ->
                         val isSelected = if (tab == 13) {
                             selectedTab == 13 || selectedTab == 3 || selectedTab == 4 || selectedTab == 7 ||
-                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12
+                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 15
                         } else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
@@ -1493,11 +1494,15 @@ private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("✂", "Video Editor", "Trim & export videos", Modifier.weight(1f)) { onNavigate(11) }
-            QuickTile("◎", "Destinations", "Link creator accounts", Modifier.weight(1f)) { onNavigate(7) }
+            QuickTile("▧", "Photo & Thumbnail", "Layers, crop & text", Modifier.weight(1f)) { onNavigate(15) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            QuickTile("◎", "Destinations", "Link creator accounts", Modifier.weight(1f)) { onNavigate(7) }
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(13) }
+            QuickTile("✦", "Creator tools", "More workspace features", Modifier.weight(1f)) { onNavigate(8) }
         }
         Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
