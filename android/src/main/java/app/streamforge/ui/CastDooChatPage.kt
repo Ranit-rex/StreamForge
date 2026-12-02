@@ -960,6 +960,8 @@ private fun ChatRoom(
     var deleteId by remember { mutableStateOf(0L) }
     var clearAsk by remember { mutableStateOf(false) }
     var infoOpen by remember { mutableStateOf(false) }
+    var blockUserAsk by remember { mutableStateOf(false) }
+    var busyBlockUser by remember { mutableStateOf(false) }
     val uiPrefs = remember { context.getSharedPreferences("castdoo_chat_ui", android.content.Context.MODE_PRIVATE) }
     var wallpaper by remember { mutableStateOf(uiPrefs.getString("wallpaper", "dusk") ?: "dusk") }
     var textScale by remember { mutableStateOf(uiPrefs.getFloat("text_scale", 1f)) }
@@ -1029,6 +1031,29 @@ private fun ChatRoom(
         onDismissRequest = { clearAsk = false }, title = { Text("Clear this chat?") }, text = { Text("All messages with ${convo.name} are removed from this phone.") },
         confirmButton = { TextButton(onClick = { onChange { clearChat(it, convo.id) }; clearAsk = false }) { Text("Clear", color = CastDooPalette.Danger) } },
         dismissButton = { TextButton(onClick = { clearAsk = false }) { Text("Keep") } }
+    )
+    if (blockUserAsk) AlertDialog(
+        onDismissRequest = { if (!busyBlockUser) blockUserAsk = false },
+        title = { Text("Block " + convo.name + "?") },
+        text = { Text("They will be blocked from interacting with you on CastDoo.") },
+        confirmButton = {
+            TextButton(enabled = !busyBlockUser, onClick = {
+                scope.launch {
+                    busyBlockUser = true
+                    runCatching {
+                        castDooSafetyRequest(context, "block", JSONObject().put("targetProfileId", convo.id).put("targetName", convo.name))
+                    }.onSuccess {
+                        Toast.makeText(context, convo.name + " blocked.", Toast.LENGTH_SHORT).show()
+                        blockUserAsk = false
+                        onBack()
+                    }.onFailure {
+                        Toast.makeText(context, it.message ?: "Could not block user.", Toast.LENGTH_LONG).show()
+                    }
+                    busyBlockUser = false
+                }
+            }) { Text(if (busyBlockUser) "Blocking…" else "Block", color = CastDooPalette.Danger) }
+        },
+        dismissButton = { TextButton(enabled = !busyBlockUser, onClick = { blockUserAsk = false }) { Text("Cancel") } }
     )
     if (infoOpen) ChatSheet("Chat info", onDismiss = { infoOpen = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1178,7 +1203,7 @@ private fun ChatRoom(
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(text = { Text("Go to home") }, onClick = { menuOpen = false; onHome() })
                             if (!convo.isGroup) {
-                                DropdownMenuItem(text = { Text("Block user", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; infoOpen = true })
+                                DropdownMenuItem(text = { Text("Block user", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; blockUserAsk = true })
                                 DropdownMenuItem(text = { Text("Report user") }, onClick = { menuOpen = false; infoOpen = true })
                             }
                             DropdownMenuItem(text = { Text(if (starredOnly) "Show all messages" else "Starred messages") }, onClick = { starredOnly = !starredOnly; menuOpen = false })
