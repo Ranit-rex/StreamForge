@@ -138,12 +138,14 @@ internal fun CastDooGlobalCallOverlay() {
                                                 runCatching {
                                                     val profileId = CastDooChatBridge.myProfileId.ifBlank { CastDooChatNetwork.registerIdentity(context) }
                                                     val senderId = packet.optString("senderId")
+                                                    val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
+                                                    val targetId = if (kind == "group_message") roomId else senderId
                                                     val envelope = packet.optJSONObject("envelope") ?: JSONObject()
                                                     val message = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                                                     val fallback = CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "CastDoo User"
-                                                    val sender = packet.optString("senderName").ifBlank { fallback }
+                                                    val sender = packet.optString("senderName").takeUnless { it.isBlank() || it == "CastDoo User" } ?: fallback
                                                     val label = if (kind == "group_message") "$sender · Group message" else sender
-                                                    incomingMessage = label to message
+                                                    incomingMessage = Triple(targetId, label, message)
                                                 }.onFailure { android.util.Log.w("CastDooMessages", "Could not prepare foreground message popup", it) }
                                             }
                                         }
