@@ -361,7 +361,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         recordingCountdownTask?.let(recordingCountdownHandler::removeCallbacks)
-        recordingCountdownOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        recordingCountdownOverlay?.let(::detachCountdownOverlay)
         recordingCountdownOverlay = null
         FirebaseAuth.getInstance().removeAuthStateListener(pushAuthListener)
         super.onDestroy()
@@ -407,7 +407,7 @@ class MainActivity : ComponentActivity() {
             (memoryInfo.totalMem > 0L && memoryInfo.totalMem <= 2_500_000_000L)
 
         recordingCountdownTask?.let(recordingCountdownHandler::removeCallbacks)
-        recordingCountdownOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        recordingCountdownOverlay?.let(::detachCountdownOverlay)
         val root = findViewById<ViewGroup>(android.R.id.content) ?: run {
             start()
             return
@@ -459,7 +459,20 @@ class MainActivity : ComponentActivity() {
                 overlay.addView(this, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
             }
         }
-        root.addView(overlay, ViewGroup.LayoutParams(
+        // Show the countdown above every app (game, home screen) when the overlay permission
+        // is granted; otherwise fall back to showing it inside CastDoo only.
+        val shownOverSystem = Settings.canDrawOverlays(this) && runCatching {
+            val params = WindowManager.LayoutParams(
+                dp(240), dp(240),
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                android.graphics.PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.CENTER }
+            getSystemService(WindowManager::class.java).addView(overlay, params)
+        }.isSuccess
+        if (!shownOverSystem) root.addView(overlay, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ))
@@ -475,7 +488,7 @@ class MainActivity : ComponentActivity() {
                     // Start the recorder on the exact countdown deadline. There is no
                     // extra REC hold frame or second countdown after this callback.
                     start()
-                    (overlay.parent as? ViewGroup)?.removeView(overlay)
+                    detachCountdownOverlay(overlay)
                     if (recordingCountdownOverlay === overlay) recordingCountdownOverlay = null
                     return
                 }
@@ -508,6 +521,14 @@ class MainActivity : ComponentActivity() {
         number.text = seconds.toString()
         recordingCountdownTask = task
         recordingCountdownHandler.post(task)
+    }
+
+    private fun detachCountdownOverlay(view: android.view.View) {
+        runCatching {
+            val parent = view.parent
+            if (parent is ViewGroup) parent.removeView(view)
+            else if (view.isAttachedToWindow) getSystemService(WindowManager::class.java).removeViewImmediate(view)
+        }
     }
 
     private fun beginStandaloneRecording(width: Int, height: Int, fps: Int, bitrate: Int) {
