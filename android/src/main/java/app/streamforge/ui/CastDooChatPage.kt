@@ -998,6 +998,19 @@ private fun ChatRoom(
             if (!convo.isGroup) {
                 HorizontalDivider(color = Chat.rule)
                 CastDooUserSafetyActions(convo.id, convo.name, "private_chat")
+            } else {
+                val otherMembers = convo.members.filter { it.isNotBlank() && it != CastDooChatBridge.myProfileId }
+                if (otherMembers.isNotEmpty()) {
+                    HorizontalDivider(color = Chat.rule)
+                    Text("Group members", color = Chat.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    otherMembers.forEach { memberId ->
+                        val memberName = CastDooChatBridge.friends.firstOrNull { it.id == memberId }?.name ?: "CastDoo User"
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(memberName, color = Chat.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            CastDooUserSafetyActions(memberId, memberName, "group_chat")
+                        }
+                    }
+                }
             }
             HorizontalDivider(color = Chat.rule)
             InfoAction("Search in chat") { infoOpen = false; searching = true }
