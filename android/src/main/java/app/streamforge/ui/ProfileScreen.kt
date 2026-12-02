@@ -55,6 +55,7 @@ private val ProfileMuted = CastDooPalette.Muted
 
 private const val CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
 private const val CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
+private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child-safety.html"
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
@@ -318,6 +319,8 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                     ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
                     ProfileDivider()
                     ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { openWebsite(CASTDOO_TERMS_URL) }
+                    ProfileDivider()
+                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Child Safety Standards", "Our commitment to preventing child sexual abuse and exploitation") { openWebsite(CASTDOO_CHILD_SAFETY_URL) }
                 }
                 OutlinedButton(
                     onClick = { showSignOut = true },
