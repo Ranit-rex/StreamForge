@@ -133,6 +133,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
     var inviteCallOpen by remember { mutableStateOf(false) }
     var inviteCallBusy by remember { mutableStateOf(false) }
     val selectedCallInvitees = remember { mutableStateListOf<String>() }
+    LaunchedEffect(CastDooChatBridge.activePrivateCallId, CastDooChatBridge.activeVoiceCallMinimized) {
+        if (CastDooChatBridge.activePrivateCallId.isNotBlank() && !CastDooChatBridge.activeVoiceCallMinimized) {
+            activeCallId = CastDooChatBridge.activePrivateCallId
+            activeCallStatus = CastDooChatBridge.activePrivateCallStatus.ifBlank { "Connecting…" }
+        }
+    }
 
     fun update(f: (List<ChatConvo>) -> List<ChatConvo>) {
         convos = f(convos)
@@ -168,7 +174,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 activeCallStatus = "Connecting to $callerName…"
                 CastDooChatBridge.activePrivateCallId = callId
                 CastDooChatBridge.activePrivateCallName = callerName
+                CastDooChatBridge.activePrivateCallPeerId = callerId
                 CastDooChatBridge.activePrivateCallStatus = activeCallStatus
+                CastDooChatBridge.activeVoiceCallMinimized = false
                 val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
                 update { ensureConvo(it, contact) }
                 openId = callerId
@@ -483,7 +491,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         activeCallStatus = "Calling ${open.name}…"
                         CastDooChatBridge.activePrivateCallId = callId
                         CastDooChatBridge.activePrivateCallName = open.name
+                        CastDooChatBridge.activePrivateCallPeerId = open.id
                         CastDooChatBridge.activePrivateCallStatus = activeCallStatus
+                        CastDooChatBridge.activeVoiceCallMinimized = false
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Could not start the private call.", Toast.LENGTH_LONG).show()
                     }
@@ -540,6 +550,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 CastDooChatBridge.activePrivateCallId = ""
                 CastDooChatBridge.activePrivateCallName = ""
                 CastDooChatBridge.activePrivateCallStatus = ""
+                CastDooChatBridge.activePrivateCallPeerId = ""
+                CastDooChatBridge.activeVoiceCallMinimized = false
+            },
+            onMinimize = {
+                activeCallId = ""
+                CastDooChatBridge.activeVoiceCallMinimized = true
             },
             onAddPeople = { selectedCallInvitees.clear(); inviteCallOpen = true }
         )
@@ -894,6 +910,9 @@ private fun startChatGroupVoice(context: android.content.Context, scope: kotlinx
             val token = CastDooChatNetwork.currentAccessToken(context)
             PartyVoiceService.join(context, CastDooChatNetwork.BASE_URL, convo.id, profileId, token,
                 CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }, convo.name)
+            CastDooChatBridge.activeGroupCallRoomId = convo.id
+            CastDooChatBridge.activeGroupCallName = convo.name
+            CastDooChatBridge.activeVoiceCallMinimized = false
             onStarted()
         } catch (error: Exception) {
             Toast.makeText(context, error.message ?: "Could not start the group call.", Toast.LENGTH_LONG).show()
@@ -916,6 +935,9 @@ private fun ChatRoom(
     val clipboard = LocalClipboardManager.current
     var callDialog by remember(convo.id) { mutableStateOf(false) }
     val voiceState by PartyVoiceService.state.collectAsState()
+        LaunchedEffect(CastDooChatBridge.activeGroupCallRoomId, CastDooChatBridge.activeVoiceCallMinimized) {
+        if (CastDooChatBridge.activeGroupCallRoomId == convo.id && !CastDooChatBridge.activeVoiceCallMinimized) callDialog = true
+    }
     val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             if (convo.isGroup) startChatGroupVoice(context, scope, convo) { callDialog = true }
@@ -1086,8 +1108,17 @@ private fun ChatRoom(
         micOn = voiceState.micEnabled, speakerOn = voiceState.speakerEnabled,
         onMic = { PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled) },
         onSpeaker = { PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled) },
-        onEnd = { PartyVoiceService.leave(context); callDialog = false },
-        endLabel = "Leave", note = "Voice only · up to 8 participants", onMinimize = { callDialog = false }
+        onEnd = {
+            PartyVoiceService.leave(context)
+            callDialog = false
+            CastDooChatBridge.activeGroupCallRoomId = ""
+            CastDooChatBridge.activeGroupCallName = ""
+            CastDooChatBridge.activeVoiceCallMinimized = false
+        },
+        endLabel = "Leave", note = "Voice only · up to 8 participants", onMinimize = {
+            callDialog = false
+            CastDooChatBridge.activeVoiceCallMinimized = true
+        }
     )
 
     Column(Modifier.fillMaxSize().background(Chat.bg)) {
