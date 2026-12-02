@@ -18,6 +18,7 @@ on:
       # Final validation also covers persisted message actions and call minimization.
       # Keep the APK workflow synchronized with the latest source commit.
       # The shared inbox socket is also checked for duplicate-connection regressions.
+      # Validate the current head after all queued source updates.
       - "android/**"
       - "admin/**"
       - "build.gradle.kts"
