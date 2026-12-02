@@ -15,6 +15,7 @@ on:
     paths:
       # Ensure UI-only Kotlin changes always produce a fresh main APK.
       # Message-action and call UI updates are included in the same validation build.
+      # Final validation also covers persisted message actions and call minimization.
       - "android/**"
       - "admin/**"
       - "build.gradle.kts"
