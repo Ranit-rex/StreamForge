@@ -153,22 +153,22 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
     }
 }
 
-private suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject =
-    withContext(Dispatchers.IO) {
-        val token = castDooSocialToken(context)
-        val request = Request.Builder()
-            .url("https://streamforge-admin-api-y6ie.onrender.com/api/user-safety/" + endpoint)
-            .addHeader("Authorization", "Bearer $token")
-            .addHeader("Content-Type", "application/json")
-            .post(payload.toString().toRequestBody(castDooSocialJson))
-            .build()
-        castDooSocialHttp.newCall(request).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
-            if (!response.isSuccessful) throw IllegalStateException(json.optString("error").ifBlank { "Safety request failed." })
-            json
-        }
+private suspend fun castDooSafetyRequest(context: Context, endpoint: String, payload: JSONObject): JSONObject {
+    val profileId = payload.optString("targetProfileId")
+    val request = JSONObject().put("action", endpoint)
+    if (endpoint == "block" || endpoint == "unblock") {
+        request.put("profile_id", profileId)
+    } else if (endpoint == "report") {
+        request.put("target_profile_id", profileId)
+            .put("target_name", payload.optString("targetName"))
+            .put("source", payload.optString("source"))
+            .put("reason", payload.optString("reason"))
+            .put("details", payload.optString("details"))
+    } else {
+        throw IllegalArgumentException("Unknown user safety action.")
     }
+    return castDooSocialCall(context, request)
+}
 
 @Composable
 internal fun CastDooUserSafetyActions(targetProfileId: String, targetName: String, source: String, onBlocked: (() -> Unit)? = null) {
@@ -375,7 +375,7 @@ fun CastDooFriendsSection() {
 
     val incoming = requests.filter { it.status == "pending" && it.toId == myProfile?.id }
     val outgoing = requests.filter { it.status == "pending" && it.fromId == myProfile?.id }
-    val atLimit = friends.size >= 6
+    val atLimit = friends.size >= 15
     var tab by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var removeTarget by remember { mutableStateOf<SocialProfile?>(null) }
@@ -408,7 +408,7 @@ fun CastDooFriendsSection() {
         Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(if (atLimit) "Friend list is full (6 of 6)" else "${friends.size} of 6 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
+                Text(if (atLimit) "Friend list is full (15 of 15)" else "${friends.size} of 15 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
             IconButton(onClick = { refresh() }, enabled = !busy && networkAvailable) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
