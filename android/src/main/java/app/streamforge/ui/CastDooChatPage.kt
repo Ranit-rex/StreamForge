@@ -1077,14 +1077,16 @@ private fun ChatRoom(
                             color = if (isTyping) Chat.accent else Chat.muted, fontSize = 12.sp, maxLines = 1
                         )
                     }
-                    if (!convo.isGroup) Box(
+                    Box(
                         Modifier.size(40.dp).clip(CircleShape).background(if (chatReady) Chat.blueSoft else Chat.raised)
                             .castDooPress(enabled = chatReady, cue = CastDooCue.Tap) {
-                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) onPrivateCall()
-                                else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    if (convo.isGroup) startChatGroupVoice(context, scope, convo) { callDialog = true }
+                                    else onPrivateCall()
+                                } else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             },
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Outlined.Call, contentDescription = "Start private voice call", tint = if (chatReady) Chat.accent else Chat.muted, modifier = Modifier.size(20.dp)) }
+                    ) { Icon(Icons.Outlined.Call, contentDescription = if (convo.isGroup) "Start group voice call" else "Start private voice call", tint = if (chatReady) Chat.accent else Chat.muted, modifier = Modifier.size(20.dp)) }
                     HeaderIcon(Icons.Outlined.Search, "Search in chat") { searching = !searching; if (!searching) query = "" }
                     Box {
                         HeaderIcon(Icons.Outlined.MoreVert, "More options") { menuOpen = true }
