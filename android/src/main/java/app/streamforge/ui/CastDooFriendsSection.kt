@@ -85,7 +85,7 @@ private fun JSONObject.toSocialProfile(): SocialProfile = SocialProfile(
     provider = optString("auth_provider"),
     publicId = optString("public_id"),
     username = optString("username"),
-    displayName = optString("display_name").ifBlank { "CastDoo User" },
+    displayName = optString("display_name").ifBlank { optString("username") }.ifBlank { "CastDoo User" },
     avatarUrl = optString("avatar_url")
 )
 
@@ -646,7 +646,7 @@ internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact
     val profile = castDooSocialCall(context, JSONObject().put("action", "sync_profile")).optJSONObject("profile")
     if (profile != null) {
         CastDooChatBridge.myProfileId = profile.optString("id")
-        CastDooChatBridge.myDisplayName = profile.optString("display_name").ifBlank { "CastDoo User" }
+        CastDooChatBridge.myDisplayName = profile.optString("display_name").ifBlank { profile.optString("username") }.ifBlank { "CastDoo User" }
     }
     val response = castDooSocialCall(context, JSONObject().put("action", "friends"))
     val contacts = parseSocialProfiles(response.optJSONArray("friends")).map { ChatContact(it.id, it.displayName) }
