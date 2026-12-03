@@ -528,12 +528,12 @@ fun CastDooChatPage(onHome: () -> Unit) {
             },
             onSent = { text, messageId ->
                 if (text.isNotBlank()) {
-                    CastDooTestingAnalytics.track(context, "chat_message")
                     CastDooChatNetwork.sendMessageInBackground(
                         context, open.id, open.isGroup, open.members, profileId, messageId.toString(), text,
                         CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
                     ) { error ->
-                        Toast.makeText(context.applicationContext, error, Toast.LENGTH_LONG).show()
+                        if (error == null) CastDooTestingAnalytics.track(context, "chat_message")
+                        else Toast.makeText(context.applicationContext, error, Toast.LENGTH_LONG).show()
                     }
                 }
             }
