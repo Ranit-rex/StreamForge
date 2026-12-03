@@ -1,10 +1,12 @@
+import java.util.Properties
+
 plugins {
  id("com.android.application")
  id("org.jetbrains.kotlin.plugin.compose")
  id("com.google.gms.google-services")
 }
-val castdooReleaseProperties = java.util.Properties().apply {
- rootProject.file("version.properties").inputStream().use { load(it) }
+val castdooReleaseProperties = Properties().apply {
+ rootProject.file("version.properties").inputStream().use { input -> load(input) }
 }
 val streamforgeBuildNumber = providers.gradleProperty("streamforgeBuildNumber").orElse(castdooReleaseProperties.getProperty("VERSION_CODE", "3")).get().toInt()
 val streamforgeVersionName = providers.gradleProperty("streamforgeVersionName").orElse(castdooReleaseProperties.getProperty("VERSION_NAME", "1.0.0")).get()
