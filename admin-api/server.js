@@ -68,6 +68,7 @@ async function database() {
       db.collection("beta_test_daily").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("beta_test_events").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("beta_test_events").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("admin_events").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 })
@@ -323,7 +324,7 @@ async function handler(req,res) {
       }
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,createdAt:now});
+        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,createdAt:now,expiresAt});
       }
       return send(res,200,{tracked:true,action,sessionId,retentionDays:20,source:"authenticated_beta_usage"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
