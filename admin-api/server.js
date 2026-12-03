@@ -332,7 +332,7 @@ async function handler(req,res) {
       const counter = ({stream_start:"streamStarts",recording_start:"recordingStarts",screen_share_start:"screenShareStarts",party_join:"partyJoins",feature_open:"featureOpens"})[type];
       if (counter) await d.collection("beta_test_daily").updateOne(
         {uid,day},
-        {$inc:{[counter]:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0}},
+        {$inc:{[counter]:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,sessions:0}},
         {upsert:true}
       );
       await d.collection("beta_testers").updateOne({uid},{$set:{lastSeenAt:now,expiresAt}});
