@@ -144,6 +144,7 @@ internal fun AdminTesting(token: String) {
                         Column(Modifier.weight(1f)) {
                             Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
+                            Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
                         }
                         Text(betaDuration(user.optLong("activeSeconds",0L)), color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
@@ -152,6 +153,7 @@ internal fun AdminTesting(token: String) {
                         Text("Recordings ${user.optInt("recordingStarts",0)}", color = BetaMuted, fontSize = 10.sp)
                         Text("Stream ${user.optInt("streamStarts",0)}", color = BetaMuted, fontSize = 10.sp)
                     }
+                    Text("Chat ${user.optInt("chatMessages",0)} · Party joins ${user.optInt("partyJoins",0)} · Hosts ${user.optInt("partyHosts",0)} · Crashes ${user.optInt("crashes",0)}", color = BetaMuted, fontSize = 9.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         BetaDayStatus("D1 · App ≥2m", user.optJSONObject("d1"))
                         BetaDayStatus("D2 · Active ≥2m", user.optJSONObject("d2"))
