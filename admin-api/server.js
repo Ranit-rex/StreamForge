@@ -892,6 +892,37 @@ async function handler(req,res) {
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
+  const testingAnalyticsProxy = async (path, res) => {
+    const key = String(process.env.CASTDOO_TESTING_ADMIN_KEY || "").trim();
+    if (!key) return send(res,503,{error:"Beta testing analytics is not connected to the admin service"});
+    try {
+      const response = await fetch("https://castdoo-testing-analytics.mranit66.workers.dev" + path, {
+        method: "GET",
+        headers: { "X-CastDoo-Admin-Key": key, "Accept": "application/json" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = { error: "Testing analytics returned an invalid response" }; }
+      if (!response.ok) return send(res, response.status, { error: data.error || "Testing analytics request failed" });
+      return send(res, 200, data);
+    } catch (error) {
+      console.error("testing_analytics_proxy_failed", String(error?.message || error).slice(0,160));
+      return send(res,502,{error:"Testing analytics service is temporarily unavailable"});
+    }
+  };
+
+  if (req.method === "GET" && url.pathname === "/api/admin/testing/overview") {
+    return testingAnalyticsProxy("/admin/overview?days=20", res);
+  }
+  if (req.method === "GET" && url.pathname === "/api/admin/testing/users") {
+    return testingAnalyticsProxy("/admin/users?days=20", res);
+  }
+  const testingUserMatch = url.pathname.match(/^\\/api\\/admin\\/testing\\/users\\/([^/]+)$/);
+  if (req.method === "GET" && testingUserMatch) {
+    return testingAnalyticsProxy("/admin/users/" + encodeURIComponent(decodeURIComponent(testingUserMatch[1])), res);
+  }
+
   // Infrastructure control-plane data lives in Supabase, not MongoDB.
   if (url.pathname.startsWith("/api/admin/infrastructure/")) {
     try {
