@@ -41,6 +41,14 @@ let db;
 let connecting;
 const pairingFailures = new Map();
 
+async function countPhysicalPushDevices(collection, filter) {
+  const rows = await collection.aggregate([
+    { $match: filter },
+    { $group: { _id: { $ifNull: ["$installationId", { $ifNull: ["$token", { $ifNull: ["$endpoint", "$_id"] }] }] } } },
+    { $count: "total" }
+  ]).toArray();
+  return rows[0]?.total || 0;
+}
 async function database() {
   if (!URI) throw Object.assign(new Error("MongoDB connection is not configured on the admin service."), { status: 503 });
   if (db) return db;
@@ -386,7 +394,7 @@ async function handler(req,res) {
         {transport:"fcm",token:{$type:"string"}},
         {transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"},"keys.auth":{$type:"string"}}
       ]};
-      const registeredDevices = await d.collection("push_devices").countDocuments(filter);
+      const registeredDevices = await countPhysicalPushDevices(d.collection("push_devices"),filter);
       const registeredUsers = await d.collection("push_devices").distinct("uid",{...filter,uid:{$type:"string"}});
       let totalUsers = null;
       let totalUsersSource = "unavailable";
@@ -482,7 +490,7 @@ async function handler(req,res) {
       const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,pushSent24h,pushFailed24h,reportsOpen,reports24h,hourlyRows] = await Promise.all([
         d.collection("app_users").countDocuments(),
         d.collection("app_users").countDocuments({lastSeenAt:{$gte:since}}),
-        d.collection("push_devices").countDocuments({enabled:true,$or:[{transport:"fcm",token:{$type:"string"}},{transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"}}]}),
+        countPhysicalPushDevices(d.collection("push_devices"),{enabled:true,$or:[{transport:"fcm",token:{$type:"string"}},{transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"}}]}),
         d.collection("push_devices").distinct("uid",{enabled:true,uid:{$type:"string"},$or:[{transport:"fcm",token:{$type:"string"}},{transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"}}]}),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$sent",0]}}}}]).toArray(),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$failed",0]}}}}]).toArray(),
@@ -519,10 +527,21 @@ async function handler(req,res) {
       });
     }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
-      const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(100).toArray();
+      const devices = await d.collection("push_devices").aggregate([
+        {$sort:{updatedAt:-1}},
+        {$group:{
+          _id:{$ifNull:["$installationId",{$ifNull:["$token",{$ifNull:["$endpoint","$_id"]}]}]},
+          uid:{$first:"$uid"},linkedUids:{$addToSet:"$uid"},platform:{$first:"$platform"},
+          transports:{$addToSet:"$transport"},
+          enabled:{$max:{$cond:[{$eq:["$enabled",true]},1,0]}},
+          createdAt:{$min:"$createdAt"},updatedAt:{$max:"$updatedAt"},lastSeenAt:{$max:"$lastSeenAt"}
+        }},
+        {$sort:{updatedAt:-1}},{$limit:500}
+      ]).toArray();
       return send(res,200,{devices:devices.map(device=>({
-        uid:device.uid,platform:device.platform||"android",transport:device.transport==="fcm"?"FCM":"UnifiedPush",
-        enabled:device.enabled===true,createdAt:device.createdAt||null,
+        uid:device.uid,linkedAccounts:(device.linkedUids||[]).filter(Boolean).length,
+        platform:device.platform||"android",transport:(device.transports||[]).map(value=>value==="fcm"?"FCM":"UnifiedPush").join(" + "),
+        enabled:device.enabled===1,createdAt:device.createdAt||null,
         updatedAt:device.updatedAt||null,lastSeenAt:device.lastSeenAt||null
       }))});
     }
