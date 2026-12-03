@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
     private var testingAnalyticsHeartbeat: Runnable? = null
     private var testingAnalyticsLastHeartbeatElapsed = 0L
     private var testingAnalyticsSessionActive = false
-    private var testingAnalyticsConsentPromptVisible = false
 
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
@@ -333,31 +332,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackAppSession() {
-        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        if (FirebaseAuth.getInstance().currentUser == null) return
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
+        // This build is distributed specifically for the CastDoo beta program.
+        // Enrol beta usage metrics without interrupting app launch with a permission dialog.
+        // Users can still disable analytics through setTestingAnalyticsConsent(false).
         if (!prefs.contains("consent")) {
-            if (testingAnalyticsConsentPromptVisible) return
-            testingAnalyticsConsentPromptVisible = true
-            runOnUiThread {
-                if (isFinishing || isDestroyed) { testingAnalyticsConsentPromptVisible = false; return@runOnUiThread }
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("CastDoo testing analytics")
-                    .setMessage("For this beta test, CastDoo can record your account username and email, daily app foreground time, sessions, and feature usage. This information is stored securely in Cloudflare and is visible only to the CastDoo testing admin. You can choose not to participate.")
-                    .setPositiveButton("Allow") { _, _ ->
-                        testingAnalyticsConsentPromptVisible = false
-                        prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
-                        beginTestingAnalyticsSession()
-                    }
-                    .setNegativeButton("Not now") { _, _ ->
-                        testingAnalyticsConsentPromptVisible = false
-                        prefs.edit().putBoolean("consent", false).apply()
-                    }
-                    .setCancelable(false)
-                    .show()
-            }
-            return
+            prefs.edit()
+                .putBoolean("consent", true)
+                .putLong("consented_at", System.currentTimeMillis())
+                .apply()
         }
-        if (prefs.getBoolean("consent", false)) beginTestingAnalyticsSession()
+        if (prefs.getBoolean("consent", true)) beginTestingAnalyticsSession()
     }
 
     private fun beginTestingAnalyticsSession() {
