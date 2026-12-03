@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val betaUsageHandler = Handler(Looper.getMainLooper())
     private var betaSessionId: String? = null
     private var betaLastHeartbeatAt = 0L
+    private var betaConsentDialogShowing = false
     private val betaUsageHeartbeat = object : Runnable {
         override fun run() {
             sendBetaUsageHeartbeat()
@@ -57,7 +58,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
     private val pushAuthListener = FirebaseAuth.AuthStateListener { auth ->
-        if (auth.currentUser != null) { CastDooFcmRegistration.register(this); trackAppSession() }
+        if (auth.currentUser != null) { CastDooFcmRegistration.register(this); ensureBetaAnalyticsConsent() }
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -237,11 +238,35 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         CastDooFcmRegistration.register(this)
-        trackAppSession()
+        ensureBetaAnalyticsConsent()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
             .getBoolean("keep_screen_awake", true)
         if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun ensureBetaAnalyticsConsent() {
+        if (FirebaseAuth.getInstance().currentUser == null || betaConsentDialogShowing) return
+        val prefs = getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE)
+        if (prefs.contains("consent")) {
+            if (prefs.getBoolean("consent", false)) trackAppSession()
+            return
+        }
+        betaConsentDialogShowing = true
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Help improve CastDoo beta")
+            .setMessage("If you agree, CastDoo will record app open/close times, active minutes, app version, device model, and stream/recording action counts for beta testing. Screen content and recordings are not collected. Beta analytics records are automatically deleted after 20 days.")
+            .setPositiveButton("Agree") { _, _ ->
+                prefs.edit().putBoolean("consent", true).apply()
+                betaConsentDialogShowing = false
+                trackAppSession()
+            }
+            .setNegativeButton("Not now") { _, _ ->
+                prefs.edit().putBoolean("consent", false).apply()
+                betaConsentDialogShowing = false
+            }
+            .setOnCancelListener { betaConsentDialogShowing = false }
+            .show()
     }
 
     private fun trackAppSession() {
