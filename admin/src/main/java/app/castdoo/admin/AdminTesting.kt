@@ -172,7 +172,7 @@ private fun AdminTestingDashboard(token: String) {
                             (0 until 20).forEach { index ->
                                 val date = first.plusDays(index.toLong())
                                 val seconds = dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L
-                                val state = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
+                                val state = when { seconds >= 300 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
                                 BetaDayCell("D${index + 1}", state, Modifier.width(38.dp).clickable { openTester(user.optString("userId")) })
                             }
                         }
@@ -220,7 +220,7 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
     val selectedRecord = dailyByDate[selectedDate.toString()] ?: JSONObject()
     val selectedEvents = events.filter { it.optString("day") == selectedDate.toString() }.sortedBy { it.optString("occurredAt") }
     val selectedSeconds = selectedRecord.optLong("activeSeconds", 0L).coerceAtMost(900L)
-    val state = when { selectedSeconds >= 120 -> "PASSED"; selectedDate.isAfter(today) -> "NOT STARTED"; selectedDate.isEqual(today) -> "WORKING"; else -> "FAILED" }
+    val state = when { selectedSeconds >= 300 -> "PASSED"; selectedDate.isAfter(today) -> "NOT STARTED"; selectedDate.isEqual(today) -> "WORKING"; else -> "FAILED" }
     val stateColor = when (state) { "PASSED" -> BetaGreen; "WORKING" -> BetaBlue; "FAILED" -> BetaRed; else -> BetaNeutral }
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -234,12 +234,12 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
             TextButton(onClick = onBack) { Text("Back") }
         }
         Text("D1–D20 PROGRESS", color = BetaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text("Select a day to see its activity. Daily activity capture is capped at 15 minutes.", color = BetaMuted, fontSize = 10.sp)
+        Text("Select a day to see its activity. A day passes after 5 minutes of active use; capture is capped at 15 minutes.", color = BetaMuted, fontSize = 10.sp)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             (0 until 20).forEach { index ->
                 val date = first.plusDays(index.toLong())
                 val seconds = (dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L).coerceAtMost(900L)
-                val dayState = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
+                val dayState = when { seconds >= 300 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
                 Surface(
                     modifier = Modifier.width(42.dp).clickable { selectedDay = index },
                     color = if (selectedDay == index) BetaPale else Color(0xFFF7F8FA),
