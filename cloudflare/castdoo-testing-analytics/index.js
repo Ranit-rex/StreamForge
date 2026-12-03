@@ -19,9 +19,30 @@ async function readBody(request) {
   if (raw.length > 48_000) throw new Error("Request too large");
   return raw ? JSON.parse(raw) : {};
 }
-async function verifiedFirebaseUser(request, env) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+async function verifiedUser(request, env) {
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const provider = String(request.headers.get("x-castdoo-auth-provider") || "google").toLowerCase();
   if (!token || token.length > 12000) return null;
+  if (provider === "supabase") {
+    const response = await fetch("https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1/user", {
+      headers: {
+        apikey: "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
+        authorization: "Bearer " + token
+      }
+    });
+    if (!response.ok) return null;
+    const user = await response.json();
+    if (!user?.id) return null;
+    const metadata = user.user_metadata || {};
+    const email = String(user.email || "").slice(0, 254);
+    return {
+      id: "supabase:" + String(user.id),
+      authProvider: "supabase",
+      email,
+      username: String(metadata.username || metadata.display_name || email.split("@")[0] || "CastDoo User").slice(0, 80)
+    };
+  }
+  if (provider !== "google" && provider !== "firebase") return null;
   const response = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" + encodeURIComponent(env.FIREBASE_API_KEY), {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idToken: token })
   });
@@ -29,7 +50,12 @@ async function verifiedFirebaseUser(request, env) {
   const data = await response.json();
   const user = data.users?.[0];
   if (!user?.localId) return null;
-  return { id: user.localId, email: String(user.email || "").slice(0, 254), username: String(user.displayName || user.email?.split("@")[0] || "CastDoo User").slice(0, 80) };
+  return {
+    id: user.localId,
+    authProvider: "google",
+    email: String(user.email || "").slice(0, 254),
+    username: String(user.displayName || user.email?.split("@")[0] || "CastDoo User").slice(0, 80)
+  };
 }
 async function adminToken(request, env) {
   const supplied = request.headers.get("x-castdoo-admin-key") || "";
@@ -80,7 +106,7 @@ async function cleanupOldData(env) {
   ]);
 }
 async function ingest(request, env) {
-  const user = await verifiedFirebaseUser(request, env);
+  const user = await verifiedUser(request, env);
   if (!user) return json({ error: "A valid CastDoo sign-in is required." }, 401);
   const input = await readBody(request);
   const events = Array.isArray(input.events) ? input.events.slice(0, 30) : [];
@@ -90,8 +116,8 @@ async function ingest(request, env) {
   const displayName = String(input.username || user.username).trim().slice(0, 80) || user.username;
   const statements = [];
   statements.push(env.DB.prepare(
-    "INSERT INTO testing_users (user_id, auth_provider, email, username, first_seen_at, last_seen_at, consented_at, app_version, device_model, platform) VALUES (?, 'firebase', ?, ?, ?, ?, ?, ?, ?, 'android') ON CONFLICT(user_id) DO UPDATE SET email=excluded.email, username=excluded.username, last_seen_at=excluded.last_seen_at, consented_at=COALESCE(testing_users.consented_at, excluded.consented_at), app_version=excluded.app_version, device_model=excluded.device_model"
-  ).bind(user.id, user.email, displayName, day + "T00:00:00+05:30", iso(), iso(), String(input.appVersion || "").slice(0, 40), String(input.deviceModel || "").slice(0, 100)));
+    "INSERT INTO testing_users (user_id, auth_provider, email, username, first_seen_at, last_seen_at, consented_at, app_version, device_model, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'android') ON CONFLICT(user_id) DO UPDATE SET email=excluded.email, username=excluded.username, last_seen_at=excluded.last_seen_at, consented_at=COALESCE(testing_users.consented_at, excluded.consented_at), app_version=excluded.app_version, device_model=excluded.device_model"
+  ).bind(user.id, user.authProvider || "google", user.email, displayName, day + "T00:00:00+05:30", iso(), iso(), String(input.appVersion || "").slice(0, 40), String(input.deviceModel || "").slice(0, 100)));
   const remainingByDay = new Map();
   for (const item of events) {
     const type = String(item.type || "");
@@ -189,7 +215,7 @@ async function handleAdmin(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-castdoo-admin-key", "access-control-allow-methods": "GET,POST,OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-castdoo-admin-key,x-castdoo-auth-provider", "access-control-allow-methods": "GET,POST,OPTIONS" } });
     try {
       if (url.pathname === "/health") return json({ ok: true, service: "castdoo-testing-analytics", storage: "cloudflare-d1" });
       if (url.pathname === "/testing/login" && request.method === "POST") return await testingLogin(request, env);
