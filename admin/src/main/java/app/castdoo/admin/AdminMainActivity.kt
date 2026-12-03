@@ -46,6 +46,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 private const val ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
+private val PRIVATE_ADMIN_PAIRING_CODE: String get() = BuildConfig.PRIVATE_ADMIN_PAIRING_CODE
 private const val VERSION_API = "https://castdoo-version-api.mranit66.workers.dev"
 private const val PREFS_NAME = "castdoo_admin_secure"
 
@@ -247,21 +248,44 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
     var pairing by remember { mutableStateOf(false) }
     var pairAttempt by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(pairAttempt) {
+        if (token.isBlank()) {
+            pairing = true
+            pairError = ""
+            pairAdminDevice(PRIVATE_ADMIN_PAIRING_CODE) { ok, data ->
+                pairing = false
+                if (ok) {
+                    val newToken = data.optString("token")
+                    if (newToken.isNotBlank()) {
+                        saveToken(newToken)
+                        token = newToken
+                    } else pairError = "The server did not return a device session."
+                } else pairError = data.optString("error", "Private admin connection failed")
+            }
+        }
+    }
+
+
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
         if (token.isBlank()) {
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 14.dp)
+                Modifier.fillMaxSize().padding(24.dp),
+                verticalArrangement = Arrangement.Center
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AdminBrandMark()
-                    Column {
-                        Text("CASTDOO BETA", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                        Text("Public Testing Dashboard", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("Cloudflare analytics · anonymized tester data", color = Color(0xFF53566A), fontSize = 11.sp)
-                    }
+                Text("CASTDOO", color = Color(0xFF246FE5), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                Text("Private Admin", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (pairing) "Connecting this private device securely…" else "The admin service could not be reached.",
+                    color = Color(0xFF53566A), fontSize = 14.sp, lineHeight = 21.sp
+                )
+                if (pairError.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(pairError, color = Color(0xFFB0384A), fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { pairAttempt++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry connection") }
                 }
-                Spacer(Modifier.height(16.dp))
-                AdminTesting("")
             }
         } else {
             Scaffold(
@@ -1166,6 +1190,7 @@ internal fun testingCloudflareRequest(method: String, path: String, done: (Boole
                 requestMethod = method
                 connectTimeout = 15000
                 readTimeout = 20000
+                setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
                 setRequestProperty("Accept", "application/json")
             }
             val code = connection.responseCode
