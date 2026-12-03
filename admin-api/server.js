@@ -265,7 +265,6 @@ async function handler(req,res) {
       const versionCode = Math.max(0, Math.min(2147483647, Number(input.versionCode) || 0));
       const delta = Math.max(0, Math.min(90, Math.floor(Number(input.activeSecondsDelta) || 0)));
       const day = now.toISOString().slice(0,10);
-      const expiresAt = new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000);
       const previous = await d.collection("app_users").findOne({uid},{projection:{lastSeenAt:1}});
       await d.collection("app_users").updateOne(
         {uid},
@@ -273,6 +272,25 @@ async function handler(req,res) {
         {upsert:true}
       );
       if (versionCode <= 0) return send(res,200,{tracked:true,betaEligible:false,source:"legacy_app_session"});
+      let expiresAt;
+      if (action === "start") {
+        const activeWindow = await d.collection("beta_testers").find({expiresAt:{$gt:now}}).sort({firstBetaLoginAt:1}).limit(1).next();
+        if (activeWindow?.expiresAt) {
+          expiresAt = activeWindow.expiresAt;
+        } else {
+          await Promise.all([
+            d.collection("beta_testers").deleteMany({expiresAt:{$lte:now}}),
+            d.collection("beta_test_sessions").deleteMany({expiresAt:{$lte:now}}),
+            d.collection("beta_test_daily").deleteMany({expiresAt:{$lte:now}}),
+            d.collection("beta_test_events").deleteMany({expiresAt:{$lte:now}})
+          ]);
+          expiresAt = new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000);
+        }
+      } else {
+        const activeTester = await d.collection("beta_testers").findOne({uid,expiresAt:{$gt:now}},{projection:{expiresAt:1}});
+        if (!activeTester) return send(res,200,{tracked:false,betaWindowExpired:true,retentionDays:20});
+        expiresAt = activeTester.expiresAt;
+      }
       await d.collection("beta_testers").updateOne(
         {uid},
         {$set:{uid,email:String(identity.email || "").slice(0,200),displayName:String(identity.name || identity.email?.split("@")[0] || "CastDoo Tester").slice(0,100),platform,device,appVersion,versionCode,lastSeenAt:now,expiresAt},
@@ -321,8 +339,10 @@ async function handler(req,res) {
       const d = await database();
       const now = new Date();
       const uid = identity.uid;
+      const activeTester = await d.collection("beta_testers").findOne({uid,expiresAt:{$gt:now}},{projection:{expiresAt:1}});
+      if (!activeTester) return send(res,200,{tracked:false,betaWindowExpired:true,retentionDays:20});
       const day = now.toISOString().slice(0,10);
-      const expiresAt = new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000);
+      const expiresAt = activeTester.expiresAt;
       const metadata = input.metadata && typeof input.metadata === "object" ? input.metadata : {};
       const safeMetadata = {
         feature:String(metadata.feature || "").slice(0,60),
