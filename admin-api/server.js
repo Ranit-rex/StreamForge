@@ -801,7 +801,7 @@ async function handler(req,res) {
       });
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta testing dashboard unavailable"}); }
   }
-  const betaTesterDetail = url.pathname.match(/^\\/api\\/admin\\/testing\\/testers\\/([^/]+)$/);
+  const betaTesterDetail = url.pathname.match(/^\/api\/admin\/testing\/testers\/([^/]+)$/);
   if (req.method === "GET" && betaTesterDetail) {
     try {
       const d = await database();
