@@ -5,6 +5,8 @@ import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.media.projection.MediaProjectionConfig
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.net.Uri
 import android.provider.Settings
@@ -28,6 +30,7 @@ import app.streamforge.notifications.CastDooFcmRegistration
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 
 class MainActivity : ComponentActivity() {
     private var pendingEndpoint = ""
@@ -44,8 +47,22 @@ class MainActivity : ComponentActivity() {
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+    private var analyticsInForeground = false
+    private val analyticsHandler = Handler(Looper.getMainLooper())
+    private val activeAnalyticsTick = object : Runnable {
+        override fun run() {
+            if (!analyticsInForeground) return
+            sendTestingAnalyticsEvent("active_time", 60)
+            analyticsHandler.postDelayed(this, 60_000L)
+        }
+    }
+
     private val pushAuthListener = FirebaseAuth.AuthStateListener { auth ->
-        if (auth.currentUser != null) { CastDooFcmRegistration.register(this); trackAppSession() }
+        if (auth.currentUser != null) {
+            CastDooFcmRegistration.register(this)
+            trackAppSession()
+            if (analyticsInForeground) startActiveAnalytics()
+        }
     }
 
     private val permissionLauncher = registerForActivityResult(
@@ -227,13 +244,73 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         CastDooFcmRegistration.register(this)
         trackAppSession()
+        startActiveAnalytics()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
             .getBoolean("keep_screen_awake", true)
         if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private fun startActiveAnalytics() {
+        analyticsInForeground = true
+        if (FirebaseAuth.getInstance().currentUser != null) {
+            analyticsHandler.removeCallbacks(activeAnalyticsTick)
+            analyticsHandler.postDelayed(activeAnalyticsTick, 60_000L)
+        }
+    }
+
+    private fun stopActiveAnalytics() {
+        analyticsInForeground = false
+        analyticsHandler.removeCallbacks(activeAnalyticsTick)
+    }
+
+    private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            Thread {
+                var connection: HttpURLConnection? = null
+                try {
+                    val device = "${Build.MANUFACTURER} ${Build.MODEL}".take(100)
+                    val version = runCatching {
+                        @Suppress("DEPRECATION")
+                        packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
+                    }.getOrDefault("unknown")
+                    val event = JSONObject()
+                        .put("type", type)
+                        .put("durationSeconds", durationSeconds)
+                        .put("occurredAt", Instant.now().toString())
+                        .put("metadata", JSONObject().put("releaseTrack", BuildConfig.APP_TRACK))
+                    val payload = JSONObject()
+                        .put("username", currentUser.displayName ?: currentUser.email?.substringBefore("@") ?: "CastDoo User")
+                        .put("appVersion", version)
+                        .put("deviceModel", device)
+                        .put("events", org.json.JSONArray().put(event))
+                    connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("Authorization", "Bearer $idToken")
+                        setRequestProperty("Content-Type", "application/json")
+                        doOutput = true
+                    }
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = connection.responseCode
+                    if (status !in 200..299) {
+                        val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        android.util.Log.e("CastDooTesting", "Event rejected ($status): $error")
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.e("CastDooTesting", "Event upload failed", error)
+                } finally { connection?.disconnect() }
+            }.start()
+        }.addOnFailureListener { error ->
+            android.util.Log.e("CastDooTesting", "Could not authenticate testing event", error)
+        }
+    }
+
     private fun trackAppSession() {
+        sendTestingAnalyticsEvent("app_session", 0)
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
@@ -265,7 +342,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        stopActiveAnalytics()
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        stopActiveAnalytics()
         FirebaseAuth.getInstance().removeAuthStateListener(pushAuthListener)
         super.onDestroy()
     }
