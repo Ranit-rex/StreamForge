@@ -272,6 +272,7 @@ async function handler(req,res) {
         {$set:{uid,platform,lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
         {upsert:true}
       );
+      if (versionCode <= 0) return send(res,200,{tracked:true,betaEligible:false,source:"legacy_app_session"});
       await d.collection("beta_testers").updateOne(
         {uid},
         {$set:{uid,email:String(identity.email || "").slice(0,200),displayName:String(identity.name || identity.email?.split("@")[0] || "CastDoo Tester").slice(0,100),platform,device,appVersion,versionCode,lastSeenAt:now,expiresAt},
@@ -817,7 +818,7 @@ async function handler(req,res) {
         const date=new Date(start); date.setUTCDate(date.getUTCDate()+i); const key=date.toISOString().slice(0,10); const row=dayMap.get(key);
         return {day:key,dayNumber:i+1,activeSeconds:Number(row?.activeSeconds)||0,sessions:Number(row?.sessions)||0,streamStarts:Number(row?.streamStarts)||0,recordingStarts:Number(row?.recordingStarts)||0,screenShareStarts:Number(row?.screenShareStarts)||0,partyJoins:Number(row?.partyJoins)||0,featureOpens:Number(row?.featureOpens)||0,status:row && ((row.activeSeconds||0)>0||(row.sessions||0)>0)?"ACTIVE":"SKIPPED"};
       });
-      return send(res,200,{tester:{uid:tester.uid,email:tester.email||"",displayName:tester.displayName||"CastDoo Tester",device:tester.device||"",appVersion:tester.appVersion||"",versionCode:tester.versionCode||0,firstSeenAt:tester.firstSeenAt||null,firstBetaLoginAt:tester.firstBetaLoginAt||null,lastSeenAt:tester.lastSeenAt||null},sessions:sessions.map(s=>({sessionId:s.sessionId,startedAt:s.startedAt,endedAt:s.endedAt||null,lastHeartbeatAt:s.lastHeartbeatAt||null,activeSeconds:Number(s.activeSeconds)||0,status:s.status||"unknown",device:s.device||"",appVersion:s.appVersion||""})),daily:history,events:events.map(e=>({type:e.type,createdAt:e.createdAt,metadata:e.metadata||{}}))});
+      return send(res,200,{tester:{uid:tester.uid,email:tester.email||"",displayName:tester.displayName||"CastDoo Tester",device:tester.device||"",appVersion:tester.appVersion||"",versionCode:tester.versionCode||0,firstSeenAt:tester.firstSeenAt||null,firstBetaLoginAt:tester.firstBetaLoginAt||null,lastSeenAt:tester.lastSeenAt||null},sessions:sessions.map(s=>{const stale=!s.endedAt && now.getTime()-new Date(s.lastHeartbeatAt||s.startedAt||now).getTime()>120000;return {sessionId:s.sessionId,startedAt:s.startedAt,endedAt:s.endedAt|| (stale?s.lastHeartbeatAt:null),lastHeartbeatAt:s.lastHeartbeatAt||null,activeSeconds:Number(s.activeSeconds)||0,status:s.endedAt?"ended":stale?"interrupted":"active",device:s.device||"",appVersion:s.appVersion||""};}),daily:history,events:events.map(e=>({type:e.type,createdAt:e.createdAt,metadata:e.metadata||{}}))});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Tester details unavailable"}); }
   }
   if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
