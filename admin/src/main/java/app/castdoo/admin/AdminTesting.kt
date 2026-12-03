@@ -186,13 +186,14 @@ private fun BetaDayStatus(label: String, item: JSONObject?) {
     val state = when {
         passed -> "PASS"
         date != null && date.isAfter(today) -> "WAIT"
+        date != null && date.isEqual(today) -> "IN PROGRESS"
         seconds > 0 -> "BELOW 2M"
         date != null && !date.isAfter(today) -> "MISSED"
         else -> "NO DATA"
     }
     val color = when(state) {
         "PASS" -> Color(0xFF1F7157)
-        "WAIT" -> BetaMuted
+        "WAIT", "IN PROGRESS" -> BetaMuted
         "BELOW 2M", "MISSED" -> Color(0xFFB0384A)
         else -> BetaMuted
     }
@@ -258,8 +259,8 @@ private fun BetaTesterDetails(data: JSONObject, onClose: () -> Unit) {
                 val item = dailyByDate[date.toString()] ?: JSONObject()
                 val seconds = item.optLong("activeSeconds",0L)
                 val isFuture = date.isAfter(today)
-                val state = when { seconds >= 120 -> "PASS"; isFuture -> "WAITING"; seconds > 0 -> "BELOW 2M"; else -> "MISSED" }
-                val stateColor = when(state) { "PASS" -> Color(0xFF1F7157); "WAITING" -> BetaMuted; else -> Color(0xFFB0384A) }
+                val state = when { seconds >= 120 -> "PASS"; isFuture -> "WAITING"; date.isEqual(today) -> "IN PROGRESS"; seconds > 0 -> "BELOW 2M"; else -> "MISSED" }
+                val stateColor = when(state) { "PASS" -> Color(0xFF1F7157); "WAITING", "IN PROGRESS" -> BetaMuted; else -> Color(0xFFB0384A) }
                 val dayEvents = events.filter { it.optString("day") == date.toString() }.sortedBy { it.optString("occurredAt") }
                 val start = dayEvents.firstOrNull()?.optString("occurredAt").orEmpty()
                 val end = dayEvents.lastOrNull()?.optString("occurredAt").orEmpty()
