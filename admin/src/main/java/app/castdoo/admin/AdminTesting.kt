@@ -41,19 +41,19 @@ internal fun AdminTesting(token: String) {
     var message by remember { mutableStateOf("Loading beta testing data…") }
 
     fun loadOverview() {
-        testingCloudflareRequest("GET", "/admin/overview", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
             if (ok) { overview = data; message = "Live · refreshed just now" }
             else message = data.optString("error", "Testing overview unavailable")
             loading = false
         }
-        testingCloudflareRequest("GET", "/admin/users", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/users") { ok, data ->
             if (ok) users = data.optJSONArray("users").asBetaObjects()
             else message = data.optString("error", "Tester list unavailable")
         }
     }
     fun loadDetail(uid: String) {
         selectedUid = uid
-        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
