@@ -1,6 +1,7 @@
 package app.castdoo.admin
 
 import android.os.Bundle
+import android.content.Intent
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -51,6 +52,19 @@ private const val VERSION_API = "https://castdoo-version-api.mranit66.workers.de
 private const val PREFS_NAME = "castdoo_admin_secure"
 
 class AdminMainActivity : ComponentActivity() {
+    private val testingSessionState = mutableStateOf("")
+    private lateinit var secureAdminPrefs: android.content.SharedPreferences
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val session = intent.data?.takeIf { it.scheme == "castdoo-admin" && it.host == "analytics-login" }?.getQueryParameter("session")
+        if (!session.isNullOrBlank() && session.length <= 512) {
+            secureAdminPrefs.edit().putString("testing_admin_session", session).apply()
+            testingSessionState.value = session
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -69,6 +83,14 @@ class AdminMainActivity : ComponentActivity() {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+        secureAdminPrefs = prefs
+        testingSessionState.value = prefs.getString("testing_admin_session", "").orEmpty()
+        intent?.data?.takeIf { it.scheme == "castdoo-admin" && it.host == "analytics-login" }?.getQueryParameter("session")?.let { session ->
+            if (session.isNotBlank() && session.length <= 512) {
+                prefs.edit().putString("testing_admin_session", session).apply()
+                testingSessionState.value = session
+            }
+        }
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(
                 primary = Color(0xFF246FE5),
@@ -86,7 +108,10 @@ class AdminMainActivity : ComponentActivity() {
                 AdminRoot(
                     savedToken = prefs.getString("admin_device_token", "").orEmpty(),
                     saveToken = { prefs.edit().putString("admin_device_token", it).apply() },
-                    clearToken = { prefs.edit().remove("admin_device_token").apply() }
+                    clearToken = { prefs.edit().remove("admin_device_token").apply() },
+                    savedTestingSessionToken = testingSessionState.value,
+                    saveTestingSession = { value -> prefs.edit().putString("testing_admin_session", value).apply(); testingSessionState.value = value },
+                    clearTestingSession = { prefs.edit().remove("testing_admin_session").apply(); testingSessionState.value = "" }
                 )
                 }
             }
@@ -241,7 +266,14 @@ private fun AdminGateScreen(
 }
 
 @Composable
-private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToken: () -> Unit) {
+private fun AdminRoot(
+    savedToken: String,
+    saveToken: (String) -> Unit,
+    clearToken: () -> Unit,
+    savedTestingSessionToken: String,
+    saveTestingSession: (String) -> Unit,
+    clearTestingSession: () -> Unit
+) {
     var token by remember { mutableStateOf(savedToken) }
     var section by remember { mutableStateOf("overview") }
     var pairError by remember { mutableStateOf("") }
@@ -372,7 +404,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
-                    "testing" -> AdminTesting(token)
+                    "testing" -> AdminTesting(savedTestingSessionToken, saveTestingSession, clearTestingSession)
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
@@ -1182,7 +1214,7 @@ private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
     }.start()
 }
 
-internal fun testingCloudflareRequest(method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
+internal fun testingCloudflareRequest(sessionToken: String, method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -1190,7 +1222,7 @@ internal fun testingCloudflareRequest(method: String, path: String, done: (Boole
                 requestMethod = method
                 connectTimeout = 15000
                 readTimeout = 20000
-                setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
+                setRequestProperty("Authorization", "Bearer $sessionToken")
                 setRequestProperty("Accept", "application/json")
             }
             val code = connection.responseCode
