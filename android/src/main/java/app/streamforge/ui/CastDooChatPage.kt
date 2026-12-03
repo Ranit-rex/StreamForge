@@ -531,10 +531,9 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     CastDooChatNetwork.sendMessageInBackground(
                         context, open.id, open.isGroup, open.members, profileId, messageId.toString(), text,
                         CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
-                    ) { error ->
-                        if (error == null) CastDooTestingAnalytics.track(context, "chat_message")
-                        else Toast.makeText(context.applicationContext, error, Toast.LENGTH_LONG).show()
-                    }
+                        onSuccess = { CastDooTestingAnalytics.track(context, "chat_message") },
+                        onFailure = { error -> Toast.makeText(context.applicationContext, error, Toast.LENGTH_LONG).show() }
+                    )
                 }
             }
         )
