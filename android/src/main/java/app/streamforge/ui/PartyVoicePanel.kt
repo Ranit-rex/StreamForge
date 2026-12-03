@@ -1,5 +1,6 @@
 package app.streamforge.ui
 
+import app.streamforge.BetaUsageAnalytics
 import android.Manifest
 import android.app.Activity
 import android.media.projection.MediaProjectionManager
@@ -233,6 +234,7 @@ fun PartyVoicePanel() {
             val width = ((sourceWidth * scale).toInt().coerceAtLeast(2) / 2) * 2
             val height = ((sourceHeight * scale).toInt().coerceAtLeast(2) / 2) * 2
             PartyVoiceService.startScreenShare(context, permissionData, width, height, 30)
+            BetaUsageAnalytics.trackEvent(context, "screen_share_start", "party_screen_share")
         } else {
             // Surface the actual Android activity result instead of assuming the user cancelled.
             error = if (permissionData == null) {
@@ -367,6 +369,7 @@ fun PartyVoicePanel() {
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
             joined = room
+            BetaUsageAnalytics.trackEvent(context, "party_join", "voice_party")
             prefs.edit().putString("display_name", displayName).putString("room_id", id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
             requestVoice(room)
             roomIdInput = ""
@@ -660,6 +663,8 @@ fun PartyVoicePanel() {
                             PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled)
                         }
                         PartyDockButton("Leave", active = false, glyph = "leave") {
+                            BetaUsageAnalytics.trackEvent(context, "party_leave", "voice_party")
+                            if (voiceState.screenSharing) BetaUsageAnalytics.trackEvent(context, "screen_share_end", "party_screen_share")
                             PartyVoiceService.leave(context)
                             joined = null
                             showRoomCode = false
@@ -747,6 +752,7 @@ fun PartyVoicePanel() {
             confirmButton = {
                 if (voiceState.screenSharing) {
                     Button(onClick = {
+                        BetaUsageAnalytics.trackEvent(context, "screen_share_end", "party_screen_share")
                         PartyVoiceService.stopScreenShare(context)
                         showScreenQuality = false
                     }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB94150))) { Text("■ STOP SHARE") }
