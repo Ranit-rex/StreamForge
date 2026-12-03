@@ -38,6 +38,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 import app.streamforge.ui.CastDooAuthGate
+import app.streamforge.ui.getCastDooSupabaseAccessToken
+import app.streamforge.ui.readCastDooSupabaseProfile
 import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
@@ -334,12 +336,21 @@ class MainActivity : ComponentActivity() {
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private fun hasAnalyticsIdentity(): Boolean {
+        val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        return if (provider == "supabase") {
+            getCastDooSupabaseAccessToken(this) != null
+        } else {
+            FirebaseAuth.getInstance().currentUser != null
+        }
+    }
+
     private fun trackAppSession() {
-        if (FirebaseAuth.getInstance().currentUser == null) return
+        if (!hasAnalyticsIdentity()) return
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
-        // This build is distributed specifically for the CastDoo beta program.
-        // Enrol beta usage metrics without interrupting app launch with a permission dialog.
-        // Users can still disable analytics through setTestingAnalyticsConsent(false).
+        // Beta testing telemetry is enabled by default for this beta distribution.
+        // Users can disable it from the app's testing analytics consent control.
         if (!prefs.contains("consent")) {
             prefs.edit()
                 .putBoolean("consent", true)
@@ -351,7 +362,7 @@ class MainActivity : ComponentActivity() {
 
     private fun beginTestingAnalyticsSession() {
         if (testingAnalyticsSessionActive) return
-        val user = FirebaseAuth.getInstance().currentUser ?: return
+        if (!hasAnalyticsIdentity()) return
         testingAnalyticsSessionActive = true
         testingAnalyticsSessionId = java.util.UUID.randomUUID().toString()
         testingAnalyticsLastHeartbeatElapsed = SystemClock.elapsedRealtime()
@@ -394,49 +405,73 @@ class MainActivity : ComponentActivity() {
 
     private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
         if (!getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
+        val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        if (provider == "supabase") {
+            val token = getCastDooSupabaseAccessToken(this) ?: return
+            val profile = readCastDooSupabaseProfile(this)
+            val username = profile?.optString("username").orEmpty()
+                .ifBlank { profile?.optString("display_name").orEmpty() }
+                .ifBlank { profile?.optString("email")?.substringBefore("@").orEmpty() }
+                .ifBlank { "CastDoo User" }
+            postTestingAnalyticsEvent(token, "supabase", username, profile?.optString("email").orEmpty(), type, durationSeconds)
+            return
+        }
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
-            val idToken = tokenResult.token ?: return@addOnSuccessListener
-            Thread {
-                var connection: HttpURLConnection? = null
-                try {
-                    val payload = JSONObject()
-                        .put("sessionId", testingAnalyticsSessionId)
-                        .put("appVersion", BuildConfig.VERSION_NAME)
-                        .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
-                        .put("username", CastDooChatBridge.myDisplayName.ifBlank { currentUser.displayName ?: currentUser.email?.substringBefore("@") ?: "CastDoo User" })
-                        .put("events", org.json.JSONArray().put(
-                            JSONObject().put("type", type).put("durationSeconds", durationSeconds)
-                                .put("occurredAt", java.time.Instant.now().toString())
-                        ))
-                    listOf(
-                        "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events",
-                    ).forEach { endpoint ->
-                        var eventConnection: HttpURLConnection? = null
-                        try {
-                            eventConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
-                                requestMethod = "POST"
-                                connectTimeout = 12000
-                                readTimeout = 12000
-                                setRequestProperty("Authorization", "Bearer " + idToken)
-                                setRequestProperty("Content-Type", "application/json")
-                                doOutput = true
-                            }
-                            eventConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                            val status = eventConnection.responseCode
-                            if (status !in 200..299) {
-                                val error = eventConnection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                                android.util.Log.w("CastDooTestingAnalytics", "Event endpoint rejected ($status): $error")
-                            }
-                        } finally { eventConnection?.disconnect() }
-                    }
-                } catch (error: Exception) {
-                    android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
-                } finally { connection?.disconnect() }
-            }.start()
+            val token = tokenResult.token ?: return@addOnSuccessListener
+            postTestingAnalyticsEvent(
+                token, "google",
+                currentUser.displayName ?: currentUser.email?.substringBefore("@") ?: "CastDoo User",
+                currentUser.email.orEmpty(), type, durationSeconds
+            )
         }.addOnFailureListener { error ->
             android.util.Log.w("CastDooTestingAnalytics", "Could not authenticate testing event", error)
         }
+    }
+
+    private fun postTestingAnalyticsEvent(
+        idToken: String,
+        authProvider: String,
+        username: String,
+        email: String,
+        type: String,
+        durationSeconds: Int
+    ) {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                val payload = JSONObject()
+                    .put("sessionId", testingAnalyticsSessionId)
+                    .put("appVersion", BuildConfig.VERSION_NAME)
+                    .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                    .put("username", username)
+                    .put("email", email)
+                    .put("events", org.json.JSONArray().put(
+                        JSONObject().put("type", type)
+                            .put("durationSeconds", durationSeconds)
+                            .put("occurredAt", java.time.Instant.now().toString())
+                            .put("metadata", JSONObject().put("releaseTrack", BuildConfig.APP_TRACK))
+                    ))
+                connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                    setRequestProperty("Authorization", "Bearer " + idToken)
+                    setRequestProperty("X-CastDoo-Auth-Provider", authProvider)
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    android.util.Log.w("CastDooTestingAnalytics", "Event endpoint rejected ($status): $error")
+                }
+            } catch (error: Exception) {
+                android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
+            } finally { connection?.disconnect() }
+        }.start()
     }
 
     override fun onDestroy() {
