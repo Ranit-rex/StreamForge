@@ -57,6 +57,15 @@ class MainActivity : ComponentActivity() {
     private var testingAnalyticsLastHeartbeatElapsed = 0L
     private var testingAnalyticsSessionActive = false
     private var testingAnalyticsSessionId = ""
+    private var testingAnalyticsIdentityKey = ""
+    private val analyticsIdentityPoll = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed) {
+                trackAppSession()
+                testingAnalyticsHandler.postDelayed(this, 5_000L)
+            }
+        }
+    }
 
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
@@ -319,6 +328,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
             .unregisterOnSharedPreferenceChangeListener(analyticsAuthStateListener)
+        testingAnalyticsHandler.removeCallbacks(analyticsIdentityPoll)
         finishTestingAnalyticsSession()
         getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", false).apply()
         super.onStop()
@@ -343,6 +353,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         trackAppSession()
+        testingAnalyticsHandler.removeCallbacks(analyticsIdentityPoll)
+        testingAnalyticsHandler.postDelayed(analyticsIdentityPoll, 5_000L)
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
             .getBoolean("keep_screen_awake", true)
         if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -359,8 +371,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun analyticsIdentityKey(): String {
+        val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .getString("active_provider", "").orEmpty()
+        return when (provider) {
+            "supabase" -> {
+                if (getCastDooSupabaseAccessToken(this) == null) return ""
+                val profile = readCastDooSupabaseProfile(this)
+                val id = profile?.optString("id").orEmpty()
+                    .ifBlank { profile?.optString("email").orEmpty() }
+                "supabase:" + id.ifBlank { "authenticated-session" }
+            }
+            "google" -> FirebaseAuth.getInstance().currentUser?.uid?.let { "google:$it" }.orEmpty()
+            else -> ""
+        }
+    }
+
+    private fun resetTestingAnalyticsSessionForIdentityChange() {
+        testingAnalyticsSessionActive = false
+        testingAnalyticsHeartbeat?.let(testingAnalyticsHandler::removeCallbacks)
+        testingAnalyticsHeartbeat = null
+        testingAnalyticsSessionId = ""
+        testingAnalyticsLastHeartbeatElapsed = 0L
+    }
+
     private fun trackAppSession() {
-        if (!hasAnalyticsIdentity()) return
+        val identityKey = analyticsIdentityKey()
+        if (identityKey.isBlank()) {
+            if (testingAnalyticsIdentityKey.isNotBlank()) {
+                resetTestingAnalyticsSessionForIdentityChange()
+                testingAnalyticsIdentityKey = ""
+            }
+            return
+        }
+        if (testingAnalyticsIdentityKey != identityKey) {
+            resetTestingAnalyticsSessionForIdentityChange()
+            testingAnalyticsIdentityKey = identityKey
+            android.util.Log.i("CastDooTestingAnalytics", "Analytics identity detected: " + identityKey.substringBefore(":"))
+        }
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
         // Beta testing telemetry is enabled by default for this beta distribution.
         // Users can disable it from the app's testing analytics consent control.
@@ -477,9 +525,11 @@ class MainActivity : ComponentActivity() {
                 }
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val status = connection.responseCode
-                if (status !in 200..299) {
+                if (status in 200..299) {
+                    android.util.Log.i("CastDooTestingAnalytics", "Event uploaded: $type ($status)")
+                } else {
                     val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    android.util.Log.w("CastDooTestingAnalytics", "Event endpoint rejected ($status): $error")
+                    android.util.Log.e("CastDooTestingAnalytics", "Event endpoint rejected ($status): $error")
                 }
             } catch (error: Exception) {
                 android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
