@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
@@ -244,6 +245,7 @@ private fun adminRootOf(section: String): String = when (section) {
     "users" -> "users"
     "push", "announcements", "campaigns", "versions" -> "push"
     "reports", "devices", "audit" -> "reports"
+    "testing" -> "testing"
     else -> "system"
 }
 
@@ -310,6 +312,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                             Triple("users", "Users", Icons.Filled.People),
                             Triple("push", "Growth", Icons.Filled.Campaign),
                             Triple("reports", "Safety", Icons.Filled.Shield),
+                            Triple("testing", "Testing", Icons.Filled.BugReport),
                             Triple("infrastructure", "System", Icons.Filled.Settings)
                         )
                         val activeRoot = adminRootOf(section)
@@ -368,12 +371,14 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
+                    "testing" -> AdminTesting(token)
                     else -> {
                         AdminCard("Infrastructure", "Server health, load, traffic routing and daily reports.") { section = "infrastructure" }
                         AdminCard("Live analytics", "24-hour usage, active users, registered devices and delivery trends.") { section = "analytics" }
                         AdminCard("Users", "Search accounts and suspend or restore access. Every action is logged.") { section = "users" }
                         AdminCard("Growth", "Push messages, announcements, campaigns and app releases.") { section = "push" }
                         AdminCard("Safety", "Reports, registered devices and the admin audit log.") { section = "reports" }
+                        AdminCard("Beta testing", "Tester activity, daily active time, sessions, skipped days and beta build adoption.") { section = "testing" }
                     }
                 }
             }
