@@ -300,7 +300,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 Spacer(Modifier.height(18.dp))
                 when (section) {
                     "analytics" -> AdminAnalytics(token)
-                    "testing" -> TestingAnalytics()
+                    "testing" -> TestingAnalytics(token)
                     "push" -> PushComposer(token)
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
@@ -854,7 +854,7 @@ private fun adminRequest(token: String, method: String, path: String, payload: J
 
 private const val TESTING_ANALYTICS_API = "https://castdoo-testing-analytics.mranit66.workers.dev"
 
-private fun testingRequest(method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
+private fun testingRequest(token: String, method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -864,7 +864,7 @@ private fun testingRequest(method: String, path: String, done: (Boolean, JSONObj
                 readTimeout = 25000
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
+                setRequestProperty("Authorization", "Bearer " + token)
             }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
@@ -878,7 +878,7 @@ private fun testingRequest(method: String, path: String, done: (Boolean, JSONObj
 }
 
 @Composable
-private fun TestingAnalytics() {
+private fun TestingAnalytics(token: String) {
     var status by remember { mutableStateOf("Loading Cloudflare D1 tester history…") }
     var overview by remember { mutableStateOf(JSONObject()) }
     var users by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -886,10 +886,10 @@ private fun TestingAnalytics() {
     var detail by remember { mutableStateOf(JSONObject()) }
 
     fun refresh() {
-        testingRequest("GET", "/admin/overview?days=20") { ok, data ->
+        testingRequest(token, "GET", "/admin/overview?days=20") { ok, data ->
             if (ok) overview = data else status = data.optString("error", "Overview unavailable")
         }
-        testingRequest("GET", "/admin/users?days=20") { ok, data ->
+        testingRequest(token, "GET", "/admin/users?days=20") { ok, data ->
             if (ok) {
                 val array = data.optJSONArray("users")
                 users = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
@@ -974,7 +974,7 @@ private fun TestingAnalytics() {
                         Text("Active " + (user.optInt("activeSeconds") / 60) + " min · Sessions " + user.optInt("sessions") + " · Last active " + user.optString("lastSeenAt"), color = Color(0xFF9BAABD), fontSize = 11.sp)
                         TextButton(onClick = {
                             selectedUser = user.optString("userId")
-                            testingRequest("GET", "/admin/users/" + java.net.URLEncoder.encode(selectedUser, "UTF-8")) { ok, data ->
+                            testingRequest(token, "GET", "/admin/users/" + java.net.URLEncoder.encode(selectedUser, "UTF-8")) { ok, data ->
                                 if (ok) detail = data else status = data.optString("error", "Could not load tester history")
                             }
                         }) { Text("View D1–D20 history") }
