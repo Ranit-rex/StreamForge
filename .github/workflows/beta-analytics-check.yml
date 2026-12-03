@@ -1,0 +1,21 @@
+name: CastDoo Beta Analytics API Check
+on:
+  push:
+    branches: ['feature/**']
+    paths:
+      - "admin-api/server.js"
+      - "admin-api/package.json"
+      - ".github/workflows/beta-analytics-check.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Check Admin API JavaScript syntax
+        run: node --check admin-api/server.js
