@@ -6,6 +6,8 @@ import android.media.projection.MediaProjectionManager
 import android.media.projection.MediaProjectionConfig
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
@@ -28,6 +30,7 @@ import app.streamforge.notifications.CastDooFcmRegistration
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private var pendingEndpoint = ""
@@ -40,6 +43,15 @@ class MainActivity : ComponentActivity() {
     private var pendingChangeCaptureSource = false
     private var pendingCaptureMode = "GAME"
     private var waitingForOverlayPermission = false
+    private val betaUsageHandler = Handler(Looper.getMainLooper())
+    private var betaSessionId: String? = null
+    private var betaLastHeartbeatAt = 0L
+    private val betaUsageHeartbeat = object : Runnable {
+        override fun run() {
+            sendBetaUsageHeartbeat()
+            betaUsageHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -133,6 +145,7 @@ class MainActivity : ComponentActivity() {
               CastDooReleaseGate {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
+                    trackBetaEvent("stream_start")
                     pendingRecordingOnly = false
                     pendingStudioPreview = false
                     pendingEndpoint = endpoint
@@ -189,15 +202,16 @@ class MainActivity : ComponentActivity() {
                     if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) requestScreenCapture()
                     else permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
                 },
-                onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
+                onStopStream = { trackBetaEvent("stream_end"); sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
+                    trackBetaEvent("recording_start")
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
                         sendServiceAction(StreamService.ACTION_START_RECORDING)
                     } else {
                         beginStandaloneRecording(width, height, fps, bitrate)
                     }
                 },
-                onStopRecording = { sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
+                onStopRecording = { trackBetaEvent("recording_end"); sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
                 compactMode = false
             )
               }
@@ -231,35 +245,98 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackAppSession() {
+        if (betaSessionId != null) return
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        val sessionId = UUID.randomUUID().toString()
+        betaSessionId = sessionId
+        betaLastHeartbeatAt = System.currentTimeMillis()
+        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            sendBetaSessionRequest(idToken, "start", sessionId, 0)
+            betaUsageHandler.removeCallbacks(betaUsageHeartbeat)
+            betaUsageHandler.postDelayed(betaUsageHeartbeat, 60_000L)
+        }.addOnFailureListener { error ->
+            betaSessionId = null
+            android.util.Log.e("CastDooAnalytics", "Could not authenticate beta session", error)
+        }
+    }
+
+    private fun sendBetaSessionRequest(idToken: String, action: String, sessionId: String, activeSecondsDelta: Int) {
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/usage/session").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                    setRequestProperty("Content-Type", "application/json"); doOutput = true
+                }
+                val packageInfo = packageManager.getPackageInfo(packageName, 0)
+                @Suppress("DEPRECATION")
+                val versionCode = if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode.toLong()
+                val device = "${Build.MANUFACTURER} ${Build.MODEL}".take(100)
+                val payload = JSONObject().put("action", action).put("sessionId", sessionId)
+                    .put("activeSecondsDelta", activeSecondsDelta).put("platform", "android")
+                    .put("device", device).put("appVersion", packageInfo.versionName ?: "").put("versionCode", versionCode)
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val status = connection.responseCode
+                if (status !in 200..299) {
+                    val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    android.util.Log.e("CastDooAnalytics", "Beta session $action rejected ($status): $error")
+                }
+            } catch (error: Exception) {
+                android.util.Log.e("CastDooAnalytics", "Beta session $action failed", error)
+            } finally { connection?.disconnect() }
+        }.start()
+    }
+
+    private fun sendBetaUsageHeartbeat() {
+        val sessionId = betaSessionId ?: return
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        val now = System.currentTimeMillis()
+        val delta = ((now - betaLastHeartbeatAt) / 1000L).toInt().coerceIn(0, 90)
+        betaLastHeartbeatAt = now
+        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+            tokenResult.token?.let { sendBetaSessionRequest(it, "heartbeat", sessionId, delta) }
+        }
+    }
+
+    private fun endBetaUsageSession() {
+        betaUsageHandler.removeCallbacks(betaUsageHeartbeat)
+        val sessionId = betaSessionId ?: return
+        betaSessionId = null
+        val now = System.currentTimeMillis()
+        val delta = ((now - betaLastHeartbeatAt) / 1000L).toInt().coerceIn(0, 90)
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+            tokenResult.token?.let { sendBetaSessionRequest(it, "end", sessionId, delta) }
+        }
+    }
+
+    private fun trackBetaEvent(type: String) {
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        val sessionId = betaSessionId.orEmpty()
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
             Thread {
                 var connection: HttpURLConnection? = null
                 try {
-                    connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/usage/session").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 12000
-                        readTimeout = 12000
+                    connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/usage/event").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"; connectTimeout = 10000; readTimeout = 10000
                         setRequestProperty("Authorization", "Bearer $idToken")
-                        setRequestProperty("Content-Type", "application/json")
-                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json"); doOutput = true
                     }
-                    val device = "${Build.MANUFACTURER} ${Build.MODEL}".take(100)
-                    val payload = JSONObject().put("platform", "android").put("device", device)
+                    val payload = JSONObject().put("type", type).put("sessionId", sessionId)
                     connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val status = connection.responseCode
-                    if (status !in 200..299) {
-                        val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        android.util.Log.e("CastDooAnalytics", "Session tracking rejected ($status): $error")
-                    } else android.util.Log.d("CastDooAnalytics", "App session tracked")
+                    if (connection.responseCode !in 200..299) android.util.Log.w("CastDooAnalytics", "Beta event was not accepted: $type")
                 } catch (error: Exception) {
-                    android.util.Log.e("CastDooAnalytics", "Session tracking failed", error)
+                    android.util.Log.w("CastDooAnalytics", "Beta event failed: $type", error)
                 } finally { connection?.disconnect() }
             }.start()
-        }.addOnFailureListener { error ->
-            android.util.Log.e("CastDooAnalytics", "Could not authenticate app session", error)
         }
+    }
+    override fun onPause() {
+        endBetaUsageSession()
+        super.onPause()
     }
 
     override fun onDestroy() {
