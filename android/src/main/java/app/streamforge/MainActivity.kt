@@ -83,6 +83,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // Supabase sign-in happens inside the Compose auth gate without a Firebase
+    // AuthStateListener event. Watch the selected provider so a newly signed-in
+    // Supabase tester starts analytics immediately, without restarting the app.
+    private val analyticsAuthStateListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "active_provider") trackAppSession()
+        }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -303,9 +311,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", true).apply()
+        getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(analyticsAuthStateListener)
+        trackAppSession()
     }
 
     override fun onStop() {
+        getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
+            .unregisterOnSharedPreferenceChangeListener(analyticsAuthStateListener)
         finishTestingAnalyticsSession()
         getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", false).apply()
         super.onStop()
