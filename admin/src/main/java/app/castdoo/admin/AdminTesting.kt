@@ -166,6 +166,7 @@ internal fun AdminTesting(token: String) {
                             Text("${tester.optInt("streamStarts", 0)} streams", color = TestingMuted, fontSize = 11.sp)
                             Text("${tester.optInt("recordingStarts", 0)} recordings", color = TestingMuted, fontSize = 11.sp)
                             Text("${tester.optInt("partyJoins", 0)} party joins", color = TestingMuted, fontSize = 11.sp)
+                            Text("${tester.optInt("skippedSteps", 0)} skipped steps", color = TestingMuted, fontSize = 11.sp)
                         }
                         Text("Last active · ${testingStamp(tester.optString("lastSeenAt"))}", color = TestingMuted, fontSize = 10.sp)
                     }
@@ -222,7 +223,7 @@ private fun TesterDetailPanel(data: JSONObject, loading: Boolean, onBack: () -> 
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Day ${row.optInt("dayNumber")} · ${row.optString("day")}", color = TestingInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${testingDuration(row.optLong("activeSeconds", 0L))} · ${row.optInt("sessions")} sessions · ${row.optInt("streamStarts")} streams · ${row.optInt("recordingStarts")} recordings · ${row.optInt("screenShareStarts")} screen shares · ${row.optInt("partyJoins")} party joins", color = TestingMuted, fontSize = 10.sp)
+                        Text("${testingDuration(row.optLong("activeSeconds", 0L))} · ${row.optInt("sessions")} sessions · ${row.optInt("streamStarts")} streams · ${row.optInt("recordingStarts")} recordings · ${row.optInt("screenShareStarts")} screen shares · ${row.optInt("partyJoins")} party joins · ${row.optInt("skippedSteps")} skipped actions", color = TestingMuted, fontSize = 10.sp)
                     }
                     Text(status, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
