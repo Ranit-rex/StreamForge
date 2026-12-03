@@ -68,15 +68,6 @@ async function database() {
       db.collection("notifications").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
-      db.collection("beta_testers").createIndex({ uid: 1 }, { unique: true }),
-      db.collection("beta_testers").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-      db.collection("beta_test_sessions").createIndex({ sessionId: 1, uid: 1 }, { unique: true }),
-      db.collection("beta_test_sessions").createIndex({ uid: 1, startedAt: -1 }),
-      db.collection("beta_test_sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-      db.collection("beta_test_daily").createIndex({ uid: 1, day: 1 }, { unique: true }),
-      db.collection("beta_test_daily").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-      db.collection("beta_test_events").createIndex({ uid: 1, createdAt: -1 }),
-      db.collection("beta_test_events").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("castdoo_profiles").createIndex({ uid: 1 }, { unique: true }),
       db.collection("castdoo_profiles").createIndex({ email: 1 }, { unique: true }),
       db.collection("castdoo_friend_requests").createIndex({ requestId: 1 }, { unique: true }),
@@ -698,68 +689,6 @@ async function handler(req,res) {
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
   }
 
-  if (req.method === "POST" && url.pathname === "/api/usage/event") {
-    try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "CastDoo Firebase Admin credentials are not configured on the server."});
-      const input = await body(req);
-      const events = Array.isArray(input.events) ? input.events.slice(0,30) : [];
-      if (!events.length) return send(res,400,{error:"At least one usage event is required"});
-      const d = await database();
-      const now = new Date();
-      const uid = identity.uid;
-      const expiresAt = new Date(now.getTime() + 20 * 86400000);
-      const sessionId = String(input.sessionId || crypto.randomUUID()).slice(0,100);
-      const username = String(input.username || identity.name || identity.email?.split("@")[0] || "CastDoo Tester").slice(0,80);
-      const appVersion = String(input.appVersion || "").slice(0,40);
-      const deviceModel = String(input.deviceModel || "").slice(0,100);
-      const dayKey = date => new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
-      await d.collection("beta_testers").updateOne(
-        {uid},
-        {$set:{uid,email:String(identity.email || "").slice(0,254),username,appVersion,deviceModel,lastSeenAt:now,expiresAt},
-         $setOnInsert:{firstSeenAt:now,firstBetaLoginAt:now}},
-        {upsert:true}
-      );
-      let accepted = 0;
-      for (const event of events) {
-        const type = String(event.type || "");
-        if (!["app_session","active_time","stream_start","recording_start","chat_message","party_join","party_host","crash"].includes(type)) continue;
-        const occurredAt = event.occurredAt && Number.isFinite(Date.parse(event.occurredAt)) ? new Date(event.occurredAt) : now;
-        const day = dayKey(occurredAt);
-        const duration = Math.max(0,Math.min(3600,Math.floor(Number(event.durationSeconds)||0)));
-        await d.collection("beta_test_events").insertOne({uid,sessionId,type,day,createdAt:occurredAt,durationSeconds:duration,metadata:{appVersion,deviceModel},expiresAt});
-        if (type === "app_session") {
-          await d.collection("beta_test_sessions").updateOne(
-            {uid,sessionId},
-            {$set:{lastHeartbeatAt:occurredAt,status:"active",appVersion,deviceModel,expiresAt},$setOnInsert:{uid,sessionId,startedAt:occurredAt,activeSeconds:0}},
-            {upsert:true}
-          );
-        } else if (type === "active_time") {
-          await d.collection("beta_test_sessions").updateOne(
-            {uid,sessionId},
-            {$inc:{activeSeconds:duration},$set:{lastHeartbeatAt:occurredAt,status:"active",expiresAt}},
-            {upsert:true}
-          );
-        }
-        const inc = type === "app_session" ? {sessions:1} :
-          type === "active_time" ? {activeSeconds:duration} :
-          type === "stream_start" ? {streamStarts:1} :
-          type === "recording_start" ? {recordingStarts:1} :
-          type === "chat_message" ? {chatMessages:1} :
-          type === "party_join" ? {partyJoins:1} :
-          type === "party_host" ? {partyHosts:1} : type === "crash" ? {crashes:1} : {};
-        await d.collection("beta_test_daily").updateOne(
-          {uid,day},
-          {$inc:inc,$set:{lastActiveAt:occurredAt,expiresAt},$setOnInsert:{uid,day}},
-          {upsert:true}
-        );
-        accepted++;
-      }
-      await d.collection("app_users").updateOne({uid},{$set:{uid,platform:"android",lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},{upsert:true});
-      return send(res,202,{accepted,retentionDays:20});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta usage event upload failed"}); }
-  }
-
   if (req.method === "POST" && url.pathname === "/api/devices/fcm/register") {
     try {
       const identity = await firebaseUser(req);
@@ -963,48 +892,29 @@ async function handler(req,res) {
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
-  if (req.method === "GET" && url.pathname === "/api/admin/testing/overview") {
+  const testingAnalyticsProxy = async (path, res) => {
+    const key = String(process.env.CASTDOO_TESTING_ADMIN_KEY || "").trim();
+    if (!key) return send(res,503,{error:"Beta testing analytics is not connected to the admin service"});
     try {
-      const d=await database(); const now=new Date(); const since=new Date(now.getTime()-20*86400000);
-      const [testers,activeToday,sessions,totals]=await Promise.all([
-        d.collection("beta_testers").find({expiresAt:{$gt:now}}).sort({firstBetaLoginAt:1}).limit(1000).toArray(),
-        d.collection("beta_test_daily").distinct("uid",{day:new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(now),expiresAt:{$gt:now}}),
-        d.collection("beta_test_sessions").countDocuments({startedAt:{$gte:since},expiresAt:{$gt:now}}),
-        d.collection("beta_test_daily").aggregate([{$match:{expiresAt:{$gt:now}}},{$group:{_id:null,activeSeconds:{$sum:"$activeSeconds"},sessions:{$sum:"$sessions"},streamStarts:{$sum:"$streamStarts"},recordingStarts:{$sum:"$recordingStarts"}}}]).toArray()
-      ]);
-      const first=testers.map(t=>new Date(t.firstBetaLoginAt||t.firstSeenAt||now)).sort((a,b)=>a-b)[0]||null;
-      const currentDay=first?Math.min(20,Math.max(1,Math.floor((now-first)/86400000)+1)):0;
-      const total=totals[0]||{};
-      return send(res,200,{status:currentDay>=20?"REVIEW":"LIVE",cooldownDays:2,currentDay,totalDays:20,testerCount:testers.length,targetTesters:12,activeToday:activeToday.length,sessions24h:sessions,totalActiveSeconds:total.activeSeconds||0,streamStarts:total.streamStarts||0,recordingStarts:total.recordingStarts||0});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta testing overview unavailable"}); }
-  }
-  if (req.method === "GET" && url.pathname === "/api/admin/testing/users") {
-    try {
-      const d=await database(); const now=new Date();
-      const testers=await d.collection("beta_testers").find({expiresAt:{$gt:now}}).sort({lastSeenAt:-1}).limit(500).toArray();
-      const uids=testers.map(t=>t.uid);
-      const daily=await d.collection("beta_test_daily").find({uid:{$in:uids},expiresAt:{$gt:now}}).toArray();
-      const totals=new Map();
-      for(const row of daily){const v=totals.get(row.uid)||{activeSeconds:0,sessions:0,daysActive:0,streamStarts:0,recordingStarts:0,lastActiveAt:null};v.activeSeconds+=Number(row.activeSeconds)||0;v.sessions+=Number(row.sessions)||0;v.streamStarts+=Number(row.streamStarts)||0;v.recordingStarts+=Number(row.recordingStarts)||0;if((row.activeSeconds||0)>0||(row.sessions||0)>0)v.daysActive++;if(!v.lastActiveAt||new Date(row.lastActiveAt)>new Date(v.lastActiveAt))v.lastActiveAt=row.lastActiveAt;totals.set(row.uid,v);}
-      return send(res,200,{users:testers.map(t=>({uid:t.uid,username:t.username||"CastDoo Tester",email:t.email||"",appVersion:t.appVersion||"",deviceModel:t.deviceModel||"",firstSeenAt:t.firstSeenAt||null,lastSeenAt:t.lastSeenAt||null,...(totals.get(t.uid)||{activeSeconds:0,sessions:0,daysActive:0,streamStarts:0,recordingStarts:0,lastActiveAt:null})}))});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta tester list unavailable"}); }
-  }
+      const response = await fetch("https://castdoo-testing-analytics.mranit66.workers.dev" + path, {
+        method: "GET",
+        headers: { "X-CastDoo-Admin-Key": key, "Accept": "application/json" },
+        signal: AbortSignal.timeout(12000)
+      });
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = { error: "Testing analytics returned an invalid response" }; }
+      if (!response.ok) return send(res,response.status,{error:data.error || "Testing analytics request failed"});
+      return send(res,200,data);
+    } catch(error) {
+      console.error("testing_analytics_proxy_failed",String(error?.message || error).slice(0,160));
+      return send(res,502,{error:"Testing analytics service is temporarily unavailable"});
+    }
+  };
+  if(req.method==="GET" && url.pathname==="/api/admin/testing/overview") return testingAnalyticsProxy("/admin/overview?days=20",res);
+  if(req.method==="GET" && url.pathname==="/api/admin/testing/users") return testingAnalyticsProxy("/admin/users?days=20",res);
   const testingUserMatch=url.pathname.match(/^\/api\/admin\/testing\/users\/([^/]+)$/);
-  if(req.method==="GET"&&testingUserMatch){
-    try{
-      const d=await database();const uid=decodeURIComponent(testingUserMatch[1]);const now=new Date();
-      const [user,daily,sessions,events]=await Promise.all([
-        d.collection("beta_testers").findOne({uid,expiresAt:{$gt:now}}),
-        d.collection("beta_test_daily").find({uid,expiresAt:{$gt:now}}).sort({day:-1}).limit(20).toArray(),
-        d.collection("beta_test_sessions").find({uid,expiresAt:{$gt:now}}).sort({startedAt:-1}).limit(200).toArray(),
-        d.collection("beta_test_events").find({uid,expiresAt:{$gt:now}}).sort({createdAt:-1}).limit(300).toArray()
-      ]);
-      if(!user)return send(res,404,{error:"Tester not found"});
-      const first=new Date(user.firstBetaLoginAt||user.firstSeenAt||now);const map=new Map(daily.map(x=>[x.day,x]));
-      const history=Array.from({length:20},(_,i)=>{const dt=new Date(first);dt.setDate(dt.getDate()+i);const day=dt.toLocaleDateString("en-CA",{timeZone:"Asia/Kolkata"});const row=map.get(day);return{day,dayNumber:i+1,activeSeconds:row?.activeSeconds||0,sessions:row?.sessions||0,streamStarts:row?.streamStarts||0,recordingStarts:row?.recordingStarts||0,chatMessages:row?.chatMessages||0,partyJoins:row?.partyJoins||0,status:day>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata"}).format(now)?"UPCOMING":row&&((row.activeSeconds||0)>0||(row.sessions||0)>0)?"ACTIVE":"SKIPPED"};});
-      return send(res,200,{user:{uid:user.uid,username:user.username,email:user.email,appVersion:user.appVersion,deviceModel:user.deviceModel,firstSeenAt:user.firstSeenAt,lastSeenAt:user.lastSeenAt},daily:history,sessions,events});
-    }catch(error){return send(res,error.status||500,{error:error.status?error.message:"Tester details unavailable"});}
-  }
+  if(req.method==="GET" && testingUserMatch) return testingAnalyticsProxy("/admin/users/"+encodeURIComponent(decodeURIComponent(testingUserMatch[1])),res);
 
   // Infrastructure control-plane data lives in Supabase, not MongoDB.
   if (url.pathname.startsWith("/api/admin/infrastructure/")) {
