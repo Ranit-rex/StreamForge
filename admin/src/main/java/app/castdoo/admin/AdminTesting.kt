@@ -43,19 +43,19 @@ internal fun AdminTesting(token: String) {
     var listStatus by remember { mutableStateOf("Loading…") }
 
     fun loadOverview() {
-        testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
+        adminRequest(token, "GET", "/api/admin/testing/overview", JSONObject()) { ok, data ->
             if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
             else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
             loading = false
         }
-        testingCloudflareRequest("GET", "/admin/users") { ok, data ->
+        adminRequest(token, "GET", "/api/admin/testing/users", JSONObject()) { ok, data ->
             if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
             else listStatus = data.optString("error").ifBlank { "Unavailable" }
         }
     }
     fun loadDetail(uid: String) {
         selectedUid = uid
-        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
+        adminRequest(token, "GET", "/api/admin/testing/users/${android.net.Uri.encode(uid)}", JSONObject()) { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
