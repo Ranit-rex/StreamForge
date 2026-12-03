@@ -1198,11 +1198,17 @@ internal fun testingCloudflareRequest(method: String, path: String, done: (Boole
                 setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
                 setRequestProperty("Accept", "application/json")
             }
+            if (PRIVATE_ADMIN_PAIRING_CODE.isBlank()) {
+                throw IllegalStateException("Admin analytics key is missing from this APK. Rebuild with the configured admin pairing secret.")
+            }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val data = runCatching { JSONObject(response) }.getOrElse {
                 JSONObject().put("error", "Cloudflare analytics returned HTTP $code with an invalid response")
+            }
+            if (code !in 200..299 && data.optString("error").isBlank()) {
+                data.put("error", "Cloudflare analytics HTTP $code")
             }
             Handler(Looper.getMainLooper()).post { done(code in 200..299, data) }
         } catch (error: Exception) {
