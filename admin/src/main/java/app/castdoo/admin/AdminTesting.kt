@@ -38,17 +38,19 @@ internal fun AdminTesting(token: String) {
     var detail by remember { mutableStateOf(JSONObject()) }
     var search by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
-    var message by remember { mutableStateOf("Loading beta testing data…") }
+    var message by remember { mutableStateOf("Connecting to Cloudflare…") }
+    var overviewStatus by remember { mutableStateOf("Loading…") }
+    var listStatus by remember { mutableStateOf("Loading…") }
 
     fun loadOverview() {
         testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
-            if (ok) { overview = data; message = "Live · refreshed just now" }
-            else message = data.optString("error", "Testing overview unavailable")
+            if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
+            else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
             loading = false
         }
         testingCloudflareRequest("GET", "/admin/users") { ok, data ->
-            if (ok) users = data.optJSONArray("users").asBetaObjects()
-            else message = data.optString("error", "Tester list unavailable")
+            if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
+            else listStatus = data.optString("error").ifBlank { "Unavailable" }
         }
     }
     fun loadDetail(uid: String) {
@@ -87,6 +89,8 @@ internal fun AdminTesting(token: String) {
                 Text("BETA PROGRAM", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
                 Text("Testing command center", color = BetaInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text(message, color = BetaMuted, fontSize = 11.sp)
+                Text("Testing Overview · $overviewStatus", color = if (overviewStatus.startsWith("Connected")) Color(0xFF1F7157) else BetaMuted, fontSize = 10.sp)
+                Text("Testing List · $listStatus", color = if (listStatus.startsWith("Connected")) Color(0xFF1F7157) else BetaMuted, fontSize = 10.sp)
             }
             TextButton(onClick = { loading = true; loadOverview() }) { Text(if (loading) "Loading" else "Refresh") }
         }
