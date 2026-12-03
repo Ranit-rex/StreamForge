@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private var testingAnalyticsHeartbeat: Runnable? = null
     private var testingAnalyticsLastHeartbeatElapsed = 0L
     private var testingAnalyticsSessionActive = false
+    private var testingAnalyticsConsentPromptVisible = false
 
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
@@ -337,16 +338,20 @@ class MainActivity : ComponentActivity() {
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
         if (!prefs.contains("consent")) {
+            if (testingAnalyticsConsentPromptVisible) return
+            testingAnalyticsConsentPromptVisible = true
             runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) { testingAnalyticsConsentPromptVisible = false; return@runOnUiThread }
                 android.app.AlertDialog.Builder(this)
                     .setTitle("CastDoo testing analytics")
                     .setMessage("For this beta test, CastDoo can record your account username and email, daily app foreground time, sessions, and feature usage. This information is stored securely in Cloudflare and is visible only to the CastDoo testing admin. You can choose not to participate.")
                     .setPositiveButton("Allow") { _, _ ->
+                        testingAnalyticsConsentPromptVisible = false
                         prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
                         beginTestingAnalyticsSession()
                     }
                     .setNegativeButton("Not now") { _, _ ->
+                        testingAnalyticsConsentPromptVisible = false
                         prefs.edit().putBoolean("consent", false).apply()
                     }
                     .setCancelable(false)
@@ -389,6 +394,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
+        if (!getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
