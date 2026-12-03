@@ -32,6 +32,7 @@ object CastDooTestingAnalytics {
                     val payload = JSONObject()
                         .put("appVersion", BuildConfig.VERSION_NAME)
                         .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                        .put("username", CastDooChatBridge.myDisplayName.ifBlank { user.displayName ?: user.email?.substringBefore("@") ?: "CastDoo User" })
                         .put("events", JSONArray().put(event))
                     connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                     if (connection.responseCode !in 200..299) Log.w("CastDooTestingAnalytics", "Event upload rejected: " + connection.responseCode)
