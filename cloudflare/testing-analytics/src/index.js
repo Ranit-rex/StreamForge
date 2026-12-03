@@ -205,7 +205,8 @@ async function handleAdmin(request, env, url) {
         const date = new Date(first.getTime() + index * 86400000);
         const dayKey = dayInIndia(date);
         const activeSeconds = Number(byDay.get(dayKey)?.activeSeconds || 0);
-        return { day: index + 1, date: dayKey, activeSeconds: Math.min(900, activeSeconds), passed: activeSeconds >= 300 };
+        const state = activeSeconds >= 300 ? "PASS" : dayKey > dayInIndia() ? "NOT_STARTED" : dayKey === dayInIndia() && activeSeconds > 0 ? "WORKING" : "FAIL";
+        return { day: index + 1, date: dayKey, activeSeconds: Math.min(900, activeSeconds), passed: activeSeconds >= 300, state };
       });
       return { ...row, daily, days };
     });
