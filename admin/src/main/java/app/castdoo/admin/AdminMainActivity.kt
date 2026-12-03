@@ -291,7 +291,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "overview" to "Overview", "analytics" to "Analytics", "push" to "Push",
+                        "overview" to "Overview", "analytics" to "Analytics", "testing" to "Testing", "push" to "Push",
                         "devices" to "Devices", "reports" to "Reports", "campaigns" to "Campaigns", "versions" to "Releases", "audit" to "Audit"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
@@ -300,6 +300,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 Spacer(Modifier.height(18.dp))
                 when (section) {
                     "analytics" -> AdminAnalytics(token)
+                    "testing" -> TestingAnalytics()
                     "push" -> PushComposer(token)
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
@@ -849,4 +850,138 @@ private fun adminRequest(token: String, method: String, path: String, payload: J
             Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Network request failed")) }
         } finally { connection?.disconnect() }
     }.start()
+}
+
+private const val TESTING_ANALYTICS_API = "https://castdoo-testing-analytics.mranit66.workers.dev"
+
+private fun testingRequest(method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
+    Thread {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(TESTING_ANALYTICS_API + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 15000
+                readTimeout = 25000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject().put("error", "Invalid analytics response") }
+            Handler(Looper.getMainLooper()).post { done(status in 200..299, data) }
+        } catch (error: Exception) {
+            Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Cloudflare analytics unavailable")) }
+        } finally { connection?.disconnect() }
+    }.start()
+}
+
+@Composable
+private fun TestingAnalytics() {
+    var status by remember { mutableStateOf("Loading Cloudflare D1 tester history…") }
+    var overview by remember { mutableStateOf(JSONObject()) }
+    var users by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var selectedUser by remember { mutableStateOf("") }
+    var detail by remember { mutableStateOf(JSONObject()) }
+
+    fun refresh() {
+        testingRequest("GET", "/admin/overview?days=20") { ok, data ->
+            if (ok) overview = data else status = data.optString("error", "Overview unavailable")
+        }
+        testingRequest("GET", "/admin/users?days=20") { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("users")
+                users = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
+                status = "Cloudflare D1 · " + users.size + " testers · auto-refresh every 30 seconds"
+            } else status = data.optString("error", "Tester list unavailable")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            refresh()
+            delay(30000)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Testing Analytics", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("20-day beta usage · stored in Cloudflare D1 · separate from Render analytics", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text(status, color = if (status.startsWith("Cloudflare D1")) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 12.sp)
+        if (selectedUser.isNotBlank()) {
+            TextButton(onClick = { selectedUser = ""; detail = JSONObject() }) { Text("← All testers") }
+            val user = detail.optJSONObject("user")
+            Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFF9BAABD), fontSize = 12.sp)
+            Text("D1–D20 · ✓ = 2+ minutes active · No data = no event received", color = Color(0xFF9BAABD), fontSize = 12.sp)
+            val daily = detail.optJSONArray("daily")
+            val rows = (0 until (daily?.length() ?: 0)).mapNotNull { daily?.optJSONObject(it) }
+            val firstDate = runCatching { java.time.LocalDate.parse(user?.optString("firstSeenAt").orEmpty().take(10)) }.getOrNull()
+            if (firstDate != null) {
+                (1..20).forEach { dayNumber ->
+                    val date = firstDate.plusDays((dayNumber - 1).toLong()).toString()
+                    val row = rows.firstOrNull { it.optString("day") == date }
+                    val seconds = row?.optInt("activeSeconds") ?: 0
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(13.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("D" + dayNumber + " · " + date, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (seconds >= 120) "✓ 2+ min" else if (row == null) "No data" else "— Under 2 min",
+                                    color = if (seconds >= 120) Color(0xFF55D6A1) else if (row == null) Color(0xFF9BAABD) else Color(0xFFFFC56B),
+                                    fontWeight = FontWeight.Bold, fontSize = 12.sp
+                                )
+                            }
+                            Text(
+                                (seconds / 60).toString() + " min · Sessions " + (row?.optInt("sessions") ?: 0) +
+                                    " · Streams " + (row?.optInt("streamStarts") ?: 0) +
+                                    " · Recordings " + (row?.optInt("recordingStarts") ?: 0) +
+                                    " · Chat " + (row?.optInt("chatMessages") ?: 0) +
+                                    " · Party " + (row?.optInt("partyJoins") ?: 0),
+                                color = Color(0xFF9BAABD), fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            } else Text("First activity date is not available yet.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+        } else {
+            val metrics = listOf(
+                "Testers" to overview.optInt("totalUsers"),
+                "Active testers" to overview.optInt("testersWithActivity"),
+                "Sessions" to overview.optInt("sessions"),
+                "Active minutes" to (overview.optLong("activeSeconds") / 60).toInt(),
+                "Streams" to overview.optInt("streamStarts"),
+                "Recordings" to overview.optInt("recordingStarts")
+            )
+            metrics.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { metric ->
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
+                            Column(Modifier.padding(13.dp)) {
+                                Text(metric.second.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text(metric.first, color = Color(0xFF9BAABD), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            users.forEach { user ->
+                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(user.optString("email", "Email unavailable"), color = Color(0xFF9BAABD), fontSize = 12.sp)
+                        Text("Active " + (user.optInt("activeSeconds") / 60) + " min · Sessions " + user.optInt("sessions") + " · Last active " + user.optString("lastSeenAt"), color = Color(0xFF9BAABD), fontSize = 11.sp)
+                        TextButton(onClick = {
+                            selectedUser = user.optString("userId")
+                            testingRequest("GET", "/admin/users/" + java.net.URLEncoder.encode(selectedUser, "UTF-8")) { ok, data ->
+                                if (ok) detail = data else status = data.optString("error", "Could not load tester history")
+                            }
+                        }) { Text("View D1–D20 history") }
+                    }
+                }
+            }
+            if (users.isEmpty()) Text("No beta tester events received yet. Testers will appear after opting into analytics in the updated CastDoo APK.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+        }
+    }
 }
