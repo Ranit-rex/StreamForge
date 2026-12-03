@@ -31,7 +31,54 @@ private val BetaMuted = Color(0xFF53566A)
 private val BetaPale = Color(0xFFEAF2FF)
 
 @Composable
-internal fun AdminTesting(token: String) {
+internal fun AdminTesting(onBack: (() -> Unit)? = null) {
+    var sessionToken by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var loggingIn by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf("") }
+
+    if (sessionToken.isBlank()) {
+        Column(
+            Modifier.fillMaxWidth().padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (onBack != null) TextButton(onClick = onBack) { Text("Back to Admin login") }
+            Text("CASTDOO · BETA", color = BetaBlue, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+            Text("Testing Analytics", color = BetaInk, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Enter the private testing password to open the beta dashboard. Your Admin device pairing is not required.", color = BetaMuted, fontSize = 13.sp)
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it; loginError = "" },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Testing password") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                shape = RoundedCornerShape(13.dp)
+            )
+            if (loginError.isNotBlank()) Text(loginError, color = Color(0xFFB0384A), fontSize = 12.sp)
+            Button(
+                onClick = {
+                    loggingIn = true
+                    loginError = ""
+                    testingCloudflareLogin(password) { ok, data ->
+                        loggingIn = false
+                        if (ok && data.optString("token").isNotBlank()) {
+                            sessionToken = data.optString("token")
+                            password = ""
+                        } else loginError = data.optString("error", "Incorrect password or service unavailable.")
+                    }
+                },
+                enabled = password.isNotBlank() && !loggingIn,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (loggingIn) "Verifying…" else "Unlock Testing Analytics") }
+        }
+        return
+    }
+    AdminTestingDashboard(sessionToken)
+}
+
+@Composable
+private fun AdminTestingDashboard(token: String) {
     var overview by remember { mutableStateOf(JSONObject()) }
     var users by remember { mutableStateOf(emptyList<JSONObject>()) }
     var selectedUid by remember { mutableStateOf("") }
@@ -43,12 +90,12 @@ internal fun AdminTesting(token: String) {
     var listStatus by remember { mutableStateOf("Loading…") }
 
     fun loadOverview() {
-        testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
+        testingCloudflareRequest(token, "GET", "/admin/overview") { ok, data ->
             if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
             else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
             loading = false
         }
-        testingCloudflareRequest("GET", "/admin/users") { ok, data ->
+        testingCloudflareRequest(token, "GET", "/admin/users") { ok, data ->
             if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
             else listStatus = data.optString("error").ifBlank { "Unavailable" }
         }
@@ -56,7 +103,7 @@ internal fun AdminTesting(token: String) {
     fun loadDetail(uid: String) {
         selectedUid = uid
         detail = JSONObject()
-        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
+        testingCloudflareRequest(token, "GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
