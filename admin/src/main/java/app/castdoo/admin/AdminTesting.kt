@@ -2,6 +2,7 @@ package app.castdoo.admin
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,12 +15,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,6 +30,9 @@ private val BetaBlue = Color(0xFF246FE5)
 private val BetaInk = Color(0xFF1E1F27)
 private val BetaMuted = Color(0xFF53566A)
 private val BetaPale = Color(0xFFEAF2FF)
+private val BetaGreen = Color(0xFF1F8A61)
+private val BetaRed = Color(0xFFC04452)
+private val BetaNeutral = Color(0xFF8A8D98)
 
 @Composable
 internal fun AdminTesting(onBack: (() -> Unit)? = null) {
@@ -38,39 +42,21 @@ internal fun AdminTesting(onBack: (() -> Unit)? = null) {
     var loginError by remember { mutableStateOf("") }
 
     if (sessionToken.isBlank()) {
-        Column(
-            Modifier.fillMaxWidth().padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (onBack != null) TextButton(onClick = onBack) { Text("Back to Admin login") }
             Text("CASTDOO · BETA", color = BetaBlue, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
             Text("Testing Analytics", color = BetaInk, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Enter the private testing password to open the beta dashboard. Your Admin device pairing is not required.", color = BetaMuted, fontSize = 13.sp)
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it; loginError = "" },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Testing password") },
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                shape = RoundedCornerShape(13.dp)
-            )
-            if (loginError.isNotBlank()) Text(loginError, color = Color(0xFFB0384A), fontSize = 12.sp)
-            Button(
-                onClick = {
-                    loggingIn = true
-                    loginError = ""
-                    testingCloudflareLogin(password) { ok, data ->
-                        loggingIn = false
-                        if (ok && data.optString("token").isNotBlank()) {
-                            sessionToken = data.optString("token")
-                            password = ""
-                        } else loginError = data.optString("error", "Incorrect password or service unavailable.")
-                    }
-                },
-                enabled = password.isNotBlank() && !loggingIn,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (loggingIn) "Verifying…" else "Unlock Testing Analytics") }
+            Text("Enter the private testing password to open the beta dashboard.", color = BetaMuted, fontSize = 13.sp)
+            OutlinedTextField(value = password, onValueChange = { password = it; loginError = "" }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Testing password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), shape = RoundedCornerShape(13.dp))
+            if (loginError.isNotBlank()) Text(loginError, color = BetaRed, fontSize = 12.sp)
+            Button(onClick = {
+                loggingIn = true
+                testingCloudflareLogin(password) { ok, data ->
+                    loggingIn = false
+                    if (ok && data.optString("token").isNotBlank()) { sessionToken = data.optString("token"); password = "" }
+                    else loginError = data.optString("error", "Incorrect password or service unavailable.")
+                }
+            }, enabled = password.isNotBlank() && !loggingIn, modifier = Modifier.fillMaxWidth()) { Text(if (loggingIn) "Verifying…" else "Unlock Testing Analytics") }
         }
         return
     }
@@ -86,264 +72,242 @@ private fun AdminTestingDashboard(token: String) {
     var search by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf("Connecting to Cloudflare…") }
-    var overviewStatus by remember { mutableStateOf("Loading…") }
-    var listStatus by remember { mutableStateOf("Loading…") }
+    var page by remember { mutableStateOf("ALL") }
 
-    fun loadOverview() {
+    fun refresh() {
+        loading = true
         testingCloudflareRequest(token, "GET", "/admin/overview") { ok, data ->
-            if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
-            else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
+            if (ok) { overview = data; message = "Live · refreshed just now" }
+            else message = data.optString("error", "Overview unavailable")
             loading = false
         }
         testingCloudflareRequest(token, "GET", "/admin/users") { ok, data ->
-            if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
-            else listStatus = data.optString("error").ifBlank { "Unavailable" }
+            if (ok) users = data.optJSONArray("users").asBetaObjects()
+            else message = data.optString("error", "Tester list unavailable")
         }
     }
-    fun loadDetail(uid: String) {
+    fun openTester(uid: String) {
         selectedUid = uid
+        page = "DETAIL"
         detail = JSONObject()
         testingCloudflareRequest(token, "GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
     LaunchedEffect(token) {
-        loadOverview()
+        refresh()
         while (true) {
             delay(30_000)
-            loadOverview()
-            if (selectedUid.isNotBlank()) loadDetail(selectedUid)
+            refresh()
+            if (selectedUid.isNotBlank()) {
+                testingCloudflareRequest(token, "GET", "/admin/users/${android.net.Uri.encode(selectedUid)}") { ok, data -> if (ok) detail = data }
+            }
         }
     }
 
-    val firstDate = users.mapNotNull { betaLocalDate(it.optString("firstSeenAt")) }.minOrNull()
     val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
-    val day = firstDate?.let { (ChronoUnit.DAYS.between(it, today) + 1).toInt().coerceIn(1,20) } ?: 0
-    val days = 20
-    val count = overview.optInt("totalUsers", users.size)
-    val target = 12
-    val activeToday = overview.optJSONArray("daily").asBetaObjects().firstOrNull { it.optString("event_day") == today.toString() }?.optInt("active_users") ?: 0
+    val activeToday = overview.optInt("activeToday", 0)
     val filtered = users.filter { u ->
         search.isBlank() || u.optString("username").contains(search, true) ||
             u.optString("email").contains(search, true) || u.optString("userId").contains(search, true)
     }
-
-    Column(
-        Modifier.fillMaxWidth().padding(bottom = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)
-    ) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("BETA PROGRAM", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
-                Text("Testing command center", color = BetaInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(message, color = BetaMuted, fontSize = 11.sp)
-                Text("Testing Overview · $overviewStatus", color = if (overviewStatus.startsWith("Connected")) Color(0xFF1F7157) else BetaMuted, fontSize = 10.sp)
-                Text("Testing List · $listStatus", color = if (listStatus.startsWith("Connected")) Color(0xFF1F7157) else BetaMuted, fontSize = 10.sp)
+                Text("CASTDOO · BETA", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+                Text("Testing Analytics", color = BetaInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(message, color = BetaMuted, fontSize = 10.sp)
             }
-            TextButton(onClick = { loading = true; loadOverview() }) { Text(if (loading) "Loading" else "Refresh") }
+            TextButton(onClick = { refresh() }) { Text(if (loading) "Loading…" else "Refresh") }
         }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BetaMetric("Cooldown", "${overview.optInt("cooldownDays", 2)}", "days", Modifier.weight(1f))
-            BetaMetric("Status", if (day >= 20) "REVIEW" else "LIVE", "beta cycle", Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BetaMetric("Testers", "$count / $target", "unique beta logins", Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BetaMetric("Total testers", users.size.toString(), "unlimited · no 12-user cap", Modifier.weight(1f))
             BetaMetric("Active today", activeToday.toString(), "today", Modifier.weight(1f))
         }
-        Surface(color = Color.White, shape = RoundedCornerShape(17.dp), shadowElevation = 1.dp) {
-            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Current Day", color = BetaInk, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("$day / $days", color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-                Box(Modifier.fillMaxWidth().height(8.dp).background(Color(0xFFE6EDF7), RoundedCornerShape(20.dp))) {
-                    Box(Modifier.fillMaxWidth((day.toFloat() / days).coerceIn(0f,1f)).fillMaxHeight().background(BetaBlue, RoundedCornerShape(20.dp)))
-                }
-                Text("20-day beta tracking window", color = BetaMuted, fontSize = 10.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BetaMetric("Activity time", betaDuration(overview.optLong("activeSeconds", 0L)), "all testers · 20-day window", Modifier.weight(1f))
+            BetaMetric("Sessions", overview.optInt("sessions", 0).toString(), "recorded", Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().background(Color(0xFFF1F4F9), RoundedCornerShape(12.dp)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("ALL" to "All Testers", "DETAIL" to "Tester Details").forEach { (key, label) ->
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { page = key },
+                    color = if (page == key) Color.White else Color.Transparent,
+                    shape = RoundedCornerShape(9.dp), shadowElevation = if (page == key) 1.dp else 0.dp
+                ) { Text(label, modifier = Modifier.padding(vertical = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = if (page == key) BetaInk else BetaMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            BetaMetric("Active time", betaDuration(overview.optLong("activeSeconds",0L)), "all testers", Modifier.weight(1f))
-            BetaMetric("Sessions · 20d", overview.optInt("sessions",0).toString(), "recorded sessions", Modifier.weight(1f))
-        }
-        Text("TESTER DIRECTORY", color = BetaMuted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
-        OutlinedTextField(
-            value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text("Search username, email or CastDoo ID") },
-            shape = RoundedCornerShape(13.dp)
-        )
-        if (filtered.isEmpty()) {
-            Surface(color = Color.White, shape = RoundedCornerShape(15.dp)) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text(if (loading) "Loading testers…" else "No beta testers yet", color = BetaInk, fontWeight = FontWeight.SemiBold)
-                    Text("New accounts appear after their first sign-in on the beta build.", color = BetaMuted, fontSize = 11.sp)
-                }
-            }
-        } else filtered.forEach { user ->
-            Surface(
-                color = if (user.optString("userId") == selectedUid) BetaPale else Color.White,
-                shape = RoundedCornerShape(15.dp), shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().clickable { loadDetail(user.optString("userId")) }
-            ) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
-                        }
-                        Text(betaDuration(user.optLong("activeSeconds",0L)), color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${user.optInt("sessions",0)} sessions", color = BetaMuted, fontSize = 10.sp)
-                        Text("Recordings ${user.optInt("recordingStarts",0)}", color = BetaMuted, fontSize = 10.sp)
-                        Text("Stream ${user.optInt("streamStarts",0)}", color = BetaMuted, fontSize = 10.sp)
-                    }
-                    Text("Chat ${user.optInt("chatMessages",0)} · Party joins ${user.optInt("partyJoins",0)} · Hosts ${user.optInt("partyHosts",0)} · Crashes ${user.optInt("crashes",0)}", color = BetaMuted, fontSize = 9.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        BetaDayStatus("D1 · App ≥2m", user.optJSONObject("d1"))
-                        BetaDayStatus("D2 · Active ≥2m", user.optJSONObject("d2"))
-                    }
-                    Text("Last seen · ${betaStamp(user.optString("lastSeenAt"))}  ·  ${user.optString("appVersion","")}", color = BetaMuted, fontSize = 10.sp)
-                    Text("Tap to open full tester report", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        if (selectedUid.isNotBlank()) {
-            Spacer(Modifier.height(5.dp))
-            if (detail.has("user")) BetaTesterDetails(detail) {
-                selectedUid = ""
-                detail = JSONObject()
-            } else {
+
+        if (page == "ALL") {
+            Text("ALL TESTERS · EXCEL VIEW", color = BetaInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("Every tester in one table. Swipe horizontally to see D1–D20.", color = BetaMuted, fontSize = 10.sp)
+            OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search username, email or CastDoo ID") }, shape = RoundedCornerShape(12.dp))
+            if (filtered.isEmpty()) {
                 Surface(color = Color.White, shape = RoundedCornerShape(14.dp)) {
-                    Text("Loading full tester report…", modifier = Modifier.padding(14.dp), color = BetaMuted, fontSize = 11.sp)
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(if (loading) "Loading testers…" else "No beta testers yet", color = BetaInk, fontWeight = FontWeight.SemiBold)
+                        Text("New accounts appear after their first sign-in on the beta build.", color = BetaMuted, fontSize = 11.sp)
+                    }
                 }
+            } else {
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("USERNAME", modifier = Modifier.width(132.dp), color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("EMAIL", modifier = Modifier.width(190.dp), color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        (1..20).forEach { d -> Text("D$d", modifier = Modifier.width(38.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 7.dp), color = Color(0xFFE8ECF2))
+                    filtered.forEach { user ->
+                        val first = betaLocalDate(user.optString("firstSeenAt")) ?: today
+                        val dailyByDate = user.optJSONArray("daily").asBetaObjects().associateBy { it.optString("day") }
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).clickable { openTester(user.optString("userId")) }.padding(horizontal = 8.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.width(132.dp)) {
+                                Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(user.optString("userId"), color = BetaMuted, fontSize = 8.sp, maxLines = 1)
+                            }
+                            Text(user.optString("email", "Email unavailable"), modifier = Modifier.width(190.dp), color = BetaMuted, fontSize = 9.sp, maxLines = 1)
+                            (0 until 20).forEach { index ->
+                                val date = first.plusDays(index.toLong())
+                                val seconds = dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L
+                                val state = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
+                                BetaDayCell("D${index + 1}", state, Modifier.width(38.dp).clickable { openTester(user.optString("userId")) })
+                            }
+                        }
+                        HorizontalDivider(color = Color(0xFFF0F2F6))
+                    }
+                }
+            }
+            Text("Tap any tester row to open their D1–D20 report.", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            if (selectedUid.isBlank()) {
+                Text("Choose a tester from All Testers to view their report.", color = BetaMuted, fontSize = 12.sp)
+                OutlinedButton(onClick = { page = "ALL" }) { Text("Select tester") }
+            } else if (!detail.has("user")) {
+                Text("Loading tester details…", color = BetaMuted, fontSize = 12.sp)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else {
+                BetaTesterDetails(detail, onBack = { page = "ALL"; selectedUid = ""; detail = JSONObject() })
             }
         }
     }
 }
 
 @Composable
-private fun BetaDayStatus(label: String, item: JSONObject?) {
-    val passed = item?.optBoolean("passed") == true
-    val seconds = item?.optLong("activeSeconds", 0L) ?: 0L
-    val day = item?.optString("day").orEmpty()
-    val date = runCatching { LocalDate.parse(day) }.getOrNull()
+private fun BetaDayCell(label: String, state: String, modifier: Modifier = Modifier) {
+    val color = when (state) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }
+    Column(modifier.padding(horizontal = 1.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Box(Modifier.size(25.dp).background(color.copy(alpha = 0.13f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+            Text(when (state) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(label, color = color, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
+    val user = data.optJSONObject("user") ?: JSONObject()
+    val daily = data.optJSONArray("daily").asBetaObjects()
+    val events = data.optJSONArray("events").asBetaObjects()
+    val first = betaLocalDate(user.optString("firstSeenAt")) ?: LocalDate.now(ZoneId.of("Asia/Kolkata"))
     val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
-    val state = when {
-        passed -> "PASS"
-        date != null && date.isAfter(today) -> "WAIT"
-        date != null && date.isEqual(today) -> "IN PROGRESS"
-        seconds > 0 -> "BELOW 2M"
-        date != null && !date.isAfter(today) -> "MISSED"
-        else -> "NO DATA"
+    var selectedDay by remember(user.optString("userId")) { mutableIntStateOf(0) }
+    var showLogs by remember { mutableStateOf(false) }
+    val dailyByDate = daily.associateBy { it.optString("day") }
+    val selectedDate = first.plusDays(selectedDay.toLong())
+    val selectedRecord = dailyByDate[selectedDate.toString()] ?: JSONObject()
+    val selectedEvents = events.filter { it.optString("day") == selectedDate.toString() }.sortedBy { it.optString("occurredAt") }
+    val selectedSeconds = selectedRecord.optLong("activeSeconds", 0L).coerceAtMost(900L)
+    val state = when { selectedSeconds >= 120 -> "PASSED"; selectedDate.isAfter(today) -> "NOT STARTED"; selectedDate.isEqual(today) -> "WORKING"; else -> "FAILED" }
+    val stateColor = when (state) { "PASSED" -> BetaGreen; "WORKING" -> BetaBlue; "FAILED" -> BetaRed; else -> BetaNeutral }
+
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("TESTER DETAILS", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                Text(user.optString("username", "Tester"), color = BetaInk, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
+                Text("ID · ${user.optString("userId", "—")}", color = BetaMuted, fontSize = 9.sp)
+            }
+            TextButton(onClick = onBack) { Text("Back") }
+        }
+        Text("D1–D20 PROGRESS", color = BetaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text("Select a day to see its activity. Daily activity capture is capped at 15 minutes.", color = BetaMuted, fontSize = 10.sp)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            (0 until 20).forEach { index ->
+                val date = first.plusDays(index.toLong())
+                val seconds = (dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L).coerceAtMost(900L)
+                val dayState = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
+                Surface(
+                    modifier = Modifier.width(42.dp).clickable { selectedDay = index },
+                    color = if (selectedDay == index) BetaPale else Color(0xFFF7F8FA),
+                    shape = RoundedCornerShape(8.dp),
+                    border = if (selectedDay == index) androidx.compose.foundation.BorderStroke(1.dp, BetaBlue) else null
+                ) {
+                    Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("D${index + 1}", color = when (dayState) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(when (dayState) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = when (dayState) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        HorizontalDivider(color = Color(0xFFE8ECF2))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("D${selectedDay + 1} · $selectedDate", color = BetaInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(state, color = stateColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = { showLogs = true }) { Text("View Logs") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            BetaMetric("Activity", betaDuration(selectedSeconds), "max 15 min", Modifier.weight(1f))
+            BetaMetric("Sessions", selectedRecord.optInt("sessions").toString(), "this day", Modifier.weight(1f))
+            BetaMetric("Events", selectedEvents.size.toString(), "this day", Modifier.weight(1f))
+        }
+        Text("STREAMS ${selectedRecord.optInt("streamStarts")} · RECORDINGS ${selectedRecord.optInt("recordingStarts")}", color = BetaMuted, fontSize = 10.sp)
+        Text("CHAT ${selectedRecord.optInt("chatMessages")} · PARTY JOINS ${selectedRecord.optInt("partyJoins")} · HOSTS ${selectedRecord.optInt("partyHosts")} · CRASHES ${selectedRecord.optInt("crashes")}", color = BetaMuted, fontSize = 10.sp)
+        Text("First seen · ${betaStamp(user.optString("firstSeenAt"))}    Last seen · ${betaStamp(user.optString("lastSeenAt"))}", color = BetaMuted, fontSize = 9.sp)
+        Text("Device · ${user.optString("deviceModel", "Unknown")}    Build · ${user.optString("appVersion", "Unknown")}", color = BetaMuted, fontSize = 9.sp)
     }
-    val color = when(state) {
-        "PASS" -> Color(0xFF1F7157)
-        "WAIT", "IN PROGRESS" -> BetaMuted
-        "BELOW 2M", "MISSED" -> Color(0xFFB0384A)
-        else -> BetaMuted
-    }
-    Surface(color = color.copy(alpha = 0.09f), shape = RoundedCornerShape(8.dp)) {
-        Text("$label · $state · ${betaDuration(seconds)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+    if (showLogs) {
+        Dialog(onDismissRequest = { showLogs = false }) {
+            Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Tester Logs", color = BetaInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("D${selectedDay + 1} · $selectedDate", color = BetaMuted, fontSize = 10.sp)
+                        }
+                        TextButton(onClick = { showLogs = false }) { Text("Close") }
+                    }
+                    HorizontalDivider(color = Color(0xFFE8ECF2))
+                    if (selectedEvents.isEmpty()) Text("No logs recorded for this day.", color = BetaMuted, fontSize = 12.sp)
+                    else Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        selectedEvents.forEach { event ->
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(event.optString("type").replace('_', ' ').uppercase(), color = BetaInk, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("${betaStamp(event.optString("occurredAt"))} · ${betaDuration(event.optLong("durationSeconds", 0L))}", color = BetaMuted, fontSize = 9.sp)
+                                val metadata = runCatching { JSONObject(event.optString("metadata", "{}")) }.getOrElse { JSONObject() }
+                                if (metadata.length() > 0) Text(metadata.toString(), color = BetaMuted, fontSize = 9.sp)
+                            }
+                            HorizontalDivider(color = Color(0xFFF0F2F6))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun BetaMetric(label: String, value: String, caption: String, modifier: Modifier = Modifier) {
-    Surface(modifier, color = Color.White, shape = RoundedCornerShape(15.dp), shadowElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, color = BetaMuted, fontSize = 10.sp)
-            Text(value, color = BetaInk, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(caption, color = BetaMuted, fontSize = 9.sp)
-        }
-    }
-}
-
-@Composable
-private fun BetaTesterDetails(data: JSONObject, onClose: () -> Unit) {
-    val user = data.optJSONObject("user") ?: JSONObject()
-    val daily = data.optJSONArray("daily").asBetaObjects()
-    val events = data.optJSONArray("events").asBetaObjects()
-    val firstDate = betaLocalDate(user.optString("firstSeenAt")) ?: LocalDate.now(ZoneId.of("Asia/Kolkata"))
-    val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
-    val totalDays = (ChronoUnit.DAYS.between(firstDate, today) + 1).toInt().coerceIn(1,20)
-    val dailyByDate = daily.associateBy { it.optString("day") }
-    val activeDays = daily.count { it.optLong("activeSeconds",0L) > 0 || it.optInt("sessions") > 0 }
-    val passedDays = daily.count { it.optLong("activeSeconds",0L) >= 120 }
-    val skippedDays = (totalDays - activeDays).coerceAtLeast(0)
-    Surface(color = Color.White, shape = RoundedCornerShape(17.dp), shadowElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("TESTER PROFILE", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                    Text(user.optString("username","Tester"), color = BetaInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text(user.optString("email",""), color = BetaMuted, fontSize = 10.sp)
-                    Text("CastDoo / Firebase ID · ${user.optString("userId","—")}", color = BetaMuted, fontSize = 9.sp)
-                    Text("First seen · ${betaStamp(user.optString("firstSeenAt"))}   Last seen · ${betaStamp(user.optString("lastSeenAt"))}", color = BetaMuted, fontSize = 9.sp)
-                }
-                TextButton(onClick = onClose) { Text("Close") }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BetaMetric("Active days", "$activeDays", "of 20", Modifier.weight(1f))
-                BetaMetric("Passed days", "$passedDays", "2+ min", Modifier.weight(1f))
-                BetaMetric("Skipped", "$skippedDays", "days", Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BetaMetric("Sessions", daily.sumOf { it.optInt("sessions") }.toString(), "recorded", Modifier.weight(1f))
-                BetaMetric("Stream starts", daily.sumOf { it.optInt("streamStarts") }.toString(), "total", Modifier.weight(1f))
-                BetaMetric("Recordings", daily.sumOf { it.optInt("recordingStarts") }.toString(), "total", Modifier.weight(1f))
-            }
-            Text("D1 AND D2 CHECKLIST", color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            val d1 = daily.firstOrNull { it.optString("day") == firstDate.toString() }
-            val d2Date = firstDate.plusDays(1)
-            val d2 = daily.firstOrNull { it.optString("day") == d2Date.toString() }
-            BetaDayStatus("D1 · App usage", JSONObject().put("day", firstDate.toString()).put("activeSeconds", d1?.optLong("activeSeconds",0L) ?: 0L).put("passed", (d1?.optLong("activeSeconds",0L) ?: 0L) >= 120))
-            BetaDayStatus("D2 · Active usage", JSONObject().put("day", d2Date.toString()).put("activeSeconds", d2?.optLong("activeSeconds",0L) ?: 0L).put("passed", (d2?.optLong("activeSeconds",0L) ?: 0L) >= 120))
-            Text("D1 TO D20 DAILY ACTIVITY", color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            (0 until totalDays).forEach { index ->
-                val date = firstDate.plusDays(index.toLong())
-                val item = dailyByDate[date.toString()] ?: JSONObject()
-                val seconds = item.optLong("activeSeconds",0L)
-                val isFuture = date.isAfter(today)
-                val state = when { seconds >= 120 -> "PASS"; isFuture -> "WAITING"; date.isEqual(today) -> "IN PROGRESS"; seconds > 0 -> "BELOW 2M"; else -> "MISSED" }
-                val stateColor = when(state) { "PASS" -> Color(0xFF1F7157); "WAITING", "IN PROGRESS" -> BetaMuted; else -> Color(0xFFB0384A) }
-                val dayEvents = events.filter { it.optString("day") == date.toString() }.sortedBy { it.optString("occurredAt") }
-                val start = dayEvents.firstOrNull()?.optString("occurredAt").orEmpty()
-                val end = dayEvents.lastOrNull()?.optString("occurredAt").orEmpty()
-                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("D${index + 1} · $date", color = BetaInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${betaDuration(seconds)} · ${item.optInt("sessions")} sessions · ${item.optInt("streamStarts")} streams · ${item.optInt("recordingStarts")} recordings", color = BetaMuted, fontSize = 9.sp)
-                        Text("Chat ${item.optInt("chatMessages")} · Party joins ${item.optInt("partyJoins")} · Hosts ${item.optInt("partyHosts")} · Crashes ${item.optInt("crashes")}", color = BetaMuted, fontSize = 9.sp)
-                        if (start.isNotBlank() || end.isNotBlank()) Text("Start ${betaStamp(start)} · Last event ${betaStamp(end)}", color = BetaMuted, fontSize = 9.sp)
-                    }
-                    Text(state, color = stateColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                }
-                HorizontalDivider(color = Color(0xFFE9EEF5))
-            }
-            Text("DAILY TIME WINDOW", color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            (0 until totalDays).reversed().forEach { index ->
-                val date = firstDate.plusDays(index.toLong()).toString()
-                val dayEvents = events.filter { it.optString("day") == date }.sortedBy { it.optString("occurredAt") }
-                val start = dayEvents.firstOrNull { it.optString("type") == "app_session" }?.optString("occurredAt").orEmpty()
-                val end = dayEvents.lastOrNull { it.optString("type") == "active_time" }?.optString("occurredAt").orEmpty()
-                if (start.isNotBlank() || end.isNotBlank()) Text("$date · ${betaStamp(start)} → ${betaStamp(end)}", color = BetaMuted, fontSize = 10.sp)
-            }
-            Text("RECENT EVENTS", color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            if (events.isEmpty()) Text("No feature events recorded yet.", color = BetaMuted, fontSize = 10.sp)
-            events.take(25).forEach { event ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(event.optString("type").replace('_',' '), color = BetaInk, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Day ${event.optString("day")} · ${betaDuration(event.optLong("durationSeconds",0L))}", color = BetaMuted, fontSize = 9.sp)
-                        val metadata = runCatching { JSONObject(event.optString("metadata","{}")) }.getOrElse { JSONObject() }
-                        if (metadata.length() > 0) Text(metadata.toString(), color = BetaMuted, fontSize = 9.sp)
-                    }
-                    Text(betaStamp(event.optString("occurredAt")), color = BetaMuted, fontSize = 9.sp)
-                }
-            }
-            Text("Device · ${user.optString("deviceModel","Unknown")}   Build · ${user.optString("appVersion","Unknown")}", color = BetaMuted, fontSize = 9.sp)
+    Surface(modifier, color = Color.White, shape = RoundedCornerShape(13.dp), shadowElevation = 1.dp) {
+        Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(label, color = BetaMuted, fontSize = 9.sp)
+            Text(value, color = BetaInk, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(caption, color = BetaMuted, fontSize = 8.sp, maxLines = 2)
         }
     }
 }
@@ -352,23 +316,20 @@ private fun JSONArray?.asBetaObjects(): List<JSONObject> {
     val a = this ?: return emptyList()
     return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
 }
-
 private fun betaDuration(seconds: Long): String {
     val safe = seconds.coerceAtLeast(0)
     val hours = safe / 3600
     val minutes = (safe % 3600) / 60
-    return if (hours > 0) "${hours}h ${minutes}m" else "${minutes}m"
+    val remaining = safe % 60
+    return if (hours > 0) "${hours}h ${minutes}m" else if (minutes > 0) "${minutes}m" else "${remaining}s"
 }
-
 private fun betaLocalDate(value: String): LocalDate? = runCatching {
     runCatching { OffsetDateTime.parse(value).atZoneSameInstant(ZoneId.of("Asia/Kolkata")).toLocalDate() }
         .getOrElse { Instant.parse(value).atZone(ZoneId.of("Asia/Kolkata")).toLocalDate() }
 }.getOrNull()
-
 private fun betaStamp(value: String): String {
     if (value.isBlank() || value == "null") return "—"
     return runCatching {
-        DateTimeFormatter.ofPattern("dd MMM, hh:mm a", Locale.getDefault())
-            .withZone(ZoneId.of("Asia/Kolkata")).format(Instant.parse(value))
+        DateTimeFormatter.ofPattern("dd MMM, hh:mm a", Locale.getDefault()).withZone(ZoneId.of("Asia/Kolkata")).format(Instant.parse(value))
     }.getOrElse { runCatching { DateTimeFormatter.ofPattern("dd MMM, hh:mm a", Locale.getDefault()).format(OffsetDateTime.parse(value)) }.getOrElse { value } }
 }
