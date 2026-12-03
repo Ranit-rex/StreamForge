@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
@@ -302,6 +303,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                             Triple("users", "Users", Icons.Filled.People),
                             Triple("push", "Growth", Icons.Filled.Campaign),
                             Triple("reports", "Safety", Icons.Filled.Shield),
+                            Triple("testing", "Testing", Icons.Filled.BugReport),
                             Triple("settings", "Settings", Icons.Filled.Settings)
                         )
                         val activeRoot = when (section) {
@@ -309,6 +311,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                             "users" -> "users"
                             "push", "announcements", "campaigns" -> "push"
                             "reports", "devices", "audit" -> "reports"
+                            "testing" -> "testing"
                             else -> "settings"
                         }
                         rootItems.forEach { (key, label, icon) ->
@@ -340,6 +343,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "users" -> "users"
                     "push", "announcements", "campaigns" -> "push"
                     "reports", "devices", "audit" -> "reports"
+                    "testing" -> "testing"
                     else -> "settings"
                 }
                 val subItems = when (activeRoot) {
@@ -373,6 +377,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
+                    "testing" -> AdminTesting(token)
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
@@ -1182,7 +1187,7 @@ private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
     }.start()
 }
 
-private fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
+internal fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
