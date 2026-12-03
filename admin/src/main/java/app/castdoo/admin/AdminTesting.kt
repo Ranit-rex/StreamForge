@@ -144,7 +144,6 @@ internal fun AdminTesting(token: String) {
                         Column(Modifier.weight(1f)) {
                             Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                             Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
-                            Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
                         }
                         Text(betaDuration(user.optLong("activeSeconds",0L)), color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
