@@ -227,7 +227,8 @@ private fun AdminGateScreen(
 @Composable
 private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToken: () -> Unit, savedTestingToken: String, saveTestingToken: (String) -> Unit) {
     var token by remember { mutableStateOf(savedToken) }
-    var section by remember { mutableStateOf("overview") }
+    var section by remember { mutableStateOf("home") }
+    var settingsSection by remember { mutableStateOf("push") }
     var pairError by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var pairAttempt by remember { mutableIntStateOf(0) }
@@ -294,27 +295,35 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "overview" to "Overview", "analytics" to "Analytics", "testing" to "Testing", "push" to "Push",
-                        "devices" to "Devices", "reports" to "Reports", "campaigns" to "Campaigns", "versions" to "Releases", "audit" to "Audit"
+                        "home" to "Home", "users" to "Users", "growth" to "Growth",
+                        "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
                     }
                 }
                 Spacer(Modifier.height(18.dp))
                 when (section) {
-                    "analytics" -> AdminAnalytics(token)
+                    "growth" -> AdminAnalytics(token)
+                    "users" -> AdminDevices(token)
+                    "safety" -> AdminReports(token)
                     "testing" -> TestingAnalytics(savedTestingToken, saveTestingToken)
-                    "push" -> PushComposer(token)
-                    "devices" -> AdminDevices(token)
-                    "reports" -> AdminReports(token)
-                    "campaigns" -> AdminCampaigns(token)
-                    "versions" -> ReleaseManager(token)
-                    "audit" -> AdminAudit(token)
+                    "settings" -> {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("push" to "Push", "campaigns" to "Campaigns", "versions" to "Releases", "audit" to "Audit").forEach { (key, label) ->
+                                FilterChip(selected = settingsSection == key, onClick = { settingsSection = key }, label = { Text(label) })
+                            }
+                        }
+                        when (settingsSection) {
+                            "campaigns" -> AdminCampaigns(token)
+                            "versions" -> ReleaseManager(token)
+                            "audit" -> AdminAudit(token)
+                            else -> PushComposer(token)
+                        }
+                    }
                     else -> {
-                        AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
-                        AdminCard("Push operations", "FCM broadcast to all registered app installs, legacy UnifiedPush delivery, audience targeting and campaign history.")
-                        AdminCard("Release control", "Publish Stable and Beta releases and manage the Admin version lock.")
-                        AdminCard("Security & audit", "Private device session, recent administrative actions and delivery diagnostics.")
+                        AdminCard("Welcome to CastDoo Admin", "Monitor users, growth, safety reports and beta testing from one control center.")
+                        AdminCard("Testing progress", "D1–D20 completion is based on five minutes of foreground app activity per day.")
+                        AdminCard("Operations", "Push notifications, release controls and audit history are grouped under Settings.")
                     }
                 }
             }
