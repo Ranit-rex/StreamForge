@@ -205,9 +205,9 @@ private fun TesterDetailPanel(data: JSONObject, loading: Boolean, onBack: () -> 
             }
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TestingMiniMetric("Active", "$activeDays days")
-                TestingMiniMetric("Skipped", "$skippedDays days")
-                TestingMiniMetric("Total", testingDuration(totalSeconds))
+                TestingMiniMetric("Active", "$activeDays days", Modifier.weight(1f))
+                TestingMiniMetric("Skipped", "$skippedDays days", Modifier.weight(1f))
+                TestingMiniMetric("Total", testingDuration(totalSeconds), Modifier.weight(1f))
             }
             Text("Daily activity · local times shown in device timezone", color = TestingInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             daily.forEach { row ->
@@ -248,8 +248,8 @@ private fun TesterDetailPanel(data: JSONObject, loading: Boolean, onBack: () -> 
 }
 
 @Composable
-private fun TestingMiniMetric(label: String, value: String) {
-    Surface(Modifier.weight(1f), color = TestingCard, shape = RoundedCornerShape(10.dp)) {
+private fun TestingMiniMetric(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier, color = TestingCard, shape = RoundedCornerShape(10.dp)) {
         Column(Modifier.padding(9.dp)) {
             Text(label, color = TestingMuted, fontSize = 10.sp)
             Text(value, color = TestingInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
