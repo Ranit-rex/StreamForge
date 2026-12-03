@@ -10,3 +10,4 @@ database_id = "60544afc-eefe-4940-90e4-fd9b311eb484"
 
 [vars]
 FIREBASE_API_KEY = "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY"
+ADMIN_AUTH_URL = "https://streamforge-admin-api-y6ie.onrender.com/api/analytics/summary"
