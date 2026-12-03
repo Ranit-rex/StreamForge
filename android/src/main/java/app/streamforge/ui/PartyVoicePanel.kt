@@ -236,6 +236,7 @@ fun PartyVoicePanel() {
             PartyVoiceService.startScreenShare(context, permissionData, width, height, 30)
             BetaUsageAnalytics.trackEvent(context, "screen_share_start", "party_screen_share")
         } else {
+            BetaUsageAnalytics.trackEvent(context, "skip_step", "party_screen_share_permission")
             // Surface the actual Android activity result instead of assuming the user cancelled.
             error = if (permissionData == null) {
                 "Android returned no screen-capture data (result code: " + result.resultCode + ")."
