@@ -11,6 +11,8 @@ import java.net.URL
 internal object BetaUsageAnalytics {
     fun trackEvent(context: Context, type: String, feature: String = "") {
         val appContext = context.applicationContext
+        val releasePrefs = appContext.getSharedPreferences("castdoo_release_policy", Context.MODE_PRIVATE)
+        if (!releasePrefs.getString("selected_track", "stable").equals("beta", ignoreCase = true)) return
         val prefs = appContext.getSharedPreferences("castdoo_beta_analytics", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("consent", false)) return
         val user = FirebaseAuth.getInstance().currentUser ?: return
