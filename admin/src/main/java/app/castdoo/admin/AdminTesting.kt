@@ -163,7 +163,8 @@ internal fun AdminTesting(token: String) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text("${tester.optInt("daysActive", 0)} active days", color = TestingMuted, fontSize = 11.sp)
                             Text("${tester.optInt("sessions", 0)} sessions", color = TestingMuted, fontSize = 11.sp)
-                            Text("Build ${tester.optInt("versionCode", 0)}", color = TestingMuted, fontSize = 11.sp)
+                            Text("${tester.optInt("streamStarts", 0)} streams", color = TestingMuted, fontSize = 11.sp)
+                            Text("${tester.optInt("recordingStarts", 0)} recordings", color = TestingMuted, fontSize = 11.sp)
                         }
                         Text("Last active · ${testingStamp(tester.optString("lastSeenAt"))}", color = TestingMuted, fontSize = 10.sp)
                     }
@@ -220,7 +221,7 @@ private fun TesterDetailPanel(data: JSONObject, loading: Boolean, onBack: () -> 
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Day ${row.optInt("dayNumber")} · ${row.optString("day")}", color = TestingInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("${testingDuration(row.optLong("activeSeconds", 0L))} · ${row.optInt("sessions")} sessions", color = TestingMuted, fontSize = 10.sp)
+                        Text("${testingDuration(row.optLong("activeSeconds", 0L))} · ${row.optInt("sessions")} sessions · ${row.optInt("streamStarts")} streams · ${row.optInt("recordingStarts")} recordings · ${row.optInt("screenShareStarts")} screen shares", color = TestingMuted, fontSize = 10.sp)
                     }
                     Text(status, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
@@ -242,6 +243,8 @@ private fun TesterDetailPanel(data: JSONObject, loading: Boolean, onBack: () -> 
                     Text(testingStamp(event.optString("createdAt")), color = TestingMuted, fontSize = 10.sp)
                 }
             }
+            Text("First beta login · ${testingStamp(tester.optString("firstBetaLoginAt"))}", color = TestingMuted, fontSize = 10.sp)
+            Text("Last seen · ${testingStamp(tester.optString("lastSeenAt"))}", color = TestingMuted, fontSize = 10.sp)
             Text("Device · ${tester.optString("device", "Not reported")}   Build · ${tester.optString("appVersion", "Unknown")} (${tester.optInt("versionCode", 0)})", color = TestingMuted, fontSize = 10.sp)
         }
     }
