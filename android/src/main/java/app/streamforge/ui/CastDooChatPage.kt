@@ -528,6 +528,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
             },
             onSent = { text, messageId ->
                 if (text.isNotBlank()) {
+                    CastDooTestingAnalytics.track(context, "chat_message")
                     CastDooChatNetwork.sendMessageInBackground(
                         context, open.id, open.isGroup, open.members, profileId, messageId.toString(), text,
                         CastDooChatBridge.myDisplayName.ifBlank { "CastDoo User" }
