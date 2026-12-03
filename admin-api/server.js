@@ -59,6 +59,15 @@ async function database() {
       db.collection("admin_devices").createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection("notifications").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
+      db.collection("beta_testers").createIndex({ uid: 1 }, { unique: true }),
+      db.collection("beta_testers").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("beta_test_sessions").createIndex({ sessionId: 1, uid: 1 }, { unique: true }),
+      db.collection("beta_test_sessions").createIndex({ uid: 1, startedAt: -1 }),
+      db.collection("beta_test_sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("beta_test_daily").createIndex({ uid: 1, day: 1 }, { unique: true }),
+      db.collection("beta_test_daily").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("beta_test_events").createIndex({ uid: 1, createdAt: -1 }),
+      db.collection("beta_test_events").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 })
@@ -247,18 +256,88 @@ async function handler(req,res) {
       const input = await body(req);
       const d = await database();
       const now = new Date();
-      const previous = await d.collection("app_users").findOne({uid:identity.uid},{projection:{lastSeenAt:1}});
+      const uid = identity.uid;
+      const action = ["start","heartbeat","end"].includes(String(input.action || "start")) ? String(input.action || "start") : "start";
+      const sessionId = String(input.sessionId || crypto.randomUUID()).slice(0,100);
+      const platform = String(input.platform || "android").slice(0,24);
+      const device = String(input.device || "").slice(0,120);
+      const appVersion = String(input.appVersion || "").slice(0,40);
+      const versionCode = Math.max(0, Math.min(2147483647, Number(input.versionCode) || 0));
+      const delta = Math.max(0, Math.min(90, Math.floor(Number(input.activeSecondsDelta) || 0)));
+      const day = now.toISOString().slice(0,10);
+      const expiresAt = new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000);
+      const previous = await d.collection("app_users").findOne({uid},{projection:{lastSeenAt:1}});
       await d.collection("app_users").updateOne(
-        {uid:identity.uid},
-        {$set:{uid:identity.uid,platform:String(input.platform || "android").slice(0,24),lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
+        {uid},
+        {$set:{uid,platform,lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
         {upsert:true}
       );
+      await d.collection("beta_testers").updateOne(
+        {uid},
+        {$set:{uid,email:String(identity.email || "").slice(0,200),displayName:String(identity.name || identity.email?.split("@")[0] || "CastDoo Tester").slice(0,100),platform,device,appVersion,versionCode,lastSeenAt:now,expiresAt},
+         $setOnInsert:{firstSeenAt:now,firstBetaLoginAt:now}},
+        {upsert:true}
+      );
+      if (action === "start") {
+        await d.collection("beta_test_sessions").updateOne(
+          {sessionId,uid},
+          {$set:{lastHeartbeatAt:now,status:"active",device,platform,appVersion,versionCode,expiresAt},
+           $setOnInsert:{sessionId,uid,startedAt:now,activeSeconds:0}},
+          {upsert:true}
+        );
+        await d.collection("beta_test_daily").updateOne(
+          {uid,day},
+          {$inc:{sessions:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0}},
+          {upsert:true}
+        );
+        await d.collection("beta_test_events").insertOne({uid,sessionId,type:"app_open",createdAt:now,expiresAt,metadata:{appVersion,versionCode,device}});
+      } else {
+        await d.collection("beta_test_sessions").updateOne(
+          {sessionId,uid},
+          {$inc:{activeSeconds:delta},$set:{lastHeartbeatAt:now,status:action === "end" ? "ended" : "active",...(action === "end" ? {endedAt:now} : {}),expiresAt}}
+        );
+        if (delta > 0) await d.collection("beta_test_daily").updateOne(
+          {uid,day},
+          {$inc:{activeSeconds:delta},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0}},
+          {upsert:true}
+        );
+      }
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid:identity.uid,platform:String(input.platform || "android").slice(0,24),createdAt:now});
+        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,createdAt:now});
       }
-      return send(res,200,{tracked:true,source:"authenticated_app_session"});
+      return send(res,200,{tracked:true,action,sessionId,retentionDays:20,source:"authenticated_beta_usage"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
+  }
+  if (req.method === "POST" && url.pathname === "/api/usage/event") {
+    try {
+      const identity = await firebaseUser(req);
+      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
+      const input = await body(req);
+      const allowed = new Set(["stream_start","stream_end","recording_start","recording_end","screen_share_start","screen_share_end","party_join","party_leave","feature_open","feedback_sent","skip_step"]);
+      const type = String(input.type || "");
+      if (!allowed.has(type)) return send(res,400,{error:"Unsupported beta testing event"});
+      const d = await database();
+      const now = new Date();
+      const uid = identity.uid;
+      const day = now.toISOString().slice(0,10);
+      const expiresAt = new Date(now.getTime() + 20 * 24 * 60 * 60 * 1000);
+      const metadata = input.metadata && typeof input.metadata === "object" ? input.metadata : {};
+      const safeMetadata = {
+        feature:String(metadata.feature || "").slice(0,60),
+        reason:String(metadata.reason || "").slice(0,100),
+        build:String(metadata.build || "").slice(0,40)
+      };
+      await d.collection("beta_test_events").insertOne({uid,sessionId:String(input.sessionId || "").slice(0,100),type,createdAt:now,expiresAt,metadata:safeMetadata});
+      const counter = ({stream_start:"streamStarts",recording_start:"recordingStarts",screen_share_start:"screenShareStarts",party_join:"partyJoins",feature_open:"featureOpens"})[type];
+      if (counter) await d.collection("beta_test_daily").updateOne(
+        {uid,day},
+        {$inc:{[counter]:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0}},
+        {upsert:true}
+      );
+      await d.collection("beta_testers").updateOne({uid},{$set:{lastSeenAt:now,expiresAt}});
+      return send(res,201,{tracked:true,type,retentionDays:20});
+    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta event tracking failed"}); }
   }
   if (req.method === "POST" && url.pathname === "/api/reports") {
     try {
@@ -692,7 +771,56 @@ async function handler(req,res) {
       await d.collection("admin_audit_logs").insertOne({action:"push.sent",campaignId,sent,failed,createdAt:new Date()});
       return send(res,200,{configured:true,transport:"FCM + UnifiedPush",sent,failed,devices:rows.length,campaignId});
     }
-    if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
+    if (req.method === "GET" && url.pathname === "/api/admin/testing/overview") {
+    try {
+      const now = new Date();
+      const [testers,sessions,daily] = await Promise.all([
+        d.collection("beta_testers").find({expiresAt:{$gt:now}}).sort({firstSeenAt:1}).limit(1000).toArray(),
+        d.collection("beta_test_sessions").find({expiresAt:{$gt:now}}).sort({startedAt:-1}).limit(5000).toArray(),
+        d.collection("beta_test_daily").find({expiresAt:{$gt:now}}).sort({day:-1}).limit(20000).toArray()
+      ]);
+      const start = testers.map(t=>new Date(t.firstBetaLoginAt || t.firstSeenAt || now)).sort((a,b)=>a-b)[0] || null;
+      const currentDay = start ? Math.min(20,Math.max(1,Math.floor((now.getTime()-start.getTime())/86400000)+1)) : 0;
+      const today = now.toISOString().slice(0,10);
+      const activeToday = new Set(daily.filter(row=>row.day===today && (row.activeSeconds>0 || row.sessions>0)).map(row=>row.uid)).size;
+      const byUid = new Map();
+      for (const row of daily) {
+        const v=byUid.get(row.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,daysActive:0,lastActiveAt:null};
+        v.activeSeconds+=Number(row.activeSeconds)||0; v.sessions+=Number(row.sessions)||0;
+        for (const k of ["streamStarts","recordingStarts","screenShareStarts","partyJoins","featureOpens"]) v[k]+=Number(row[k])||0;
+        if ((Number(row.activeSeconds)||0)>0 || (Number(row.sessions)||0)>0) v.daysActive++;
+        if (!v.lastActiveAt || new Date(row.lastActiveAt||0)>new Date(v.lastActiveAt)) v.lastActiveAt=row.lastActiveAt;
+        byUid.set(row.uid,v);
+      }
+      const recentSessions = sessions.filter(s=>now.getTime()-new Date(s.startedAt||now).getTime()<=86400000);
+      return send(res,200,{status:currentDay>=20?"REVIEW":"LIVE",cooldownDays:2,currentDay,totalDays:20,testerCount:testers.length,targetTesters:12,activeToday,sessionCount24h:recentSessions.length,
+        totalActiveSeconds:[...byUid.values()].reduce((n,v)=>n+v.activeSeconds,0),
+        testers:testers.map(t=>({uid:t.uid,email:t.email||"",displayName:t.displayName||"CastDoo Tester",device:t.device||"",appVersion:t.appVersion||"",versionCode:t.versionCode||0,firstSeenAt:t.firstSeenAt||null,firstBetaLoginAt:t.firstBetaLoginAt||null,lastSeenAt:t.lastSeenAt||null,...(byUid.get(t.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,daysActive:0,lastActiveAt:null})}))
+      });
+    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta testing dashboard unavailable"}); }
+  }
+  const betaTesterDetail = url.pathname.match(/^\\/api\\/admin\\/testing\\/testers\\/([^/]+)$/);
+  if (req.method === "GET" && betaTesterDetail) {
+    try {
+      const uid=decodeURIComponent(betaTesterDetail[1]);
+      const now=new Date();
+      const [tester,sessions,daily,events]=await Promise.all([
+        d.collection("beta_testers").findOne({uid,expiresAt:{$gt:now}}),
+        d.collection("beta_test_sessions").find({uid,expiresAt:{$gt:now}}).sort({startedAt:-1}).limit(500).toArray(),
+        d.collection("beta_test_daily").find({uid,expiresAt:{$gt:now}}).sort({day:-1}).limit(20).toArray(),
+        d.collection("beta_test_events").find({uid,expiresAt:{$gt:now}}).sort({createdAt:-1}).limit(500).toArray()
+      ]);
+      if (!tester) return send(res,404,{error:"Beta tester not found"});
+      const dayMap=new Map(daily.map(row=>[row.day,row]));
+      const start=new Date(tester.firstBetaLoginAt||tester.firstSeenAt||now);
+      const history=Array.from({length:20},(_,i)=>{
+        const date=new Date(start); date.setUTCDate(date.getUTCDate()+i); const key=date.toISOString().slice(0,10); const row=dayMap.get(key);
+        return {day:key,dayNumber:i+1,activeSeconds:Number(row?.activeSeconds)||0,sessions:Number(row?.sessions)||0,streamStarts:Number(row?.streamStarts)||0,recordingStarts:Number(row?.recordingStarts)||0,screenShareStarts:Number(row?.screenShareStarts)||0,partyJoins:Number(row?.partyJoins)||0,featureOpens:Number(row?.featureOpens)||0,status:row && ((row.activeSeconds||0)>0||(row.sessions||0)>0)?"ACTIVE":"SKIPPED"};
+      });
+      return send(res,200,{tester:{uid:tester.uid,email:tester.email||"",displayName:tester.displayName||"CastDoo Tester",device:tester.device||"",appVersion:tester.appVersion||"",versionCode:tester.versionCode||0,firstSeenAt:tester.firstSeenAt||null,firstBetaLoginAt:tester.firstBetaLoginAt||null,lastSeenAt:tester.lastSeenAt||null},sessions:sessions.map(s=>({sessionId:s.sessionId,startedAt:s.startedAt,endedAt:s.endedAt||null,lastHeartbeatAt:s.lastHeartbeatAt||null,activeSeconds:Number(s.activeSeconds)||0,status:s.status||"unknown",device:s.device||"",appVersion:s.appVersion||""})),daily:history,events:events.map(e=>({type:e.type,createdAt:e.createdAt,metadata:e.metadata||{}}))});
+    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Tester details unavailable"}); }
+  }
+  if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,pushSent24h,pushFailed24h,reportsOpen,reports24h,hourlyRows] = await Promise.all([
         d.collection("app_users").countDocuments(),
