@@ -274,6 +274,7 @@ class MainActivity : ComponentActivity() {
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         val sessionId = UUID.randomUUID().toString()
         betaSessionId = sessionId
+        getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE).edit().putString("beta_session_id", sessionId).apply()
         betaLastHeartbeatAt = System.currentTimeMillis()
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity() {
         betaUsageHandler.removeCallbacks(betaUsageHeartbeat)
         val sessionId = betaSessionId ?: return
         betaSessionId = null
+        getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE).edit().remove("beta_session_id").apply()
         val now = System.currentTimeMillis()
         val delta = ((now - betaLastHeartbeatAt) / 1000L).toInt().coerceIn(0, 90)
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
@@ -338,27 +340,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackBetaEvent(type: String) {
-        if (!getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
-        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
-        val sessionId = betaSessionId.orEmpty()
-        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
-            val idToken = tokenResult.token ?: return@addOnSuccessListener
-            Thread {
-                var connection: HttpURLConnection? = null
-                try {
-                    connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/usage/event").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"; connectTimeout = 10000; readTimeout = 10000
-                        setRequestProperty("Authorization", "Bearer $idToken")
-                        setRequestProperty("Content-Type", "application/json"); doOutput = true
-                    }
-                    val payload = JSONObject().put("type", type).put("sessionId", sessionId)
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    if (connection.responseCode !in 200..299) android.util.Log.w("CastDooAnalytics", "Beta event was not accepted: $type")
-                } catch (error: Exception) {
-                    android.util.Log.w("CastDooAnalytics", "Beta event failed: $type", error)
-                } finally { connection?.disconnect() }
-            }.start()
-        }
+        BetaUsageAnalytics.trackEvent(this, type)
     }
     override fun onPause() {
         endBetaUsageSession()
