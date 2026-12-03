@@ -55,6 +55,7 @@ internal fun AdminTesting(token: String) {
     }
     fun loadDetail(uid: String) {
         selectedUid = uid
+        detail = JSONObject()
         testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
@@ -229,6 +230,8 @@ private fun BetaTesterDetails(data: JSONObject, onClose: () -> Unit) {
                     Text("TESTER PROFILE", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                     Text(user.optString("username","Tester"), color = BetaInk, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(user.optString("email",""), color = BetaMuted, fontSize = 10.sp)
+                    Text("CastDoo / Firebase ID · ${user.optString("userId","—")}", color = BetaMuted, fontSize = 9.sp)
+                    Text("First seen · ${betaStamp(user.optString("firstSeenAt"))}   Last seen · ${betaStamp(user.optString("lastSeenAt"))}", color = BetaMuted, fontSize = 9.sp)
                 }
                 TextButton(onClick = onClose) { Text("Close") }
             }
@@ -282,7 +285,12 @@ private fun BetaTesterDetails(data: JSONObject, onClose: () -> Unit) {
             if (events.isEmpty()) Text("No feature events recorded yet.", color = BetaMuted, fontSize = 10.sp)
             events.take(25).forEach { event ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(event.optString("type").replace('_',' '), color = BetaInk, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(event.optString("type").replace('_',' '), color = BetaInk, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Day ${event.optString("day")} · ${betaDuration(event.optLong("durationSeconds",0L))}", color = BetaMuted, fontSize = 9.sp)
+                        val metadata = runCatching { JSONObject(event.optString("metadata","{}")) }.getOrElse { JSONObject() }
+                        if (metadata.length() > 0) Text(metadata.toString(), color = BetaMuted, fontSize = 9.sp)
+                    }
                     Text(betaStamp(event.optString("occurredAt")), color = BetaMuted, fontSize = 9.sp)
                 }
             }
