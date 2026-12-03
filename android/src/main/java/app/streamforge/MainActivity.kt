@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private var testingAnalyticsHeartbeat: Runnable? = null
     private var testingAnalyticsLastHeartbeatElapsed = 0L
     private var testingAnalyticsSessionActive = false
+    private var testingAnalyticsSessionId = ""
 
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
@@ -350,6 +351,7 @@ class MainActivity : ComponentActivity() {
         if (testingAnalyticsSessionActive) return
         val user = FirebaseAuth.getInstance().currentUser ?: return
         testingAnalyticsSessionActive = true
+        testingAnalyticsSessionId = java.util.UUID.randomUUID().toString()
         testingAnalyticsLastHeartbeatElapsed = SystemClock.elapsedRealtime()
         sendTestingAnalyticsEvent("app_session", 0)
         val heartbeat = object : Runnable {
@@ -396,15 +398,8 @@ class MainActivity : ComponentActivity() {
             Thread {
                 var connection: HttpURLConnection? = null
                 try {
-                    connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 12000
-                        readTimeout = 12000
-                        setRequestProperty("Authorization", "Bearer " + idToken)
-                        setRequestProperty("Content-Type", "application/json")
-                        doOutput = true
-                    }
                     val payload = JSONObject()
+                        .put("sessionId", testingAnalyticsSessionId)
                         .put("appVersion", BuildConfig.VERSION_NAME)
                         .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
                         .put("username", CastDooChatBridge.myDisplayName.ifBlank { currentUser.displayName ?: currentUser.email?.substringBefore("@") ?: "CastDoo User" })
@@ -412,11 +407,27 @@ class MainActivity : ComponentActivity() {
                             JSONObject().put("type", type).put("durationSeconds", durationSeconds)
                                 .put("occurredAt", java.time.Instant.now().toString())
                         ))
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    val status = connection.responseCode
-                    if (status !in 200..299) {
-                        val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event rejected ($status): $error")
+                    listOf(
+                        "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events",
+                        "https://streamforge-admin-api-y6ie.onrender.com/api/usage/event"
+                    ).forEach { endpoint ->
+                        var eventConnection: HttpURLConnection? = null
+                        try {
+                            eventConnection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                                requestMethod = "POST"
+                                connectTimeout = 12000
+                                readTimeout = 12000
+                                setRequestProperty("Authorization", "Bearer " + idToken)
+                                setRequestProperty("Content-Type", "application/json")
+                                doOutput = true
+                            }
+                            eventConnection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                            val status = eventConnection.responseCode
+                            if (status !in 200..299) {
+                                val error = eventConnection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                android.util.Log.w("CastDooTestingAnalytics", "Event endpoint rejected ($status): $error")
+                            }
+                        } finally { eventConnection?.disconnect() }
                     }
                 } catch (error: Exception) {
                     android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
