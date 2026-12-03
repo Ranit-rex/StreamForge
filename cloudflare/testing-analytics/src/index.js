@@ -32,8 +32,15 @@ async function verifiedFirebaseUser(request, env) {
   return { id: user.localId, email: String(user.email || "").slice(0, 254), username: String(user.displayName || user.email?.split("@")[0] || "CastDoo User").slice(0, 80) };
 }
 async function adminToken(request, env) {
-  const supplied = request.headers.get("x-castdoo-admin-key") || "";
-  return safeEqual(supplied, env.ADMIN_PAIRING_CODE || "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!token || token.length > 256) return false;
+  // Reuse the Admin app's existing authenticated device session. D1 remains the
+  // analytics store; this request only verifies the existing Admin API token.
+  const response = await fetch(env.ADMIN_AUTH_URL, {
+    method: "GET",
+    headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+  });
+  return response.ok;
 }
 async function ingest(request, env) {
   const user = await verifiedFirebaseUser(request, env);
@@ -109,7 +116,7 @@ async function handleAdmin(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-castdoo-admin-key", "access-control-allow-methods": "GET,POST,OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "GET,POST,OPTIONS" } });
     try {
       if (url.pathname === "/health") return json({ ok: true, service: "castdoo-testing-analytics", storage: "cloudflare-d1" });
       if (url.pathname === "/v1/events" && request.method === "POST") return await ingest(request, env);
