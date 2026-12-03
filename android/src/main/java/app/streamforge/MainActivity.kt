@@ -382,6 +382,17 @@ class MainActivity : ComponentActivity() {
         testingAnalyticsHandler.postDelayed(heartbeat, 60_000L)
     }
 
+    fun setTestingAnalyticsConsent(enabled: Boolean) {
+        val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
+        if (enabled) {
+            prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
+            beginTestingAnalyticsSession()
+        } else {
+            finishTestingAnalyticsSession()
+            prefs.edit().putBoolean("consent", false).apply()
+        }
+    }
+
     private fun finishTestingAnalyticsSession() {
         if (!testingAnalyticsSessionActive) return
         testingAnalyticsSessionActive = false
