@@ -148,15 +148,15 @@ internal fun AdminTesting(token: String) {
                         Text(betaDuration(user.optLong("activeSeconds",0L)), color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("\${user.optInt("sessions",0)} sessions", color = BetaMuted, fontSize = 10.sp)
-                        Text("Recordings \${user.optInt("recordingStarts",0)}", color = BetaMuted, fontSize = 10.sp)
-                        Text("Stream \${user.optInt("streamStarts",0)}", color = BetaMuted, fontSize = 10.sp)
+                        Text("${user.optInt("sessions",0)} sessions", color = BetaMuted, fontSize = 10.sp)
+                        Text("Recordings ${user.optInt("recordingStarts",0)}", color = BetaMuted, fontSize = 10.sp)
+                        Text("Stream ${user.optInt("streamStarts",0)}", color = BetaMuted, fontSize = 10.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         BetaDayStatus("D1 · App ≥2m", user.optJSONObject("d1"))
                         BetaDayStatus("D2 · Active ≥2m", user.optJSONObject("d2"))
                     }
-                    Text("Last seen · \${betaStamp(user.optString("lastSeenAt"))}  ·  \${user.optString("appVersion","")}", color = BetaMuted, fontSize = 10.sp)
+                    Text("Last seen · ${betaStamp(user.optString("lastSeenAt"))}  ·  ${user.optString("appVersion","")}", color = BetaMuted, fontSize = 10.sp)
                     Text("Tap to open full tester report", color = BetaBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -196,7 +196,7 @@ private fun BetaDayStatus(label: String, item: JSONObject?) {
         else -> BetaMuted
     }
     Surface(color = color.copy(alpha = 0.09f), shape = RoundedCornerShape(8.dp)) {
-        Text("$label · $state · \${betaDuration(seconds)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Text("$label · $state · ${betaDuration(seconds)}", modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -264,10 +264,10 @@ private fun BetaTesterDetails(data: JSONObject, onClose: () -> Unit) {
                 val end = dayEvents.lastOrNull()?.optString("occurredAt").orEmpty()
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("D\${index + 1} · $date", color = BetaInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("\${betaDuration(seconds)} · \${item.optInt("sessions")} sessions · \${item.optInt("streamStarts")} streams · \${item.optInt("recordingStarts")} recordings", color = BetaMuted, fontSize = 9.sp)
-                        Text("Chat \${item.optInt("chatMessages")} · Party joins \${item.optInt("partyJoins")} · Hosts \${item.optInt("partyHosts")} · Crashes \${item.optInt("crashes")}", color = BetaMuted, fontSize = 9.sp)
-                        if (start.isNotBlank() || end.isNotBlank()) Text("Start \${betaStamp(start)} · Last event \${betaStamp(end)}", color = BetaMuted, fontSize = 9.sp)
+                        Text("D${index + 1} · $date", color = BetaInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${betaDuration(seconds)} · ${item.optInt("sessions")} sessions · ${item.optInt("streamStarts")} streams · ${item.optInt("recordingStarts")} recordings", color = BetaMuted, fontSize = 9.sp)
+                        Text("Chat ${item.optInt("chatMessages")} · Party joins ${item.optInt("partyJoins")} · Hosts ${item.optInt("partyHosts")} · Crashes ${item.optInt("crashes")}", color = BetaMuted, fontSize = 9.sp)
+                        if (start.isNotBlank() || end.isNotBlank()) Text("Start ${betaStamp(start)} · Last event ${betaStamp(end)}", color = BetaMuted, fontSize = 9.sp)
                     }
                     Text(state, color = stateColor, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
