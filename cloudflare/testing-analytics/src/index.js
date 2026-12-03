@@ -48,10 +48,11 @@ async function ingest(request, env) {
   if (!events.length) return json({ error: "At least one event is required." }, 400);
   const now = new Date();
   const day = dayInIndia(now);
+  const displayName = String(input.username || user.username).trim().slice(0, 80) || user.username;
   const statements = [];
   statements.push(env.DB.prepare(
     "INSERT INTO testing_users (user_id, auth_provider, email, username, first_seen_at, last_seen_at, consented_at, app_version, device_model, platform) VALUES (?, 'firebase', ?, ?, ?, ?, ?, ?, ?, 'android') ON CONFLICT(user_id) DO UPDATE SET email=excluded.email, username=excluded.username, last_seen_at=excluded.last_seen_at, consented_at=COALESCE(testing_users.consented_at, excluded.consented_at), app_version=excluded.app_version, device_model=excluded.device_model"
-  ).bind(user.id, user.email, user.username, day + "T00:00:00+05:30", iso(), iso(), String(input.appVersion || "").slice(0, 40), String(input.deviceModel || "").slice(0, 100)));
+  ).bind(user.id, user.email, displayName, day + "T00:00:00+05:30", iso(), iso(), String(input.appVersion || "").slice(0, 40), String(input.deviceModel || "").slice(0, 100)));
   for (const item of events) {
     const type = String(item.type || "");
     if (!ALLOWED_EVENTS.has(type)) continue;
