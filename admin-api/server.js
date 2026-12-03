@@ -400,6 +400,44 @@ async function supabaseProfiles(query = "") {
   if (!response.ok) throw Object.assign(new Error(`Supabase profiles query failed (${response.status})`), { status: 502 });
   return Array.isArray(data) ? data : [];
 }
+async function canonicalPushDevices(d) {
+  const [records, profiles] = await Promise.all([
+    d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(1000).toArray(),
+    supabaseProfiles("")
+  ]);
+  const byIdentity = new Map();
+  for (const profile of profiles) {
+    if (profile.firebase_uid) byIdentity.set(String(profile.firebase_uid), profile);
+    if (profile.auth_user_id) byIdentity.set(String(profile.auth_user_id), profile);
+  }
+  const grouped = new Map();
+  for (const device of records) {
+    const uid = String(device.uid || "");
+    const profile = byIdentity.get(uid);
+    const canonicalUid = String(profile?.firebase_uid || profile?.auth_user_id || uid || device._id);
+    const installation = String(device.installationId || "").trim();
+    const key = installation ? "installation:" + installation : "account:" + canonicalUid;
+    let row = grouped.get(key);
+    if (!row) {
+      row = {
+        uid: canonicalUid, firebaseUid: profile?.firebase_uid || canonicalUid,
+        supabaseId: profile?.public_id || "", authProvider: profile?.auth_provider || "firebase",
+        displayName: profile?.display_name || "", username: profile?.username || "",
+        platform: device.platform || "Android", transports: new Set(), linkedUids: new Set(),
+        enabled: false, createdAt: device.createdAt || null,
+        updatedAt: device.updatedAt || null, lastSeenAt: device.lastSeenAt || null
+      };
+      grouped.set(key, row);
+    }
+    if (uid) row.linkedUids.add(uid);
+    row.transports.add(device.fcmToken || device.transport === "fcm" ? "FCM" : "UnifiedPush");
+    row.enabled = row.enabled || device.enabled === true;
+    if (!row.createdAt || (device.createdAt && new Date(device.createdAt) < new Date(row.createdAt))) row.createdAt = device.createdAt;
+    if (device.updatedAt && (!row.updatedAt || new Date(device.updatedAt) > new Date(row.updatedAt))) row.updatedAt = device.updatedAt;
+    if (device.lastSeenAt && (!row.lastSeenAt || new Date(device.lastSeenAt) > new Date(row.lastSeenAt))) row.lastSeenAt = device.lastSeenAt;
+  }
+  return [...grouped.values()].map(row => ({ ...row, linkedAccounts: row.linkedUids.size, transport: [...row.transports].join(" + ") }));
+}
 async function firebaseUser(req) {
   if (!SERVICE_ACCOUNT || !getApps().length) throw Object.assign(new Error("CastDoo Firebase Admin service-account credentials are missing on the server."), {status:503});
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
@@ -1275,9 +1313,10 @@ async function handler(req,res) {
     const d = await database();
 
     if (req.method === "GET" && url.pathname === "/api/push/status") {
-      const registeredDevices = await d.collection("push_devices").countDocuments({enabled:true,$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]});
+      const canonicalDevices = await canonicalPushDevices(d);
+      const registeredDevices = canonicalDevices.length;
       const fcmDevices = await d.collection("push_devices").countDocuments({enabled:true,fcmToken:{$type:"string"}});
-      const registeredUsers = await d.collection("push_devices").distinct("uid",{enabled:true,$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]});
+      const registeredUsers = canonicalDevices.length;
       let totalUsers = null;
       let totalUsersSource = "unavailable";
       if (SERVICE_ACCOUNT) {
@@ -1333,28 +1372,15 @@ async function handler(req,res) {
       return send(res,200,{configured:true,sent,failed,devices:rows.length,campaignId});
     }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
-      const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(200).toArray();
-      let profiles = [];
-      try { profiles = await supabaseProfiles(""); } catch (error) { console.error("admin_device_profile_join_failed"); }
-      const byFirebase = new Map(profiles.filter(p=>p.firebase_uid).map(p=>[p.firebase_uid,p]));
-      const bySupabaseAuth = new Map(profiles.filter(p=>p.auth_user_id).map(p=>[p.auth_user_id,p]));
-      return send(res,200,{devices:devices.map(device=>{
-        const profile = byFirebase.get(String(device.uid || "")) || bySupabaseAuth.get(String(device.uid || ""));
-        return {
-          uid:device.uid || null,
-          firebaseUid:profile?.firebase_uid || device.uid || "",
-          supabaseId:profile?.public_id || "",
-          authProvider:profile?.auth_provider || "firebase",
-          displayName:profile?.display_name || "",
-          username:profile?.username || "",
-          platform:device.platform || "Android",
-          transport:device.fcmToken ? "FCM" : "UnifiedPush",
-          enabled:device.enabled === true,
-          createdAt:device.createdAt || null,
-          updatedAt:device.updatedAt || null,
-          lastSeenAt:device.lastSeenAt || null
-        };
-      })});
+      const devices = await canonicalPushDevices(d);
+      return send(res,200,{devices:devices.map(device=>({
+        uid:device.uid || null, firebaseUid:device.firebaseUid || "", supabaseId:device.supabaseId || "",
+        authProvider:device.authProvider || "firebase", displayName:device.displayName || "",
+        username:device.username || "", linkedAccounts:device.linkedAccounts || 1,
+        platform:device.platform || "Android", transport:device.transport || "—",
+        enabled:device.enabled === true, createdAt:device.createdAt || null,
+        updatedAt:device.updatedAt || null, lastSeenAt:device.lastSeenAt || null
+      }))});
     }
     if (req.method === "GET" && url.pathname === "/api/admin/users") {
       const query = String(url.searchParams.get("q") || "").trim().slice(0,80).toLowerCase();
@@ -1546,11 +1572,10 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,pushSent,pushFailed,reportsOpen,reports24h,hourlyRows] = await Promise.all([
+      const [observedUsers,activeUsers24h,canonicalDevices,pushSent,pushFailed,reportsOpen,reports24h,hourlyRows] = await Promise.all([
         d.collection("app_users").countDocuments(),
         d.collection("app_users").countDocuments({lastSeenAt:{$gte:since}}),
-        d.collection("push_devices").countDocuments({enabled:true,$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]}),
-        d.collection("push_devices").distinct("uid",{enabled:true,uid:{$type:"string"},$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]}),
+        canonicalPushDevices(d),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$sent",0]}}}}]).toArray(),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$failed",0]}}}}]).toArray(),
         d.collection("support_reports").countDocuments({status:"open"}),
@@ -1587,7 +1612,7 @@ async function handler(req,res) {
       });
       return send(res,200,{
         totalUsers,totalUsersSource,observedUsers,profileUsers,profileSource,activeUsers24h,
-        registeredDevices,registeredUsers:registeredUsers.length,
+        registeredDevices:canonicalDevices.length,registeredUsers:canonicalDevices.length,
         pushSent24h:pushSent[0]?.total||0,pushFailed24h:pushFailed[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
       });
