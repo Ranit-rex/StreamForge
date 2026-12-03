@@ -411,7 +411,6 @@ class MainActivity : ComponentActivity() {
                         ))
                     listOf(
                         "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events",
-                        "https://streamforge-admin-api-y6ie.onrender.com/api/usage/event"
                     ).forEach { endpoint ->
                         var eventConnection: HttpURLConnection? = null
                         try {
