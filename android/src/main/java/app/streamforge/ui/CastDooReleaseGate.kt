@@ -49,8 +49,15 @@ object CastDooReleaseChannel {
     val current = mutableStateOf("stable")
 
     fun initialize(context: Context) {
-        val saved = context.getSharedPreferences(RELEASE_PREFS, Context.MODE_PRIVATE)
-            .getString("selected_track", "stable")
+        val prefs = context.getSharedPreferences(RELEASE_PREFS, Context.MODE_PRIVATE)
+        val lastDefaultBuild = prefs.getInt("track_default_version_code", 0)
+        if (lastDefaultBuild != BuildConfig.VERSION_CODE) {
+            prefs.edit()
+                .putString("selected_track", BuildConfig.APP_TRACK)
+                .putInt("track_default_version_code", BuildConfig.VERSION_CODE)
+                .apply()
+        }
+        val saved = prefs.getString("selected_track", BuildConfig.APP_TRACK)
         current.value = if (saved.equals("beta", ignoreCase = true)) "beta" else "stable"
     }
 
