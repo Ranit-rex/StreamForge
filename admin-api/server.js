@@ -893,7 +893,7 @@ async function handler(req,res) {
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
   const testingAnalyticsProxy = async (path, res) => {
-    const key = String(process.env.CASTDOO_TESTING_ADMIN_KEY || "").trim();
+    const key = String(process.env.CASTDOO_TESTING_ADMIN_KEY || PAIRING_CODE || "").trim();
     if (!key) return send(res,503,{error:"Beta testing analytics is not connected to the admin service"});
     try {
       const response = await fetch("https://castdoo-testing-analytics.mranit66.workers.dev" + path, {
