@@ -944,7 +944,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 val user = detail.optJSONObject("user")
                 Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFF9BAABD), fontSize = 12.sp)
-                Text("D1–D20 daily checklist · ✓ means 2+ minutes active · — means no qualifying usage", color = Color(0xFF9BAABD), fontSize = 12.sp)
+                Text("D1–D20 daily checklist · ✓ means 5+ minutes active · — means under 5 minutes", color = Color(0xFF9BAABD), fontSize = 12.sp)
                 val daily = detail.optJSONArray("daily")
                 val rows = (0 until (daily?.length() ?: 0)).mapNotNull { daily?.optJSONObject(it) }
                 val firstDate = runCatching { java.time.LocalDate.parse(user?.optString("firstSeenAt").orEmpty().take(10)) }.getOrNull()
@@ -958,8 +958,8 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("D" + dayNumber + " · " + date, color = Color.White, fontWeight = FontWeight.SemiBold)
                                     Text(
-                                        if (seconds >= 120) "✓ 2+ min" else if (row == null) "No data" else "— Under 2 min",
-                                        color = if (seconds >= 120) Color(0xFF55D6A1) else if (row == null) Color(0xFF9BAABD) else Color(0xFFFFC56B),
+                                        if (seconds >= 300) "✓ 5+ min" else if (row == null) "No data" else "— Under 5 min",
+                                        color = if (seconds >= 300) Color(0xFF55D6A1) else if (row == null) Color(0xFF9BAABD) else Color(0xFFFFC56B),
                                         fontWeight = FontWeight.Bold, fontSize = 12.sp
                                     )
                                 }
