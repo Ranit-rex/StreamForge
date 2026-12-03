@@ -83,9 +83,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Supabase sign-in happens inside the Compose auth gate without a Firebase
-    // AuthStateListener event. Watch the selected provider so a newly signed-in
-    // Supabase tester starts analytics immediately, without restarting the app.
+    // Auth can complete through Google/Firebase or Supabase inside the Compose auth gate.
+    // Watch provider changes as well as Firebase auth events so beta analytics starts
+    // immediately after either sign-in method, without requiring an app restart.
     private val analyticsAuthStateListener =
         android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "active_provider") trackAppSession()
