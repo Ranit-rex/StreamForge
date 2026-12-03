@@ -1316,7 +1316,7 @@ async function handler(req,res) {
       const canonicalDevices = await canonicalPushDevices(d);
       const registeredDevices = canonicalDevices.length;
       const fcmDevices = await d.collection("push_devices").countDocuments({enabled:true,fcmToken:{$type:"string"}});
-      const registeredUsers = canonicalDevices.length;
+      const registeredUsers = new Set(canonicalDevices.map(device=>device.uid)).size;
       let totalUsers = null;
       let totalUsersSource = "unavailable";
       if (SERVICE_ACCOUNT) {
@@ -1328,7 +1328,7 @@ async function handler(req,res) {
         totalUsersSource = "observed_signed_in_sessions";
       }
       const unifiedPushDevices = await d.collection("push_devices").countDocuments({enabled:true,endpoint:{$type:"string"},fcmToken:{$exists:false}});
-      return send(res,200,{configured:Boolean(SERVICE_ACCOUNT) || pushConfigured(),fcmConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,totalUsers,totalUsersSource,registeredUsers:registeredUsers.length,registeredDevices,fcmDevices,unifiedPushDevices,transport:"Firebase Cloud Messaging + Web Push"});
+      return send(res,200,{configured:Boolean(SERVICE_ACCOUNT) || pushConfigured(),fcmConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,totalUsers,totalUsersSource,registeredUsers,registeredDevices,fcmDevices,unifiedPushDevices,transport:"Firebase Cloud Messaging + Web Push"});
     }
     if (req.method === "POST" && url.pathname === "/api/push/send") {
       const input = await body(req);
