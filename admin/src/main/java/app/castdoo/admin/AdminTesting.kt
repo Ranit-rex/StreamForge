@@ -31,7 +31,8 @@ private val BetaMuted = Color(0xFF53566A)
 private val BetaPale = Color(0xFFEAF2FF)
 
 @Composable
-internal fun AdminTesting(token: String) {
+internal fun AdminTesting(testingSessionToken: String, saveTestingSession: (String) -> Unit, clearTestingSession: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var overview by remember { mutableStateOf(JSONObject()) }
     var users by remember { mutableStateOf(emptyList<JSONObject>()) }
     var selectedUid by remember { mutableStateOf("") }
@@ -43,12 +44,12 @@ internal fun AdminTesting(token: String) {
     var listStatus by remember { mutableStateOf("Loading…") }
 
     fun loadOverview() {
-        testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
+        testingCloudflareRequest(testingSessionToken, "GET", "/admin/overview") { ok, data ->
             if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
             else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
             loading = false
         }
-        testingCloudflareRequest("GET", "/admin/users") { ok, data ->
+        testingCloudflareRequest(testingSessionToken, "GET", "/admin/users") { ok, data ->
             if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
             else listStatus = data.optString("error").ifBlank { "Unavailable" }
         }
@@ -56,7 +57,7 @@ internal fun AdminTesting(token: String) {
     fun loadDetail(uid: String) {
         selectedUid = uid
         detail = JSONObject()
-        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
+        testingCloudflareRequest(testingSessionToken, "GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
@@ -67,6 +68,19 @@ internal fun AdminTesting(token: String) {
             loadOverview()
             if (selectedUid.isNotBlank()) loadDetail(selectedUid)
         }
+    }
+
+
+    if (testingSessionToken.isBlank()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("TESTING ANALYTICS", color = BetaBlue, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp)
+            Text("Admin sign-in required", color = BetaInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Continue with one of the two approved Google admin accounts. Other Admin sections keep their existing private-device login.", color = BetaMuted, fontSize = 12.sp, lineHeight = 18.sp)
+            Button(onClick = {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://castdoo-testing-analytics.mranit66.workers.dev/admin-login")))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Continue with Google") }
+        }
+        return
     }
 
     val firstDate = users.mapNotNull { betaLocalDate(it.optString("firstSeenAt")) }.minOrNull()
