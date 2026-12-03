@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -890,7 +891,9 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
     var overview by remember { mutableStateOf(JSONObject()) }
     var users by remember { mutableStateOf(emptyList<JSONObject>()) }
     var selectedUser by remember { mutableStateOf("") }
+    var selectedDay by remember { mutableIntStateOf(1) }
     var detail by remember { mutableStateOf(JSONObject()) }
+    var showLogs by remember { mutableStateOf(false) }
 
     fun loadUsers(activeToken: String) {
         testingRequest(activeToken, "GET", "/admin/overview?days=20", JSONObject()) { ok, data ->
@@ -900,8 +903,17 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
             if (ok) {
                 val array = data.optJSONArray("users")
                 users = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "Cloudflare D1 · " + users.size + " tester records · history retained"
+                status = "Cloudflare D1 · ${users.size} tester records · 20-day history"
             } else status = data.optString("error", "Tester list unavailable")
+        }
+    }
+
+    fun openTester(userId: String, day: Int) {
+        selectedUser = userId
+        selectedDay = day.coerceIn(1, 20)
+        detail = JSONObject()
+        testingRequest(token, "GET", "/admin/users/" + java.net.URLEncoder.encode(userId, "UTF-8"), JSONObject()) { ok, data ->
+            if (ok) detail = data else status = data.optString("error", "Could not load tester history")
         }
     }
 
@@ -914,11 +926,28 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         }
     }
 
+    val passColor = Color(0xFF176B45)
+    val failColor = Color(0xFF7B3038)
+    val workingColor = Color(0xFF245A91)
+    val idleColor = Color(0xFF394553)
+    fun stateColor(state: String): Color = when (state) {
+        "PASS" -> passColor
+        "FAIL" -> failColor
+        "WORKING" -> workingColor
+        else -> idleColor
+    }
+    fun stateMark(state: String): String = when (state) {
+        "PASS" -> "✓"
+        "FAIL" -> "×"
+        "WORKING" -> "…"
+        else -> "·"
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Testing Analytics", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("20-day tester activity · Cloudflare D1 · independent of Render analytics storage", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Text("Unlimited testers · D1–D20 · Cloudflare D1 · 5 minutes foreground activity to pass · 15-minute daily log cap", color = Color(0xFF9BAABD), fontSize = 12.sp)
         if (token.isBlank()) {
-            Text("Pair this Admin device with the private Cloudflare testing code. The code is exchanged for a private device token and is not stored in the app.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+            Text("Pair this private Admin device with the Cloudflare testing code. The code is exchanged for a private device token and is not stored in the app.", color = Color(0xFF9BAABD), fontSize = 13.sp)
             OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private testing pairing code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(
                 enabled = !pairing && pairingCode.isNotBlank(),
@@ -940,49 +969,92 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         } else {
             Text(status, color = Color(0xFF55D6A1), fontSize = 12.sp)
             if (selectedUser.isNotBlank()) {
-                TextButton(onClick = { selectedUser = ""; detail = JSONObject() }) { Text("← All testers") }
                 val user = detail.optJSONObject("user")
+                val daily = detail.optJSONArray("daily")
+                val dailyRows = (0 until (daily?.length() ?: 0)).mapNotNull { daily?.optJSONObject(it) }
+                val events = detail.optJSONArray("events")
+                val dayRow = dailyRows.firstOrNull { it.optString("day").take(10) == users.firstOrNull { u -> u.optString("userId") == selectedUser }?.optJSONArray("days")?.let { ds -> (0 until ds.length()).mapNotNull { ds.optJSONObject(it) }.firstOrNull { it.optInt("day") == selectedDay }?.optString("date") } }
+                val selectedDayMeta = users.firstOrNull { it.optString("userId") == selectedUser }?.optJSONArray("days")
+                val selectedMeta = (0 until (selectedDayMeta?.length() ?: 0)).mapNotNull { selectedDayMeta?.optJSONObject(it) }.firstOrNull { it.optInt("day") == selectedDay }
+                val seconds = dayRow?.optInt("activeSeconds") ?: selectedMeta?.optInt("activeSeconds") ?: 0
+                val dayState = selectedMeta?.optString("state").orEmpty().ifBlank {
+                    if (seconds >= 300) "PASS" else if (selectedMeta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || seconds == 0) "NOT_STARTED" else "FAIL"
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { selectedUser = ""; detail = JSONObject(); showLogs = false }) { Text("← All testers") }
+                    TextButton(onClick = { showLogs = true }, enabled = detail.has("events")) { Text("View logs") }
+                }
                 Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFF9BAABD), fontSize = 12.sp)
-                Text("D1–D20 daily checklist · ✓ means 5+ minutes active · — means under 5 minutes", color = Color(0xFF9BAABD), fontSize = 12.sp)
-                val daily = detail.optJSONArray("daily")
-                val rows = (0 until (daily?.length() ?: 0)).mapNotNull { daily?.optJSONObject(it) }
-                val firstDate = runCatching { java.time.LocalDate.parse(user?.optString("firstSeenAt").orEmpty().take(10)) }.getOrNull()
-                if (firstDate != null) {
+                Text("D1–D20 status · Select a day to inspect its activity", color = Color(0xFF9BAABD), fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (1..20).forEach { dayNumber ->
-                        val date = firstDate.plusDays((dayNumber - 1).toLong()).toString()
-                        val row = rows.firstOrNull { it.optString("day") == date }
-                        val seconds = row?.optInt("activeSeconds") ?: 0
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(13.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        val metaArray = users.firstOrNull { it.optString("userId") == selectedUser }?.optJSONArray("days")
+                        val meta = (0 until (metaArray?.length() ?: 0)).mapNotNull { metaArray?.optJSONObject(it) }.firstOrNull { it.optInt("day") == dayNumber }
+                        val daySeconds = meta?.optInt("activeSeconds") ?: 0
+                        val state = meta?.optString("state").orEmpty().ifBlank {
+                            if (daySeconds >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || daySeconds == 0) "NOT_STARTED" else "FAIL"
+                        }
+                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                            Box(
+                                Modifier.width(42.dp).height(36.dp).background(stateColor(state), RoundedCornerShape(8.dp))
+                                    .clickable { selectedDay = dayNumber },
+                                contentAlignment = androidx.compose.ui.Alignment.Center
+                            ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold) }
+                            Text("D$dayNumber", color = if (selectedDay == dayNumber) Color(0xFF55D6FF) else Color(0xFF9BAABD), fontSize = 10.sp)
+                        }
+                    }
+                }
+                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("D$selectedDay · ${selectedMeta?.optString("date", "Date unavailable")}", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${seconds / 60}m ${seconds % 60}s foreground · ${if (dayState == "PASS") "PASSED" else if (dayState == "WORKING") "IN PROGRESS" else if (dayState == "FAIL") "FAILED" else "NOT STARTED"}",
+                            color = stateColor(dayState), fontWeight = FontWeight.Bold, fontSize = 13.sp
+                        )
+                        Text(
+                            "Sessions ${dayRow?.optInt("sessions") ?: 0} · Streams ${dayRow?.optInt("streamStarts") ?: 0} · Recordings ${dayRow?.optInt("recordingStarts") ?: 0} · Chat ${dayRow?.optInt("chatMessages") ?: 0} · Party joins ${dayRow?.optInt("partyJoins") ?: 0} · Party hosts ${dayRow?.optInt("partyHosts") ?: 0} · Crashes ${dayRow?.optInt("crashes") ?: 0}",
+                            color = Color(0xFF9BAABD), fontSize = 11.sp
+                        )
+                        TextButton(onClick = { showLogs = true }) { Text("Open D$selectedDay activity logs") }
+                    }
+                }
+                Text("Legend: green passed · red failed · blue working · grey not started", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                if (showLogs) {
+                    Dialog(onDismissRequest = { showLogs = false }) {
+                        Card(Modifier.fillMaxWidth().heightIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF111B27)), shape = RoundedCornerShape(18.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("D" + dayNumber + " · " + date, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        if (seconds >= 300) "✓ 5+ min" else if (row == null) "No data" else "— Under 5 min",
-                                        color = if (seconds >= 300) Color(0xFF55D6A1) else if (row == null) Color(0xFF9BAABD) else Color(0xFFFFC56B),
-                                        fontWeight = FontWeight.Bold, fontSize = 12.sp
-                                    )
+                                    Text("D$selectedDay activity logs", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                    TextButton(onClick = { showLogs = false }) { Text("Close") }
                                 }
-                                Text(
-                                    (seconds / 60).toString() + " min · Sessions " + (row?.optInt("sessions") ?: 0) +
-                                        " · Streams " + (row?.optInt("streamStarts") ?: 0) +
-                                        " · Recordings " + (row?.optInt("recordingStarts") ?: 0) +
-                                        " · Chat " + (row?.optInt("chatMessages") ?: 0) +
-                                        " · Party " + (row?.optInt("partyJoins") ?: 0),
-                                    color = Color(0xFF9BAABD), fontSize = 11.sp
-                                )
+                                val selectedDate = selectedMeta?.optString("date").orEmpty()
+                                val dayEvents = (0 until (events?.length() ?: 0)).mapNotNull { events?.optJSONObject(it) }
+                                    .filter { it.optString("day").take(10) == selectedDate }
+                                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    if (dayEvents.isEmpty()) Text("No event logs for this day.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+                                    dayEvents.forEach { event ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2938)), shape = RoundedCornerShape(10.dp)) {
+                                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(event.optString("type", "event"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                                Text(event.optString("occurredAt") + " · " + event.optInt("durationSeconds") + " sec", color = Color(0xFF9BAABD), fontSize = 10.sp)
+                                                Text(event.optString("metadata", "{}").take(240), color = Color(0xFF9BAABD), fontSize = 10.sp)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                } else Text("First activity date is not available yet.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+                }
             } else {
                 val metrics = listOf(
-                    "Testers" to overview.optInt("totalUsers"),
-                    "Active testers" to overview.optInt("testersWithActivity"),
+                    "All users" to overview.optInt("totalUsers"),
+                    "Passed testers" to overview.optInt("testersWithActivity"),
+                    "Active today" to overview.optInt("activeToday"),
                     "Sessions" to overview.optInt("sessions"),
-                    "Active minutes" to (overview.optLong("activeSeconds") / 60).toInt(),
-                    "Streams" to overview.optInt("streamStarts"),
-                    "Recordings" to overview.optInt("recordingStarts")
+                    "Foreground minutes" to (overview.optLong("activeSeconds") / 60).toInt(),
+                    "Streams / recordings" to (overview.optInt("streamStarts") + overview.optInt("recordingStarts"))
                 )
                 metrics.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -996,22 +1068,41 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         }
                     }
                 }
+                Text("All Testers · scroll horizontally for D1–D20", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Username", Modifier.width(142.dp), color = Color(0xFF9BAABD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Email", Modifier.width(190.dp), color = Color(0xFF9BAABD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    (1..20).forEach { Text("D$it", Modifier.width(42.dp), color = Color(0xFF9BAABD), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                }
                 users.forEach { user ->
-                    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(user.optString("email", "Email unavailable"), color = Color(0xFF9BAABD), fontSize = 12.sp)
-                            Text("Active " + (user.optInt("activeSeconds") / 60) + " min · Sessions " + user.optInt("sessions") + " · Last active " + user.optString("lastSeenAt"), color = Color(0xFF9BAABD), fontSize = 11.sp)
-                            TextButton(onClick = {
-                                selectedUser = user.optString("userId")
-                                testingRequest(token, "GET", "/admin/users/" + java.net.URLEncoder.encode(selectedUser, "UTF-8"), JSONObject()) { ok, data ->
-                                    if (ok) detail = data else status = data.optString("error", "Could not load tester history")
-                                }
-                            }) { Text("View D1–D20 history") }
+                    val userDays = user.optJSONArray("days")
+                    val dayObjects = (0 until (userDays?.length() ?: 0)).mapNotNull { userDays?.optJSONObject(it) }
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF151F2B), RoundedCornerShape(10.dp)).padding(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.width(142.dp)) {
+                            Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                            Text("Open details", color = Color(0xFF55D6FF), fontSize = 9.sp,
+                                modifier = Modifier.clickable { openTester(user.optString("userId"), 1) })
+                        }
+                        Text(user.optString("email", "—"), Modifier.width(190.dp), color = Color(0xFF9BAABD), fontSize = 10.sp, maxLines = 1)
+                        (1..20).forEach { dayNumber ->
+                            val meta = dayObjects.firstOrNull { it.optInt("day") == dayNumber }
+                            val state = meta?.optString("state").orEmpty().ifBlank {
+                                val secs = meta?.optInt("activeSeconds") ?: 0
+                                if (secs >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || secs == 0) "NOT_STARTED" else "FAIL"
+                            }
+                            Box(
+                                Modifier.width(42.dp).height(32.dp).padding(end = 3.dp)
+                                    .background(stateColor(state), RoundedCornerShape(6.dp))
+                                    .clickable { openTester(user.optString("userId"), dayNumber) },
+                                contentAlignment = androidx.compose.ui.Alignment.Center
+                            ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         }
                     }
                 }
-                if (users.isEmpty()) Text("No tester sessions recorded yet. Install the updated CastDoo APK and accept testing analytics.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+                if (users.isEmpty()) Text("No tester sessions recorded yet. Sign in to CastDoo and keep the app in the foreground for testing activity to be counted.", color = Color(0xFF9BAABD), fontSize = 13.sp)
             }
         }
     }
