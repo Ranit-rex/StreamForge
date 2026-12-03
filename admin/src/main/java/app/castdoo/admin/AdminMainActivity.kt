@@ -918,8 +918,8 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         Text("Testing Analytics", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("20-day tester activity · Cloudflare D1 · independent of Render analytics storage", color = Color(0xFF9BAABD), fontSize = 12.sp)
         if (token.isBlank()) {
-            Text("Pair this Admin device with the one-time Cloudflare testing code. The code is exchanged for a private device token and is not stored in the app.", color = Color(0xFF9BAABD), fontSize = 13.sp)
-            OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("One-time testing pairing code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
+            Text("Pair this Admin device with the private Cloudflare testing code. The code is exchanged for a private device token and is not stored in the app.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+            OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private testing pairing code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(
                 enabled = !pairing && pairingCode.isNotBlank(),
                 onClick = {
