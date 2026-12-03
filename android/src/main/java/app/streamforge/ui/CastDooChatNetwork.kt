@@ -138,6 +138,7 @@ internal object CastDooChatNetwork {
         messageId: String,
         text: String,
         senderName: String,
+        onSuccess: () -> Unit = {},
         onFailure: (String) -> Unit
     ) {
         val appContext = context.applicationContext
@@ -153,7 +154,7 @@ internal object CastDooChatNetwork {
             }
             result.exceptionOrNull()?.let { error ->
                 withContext(Dispatchers.Main.immediate) { onFailure(error.message ?: "Message could not be sent.") }
-            }
+            } ?: withContext(Dispatchers.Main.immediate) { onSuccess() }
         }
     }
 
