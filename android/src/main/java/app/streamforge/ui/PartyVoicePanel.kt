@@ -958,7 +958,6 @@ fun PartyVoicePanel() {
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" })
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
-                            CastDooTestingAnalytics.track(context, "party_host")
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
                             // Register public Render rooms in Cloudflare's lightweight directory.
                             // The Discord monitor reads only Cloudflare, so it never wakes all Render nodes.
@@ -991,6 +990,7 @@ fun PartyVoicePanel() {
                             joined = room
                             prefs.edit().putString("display_name", displayName).putString("room_id", room.id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
                             requestVoice(room)
+                            CastDooTestingAnalytics.track(context, "party_host")
                         }.onFailure { error = it.message ?: "Room creation failed" }
                         loading = false
                     }
