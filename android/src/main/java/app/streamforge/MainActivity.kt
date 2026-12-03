@@ -183,7 +183,6 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
-                    sendTestingAnalyticsEvent("stream_start", 0)
                     pendingRecordingOnly = false
                     pendingStudioPreview = false
                     pendingEndpoint = endpoint
@@ -242,7 +241,6 @@ class MainActivity : ComponentActivity() {
                 },
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
-                    sendTestingAnalyticsEvent("recording_start", 0)
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
                         startRecordingWithCountdown {
                             sendServiceAction(StreamService.ACTION_START_RECORDING)
