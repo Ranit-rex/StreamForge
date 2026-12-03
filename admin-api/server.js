@@ -402,8 +402,8 @@ async function supabaseProfiles(query = "") {
 }
 async function canonicalPushDevices(d) {
   const [records, profiles] = await Promise.all([
-    d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(1000).toArray(),
-    supabaseProfiles("")
+    d.collection("push_devices").find({enabled:true,$or:[{fcmToken:{$type:"string"}},{endpoint:{$type:"string"}}]}).sort({updatedAt:-1}).limit(1000).toArray(),
+    supabaseProfiles("").catch(() => [])
   ]);
   const byIdentity = new Map();
   for (const profile of profiles) {
