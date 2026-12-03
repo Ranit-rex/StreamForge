@@ -918,13 +918,18 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         }
     }
 
+    fun loadTesterDetail(activeToken: String, userId: String) {
+        testingRequest(activeToken, "GET", "/admin/users/" + java.net.URLEncoder.encode(userId, "UTF-8"), JSONObject()) { ok, data ->
+            if (ok && selectedUser == userId) detail = data
+            else if (!ok && selectedUser == userId) status = data.optString("error", "Could not load tester history")
+        }
+    }
+
     fun openTester(userId: String, day: Int) {
         selectedUser = userId
         selectedDay = day.coerceIn(1, 20)
         detail = JSONObject()
-        testingRequest(token, "GET", "/admin/users/" + java.net.URLEncoder.encode(userId, "UTF-8"), JSONObject()) { ok, data ->
-            if (ok) detail = data else status = data.optString("error", "Could not load tester history")
-        }
+        loadTesterDetail(token, userId)
     }
 
     LaunchedEffect(token) {
@@ -932,6 +937,16 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
             while (true) {
                 loadUsers(token)
                 delay(30000)
+            }
+        }
+    }
+
+    LaunchedEffect(token, selectedUser) {
+        if (token.isNotBlank() && selectedUser.isNotBlank()) {
+            val userId = selectedUser
+            while (true) {
+                loadTesterDetail(token, userId)
+                delay(15000)
             }
         }
     }
@@ -992,7 +1007,10 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { selectedUser = ""; detail = JSONObject(); showLogs = false }) { Text("← All testers") }
-                    TextButton(onClick = { showLogs = true }, enabled = detail.has("events")) { Text("View logs") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = { loadTesterDetail(token, selectedUser) }) { Text("Refresh") }
+                        TextButton(onClick = { showLogs = true }, enabled = detail.has("events")) { Text("View logs") }
+                    }
                 }
                 Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFF9BAABD), fontSize = 12.sp)
