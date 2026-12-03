@@ -1,0 +1,12 @@
+name = "castdoo-testing-analytics"
+main = "src/index.js"
+compatibility_date = "2026-12-03"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "castdoo-testing-analytics"
+database_id = "60544afc-eefe-4940-90e4-fd9b311eb484"
+
+[vars]
+FIREBASE_API_KEY = "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY"
