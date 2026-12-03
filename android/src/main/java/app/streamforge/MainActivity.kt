@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureBetaAnalyticsConsent() {
+        if (!CastDooReleaseChannel.current.value.equals("beta", ignoreCase = true)) return
         if (FirebaseAuth.getInstance().currentUser == null || betaConsentDialogShowing) return
         val prefs = getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE)
         if (prefs.contains("consent")) {
