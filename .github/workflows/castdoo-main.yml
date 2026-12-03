@@ -68,7 +68,13 @@ jobs:
         run: |
           BUILD_NUMBER=$((1073 + GITHUB_RUN_NUMBER))
           if [ "$BUILD_NUMBER" -lt 1074 ]; then BUILD_NUMBER=1074; fi
-          TRACK="${{ github.event.inputs.release_track || 'stable' }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TRACK="${{ github.event.inputs.release_track }}"
+          elif [ "${{ github.ref_name }}" = "feature/castdoo-admin-ops-cleanup" ]; then
+            TRACK="beta"
+          else
+            TRACK="stable"
+          fi
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
       - name: Build Main APK
