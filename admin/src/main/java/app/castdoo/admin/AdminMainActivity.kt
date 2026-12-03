@@ -247,9 +247,10 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
     var pairError by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var pairAttempt by remember { mutableIntStateOf(0) }
+    var showTestingLogin by remember { mutableStateOf(savedToken.isBlank()) }
 
     LaunchedEffect(pairAttempt) {
-        if (token.isBlank()) {
+        if (token.isBlank() && !showTestingLogin) {
             pairing = true
             pairError = ""
             pairAdminDevice(PRIVATE_ADMIN_PAIRING_CODE) { ok, data ->
@@ -267,7 +268,9 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
 
 
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
-        if (token.isBlank()) {
+        if (token.isBlank() && showTestingLogin) {
+            AdminTesting(onBack = { showTestingLogin = false; pairAttempt++ })
+        } else if (token.isBlank()) {
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center
@@ -286,6 +289,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { pairAttempt++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry connection") }
                 }
+                TextButton(onClick = { showTestingLogin = true }) { Text("Open Testing Analytics with password") }
             }
         } else {
             Scaffold(
@@ -372,7 +376,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
-                    "testing" -> AdminTesting(token)
+                    "testing" -> AdminTesting()
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
@@ -1182,7 +1186,31 @@ private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
     }.start()
 }
 
-internal fun testingCloudflareRequest(method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
+internal fun testingCloudflareLogin(password: String, done: (Boolean, JSONObject) -> Unit) {
+    Thread {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/testing/login").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 20000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.outputStream.use { it.write(JSONObject().put("password", password).toString().toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+            val data = runCatching { JSONObject(body) }.getOrElse { JSONObject().put("error", "Invalid Cloudflare response") }
+            Handler(Looper.getMainLooper()).post { done(code in 200..299, data) }
+        } catch (error: Exception) {
+            Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Cloudflare login failed")) }
+        } finally { connection?.disconnect() }
+    }.start()
+}
+
+internal fun testingCloudflareRequest(token: String, method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
         try {
@@ -1190,7 +1218,7 @@ internal fun testingCloudflareRequest(method: String, path: String, done: (Boole
                 requestMethod = method
                 connectTimeout = 15000
                 readTimeout = 20000
-                setRequestProperty("X-CastDoo-Admin-Key", PRIVATE_ADMIN_PAIRING_CODE)
+                setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
             }
             val code = connection.responseCode
@@ -1200,9 +1228,7 @@ internal fun testingCloudflareRequest(method: String, path: String, done: (Boole
             Handler(Looper.getMainLooper()).post { done(code in 200..299, data) }
         } catch (error: Exception) {
             Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Cloudflare request failed")) }
-        } finally {
-            connection?.disconnect()
-        }
+        } finally { connection?.disconnect() }
     }.start()
 }
 
