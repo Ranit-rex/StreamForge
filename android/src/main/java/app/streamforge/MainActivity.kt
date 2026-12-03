@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 StreamService.status.value = "Could not launch capture service: ${error.message ?: error.javaClass.simpleName}"
             }
         } else {
+            trackBetaEvent("skip_step")
             pendingStudioPreview = false
             pendingChangeCaptureSource = false
             pendingRecordingOnly = false
