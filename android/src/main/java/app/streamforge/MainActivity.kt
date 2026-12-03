@@ -338,6 +338,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun trackBetaEvent(type: String) {
+        if (!getSharedPreferences("castdoo_beta_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         val sessionId = betaSessionId.orEmpty()
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
