@@ -288,7 +288,7 @@ async function handler(req,res) {
         );
         await d.collection("beta_test_daily").updateOne(
           {uid,day},
-          {$inc:{sessions:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0}},
+          {$inc:{sessions:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,skippedSteps:0}},
           {upsert:true}
         );
         await d.collection("beta_test_events").insertOne({uid,sessionId,type:"app_open",createdAt:now,expiresAt,metadata:{appVersion,versionCode,device}});
@@ -330,7 +330,7 @@ async function handler(req,res) {
         build:String(metadata.build || "").slice(0,40)
       };
       await d.collection("beta_test_events").insertOne({uid,sessionId:String(input.sessionId || "").slice(0,100),type,createdAt:now,expiresAt,metadata:safeMetadata});
-      const counter = ({stream_start:"streamStarts",recording_start:"recordingStarts",screen_share_start:"screenShareStarts",party_join:"partyJoins",feature_open:"featureOpens"})[type];
+      const counter = ({stream_start:"streamStarts",recording_start:"recordingStarts",screen_share_start:"screenShareStarts",party_join:"partyJoins",feature_open:"featureOpens",skip_step:"skippedSteps"})[type];
       if (counter) await d.collection("beta_test_daily").updateOne(
         {uid,day},
         {$inc:{[counter]:1},$set:{lastActiveAt:now,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,sessions:0}},
@@ -787,9 +787,9 @@ async function handler(req,res) {
       const activeToday = new Set(daily.filter(row=>row.day===today && (row.activeSeconds>0 || row.sessions>0)).map(row=>row.uid)).size;
       const byUid = new Map();
       for (const row of daily) {
-        const v=byUid.get(row.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,daysActive:0,lastActiveAt:null};
+        const v=byUid.get(row.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,skippedSteps:0,daysActive:0,lastActiveAt:null};
         v.activeSeconds+=Number(row.activeSeconds)||0; v.sessions+=Number(row.sessions)||0;
-        for (const k of ["streamStarts","recordingStarts","screenShareStarts","partyJoins","featureOpens"]) v[k]+=Number(row[k])||0;
+        for (const k of ["streamStarts","recordingStarts","screenShareStarts","partyJoins","featureOpens","skippedSteps"]) v[k]+=Number(row[k])||0;
         if ((Number(row.activeSeconds)||0)>0 || (Number(row.sessions)||0)>0) v.daysActive++;
         if (!v.lastActiveAt || new Date(row.lastActiveAt||0)>new Date(v.lastActiveAt)) v.lastActiveAt=row.lastActiveAt;
         byUid.set(row.uid,v);
@@ -797,7 +797,7 @@ async function handler(req,res) {
       const recentSessions = sessions.filter(s=>now.getTime()-new Date(s.startedAt||now).getTime()<=86400000);
       return send(res,200,{status:currentDay>=20?"REVIEW":"LIVE",cooldownDays:2,currentDay,totalDays:20,testerCount:testers.length,targetTesters:12,activeToday,sessionCount24h:recentSessions.length,
         totalActiveSeconds:[...byUid.values()].reduce((n,v)=>n+v.activeSeconds,0),
-        testers:testers.map(t=>({uid:t.uid,email:t.email||"",displayName:t.displayName||"CastDoo Tester",device:t.device||"",appVersion:t.appVersion||"",versionCode:t.versionCode||0,firstSeenAt:t.firstSeenAt||null,firstBetaLoginAt:t.firstBetaLoginAt||null,lastSeenAt:t.lastSeenAt||null,...(byUid.get(t.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,daysActive:0,lastActiveAt:null})}))
+        testers:testers.map(t=>({uid:t.uid,email:t.email||"",displayName:t.displayName||"CastDoo Tester",device:t.device||"",appVersion:t.appVersion||"",versionCode:t.versionCode||0,firstSeenAt:t.firstSeenAt||null,firstBetaLoginAt:t.firstBetaLoginAt||null,lastSeenAt:t.lastSeenAt||null,...(byUid.get(t.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,skippedSteps:0,daysActive:0,lastActiveAt:null})}))
       });
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta testing dashboard unavailable"}); }
   }
@@ -818,7 +818,7 @@ async function handler(req,res) {
       const start=new Date(tester.firstBetaLoginAt||tester.firstSeenAt||now);
       const history=Array.from({length:20},(_,i)=>{
         const date=new Date(start); date.setUTCDate(date.getUTCDate()+i); const key=date.toISOString().slice(0,10); const row=dayMap.get(key);
-        return {day:key,dayNumber:i+1,activeSeconds:Number(row?.activeSeconds)||0,sessions:Number(row?.sessions)||0,streamStarts:Number(row?.streamStarts)||0,recordingStarts:Number(row?.recordingStarts)||0,screenShareStarts:Number(row?.screenShareStarts)||0,partyJoins:Number(row?.partyJoins)||0,featureOpens:Number(row?.featureOpens)||0,status:key>now.toISOString().slice(0,10)?"UPCOMING":row && ((row.activeSeconds||0)>0||(row.sessions||0)>0)?"ACTIVE":"SKIPPED"};
+        return {day:key,dayNumber:i+1,activeSeconds:Number(row?.activeSeconds)||0,sessions:Number(row?.sessions)||0,streamStarts:Number(row?.streamStarts)||0,recordingStarts:Number(row?.recordingStarts)||0,screenShareStarts:Number(row?.screenShareStarts)||0,partyJoins:Number(row?.partyJoins)||0,featureOpens:Number(row?.featureOpens)||0,skippedSteps:Number(row?.skippedSteps)||0,status:key>now.toISOString().slice(0,10)?"UPCOMING":row && ((row.activeSeconds||0)>0||(row.sessions||0)>0)?"ACTIVE":"SKIPPED"};
       });
       return send(res,200,{tester:{uid:tester.uid,email:tester.email||"",displayName:tester.displayName||"CastDoo Tester",device:tester.device||"",appVersion:tester.appVersion||"",versionCode:tester.versionCode||0,firstSeenAt:tester.firstSeenAt||null,firstBetaLoginAt:tester.firstBetaLoginAt||null,lastSeenAt:tester.lastSeenAt||null},sessions:sessions.map(s=>{const stale=!s.endedAt && now.getTime()-new Date(s.lastHeartbeatAt||s.startedAt||now).getTime()>120000;return {sessionId:s.sessionId,startedAt:s.startedAt,endedAt:s.endedAt|| (stale?s.lastHeartbeatAt:null),lastHeartbeatAt:s.lastHeartbeatAt||null,activeSeconds:Number(s.activeSeconds)||0,status:s.endedAt?"ended":stale?"interrupted":"active",device:s.device||"",appVersion:s.appVersion||""};}),daily:history,events:events.map(e=>({type:e.type,createdAt:e.createdAt,metadata:e.metadata||{}}))});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Tester details unavailable"}); }
