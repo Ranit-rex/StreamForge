@@ -947,24 +947,24 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         Text("Testing Analytics", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Unlimited testers · D1–D20 · Cloudflare D1 · 5 minutes foreground activity to pass · 15-minute daily log cap", color = Color(0xFF9BAABD), fontSize = 12.sp)
         if (token.isBlank()) {
-            Text("Pair this private Admin device with the Cloudflare testing code. The code is exchanged for a private device token and is not stored in the app.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+            Text("Sign in to the private testing dashboard. The password is exchanged for a short-lived read-only session token.", color = Color(0xFF9BAABD), fontSize = 13.sp)
             OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private testing pairing code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(
                 enabled = !pairing && pairingCode.isNotBlank(),
                 onClick = {
                     pairing = true
-                    testingRequest("", "POST", "/admin/pair", JSONObject().put("pairingCode", pairingCode)) { ok, data ->
+                    testingRequest("", "POST", "/testing/login", JSONObject().put("password", pairingCode)) { ok, data ->
                         pairing = false
                         if (ok && data.optString("token").isNotBlank()) {
                             token = data.optString("token")
                             saveToken(token)
                             pairingCode = ""
-                            status = "Admin device paired securely"
-                        } else status = data.optString("error", "Pairing failed")
+                            status = "Private testing dashboard connected"
+                        } else status = data.optString("error", "Testing login failed")
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (pairing) "Pairing…" else "Pair Admin device") }
+            ) { Text(if (pairing) "Connecting…" else "Connect Admin") }
             Text(status, color = Color(0xFFFFC56B), fontSize = 12.sp)
         } else {
             Text(status, color = Color(0xFF55D6A1), fontSize = 12.sp)
