@@ -987,7 +987,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 val selectedMeta = (0 until (selectedDayMeta?.length() ?: 0)).mapNotNull { selectedDayMeta?.optJSONObject(it) }.firstOrNull { it.optInt("day") == selectedDay }
                 val seconds = dayRow?.optInt("activeSeconds") ?: selectedMeta?.optInt("activeSeconds") ?: 0
                 val dayState = selectedMeta?.optString("state").orEmpty().ifBlank {
-                    if (seconds >= 300) "PASS" else if (selectedMeta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || seconds == 0) "NOT_STARTED" else "FAIL"
+                    if (seconds >= 300) "PASS" else if (selectedMeta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (selectedMeta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && seconds == 0)) "NOT_STARTED" else if (selectedMeta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = { selectedUser = ""; detail = JSONObject(); showLogs = false }) { Text("← All testers") }
@@ -1002,7 +1002,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         val meta = (0 until (metaArray?.length() ?: 0)).mapNotNull { metaArray?.optJSONObject(it) }.firstOrNull { it.optInt("day") == dayNumber }
                         val daySeconds = meta?.optInt("activeSeconds") ?: 0
                         val state = meta?.optString("state").orEmpty().ifBlank {
-                            if (daySeconds >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || daySeconds == 0) "NOT_STARTED" else "FAIL"
+                            if (daySeconds >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && daySeconds == 0)) "NOT_STARTED" else if (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
                         }
                         Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                             Box(
@@ -1100,7 +1100,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                             val meta = dayObjects.firstOrNull { it.optInt("day") == dayNumber }
                             val state = meta?.optString("state").orEmpty().ifBlank {
                                 val secs = meta?.optInt("activeSeconds") ?: 0
-                                if (secs >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || secs == 0) "NOT_STARTED" else "FAIL"
+                                if (secs >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && secs == 0)) "NOT_STARTED" else if (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
                             }
                             Box(
                                 Modifier.width(42.dp).height(32.dp).padding(end = 3.dp)
