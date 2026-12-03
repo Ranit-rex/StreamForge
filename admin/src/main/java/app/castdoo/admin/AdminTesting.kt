@@ -149,7 +149,7 @@ internal fun AdminTesting(token: String) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("${user.optInt("sessions",0)} sessions", color = BetaMuted, fontSize = 10.sp)
-                        Text("${user.optInt("sessions",0)} sessions", color = BetaMuted, fontSize = 10.sp)
+                        Text("Recordings ${user.optInt("recordingStarts",0)}", color = BetaMuted, fontSize = 10.sp)
                         Text("Stream ${user.optInt("streamStarts",0)}", color = BetaMuted, fontSize = 10.sp)
                     }
                     Text("Last seen · ${betaStamp(user.optString("lastSeenAt"))}  ·  ${user.optString("appVersion","")}", color = BetaMuted, fontSize = 10.sp)
