@@ -750,7 +750,7 @@ async function handler(req,res) {
           type === "party_host" ? {partyHosts:1} : type === "crash" ? {crashes:1} : {};
         await d.collection("beta_test_daily").updateOne(
           {uid,day},
-          {$inc:inc,$set:{lastActiveAt:occurredAt,expiresAt},$setOnInsert:{uid,day,activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,chatMessages:0,partyJoins:0,partyHosts:0,crashes:0}},
+          {$inc:inc,$set:{lastActiveAt:occurredAt,expiresAt},$setOnInsert:{uid,day}},
           {upsert:true}
         );
         accepted++;
