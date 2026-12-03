@@ -795,7 +795,7 @@ async function handler(req,res) {
         byUid.set(row.uid,v);
       }
       const recentSessions = sessions.filter(s=>now.getTime()-new Date(s.startedAt||now).getTime()<=86400000);
-      return send(res,200,{status:currentDay>=20?"REVIEW":"LIVE",cooldownDays:2,currentDay,totalDays:20,testerCount:testers.length,targetTesters:12,activeToday,sessionCount24h:recentSessions.length,
+      return send(res,200,{status:testers.length===0?"WAITING":currentDay>=20?"REVIEW":"LIVE",cooldownDays:2,currentDay,totalDays:20,testerCount:testers.length,targetTesters:12,activeToday,sessionCount24h:recentSessions.length,
         totalActiveSeconds:[...byUid.values()].reduce((n,v)=>n+v.activeSeconds,0),
         testers:testers.map(t=>({uid:t.uid,email:t.email||"",displayName:t.displayName||"CastDoo Tester",device:t.device||"",appVersion:t.appVersion||"",versionCode:t.versionCode||0,firstSeenAt:t.firstSeenAt||null,firstBetaLoginAt:t.firstBetaLoginAt||null,lastSeenAt:t.lastSeenAt||null,...(byUid.get(t.uid)||{activeSeconds:0,sessions:0,streamStarts:0,recordingStarts:0,screenShareStarts:0,partyJoins:0,featureOpens:0,skippedSteps:0,daysActive:0,lastActiveAt:null})}))
       });
