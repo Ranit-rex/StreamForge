@@ -6,6 +6,9 @@ import android.media.projection.MediaProjectionManager
 import android.media.projection.MediaProjectionConfig
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
@@ -30,6 +33,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : ComponentActivity() {
+    private val testingAnalyticsHandler = Handler(Looper.getMainLooper())
+    private var testingAnalyticsHeartbeat: Runnable? = null
+    private var testingAnalyticsLastHeartbeatElapsed = 0L
+    private var testingAnalyticsSessionActive = false
+    private var testingAnalyticsConsentPromptVisible = false
+
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
     private var pendingHeight = 720
@@ -136,6 +145,7 @@ class MainActivity : ComponentActivity() {
               CastDooReleaseGate {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
+                    sendTestingAnalyticsEvent("stream_start", 0)
                     pendingRecordingOnly = false
                     pendingStudioPreview = false
                     pendingEndpoint = endpoint
@@ -194,6 +204,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
+                    sendTestingAnalyticsEvent("recording_start", 0)
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
                         sendServiceAction(StreamService.ACTION_START_RECORDING)
                     } else {
@@ -227,6 +238,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         CastDooFcmRegistration.register(this)
         trackAppSession()
+        trackTestingAnalytics()
         val keepAwake = getSharedPreferences("streamforge_studio", MODE_PRIVATE)
             .getBoolean("keep_screen_awake", true)
         if (keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -262,6 +274,107 @@ class MainActivity : ComponentActivity() {
             }.start()
         }.addOnFailureListener { error ->
             android.util.Log.e("CastDooAnalytics", "Could not authenticate app session", error)
+        }
+    }
+
+    override fun onPause() {
+        finishTestingAnalyticsSession()
+        super.onPause()
+    }
+
+
+    private fun trackTestingAnalytics() {
+        if (FirebaseAuth.getInstance().currentUser == null) return
+        val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
+        if (!prefs.contains("consent")) {
+            if (testingAnalyticsConsentPromptVisible) return
+            testingAnalyticsConsentPromptVisible = true
+            runOnUiThread {
+                if (isFinishing || isDestroyed) { testingAnalyticsConsentPromptVisible = false; return@runOnUiThread }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("CastDoo beta testing analytics")
+                    .setMessage("To improve this beta, CastDoo can record your account name and email, daily app usage time, sessions, streaming and recording activity. This information is stored in Cloudflare and is visible only to the CastDoo testing admin. You can choose not to participate.")
+                    .setPositiveButton("Allow") { _, _ ->
+                        testingAnalyticsConsentPromptVisible = false
+                        prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
+                        beginTestingAnalyticsSession()
+                    }
+                    .setNegativeButton("Not now") { _, _ ->
+                        testingAnalyticsConsentPromptVisible = false
+                        prefs.edit().putBoolean("consent", false).apply()
+                    }
+                    .setCancelable(false)
+                    .show()
+            }
+        } else if (prefs.getBoolean("consent", false)) {
+            beginTestingAnalyticsSession()
+        }
+    }
+
+    private fun beginTestingAnalyticsSession() {
+        if (testingAnalyticsSessionActive || FirebaseAuth.getInstance().currentUser == null) return
+        testingAnalyticsSessionActive = true
+        testingAnalyticsLastHeartbeatElapsed = SystemClock.elapsedRealtime()
+        sendTestingAnalyticsEvent("app_session", 0)
+        val heartbeat = object : Runnable {
+            override fun run() {
+                if (!testingAnalyticsSessionActive) return
+                val now = SystemClock.elapsedRealtime()
+                val seconds = ((now - testingAnalyticsLastHeartbeatElapsed) / 1000L).toInt().coerceIn(1, 90)
+                testingAnalyticsLastHeartbeatElapsed = now
+                sendTestingAnalyticsEvent("active_time", seconds)
+                testingAnalyticsHandler.postDelayed(this, 60_000L)
+            }
+        }
+        testingAnalyticsHeartbeat = heartbeat
+        testingAnalyticsHandler.postDelayed(heartbeat, 60_000L)
+    }
+
+    private fun finishTestingAnalyticsSession() {
+        if (!testingAnalyticsSessionActive) return
+        testingAnalyticsSessionActive = false
+        testingAnalyticsHeartbeat?.let(testingAnalyticsHandler::removeCallbacks)
+        testingAnalyticsHeartbeat = null
+        val seconds = ((SystemClock.elapsedRealtime() - testingAnalyticsLastHeartbeatElapsed) / 1000L).toInt().coerceIn(0, 3600)
+        if (seconds > 0) sendTestingAnalyticsEvent("active_time", seconds)
+        testingAnalyticsLastHeartbeatElapsed = 0L
+    }
+
+    private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
+        if (!getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token ?: return@addOnSuccessListener
+            Thread {
+                var connection: HttpURLConnection? = null
+                try {
+                    connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("Authorization", "Bearer " + idToken)
+                        setRequestProperty("Content-Type", "application/json")
+                        doOutput = true
+                    }
+                    val payload = JSONObject()
+                        .put("appVersion", BuildConfig.VERSION_NAME)
+                        .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                        .put("events", org.json.JSONArray().put(
+                            JSONObject().put("type", type).put("durationSeconds", durationSeconds)
+                                .put("occurredAt", java.time.Instant.now().toString())
+                        ))
+                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    val status = connection.responseCode
+                    if (status !in 200..299) {
+                        val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event rejected ($status): $error")
+                    }
+                } catch (error: Exception) {
+                    android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
+                } finally { connection?.disconnect() }
+            }.start()
+        }.addOnFailureListener { error ->
+            android.util.Log.w("CastDooTestingAnalytics", "Could not authenticate testing event", error)
         }
     }
 
