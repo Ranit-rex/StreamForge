@@ -989,7 +989,7 @@ async function handler(req,res) {
       return send(res,200,{users:testers.map(t=>({uid:t.uid,username:t.username||"CastDoo Tester",email:t.email||"",appVersion:t.appVersion||"",deviceModel:t.deviceModel||"",firstSeenAt:t.firstSeenAt||null,lastSeenAt:t.lastSeenAt||null,...(totals.get(t.uid)||{activeSeconds:0,sessions:0,daysActive:0,streamStarts:0,recordingStarts:0,lastActiveAt:null})}))});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Beta tester list unavailable"}); }
   }
-  const testingUserMatch=url.pathname.match(/^\\/api\\/admin\\/testing\\/users\\/([^/]+)$/);
+  const testingUserMatch=url.pathname.match(/^\/api\/admin\/testing\/users\/([^/]+)$/);
   if(req.method==="GET"&&testingUserMatch){
     try{
       const d=await database();const uid=decodeURIComponent(testingUserMatch[1]);const now=new Date();
