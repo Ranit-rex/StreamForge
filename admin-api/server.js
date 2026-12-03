@@ -774,6 +774,7 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/admin/testing/overview") {
     try {
+      const d = await database();
       const now = new Date();
       const [testers,sessions,daily] = await Promise.all([
         d.collection("beta_testers").find({expiresAt:{$gt:now}}).sort({firstSeenAt:1}).limit(1000).toArray(),
@@ -803,6 +804,7 @@ async function handler(req,res) {
   const betaTesterDetail = url.pathname.match(/^\\/api\\/admin\\/testing\\/testers\\/([^/]+)$/);
   if (req.method === "GET" && betaTesterDetail) {
     try {
+      const d = await database();
       const uid=decodeURIComponent(betaTesterDetail[1]);
       const now=new Date();
       const [tester,sessions,daily,events]=await Promise.all([
