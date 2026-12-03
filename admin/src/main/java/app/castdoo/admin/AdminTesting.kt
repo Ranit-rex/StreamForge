@@ -43,19 +43,19 @@ internal fun AdminTesting(token: String) {
     var listStatus by remember { mutableStateOf("Loading…") }
 
     fun loadOverview() {
-        adminRequest(token, "GET", "/api/admin/testing/overview", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/overview") { ok, data ->
             if (ok) { overview = data; overviewStatus = "Connected · Cloudflare"; message = "Live · refreshed just now" }
             else { overviewStatus = data.optString("error").ifBlank { "Unavailable" }; message = "Cloudflare overview request failed" }
             loading = false
         }
-        adminRequest(token, "GET", "/api/admin/testing/users", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/users") { ok, data ->
             if (ok) { users = data.optJSONArray("users").asBetaObjects(); listStatus = "Connected · ${users.size} testers" }
             else listStatus = data.optString("error").ifBlank { "Unavailable" }
         }
     }
     fun loadDetail(uid: String) {
         selectedUid = uid
-        adminRequest(token, "GET", "/api/admin/testing/users/${android.net.Uri.encode(uid)}", JSONObject()) { ok, data ->
+        testingCloudflareRequest("GET", "/admin/users/${android.net.Uri.encode(uid)}") { ok, data ->
             if (ok) detail = data else message = data.optString("error", "Tester details unavailable")
         }
     }
@@ -119,15 +119,10 @@ internal fun AdminTesting(token: String) {
             BetaMetric("Active time", betaDuration(overview.optLong("activeSeconds",0L)), "all testers", Modifier.weight(1f))
             BetaMetric("Sessions · 20d", overview.optInt("sessions",0).toString(), "recorded sessions", Modifier.weight(1f))
         }
-        if (selectedUid.isNotBlank()) BetaTesterDetails(detail) {
-            selectedUid = ""
-            detail = JSONObject()
-        }
-
         Text("TESTER DIRECTORY", color = BetaMuted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.3.sp)
         OutlinedTextField(
             value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text("Search username, email or user ID") },
+            singleLine = true, label = { Text("Search anonymous tester label or ID") },
             shape = RoundedCornerShape(13.dp)
         )
         if (filtered.isEmpty()) {
@@ -141,13 +136,12 @@ internal fun AdminTesting(token: String) {
             Surface(
                 color = if (user.optString("userId") == selectedUid) BetaPale else Color.White,
                 shape = RoundedCornerShape(15.dp), shadowElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth().clickable { loadDetail(user.optString("userId")) }
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 10.sp)
                         }
                         Text(betaDuration(user.optLong("activeSeconds",0L)), color = BetaBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
