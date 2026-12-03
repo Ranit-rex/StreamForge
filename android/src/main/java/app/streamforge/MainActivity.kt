@@ -50,6 +50,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : ComponentActivity() {
+    private val testingAnalyticsHandler = Handler(Looper.getMainLooper())
+    private var testingAnalyticsHeartbeat: Runnable? = null
+    private var testingAnalyticsLastHeartbeatElapsed = 0L
+    private var testingAnalyticsSessionActive = false
+
     private var pendingEndpoint = ""
     private var pendingWidth = 1280
     private var pendingHeight = 720
@@ -177,6 +182,7 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
+                    sendTestingAnalyticsEvent("stream_start", 0)
                     pendingRecordingOnly = false
                     pendingStudioPreview = false
                     pendingEndpoint = endpoint
@@ -235,6 +241,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
+                    sendTestingAnalyticsEvent("recording_start", 0)
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
                         startRecordingWithCountdown {
                             sendServiceAction(StreamService.ACTION_START_RECORDING)
@@ -296,6 +303,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        finishTestingAnalyticsSession()
         getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", false).apply()
         super.onStop()
     }
@@ -327,33 +335,93 @@ class MainActivity : ComponentActivity() {
 
     private fun trackAppSession() {
         val currentUser = FirebaseAuth.getInstance().currentUser ?: return
+        val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
+        if (!prefs.contains("consent")) {
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("CastDoo testing analytics")
+                    .setMessage("For this beta test, CastDoo can record your account username and email, daily app foreground time, sessions, and feature usage. This information is stored securely in Cloudflare and is visible only to the CastDoo testing admin. You can choose not to participate.")
+                    .setPositiveButton("Allow") { _, _ ->
+                        prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
+                        beginTestingAnalyticsSession()
+                    }
+                    .setNegativeButton("Not now") { _, _ ->
+                        prefs.edit().putBoolean("consent", false).apply()
+                    }
+                    .setCancelable(false)
+                    .show()
+            }
+            return
+        }
+        if (prefs.getBoolean("consent", false)) beginTestingAnalyticsSession()
+    }
+
+    private fun beginTestingAnalyticsSession() {
+        if (testingAnalyticsSessionActive) return
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        testingAnalyticsSessionActive = true
+        testingAnalyticsLastHeartbeatElapsed = SystemClock.elapsedRealtime()
+        sendTestingAnalyticsEvent("app_session", 0)
+        val heartbeat = object : Runnable {
+            override fun run() {
+                if (!testingAnalyticsSessionActive) return
+                val now = SystemClock.elapsedRealtime()
+                val seconds = ((now - testingAnalyticsLastHeartbeatElapsed) / 1000L).toInt().coerceIn(1, 90)
+                testingAnalyticsLastHeartbeatElapsed = now
+                sendTestingAnalyticsEvent("active_time", seconds)
+                testingAnalyticsHandler.postDelayed(this, 60_000L)
+            }
+        }
+        testingAnalyticsHeartbeat = heartbeat
+        testingAnalyticsHandler.postDelayed(heartbeat, 60_000L)
+    }
+
+    private fun finishTestingAnalyticsSession() {
+        if (!testingAnalyticsSessionActive) return
+        testingAnalyticsSessionActive = false
+        testingAnalyticsHeartbeat?.let(testingAnalyticsHandler::removeCallbacks)
+        testingAnalyticsHeartbeat = null
+        val now = SystemClock.elapsedRealtime()
+        val seconds = ((now - testingAnalyticsLastHeartbeatElapsed) / 1000L).toInt().coerceIn(0, 3600)
+        if (seconds > 0) sendTestingAnalyticsEvent("active_time", seconds)
+        testingAnalyticsLastHeartbeatElapsed = 0L
+    }
+
+    private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
+        val currentUser = FirebaseAuth.getInstance().currentUser ?: return
         currentUser.getIdToken(false).addOnSuccessListener { tokenResult ->
             val idToken = tokenResult.token ?: return@addOnSuccessListener
             Thread {
                 var connection: HttpURLConnection? = null
                 try {
-                    connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/usage/session").openConnection() as HttpURLConnection).apply {
+                    connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 12000
                         readTimeout = 12000
-                        setRequestProperty("Authorization", "Bearer $idToken")
+                        setRequestProperty("Authorization", "Bearer " + idToken)
                         setRequestProperty("Content-Type", "application/json")
                         doOutput = true
                     }
-                    val device = "${Build.MANUFACTURER} ${Build.MODEL}".take(100)
-                    val payload = JSONObject().put("platform", "android").put("device", device)
+                    val payload = JSONObject()
+                        .put("appVersion", BuildConfig.VERSION_NAME)
+                        .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                        .put("events", org.json.JSONArray().put(
+                            JSONObject().put("type", type).put("durationSeconds", durationSeconds)
+                                .put("occurredAt", java.time.Instant.now().toString())
+                        ))
                     connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                     val status = connection.responseCode
                     if (status !in 200..299) {
                         val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        android.util.Log.e("CastDooAnalytics", "Session tracking rejected ($status): $error")
-                    } else android.util.Log.d("CastDooAnalytics", "App session tracked")
+                        android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event rejected ($status): $error")
+                    }
                 } catch (error: Exception) {
-                    android.util.Log.e("CastDooAnalytics", "Session tracking failed", error)
+                    android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
                 } finally { connection?.disconnect() }
             }.start()
         }.addOnFailureListener { error ->
-            android.util.Log.e("CastDooAnalytics", "Could not authenticate app session", error)
+            android.util.Log.w("CastDooTestingAnalytics", "Could not authenticate testing event", error)
         }
     }
 
