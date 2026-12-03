@@ -82,12 +82,20 @@ class AdminMainActivity : ComponentActivity() {
                 outline = Color(0xFFBDCEE3),
                 error = Color(0xFFB0384A)
             )) {
+                val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                        density = baseDensity.density * 0.96f,
+                        fontScale = baseDensity.fontScale
+                    )
+                ) {
                 AdminVersionGate {
                 AdminRoot(
                     savedToken = prefs.getString("admin_device_token", "").orEmpty(),
                     saveToken = { prefs.edit().putString("admin_device_token", it).apply() },
                     clearToken = { prefs.edit().remove("admin_device_token").apply() }
                 )
+                }
                 }
             }
         }
@@ -247,7 +255,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
     var pairError by remember { mutableStateOf("") }
     var pairing by remember { mutableStateOf(false) }
     var pairAttempt by remember { mutableIntStateOf(0) }
-    var showTestingLogin by remember { mutableStateOf(savedToken.isBlank()) }
+    var showTestingLogin by remember { mutableStateOf(false) }
 
     LaunchedEffect(pairAttempt) {
         if (token.isBlank() && !showTestingLogin) {
@@ -376,7 +384,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
-                    "testing" -> AdminTesting()
+                    "testing" -> AdminTesting(onBack = { section = "overview" })
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
