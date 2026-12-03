@@ -421,6 +421,7 @@ class MainActivity : ComponentActivity() {
                     val payload = JSONObject()
                         .put("appVersion", BuildConfig.VERSION_NAME)
                         .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                        .put("username", CastDooChatBridge.myDisplayName.ifBlank { currentUser.displayName ?: currentUser.email?.substringBefore("@") ?: "CastDoo User" })
                         .put("events", org.json.JSONArray().put(
                             JSONObject().put("type", type).put("durationSeconds", durationSeconds)
                                 .put("occurredAt", java.time.Instant.now().toString())
