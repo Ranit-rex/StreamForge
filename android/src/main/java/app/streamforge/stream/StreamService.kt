@@ -1,5 +1,7 @@
 package app.streamforge.stream
 
+import app.streamforge.ui.CastDooTestingAnalytics
+
 import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -1086,6 +1088,7 @@ class StreamService : Service(), ConnectChecker {
         recordFile = File(directory, "StreamForge_$stamp.mp4")
         runCatching { activeStream.startRecord(recordFile!!.absolutePath) { } }
             .onSuccess {
+                CastDooTestingAnalytics.track(this, "recording_start")
                 recording.value = true
                 recordingStartedAt.value = System.currentTimeMillis()
                 status.value = if (streaming.value) "Recording locally" else "Recording screen locally"
@@ -2087,6 +2090,7 @@ class StreamService : Service(), ConnectChecker {
 
     override fun onConnectionStarted(url: String) { status.value = "Connecting to destination…" }
     override fun onConnectionSuccess() {
+        CastDooTestingAnalytics.track(this, "stream_start")
         streaming.value = true
         streamStartedAt.value = System.currentTimeMillis()
         applyScene(activeSceneIndex)
