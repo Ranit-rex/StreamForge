@@ -32,13 +32,18 @@ async function verifiedFirebaseUser(request, env) {
   return { id: user.localId, email: String(user.email || "").slice(0, 254), username: String(user.displayName || user.email?.split("@")[0] || "CastDoo User").slice(0, 80) };
 }
 async function adminToken(request, env) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!token || token.length < 32 || token.length > 256) return false;
-  const hash = await sha256(token);
-  const row = await env.DB.prepare("SELECT token_hash FROM testing_admin_tokens WHERE token_hash = ? AND revoked_at IS NULL").bind(hash).first();
-  if (!row) return false;
-  await env.DB.prepare("UPDATE testing_admin_tokens SET last_used_at = ? WHERE token_hash = ?").bind(iso(), hash).run();
-  return true;
+  const supplied = request.headers.get("x-castdoo-admin-key") || "";
+  return safeEqual(supplied, env.ADMIN_PAIRING_CODE || "");
+}
+async function cleanupOldData(env) {
+  const cutoff = new Date(Date.now() - 20 * 86400000);
+  const cutoffIso = cutoff.toISOString();
+  const cutoffDay = dayInIndia(cutoff);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM testing_events WHERE occurred_at < ?").bind(cutoffIso),
+    env.DB.prepare("DELETE FROM testing_daily WHERE event_day < ?").bind(cutoffDay),
+    env.DB.prepare("DELETE FROM testing_users WHERE last_seen_at < ?").bind(cutoffIso)
+  ]);
 }
 async function ingest(request, env) {
   const user = await verifiedFirebaseUser(request, env);
@@ -69,27 +74,25 @@ async function ingest(request, env) {
   }
   if (statements.length === 1) return json({ error: "No supported events supplied." }, 400);
   await env.DB.batch(statements);
-  return json({ accepted: events.length, day, userId: user.id }, 202);
+  await cleanupOldData(env);
+  return json({ accepted: events.length, day, userId: user.id, retentionDays: 20 }, 202);
 }
 async function adminOverview(env, days) {
+  await cleanupOldData(env);
   const safeDays = Math.max(1, Math.min(30, Number(days) || 20));
   const since = dayInIndia(new Date(Date.now() - safeDays * 86400000));
-  const [users, totals, daily] = await Promise.all([
+  const [users, totals, daily, today, firstSeen] = await Promise.all([
     env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END) AS recently_active FROM testing_users").bind(new Date(Date.now() - safeDays * 86400000).toISOString()).first(),
     env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS testers, SUM(active_seconds) AS active_seconds, SUM(sessions) AS sessions, SUM(stream_starts) AS stream_starts, SUM(recording_starts) AS recording_starts FROM testing_daily WHERE event_day >= ?").bind(since).first(),
-    env.DB.prepare("SELECT event_day, COUNT(DISTINCT user_id) AS active_users, SUM(active_seconds) AS active_seconds, SUM(sessions) AS sessions, SUM(stream_starts) AS stream_starts, SUM(recording_starts) AS recording_starts FROM testing_daily WHERE event_day >= ? GROUP BY event_day ORDER BY event_day DESC").bind(since).all()
+    env.DB.prepare("SELECT event_day, COUNT(DISTINCT user_id) AS active_users, SUM(active_seconds) AS active_seconds, SUM(sessions) AS sessions, SUM(stream_starts) AS stream_starts, SUM(recording_starts) AS recording_starts FROM testing_daily WHERE event_day >= ? GROUP BY event_day ORDER BY event_day DESC").bind(since).all(),
+    env.DB.prepare("SELECT COUNT(DISTINCT user_id) AS active_users FROM testing_daily WHERE event_day = ?").bind(dayInIndia()).first(),
+    env.DB.prepare("SELECT MIN(first_seen_at) AS first_seen_at FROM testing_users").first()
   ]);
-  return { rangeDays: safeDays, totalUsers: users?.total || 0, recentlyActive: users?.recently_active || 0, testersWithActivity: totals?.testers || 0, activeSeconds: totals?.active_seconds || 0, sessions: totals?.sessions || 0, streamStarts: totals?.stream_starts || 0, recordingStarts: totals?.recording_starts || 0, daily: daily.results || [] };
+  const firstDate = firstSeen?.first_seen_at ? new Date(firstSeen.first_seen_at) : null;
+  const currentDay = firstDate ? Math.min(20, Math.max(1, Math.floor((Date.now() - firstDate.getTime()) / 86400000) + 1)) : 0;
+  return { rangeDays: safeDays, totalUsers: users?.total || 0, testerCount: users?.total || 0, targetTesters: 12, cooldownDays: 2, currentDay, totalDays: 20, status: currentDay >= 20 ? "REVIEW" : "LIVE", activeToday: today?.active_users || 0, totalActiveSeconds: totals?.active_seconds || 0, recentlyActive: users?.recently_active || 0, testersWithActivity: totals?.testers || 0, activeSeconds: totals?.active_seconds || 0, sessions: totals?.sessions || 0, streamStarts: totals?.stream_starts || 0, recordingStarts: totals?.recording_starts || 0, daily: daily.results || [] };
 }
 async function handleAdmin(request, env, url) {
-  if (request.method === "POST" && url.pathname === "/admin/pair") {
-    const input = await readBody(request);
-    if (!safeEqual(String(input.pairingCode || ""), env.ADMIN_PAIRING_CODE || "")) return json({ error: "Invalid pairing code." }, 401);
-    const token = [...crypto.getRandomValues(new Uint8Array(48))].map(x => x.toString(16).padStart(2, "0")).join("");
-    const hash = await sha256(token);
-    await env.DB.prepare("INSERT INTO testing_admin_tokens (token_hash, created_at) VALUES (?, ?)").bind(hash, iso()).run();
-    return json({ token, paired: true });
-  }
   if (!(await adminToken(request, env))) return json({ error: "Admin pairing required." }, 401);
   if (request.method === "GET" && url.pathname === "/admin/overview") {
     return json(await adminOverview(env, url.searchParams.get("days") || "20"));
@@ -122,7 +125,7 @@ async function handleAdmin(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type", "access-control-allow-methods": "GET,POST,OPTIONS" } });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-castdoo-admin-key", "access-control-allow-methods": "GET,POST,OPTIONS" } });
     try {
       if (url.pathname === "/health") return json({ ok: true, service: "castdoo-testing-analytics", storage: "cloudflare-d1" });
       if (url.pathname === "/v1/events" && request.method === "POST") return await ingest(request, env);
