@@ -62,7 +62,7 @@ internal fun AdminTesting(token: String) {
         }
     }
 
-    LaunchedEffect(token) {
+    LaunchedEffect(token, selectedUid) {
         refreshOverview()
         while (true) {
             delay(30_000)
