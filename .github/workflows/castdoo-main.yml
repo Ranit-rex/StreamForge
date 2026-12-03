@@ -7,25 +7,18 @@ on:
         required: true
         default: stable
         type: choice
-        options:
-          - stable
-          - beta
+        options: [stable, beta]
   push:
-    branches: [feature/castdoo-auth-foundation, 'feature/**']
+    branches: [feature/castdoo-playstore-aab]
     paths:
       - "android/**"
-      - "admin/**"
-      - "build.gradle.kts"
-      - "settings.gradle.kts"
-      - "gradle/**"
-      - "gradle.properties"
+      - "version.properties"
       - ".github/workflows/castdoo-main.yml"
 permissions:
   contents: read
 concurrency:
   group: castdoo-main-${{ github.ref }}
   cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,76 +29,98 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Restore Main signing key
-        id: signing-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: streamforge-debug-signing-v1
-      - name: Verify Firebase-registered signing key
+      - name: Validate shared Play upload signing secrets
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEYSTORE_BASE64"; exit 1; }
+          test -n "$STORE_PASSWORD" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_STORE_PASSWORD"; exit 1; }
+          test -n "$KEY_ALIAS" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_ALIAS"; exit 1; }
+          test -n "$KEY_PASSWORD" || { echo "::error::Missing CASTDOO_PLAY_UPLOAD_KEY_PASSWORD"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/castdoo-signing"
+          printf "%s" "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/castdoo-signing/upload.input"
+          INPUT="$RUNNER_TEMP/castdoo-signing/upload.input"
+          NORMALIZED="$RUNNER_TEMP/castdoo-signing/upload-normalized.jks"
+          if keytool -list -storetype PKCS12 -keystore "$INPUT" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            keytool -importkeystore -noprompt -srckeystore "$INPUT" -srcstoretype PKCS12 -srcstorepass "$STORE_PASSWORD" -srcalias "$KEY_ALIAS" -destkeystore "$NORMALIZED" -deststoretype JKS -deststorepass "$STORE_PASSWORD" -destkeypass "$STORE_PASSWORD" -destalias "$KEY_ALIAS"
+            SIGNING_KEY_PASSWORD="$STORE_PASSWORD"
+          elif keytool -list -storetype JKS -keystore "$INPUT" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            keytool -importkeystore -noprompt -srckeystore "$INPUT" -srcstoretype JKS -srcstorepass "$STORE_PASSWORD" -srckeypass "$KEY_PASSWORD" -srcalias "$KEY_ALIAS" -destkeystore "$NORMALIZED" -deststoretype JKS -deststorepass "$STORE_PASSWORD" -destkeypass "$KEY_PASSWORD" -destalias "$KEY_ALIAS"
+            SIGNING_KEY_PASSWORD="$KEY_PASSWORD"
+          else
+            echo "::error::Upload keystore, password, or alias is invalid."
+            exit 1
+          fi
+          keytool -list -v -keystore "$NORMALIZED" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "CASTDOO_KEYSTORE=$NORMALIZED" >> "$GITHUB_ENV"
+          echo "CASTDOO_SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "Shared upload-key SHA-256:"
+          keytool -list -v -keystore "$NORMALIZED" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" | awk -F': ' '/SHA256:/{print $2; exit}'
+      - name: Install Android SDK 37
         shell: bash
         run: |
           set -euo pipefail
-          test -s "$HOME/.android/debug.keystore" || { echo "Stable signing key cache is missing; refusing to generate a different certificate."; exit 1; }
-          SHA1="$(keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | awk -F': ' '/SHA1:/{print $2; exit}')"
-          echo "Stable APK SHA-1: $SHA1"
-          ACTUAL="$(printf '%s' "$SHA1" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
-          EXPECTED="660C3627E118939405591DF55A92CC9C3FA0B322"
-          test "$ACTUAL" = "$EXPECTED" || { echo "Signing SHA-1 does not match Firebase registration."; exit 1; }
-      - name: Install Android SDK packages
-        shell: bash
-        run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
-          # Google publishes API 37 under the versioned package name android-37.0.
-          # AGP resolves compileSdk 37 from android-37, so provide the expected alias.
-          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then
-            ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"
-          fi
-      - name: Set up Gradle
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"; fi
+      - name: Set up Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
-      - name: Run unit tests
-        run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
-      - name: Calculate build number
-        shell: bash
-        run: |
-          BUILD_NUMBER=$((1073 + GITHUB_RUN_NUMBER))
-          if [ "$BUILD_NUMBER" -lt 1074 ]; then BUILD_NUMBER=1074; fi
-          TRACK="${{ github.event.inputs.release_track || 'stable' }}"
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-          echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
-      - name: Build Main APK
-        run: gradle --no-daemon --stacktrace :android:assembleDebug -PstreamforgeBuildNumber="$BUILD_NUMBER" -PstreamforgeAppTrack="$RELEASE_TRACK" -PstreamforgeApkAbiSplit=true
-      - name: Name and verify APK
+      - name: Read shared release version
         shell: bash
         run: |
           set -euo pipefail
-          OUT="android/build/outputs/apk/debug"
+          VERSION_CODE="$(awk -F= '/^VERSION_CODE=/{print $2}' version.properties)"
+          VERSION_NAME="$(awk -F= '/^VERSION_NAME=/{print $2}' version.properties)"
+          test "$VERSION_CODE" = "3" || test "$VERSION_CODE" -gt 3
+          TRACK="${{ github.event.inputs.release_track || 'stable' }}"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
+      - name: Run unit tests
+        run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
+      - name: Build upload-key signed Main APK
+        env:
+          STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
+        run: |
+          gradle --no-daemon --stacktrace :android:assembleRelease \
+            -PstreamforgeBuildNumber="$VERSION_CODE" \
+            -PstreamforgeVersionName="$VERSION_NAME" \
+            -PstreamforgeAppTrack="$RELEASE_TRACK" \
+            -PstreamforgeApkAbiSplit=true \
+            -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
+            -PplayStoreStorePassword="$STORE_PASSWORD" \
+            -PplayStoreKeyAlias="$KEY_ALIAS" \
+            -PplayStoreKeyPassword="$CASTDOO_SIGNING_KEY_PASSWORD"
+      - name: Verify and name Main APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="android/build/outputs/apk/release"
           APK="$(find "$OUT" -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
-          TARGET="$OUT/CastDoo-${RELEASE_TRACK}-build-${BUILD_NUMBER}.apk"
-          if [ "$APK" != "$TARGET" ]; then cp "$APK" "$TARGET"; fi
+          TARGET="$OUT/CastDoo-$RELEASE_TRACK-v$VERSION_NAME-$VERSION_CODE.apk"
+          cp "$APK" "$TARGET"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$OUT/CastDoo-${RELEASE_TRACK}-build-${BUILD_NUMBER}.apk" | grep -F "package: name='com.castdoo.app'"
-      - name: Save signing key
-        if: steps.signing-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: streamforge-debug-signing-v1
+          "$AAPT" dump badging "$TARGET" | grep -F "package: name='com.castdoo.app'"
+          "$AAPT" dump badging "$TARGET" | grep -F "versionCode='$VERSION_CODE'"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "$TARGET"
       - name: Upload Main APK
         uses: actions/upload-artifact@v7
         with:
-          name: CastDoo-${{ env.RELEASE_TRACK }}-APK
-          path: android/build/outputs/apk/debug/CastDoo-${{ env.RELEASE_TRACK }}-build-${{ env.BUILD_NUMBER }}.apk
+          name: CastDoo-${{ env.RELEASE_TRACK }}-APK-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
+          path: android/build/outputs/apk/release/CastDoo-${{ env.RELEASE_TRACK }}-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}.apk
           if-no-files-found: error
           archive: false
           retention-days: 14
-
-# Rebuild trigger: latest shared Kotlin compile fix is included.
-
