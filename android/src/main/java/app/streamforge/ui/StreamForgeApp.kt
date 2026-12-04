@@ -677,8 +677,16 @@ fun StreamForgeApp(
                                         expanded = studioColorExpanded,
                                         onToggle = { studioColorExpanded = !studioColorExpanded }
                                     ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Adjust the look", color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                    OutlinedButton(
+                                        onClick = { applyStudioColor(1f, 1f, 1f, 0f) },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
+                                        modifier = Modifier.height(34.dp)
+                                    ) { Text("Reset", fontSize = 11.sp) }
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(selected = false, onClick = { colorBrightness = 1f; colorContrast = 1f; colorSaturation = 1f; colorSharpness = 0f; applyStudioColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
+                                    FilterChip(selected = false, onClick = { applyStudioColor(1f, 1f, 1f, 0f) }, label = { Text("Natural") })
                                     FilterChip(selected = false, onClick = { colorBrightness = 1.02f; colorContrast = 1.18f; colorSaturation = 1.35f; colorSharpness = 0.18f; applyStudioColor(1.02f, 1.18f, 1.35f, 0.18f) }, label = { Text("Vivid") })
                                     FilterChip(selected = false, onClick = { colorBrightness = 0.96f; colorContrast = 1.22f; colorSaturation = 0.82f; colorSharpness = 0.12f; applyStudioColor(0.96f, 1.22f, 0.82f, 0.12f) }, label = { Text("Cinema") })
                                 }
@@ -884,6 +892,14 @@ fun StreamForgeApp(
                                             }
                                             2 -> {
                                                                                                 Text("Same controls as live streaming. They apply to the recording.", color = Muted, fontSize = 11.sp)
+                                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("Color grading", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                    OutlinedButton(
+                                                        onClick = { recordColorPreset = "natural"; applyStudioColor(1f, 1f, 1f, 0f) },
+                                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                                        modifier = Modifier.height(32.dp)
+                                                    ) { Text("Reset", fontSize = 11.sp) }
+                                                }
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     listOf("natural" to "Natural", "cinematic" to "Cinema", "vivid" to "Vivid", "soft" to "Soft").forEach { (preset, label) ->
                                                         val values = when (preset) {
@@ -1406,7 +1422,21 @@ private fun SoundPanel(
 }
 @Composable
 private fun ColourSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
-    Text("$label  ${(value * 100).toInt()}%", color = AppText, fontSize = 11.sp)
+    val step = (range.endInclusive - range.start) / 20f
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = AppText, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        Text("${(value * 100).toInt()}%", color = Muted, fontSize = 10.sp)
+        TextButton(
+            onClick = { onChange((value - step).coerceIn(range.start, range.endInclusive)) },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.height(30.dp)
+        ) { Text("−", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+        TextButton(
+            onClick = { onChange((value + step).coerceIn(range.start, range.endInclusive)) },
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            modifier = Modifier.height(30.dp)
+        ) { Text("+", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+    }
     Slider(value = value, onValueChange = onChange, valueRange = range)
 }
 
