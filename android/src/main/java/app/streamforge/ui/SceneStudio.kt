@@ -1983,4 +1983,4 @@ fun SceneStudio(
         dismissButton = { TextButton(onClick = { resetGraphicsConfirm = false }) { Text("Cancel") } },
         containerColor = CastDooPalette.Surface, titleContentColor = CastDooPalette.Text, textContentColor = CastDooPalette.Text
     )
-
+}
