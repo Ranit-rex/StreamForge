@@ -1960,7 +1960,6 @@ fun SceneStudio(
         },
         dismissButton = { TextButton(onClick = { renameLayerDialog = false }) { Text("Cancel") } }
     )
-}
     if (resetGraphicsConfirm) AlertDialog(
         onDismissRequest = { resetGraphicsConfirm = false },
         title = { Text("Reset all graphics?") },
