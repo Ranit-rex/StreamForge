@@ -744,6 +744,8 @@ private fun ChatList(
     var picker by remember { mutableStateOf(false) }
     var groupPicker by remember { mutableStateOf(false) }
     var groupName by remember { mutableStateOf("") }
+    var contactSearch by remember { mutableStateOf("") }
+    var groupSearch by remember { mutableStateOf("") }
     val selectedGroupMembers = remember { mutableStateListOf<String>() }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<ChatConvo?>(null) }
@@ -761,22 +763,39 @@ private fun ChatList(
         )
     }
     if (picker) {
-        val contacts = CastDooChatBridge.friends
-        ChatSheet("New chat", onDismiss = { picker = false }) {
-            if (contacts.isEmpty()) Text("Add friends first to start a private chat.", color = Chat.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                contacts.forEach { c ->
-                    Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; onStart(c) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Avatar(c.name, 44)
-                        Text(c.name, color = Chat.text, fontSize = 16.sp)
+        val contacts = CastDooChatBridge.friends.filter { it.name.contains(contactSearch, ignoreCase = true) }
+        ChatSheet("Start a conversation", onDismiss = { picker = false; contactSearch = "" }) {
+            Text("Choose a friend to open a private chat.", color = Chat.muted, fontSize = 13.sp)
+            SearchField(contactSearch, "Search friends", { contactSearch = it })
+            if (contacts.isEmpty()) {
+                Surface(color = Chat.raised, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Avatar("Friends", 52)
+                        Text(if (CastDooChatBridge.friends.isEmpty()) "No friends yet" else "No matching friends", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Add friends to CastDoo first, then start chatting here.", color = Chat.muted, fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Text("FRIENDS", color = Chat.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    contacts.forEach { person ->
+                        Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; contactSearch = ""; onStart(person) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                            Avatar(person.name, 44)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(person.name, color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Start private chat", color = Chat.muted, fontSize = 11.sp)
+                            }
+                            Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = Chat.accent, modifier = Modifier.size(19.dp))
+                        }
                     }
                 }
             }
         }
     }
     if (groupPicker) {
-        val contacts = CastDooChatBridge.friends
-        ChatSheet("New group", onDismiss = { groupPicker = false }) {
+        val contacts = CastDooChatBridge.friends.filter { it.name.contains(groupSearch, ignoreCase = true) }
+        ChatSheet("Create a group", onDismiss = { groupPicker = false; groupSearch = "" }) {
+            Text("Give your group a name and choose the people to add.", color = Chat.muted, fontSize = 13.sp)
             Surface(color = Chat.raised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 BasicTextField(
                     value = groupName, onValueChange = { groupName = it.take(60) }, singleLine = true,
@@ -786,7 +805,11 @@ private fun ChatList(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Text(if (selectedGroupMembers.isEmpty()) "Pick friends to add" else "${selectedGroupMembers.size} selected", color = Chat.muted, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (selectedGroupMembers.isEmpty()) "Choose members" else "${selectedGroupMembers.size} selected", color = Chat.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("GROUP MEMBERS", color = Chat.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            SearchField(groupSearch, "Search friends to add", { groupSearch = it })
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 contacts.forEach { person ->
                     val on = person.id in selectedGroupMembers
@@ -815,7 +838,7 @@ private fun ChatList(
                 }
             ) {
                 Box(Modifier.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                    Text("Create group", color = if (canCreate) Chat.onAccent else Chat.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Create group · ${selectedGroupMembers.size}", color = if (canCreate) Chat.onAccent else Chat.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -896,7 +919,7 @@ private fun ChatList(
                 }
             }
         }
-        Column(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 0.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(fabOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
                     listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
