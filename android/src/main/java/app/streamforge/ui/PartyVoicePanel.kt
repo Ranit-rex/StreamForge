@@ -182,7 +182,7 @@ private fun parseVoiceRoom(json: JSONObject): VoiceRoom {
 }
 
 @Composable
-fun PartyVoicePanel() {
+fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
@@ -588,7 +588,7 @@ fun PartyVoicePanel() {
             }
         }
     }
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.fillMaxWidth().fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             PartyMark(Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
