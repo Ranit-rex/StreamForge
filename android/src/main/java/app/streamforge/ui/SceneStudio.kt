@@ -1026,6 +1026,7 @@ fun SceneStudio(
     var showSafeArea by remember { mutableStateOf(prefs.getBoolean("scene_safe_area", false)) }
     var snapEnabled by remember { mutableStateOf(prefs.getBoolean("scene_snap", true)) }
     var deleteSceneDialog by remember { mutableStateOf(false) }
+    var resetGraphicsConfirm by remember { mutableStateOf(false) }
     var guideX by remember { mutableStateOf<Float?>(null) }
     var guideY by remember { mutableStateOf<Float?>(null) }
     val history = remember { UndoStack<SceneSnapshot>(50) }
@@ -1454,6 +1455,11 @@ fun SceneStudio(
                             CastDooFeedback.perform(context, CastDooCue.Toggle)
                         }, label = { Text("Safe area", fontSize = 11.sp) })
                     }
+                    OutlinedButton(
+                        onClick = { resetGraphicsConfirm = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                    ) { Text("Reset all graphics", fontSize = 11.sp, color = CastDooPalette.Danger) }
                     Text("Drag a layer near an edge or centre and it snaps with a pink guide. Safe area keeps titles inside what every screen shows.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 }
             }
@@ -1588,6 +1594,22 @@ fun SceneStudio(
                     Text("Select a layer to edit its main controls.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 } else {
                     Text(layer.name, color = CastDooPalette.Accent, fontSize = 11.sp, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Graphic size", color = CastDooPalette.Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        OutlinedButton(
+                            onClick = { updateLayer(layer.id) { scaleLayer(it, .9f) } },
+                            enabled = !layer.locked,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) { Text("−", fontSize = 16.sp) }
+                        Text("${(layer.width * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 10.sp)
+                        OutlinedButton(
+                            onClick = { updateLayer(layer.id) { scaleLayer(it, 1.1f) } },
+                            enabled = !layer.locked,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) { Text("+", fontSize = 16.sp) }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(
                             onClick = { draft = layer.name; renameLayerDialog = true },
@@ -1665,11 +1687,11 @@ fun SceneStudio(
                             modifier = Modifier.weight(1f).height(30.dp)
                         ) { Text("Rotate 90°", fontSize = 11.sp, maxLines = 1) }
                         OutlinedButton(
-                            onClick = { CastDooFeedback.perform(context, CastDooCue.Select); updateLayer(layer.id) { resetTransform(it) } },
+                            onClick = { CastDooFeedback.perform(context, CastDooCue.Select); updateLayer(layer.id) { resetGraphicSettings(it) } },
                             enabled = !layer.locked,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             modifier = Modifier.weight(1f).height(30.dp)
-                        ) { Text("Reset", fontSize = 11.sp, maxLines = 1) }
+                        ) { Text("Reset settings", fontSize = 10.sp, maxLines = 1) }
                     }
                     if (layer.kind == "text" || layer.kind == "timer") {
                         OutlinedTextField(
@@ -1939,3 +1961,27 @@ fun SceneStudio(
         dismissButton = { TextButton(onClick = { renameLayerDialog = false }) { Text("Cancel") } }
     )
 }
+    if (resetGraphicsConfirm) AlertDialog(
+        onDismissRequest = { resetGraphicsConfirm = false },
+        title = { Text("Reset all graphics?") },
+        text = { Text("All scene graphics return to their default size, position, opacity, colour and effects. Your text, images and video sources stay in place.") },
+        confirmButton = {
+            TextButton(onClick = {
+                replaceScenes(scenes.map { saved -> saved.copy(layers = saved.layers.map { resetGraphicSettings(it) }) })
+                showGrid = false
+                showSafeArea = false
+                snapEnabled = true
+                prefs.edit()
+                    .putBoolean("scene_grid", false)
+                    .putBoolean("scene_safe_area", false)
+                    .putBoolean("scene_snap", true)
+                    .commit()
+                selected = NO_SELECTION
+                resetGraphicsConfirm = false
+                CastDooFeedback.perform(context, CastDooCue.Success)
+            }) { Text("Reset graphics", color = CastDooPalette.Danger) }
+        },
+        dismissButton = { TextButton(onClick = { resetGraphicsConfirm = false }) { Text("Cancel") } },
+        containerColor = CastDooPalette.Surface, titleContentColor = CastDooPalette.Text, textContentColor = CastDooPalette.Text
+    )
+

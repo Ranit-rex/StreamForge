@@ -559,6 +559,41 @@ internal fun resetTransform(layer: SceneLayer): SceneLayer {
     )
 }
 
+/** Resize a graphic around its centre while keeping it inside the scene canvas. */
+internal fun scaleLayer(layer: SceneLayer, factor: Float): SceneLayer {
+    val safeFactor = factor.finiteOr(1f).coerceIn(.5f, 1.5f)
+    val width = (layer.width * safeFactor).coerceIn(MIN_LAYER_WIDTH, 1f)
+    val height = (layer.height * safeFactor).coerceIn(MIN_LAYER_HEIGHT, 1f)
+    val centerX = layer.x + layer.width / 2f
+    val centerY = layer.y + layer.height / 2f
+    return layer.copy(
+        x = (centerX - width / 2f).coerceIn(0f, 1f - width),
+        y = (centerY - height / 2f).coerceIn(0f, 1f - height),
+        width = width,
+        height = height,
+        fontSizeScale = if (layer.kind == "text" || layer.kind == "timer")
+            (layer.fontSizeScale * safeFactor).coerceIn(.5f, 2f) else layer.fontSizeScale
+    )
+}
+
+/** Restore every editable graphic property while preserving the user's text and media source. */
+internal fun resetGraphicSettings(layer: SceneLayer): SceneLayer = resetTransform(layer).copy(
+    locked = layer.kind == "screen",
+    visible = true,
+    textColor = "#FFFFFFFF",
+    fontFamily = "sans-serif",
+    fontSizeScale = 1f,
+    loop = true,
+    fps = if (layer.kind == "video") 0 else 5,
+    soundVolume = 1f,
+    soundMuted = false,
+    autoPlay = true,
+    cameraFacing = "front",
+    chromaKeyEnabled = false,
+    chromaKeyColor = "#00FF00",
+    chromaKeyThreshold = .22f
+)
+
 /** Topmost visible, unlocked layer containing the normalised point (0..1). */
 internal fun hitTest(layers: List<SceneLayer>, nx: Float, ny: Float): SceneLayer? =
     layers.asReversed().firstOrNull {
