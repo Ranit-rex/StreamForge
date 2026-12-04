@@ -439,7 +439,7 @@ export class GroupRoom {
       const callId = url.searchParams.get("callId") || "";
       const row = this.state.storage.sql.exec("SELECT call_id,caller_id,callee_id,caller_name,status,created_at,expires_at FROM call_sessions WHERE call_id=?", callId).toArray()[0];
       if (!row || !this.isMember(profileId)) return json({ error: "NOT_FOUND" }, 404);
-      return json({ ok: true, ...row });
+      return json({ ok: true, ...row, members: this.members() });
     }
     if (url.pathname === "/call-status" && request.method === "POST") {
       const body = await request.json();
