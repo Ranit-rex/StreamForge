@@ -589,7 +589,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         if (candidates.isEmpty()) {
             Text("Add friends before inviting them to a call.", color = Chat.muted, fontSize = 14.sp)
         } else {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 candidates.forEach { person ->
                     val checked = person.id in selectedCallInvitees
                     Row(
@@ -700,10 +700,10 @@ private fun ChatSheet(title: String, onDismiss: () -> Unit, content: @Composable
         Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
             Surface(
                 color = Chat.bg, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(max = 680.dp).navigationBarsPadding().imePadding()
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.90f).widthIn(max = 560.dp).statusBarsPadding().navigationBarsPadding().imePadding()
                     .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = {})
             ) {
-                Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 16.dp)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 16.dp)) {
                     Box(Modifier.align(Alignment.CenterHorizontally).size(width = 40.dp, height = 4.dp).clip(CircleShape).background(Chat.rule))
                     Spacer(Modifier.height(14.dp))
                     Text(title, color = Chat.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -777,7 +777,7 @@ private fun ChatList(
                 }
             } else {
                 Text("FRIENDS", color = Chat.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     contacts.forEach { person ->
                         Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; contactSearch = ""; onStart(person) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                             Avatar(person.name, 44)
@@ -920,7 +920,7 @@ private fun ChatList(
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(fabOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
                     listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
