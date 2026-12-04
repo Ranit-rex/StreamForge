@@ -53,12 +53,6 @@ internal fun CastDooGlobalCallOverlay() {
     var awaitingMicForCall by remember { mutableStateOf("") }
     var showNotificationSettings by remember { mutableStateOf(false) }
     var incomingMessage by remember { mutableStateOf<Triple<String, String, String>?>(null) }
-    LaunchedEffect(CastDooChatBridge.chatPageActive, CastDooChatBridge.activeVoiceCallMinimized) {
-        if (CastDooChatBridge.chatPageActive && CastDooChatBridge.activeVoiceCallMinimized) {
-            CastDooChatBridge.activeVoiceCallMinimized = false
-        }
-    }
-
     fun clearIncoming() {
         CastDooChatBridge.pendingCallId = ""
         CastDooChatBridge.pendingCallFromId = ""
