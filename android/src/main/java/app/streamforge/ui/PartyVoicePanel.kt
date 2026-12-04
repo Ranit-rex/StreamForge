@@ -796,7 +796,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     }
                 }
                 Surface(color = VoiceCard, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
                             PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled)
                         }
