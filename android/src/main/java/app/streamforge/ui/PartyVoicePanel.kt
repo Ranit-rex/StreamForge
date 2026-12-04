@@ -665,8 +665,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     val creatorName = room.members.firstOrNull { it.id == room.hostMemberId }?.name ?: "Host"
-                                    Text("Created by $creatorName", color = VoiceMuted, fontSize = 10.sp, maxLines = 1)
-                                    Text("${room.count} here  ·  ${room.visibility.replaceFirstChar { it.uppercase() }}", color = VoiceMuted, fontSize = 10.sp)
+                                    Text("${room.count} here  ·  ${room.visibility.replaceFirstChar { it.uppercase() }}  ·  by $creatorName", color = VoiceMuted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 Surface(color = Color(0xFFF6E4ED), shape = CircleShape) {
                                     Text("Join  ↗", color = VoiceAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp))
@@ -678,7 +677,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             }
         } else {
             val room = joined!!
-            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!networkAvailable) CastDooOfflineBanner("Party connection lost", "Reconnect to the internet. Voice and room updates will recover when your connection returns.")
                 Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -795,14 +794,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                Text(
-                    if (!voiceState.micEnabled) "Microphone muted · you're still connected"
-                    else if (voiceState.micCapturing) "Microphone ready · speak to light up your tile"
-                    else voiceState.status,
-                    color = if (voiceState.micCapturing && voiceState.micEnabled) Color(0xFF287A58) else if (voiceState.connected) VoiceMuted else Color(0xFFFF9A91),
-                    fontSize = 10.sp
-                )
-
                 Surface(color = VoiceCard, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
@@ -824,7 +815,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         }
                     }
                 }
-                Text("Voice stays between members. No recordings.", color = VoiceMuted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
         if (joined == null && error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
