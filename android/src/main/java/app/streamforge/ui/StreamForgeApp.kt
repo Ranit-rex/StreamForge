@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -184,7 +185,7 @@ fun StreamForgeApp(
     var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 0) }
+    var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
@@ -334,7 +335,7 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else 12.dp)
                 ) {
-                    if (selectedTab != 5 && selectedTab != 14) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 })
+                    if (selectedTab != 5 && selectedTab != 14 && selectedTab != 16) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 })
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
@@ -374,7 +375,15 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        14 -> CastDooChatPage(onHome = { selectedTab = 0 })
+                        14 -> CastDooChatPage(onHome = { selectedTab = 16 })
+                        16 -> CastDooHomePage(
+                            isStreaming = isStreaming,
+                            isRecording = isRecording,
+                            unreadChats = CastDooChatBridge.unread,
+                            aiEnabled = aiEnabled,
+                            onNavigate = { selectedTab = it },
+                            onOpenAi = { previousAiTab = 16; selectedTab = 5 }
+                        )
                         5 -> if (aiEnabled) PlayoviaAiPage(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
@@ -730,8 +739,9 @@ fun StreamForgeApp(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                     val destinations = listOf(
-                        Triple(0, "Studio", Icons.Outlined.Home),
-                        Triple(2, "Scenes", Icons.Outlined.ViewQuilt),
+                        Triple(0, "Studio", Icons.Outlined.Videocam),
+                        Triple(2, "Scene", Icons.Outlined.ViewQuilt),
+                        Triple(16, "Home", Icons.Outlined.Home),
                         Triple(9, "Party", Icons.Outlined.Groups),
                         Triple(13, "Profile", Icons.Outlined.AccountCircle)
                     )
