@@ -189,6 +189,9 @@ fun StreamForgeApp(
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
+    // Home keeps its own scroll position; every other page opens at the top instead of inheriting it.
+    val homeScroll = rememberScrollState()
+    val pageScroll = remember(selectedTab) { androidx.compose.foundation.ScrollState(0) }
     LaunchedEffect(aiEnabled) {
         prefs.edit().putBoolean("ai_enabled", aiEnabled).apply()
         if (!aiEnabled && selectedTab == 5) selectedTab = previousAiTab.coerceIn(0, 15)
@@ -328,7 +331,7 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14) Modifier else Modifier.verticalScroll(rememberScrollState()))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 16.dp },
                             vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 10.dp }
