@@ -381,7 +381,7 @@ fun StreamForgeApp(
                         ) else Box(Modifier.fillMaxSize())
                         6 -> LiveChatPanel(onConfigure = { selectedTab = 10 })
                         10 -> ChatIntegrationPanel()
-                        9 -> PartyVoicePanel()
+                        9 -> PartyVoicePanel(Modifier.weight(1f))
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         12 -> CastDooNotificationsPanel()
