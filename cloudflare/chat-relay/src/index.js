@@ -692,17 +692,26 @@ export default {
         if (request.method === "POST" && action) {
           const status = action === "accept" ? "accepted" : action === "decline" ? "declined" : "ended";
           const result = await callDo(stub, "/call-status", { callId, profileId, status });
-          if (result.status !== status) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
+          if (status === "accepted" && result.status !== "accepted") return json({ error: "CALL_NOT_AVAILABLE" }, 409);
+          if (status === "declined" && result.status !== "declined" && !result.left) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
+          if (status === "ended" && !result.left) return json({ error: "CALL_NOT_AVAILABLE" }, 409);
+
           const recipients = status === "accepted"
             ? (result.members || []).filter(id => id !== profileId)
-            : status === "ended" && result.left
-              ? []
-              : status === "ended"
+            : status === "ended"
+              ? (result.members || []).filter(id => id !== profileId)
+              : result.left
                 ? (result.members || []).filter(id => id !== profileId)
                 : [profileId === result.callerId ? result.calleeId : result.callerId].filter(Boolean);
+          const eventType = status === "accepted"
+            ? "call_accepted"
+            : status === "ended"
+              ? (result.status === "ended" ? "call_ended" : "call_member_left")
+              : result.left ? "call_member_declined" : "call_declined";
           await Promise.all(recipients.map(otherId => callDo(env.USER_INBOX.getByName(otherId), "/notify", {
-            type: status === "accepted" ? "call_accepted" : status === "declined" && result.left ? "call_member_declined" : status === "declined" ? "call_declined" : "call_ended",
-            callId, roomId: callId, callerId: result.callerId, calleeId: result.calleeId
+            type: eventType, callId, roomId: callId,
+            callerId: result.callerId, calleeId: result.calleeId,
+            remainingMembers: result.members || []
           })));
           return json(result);
         }
