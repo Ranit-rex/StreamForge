@@ -76,6 +76,7 @@ function removeVoiceMember(roomId, memberId, reason = "Member left room") {
   if (timer) clearTimeout(timer);
   memberDisconnectTimers.delete(timerKey);
   room.members = room.members.filter(member => member.memberId !== memberId);
+  if (room.hostMemberId === memberId && room.members.length > 0) room.hostMemberId = room.members[0].memberId;
   const peers = voiceSockets.get(roomId);
   const socket = peers?.get(memberId);
   if (socket) { peers.delete(memberId); socket.close(1000, reason); }
@@ -97,8 +98,8 @@ function cleanRooms() {
 }
 function publicRoom(room) {
   return { roomId: room.roomId, name: room.name, visibility: room.visibility,
-    memberCount: room.members.length, maxMembers: MAX_ROOM_MEMBERS,
-    members: room.members.map(({ memberId, displayName, joinedAt, muted, screenSharing }) => ({ memberId, displayName, joinedAt, muted: Boolean(muted), screenSharing: Boolean(screenSharing) })) };
+    memberCount: room.members.length, maxMembers: MAX_ROOM_MEMBERS, hostMemberId: room.hostMemberId || "",
+    members: room.members.map(({ memberId, displayName, joinedAt, muted, screenSharing, profileId }) => ({ memberId, displayName, profileId: profileId || "", joinedAt, muted: Boolean(muted), screenSharing: Boolean(screenSharing), role: memberId === room.hostMemberId ? "host" : "member" })) };
 }
 async function readJson(req) {
   let raw = "";
@@ -217,8 +218,8 @@ const server = http.createServer(async (req, res) => {
         const memberId = String(body.memberId || "").slice(0, 64);
         const displayName = String(body.displayName || "Host").trim().slice(0, 24) || "Host";
         if (!memberId) return send(res, 400, { error: "Member ID is required" });
-        const room = { roomId, name, visibility, createdAt: Date.now(), updatedAt: Date.now(),
-          members: [{ memberId, displayName, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") }] };
+        const room = { roomId, name, visibility, hostMemberId: memberId, createdAt: Date.now(), updatedAt: Date.now(),
+          members: [{ memberId, displayName, profileId: String(body.profileId || "").slice(0, 80), joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") }] };
         voiceRooms.set(roomId, room);
         return send(res, 201, { room: publicRoom(room), you: { memberId, voiceToken: room.members[0].voiceToken } });
       }
@@ -229,12 +230,35 @@ const server = http.createServer(async (req, res) => {
         if (!validRoomId(roomId) || !room) return send(res, 404, { error: "Room not found. Check the Room ID." });
         const memberId = String(body.memberId || "").slice(0, 64);
         const displayName = String(body.displayName || "Guest").trim().slice(0, 24) || "Guest";
+        const profileId = String(body.profileId || "").slice(0, 80);
         if (!memberId) return send(res, 400, { error: "Member ID is required" });
         const existing = room.members.find(m => m.memberId === memberId);
         if (!existing && room.members.length >= MAX_ROOM_MEMBERS) return send(res, 409, { error: "This room is full." });
-        if (!existing) room.members.push({ memberId, displayName, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") });
+        if (!existing) room.members.push({ memberId, displayName, profileId, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") });
+        else { existing.displayName = displayName; if (profileId) existing.profileId = profileId; }
         room.updatedAt = Date.now();
         return send(res, 200, { room: publicRoom(room), you: { memberId, voiceToken: room.members.find(m => m.memberId === memberId).voiceToken } });
+      }
+      if (req.method === "POST" && url.pathname === "/api/voice/rooms/control") {
+        const body = await readJson(req);
+        const room = voiceRooms.get(String(body.roomId || ""));
+        const actor = room?.members.find(member => member.memberId === String(body.memberId || ""));
+        if (!room || !actor || actor.voiceToken !== String(body.voiceToken || "") || actor.memberId !== room.hostMemberId) {
+          return send(res, 403, { error: "Only the room host can manage this Party room." });
+        }
+        const action = String(body.action || "");
+        const targetId = String(body.targetMemberId || "");
+        const target = room.members.find(member => member.memberId === targetId);
+        if (!target || targetId === room.hostMemberId) return send(res, 404, { error: "Party member not found." });
+        if (action === "kick") removeVoiceMember(room.roomId, targetId, "Removed by room host");
+        else if (action === "mute" || action === "unmute") {
+          target.muted = action === "mute";
+          for (const peer of voiceSockets.get(room.roomId)?.values() || []) {
+            if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify({ type: "mute", memberId: targetId, active: target.muted }));
+          }
+        } else return send(res, 400, { error: "Unknown host action." });
+        const updated = voiceRooms.get(room.roomId);
+        return send(res, 200, { ok: true, room: updated ? publicRoom(updated) : null });
       }
       if (req.method === "POST" && url.pathname === "/api/voice/rooms/leave") {
         const body = await readJson(req);

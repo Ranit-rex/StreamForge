@@ -133,6 +133,11 @@ private suspend fun castDooSocialToken(context: Context): String = withContext(D
     }
 }
 
+internal suspend fun castDooSendFriendRequest(context: Context, targetProfileId: String): JSONObject {
+    require(targetProfileId.isNotBlank()) { "This member has no CastDoo profile linked yet." }
+    return castDooSocialCall(context, JSONObject().put("action", "send_request").put("to_profile_id", targetProfileId))
+}
+
 private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()

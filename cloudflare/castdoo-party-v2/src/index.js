@@ -29,13 +29,15 @@ export class PartyRoom {
       CREATE TABLE IF NOT EXISTS members (
         member_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, joined_at INTEGER NOT NULL,
         muted INTEGER NOT NULL DEFAULT 0, screen_sharing INTEGER NOT NULL DEFAULT 0,
-        voice_token TEXT NOT NULL, disconnected_at INTEGER
+        voice_token TEXT NOT NULL, disconnected_at INTEGER, profile_id TEXT NOT NULL DEFAULT ''
       );
       CREATE TABLE IF NOT EXISTS chat (
         id INTEGER PRIMARY KEY AUTOINCREMENT, member_id TEXT NOT NULL,
         display_name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL
       );
     `);
+    const memberColumns = this.sql.exec("PRAGMA table_info(members)").toArray().map(row => row.name);
+    if (!memberColumns.includes("profile_id")) this.sql.exec("ALTER TABLE members ADD COLUMN profile_id TEXT NOT NULL DEFAULT ''");
   }
 
   room() { return this.sql.exec("SELECT * FROM room LIMIT 1").toArray()[0] || null; }
@@ -51,6 +53,7 @@ export class PartyRoom {
       screenOwner: room.screen_owner || null,
       members: members.map(m => ({
         memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at,
+        profileId: m.profile_id || "",
         muted: Boolean(m.muted), screenSharing: Boolean(m.screen_sharing),
         role: m.member_id === room.host_member_id ? "host" : "member"
       }))
@@ -76,6 +79,7 @@ export class PartyRoom {
       const body = await request.json();
       const roomId = String(body.roomId || "");
       const memberId = String(body.memberId || "").slice(0, 64);
+      const profileId = String(body.profileId || "").slice(0, 80);
       if (!validRoomCode(this.env, roomId) || !memberId) return json(400, { error: "A valid room code for this server and member ID are required." });
       const now = Date.now();
       const token = crypto.randomUUID() + crypto.randomUUID();
@@ -85,8 +89,8 @@ export class PartyRoom {
         body.visibility === "private" ? "private" : "public", now, now, memberId
       );
       this.sql.exec(
-        "INSERT INTO members (member_id,display_name,joined_at,voice_token) VALUES (?,?,?,?)",
-        memberId, String(body.displayName || "Host").trim().slice(0, 24) || "Host", now, token
+        "INSERT INTO members (member_id,display_name,joined_at,voice_token,profile_id) VALUES (?,?,?,?,?)",
+        memberId, String(body.displayName || "Host").trim().slice(0, 24) || "Host", now, token, profileId
       );
       await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
       await this.syncDirectory();
@@ -97,17 +101,18 @@ export class PartyRoom {
       const room = this.room();
       if (!room) return json(404, { error: "Room not found. Check the Room ID." });
       const memberId = String(body.memberId || "").slice(0, 64);
+      const profileId = String(body.profileId || "").slice(0, 80);
       if (!memberId) return json(400, { error: "Member ID is required." });
       let member = this.members().find(m => m.member_id === memberId);
       if (!member && room.locked) return json(423, { error: "This Party room is locked by its host." });
       if (!member && this.members().length >= MAX_MEMBERS) return json(409, { error: "This room is full." });
       if (!member) {
         const token = crypto.randomUUID() + crypto.randomUUID();
-        this.sql.exec("INSERT INTO members (member_id,display_name,joined_at,voice_token) VALUES (?,?,?,?)",
-          memberId, String(body.displayName || "Guest").trim().slice(0, 24) || "Guest", Date.now(), token);
+        this.sql.exec("INSERT INTO members (member_id,display_name,joined_at,voice_token,profile_id) VALUES (?,?,?,?,?)",
+          memberId, String(body.displayName || "Guest").trim().slice(0, 24) || "Guest", Date.now(), token, profileId);
       } else {
-        this.sql.exec("UPDATE members SET disconnected_at=NULL,display_name=? WHERE member_id=?",
-          String(body.displayName || member.display_name).trim().slice(0, 24), memberId);
+        this.sql.exec("UPDATE members SET disconnected_at=NULL,display_name=?,profile_id=CASE WHEN ?<>'' THEN ? ELSE profile_id END WHERE member_id=?",
+          String(body.displayName || member.display_name).trim().slice(0, 24), profileId, profileId, memberId);
       }
       this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
       await this.syncDirectory();

@@ -124,7 +124,15 @@ private val VoiceRaised = Color(0xFFE1E5ED)
 private val VoiceText = Color(0xFF252B36)
 private val VoiceMuted = Color(0xFF687283)
 private val VoiceAccent = Color(0xFF477FEA)
-private data class VoiceMember(val id: String, val name: String, val muted: Boolean = false)
+private val PARTY_NAME_PRESETS = listOf(
+    "Gaming Party", "After Hours", "Pixel Lounge", "Squad Central", "The Drop Zone",
+    "Victory Room", "Late Night Lobby", "Respawn Station", "Team Orbit", "Level Up Lounge",
+    "Neon Hangout", "The Chill Queue", "Final Circle", "Creator Corner", "Party Base",
+    "GG Gathering", "Midnight Arena", "Co Op Club", "The Loading Bay", "Quest Crew",
+    "Clutch Zone", "The Hangout Hub", "Next Match", "Power Up Room", "Side Quest Squad",
+    "Blue Screen Social", "The Play Deck", "Checkpoint Cafe", "Boss Level Lounge", "Squad Station"
+)
+private data class VoiceMember(val id: String, val name: String, val muted: Boolean = false, val profileId: String = "")
 
 private data class VoiceRoom(
     val id: String,
@@ -133,7 +141,8 @@ private data class VoiceRoom(
     val count: Int,
     val members: List<VoiceMember>,
     val voiceToken: String = "",
-    val serverUrl: String = ""
+    val serverUrl: String = "",
+    val hostMemberId: String = ""
 )
 
 private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -162,13 +171,13 @@ private fun parseVoiceRoom(json: JSONObject): VoiceRoom {
     val parsedMembers = mutableListOf<VoiceMember>()
     if (members != null) for (i in 0 until members.length()) {
         val item = members.optJSONObject(i) ?: continue
-        parsedMembers.add(VoiceMember(item.optString("memberId"), item.optString("displayName", "Guest"), item.optBoolean("muted")))
+        parsedMembers.add(VoiceMember(item.optString("memberId"), item.optString("displayName", "Guest"), item.optBoolean("muted"), item.optString("profileId")))
     }
     val you = json.optJSONObject("you") ?: JSONObject()
     return VoiceRoom(
         room.optString("roomId"), room.optString("name", "Voice Room"),
         room.optString("visibility", "public"), room.optInt("memberCount", parsedMembers.size),
-        parsedMembers, you.optString("voiceToken")
+        parsedMembers, you.optString("voiceToken"), hostMemberId = room.optString("hostMemberId")
     )
 }
 
@@ -201,6 +210,13 @@ fun PartyVoicePanel() {
         prefs.getString(memberIdKey, null)
             ?: UUID.randomUUID().toString().also { prefs.edit().putString(memberIdKey, it).apply() }
     }
+    var socialProfileId by remember(accountKey) { mutableStateOf(CastDooChatBridge.myProfileId) }
+    LaunchedEffect(accountKey) {
+        if (socialProfileId.isBlank()) {
+            runCatching { CastDooChatNetwork.registerIdentity(context) }
+                .onSuccess { resolved -> socialProfileId = resolved; CastDooChatBridge.myProfileId = resolved }
+        }
+    }
     val displayName = remember(accountKey, supabaseDisplayName, firebaseUser?.displayName) {
         when {
             useSupabaseIdentity -> supabaseDisplayName?.trim()?.takeIf { it.isNotBlank() } ?: "CastDoo User"
@@ -226,7 +242,7 @@ fun PartyVoicePanel() {
         }
     }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
-    var roomName by remember { mutableStateOf("Gaming Party") }
+    var roomName by remember { mutableStateOf(PARTY_NAME_PRESETS.random()) }
     var roomIdInput by remember { mutableStateOf("") }
     var visibility by remember { mutableStateOf("public") }
     var rooms by remember { mutableStateOf<List<VoiceRoom>>(emptyList()) }
@@ -241,6 +257,7 @@ fun PartyVoicePanel() {
     var showRoomCode by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
+    var memberActionBusy by remember { mutableStateOf(false) }
     var showScreenQuality by remember { mutableStateOf(false) }
     var showRemoteScreen by remember { mutableStateOf(false) }
     var remoteScreenFullscreen by remember { mutableStateOf(false) }
@@ -413,7 +430,8 @@ fun PartyVoicePanel() {
                         parsedMembers.add(VoiceMember(
                             member.optString("memberId"),
                             member.optString("displayName", "Guest"),
-                            member.optBoolean("muted")
+                            member.optBoolean("muted"),
+                            member.optString("profileId")
                         ))
                     }
                     val id = item.optString("roomId")
@@ -433,7 +451,8 @@ fun PartyVoicePanel() {
                             "public",
                             item.optInt("memberCount", parsedMembers.size),
                             parsedMembers,
-                            serverUrl = ownerEndpoint
+                            serverUrl = ownerEndpoint,
+                            hostMemberId = item.optString("hostMemberId")
                         ))
                     }
                 }
@@ -470,7 +489,7 @@ fun PartyVoicePanel() {
         loading = true
         error = ""
         runCatching {
-            val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" })
+            val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" }).put("profileId", socialProfileId)
             val ownerEndpoint = findRoomOwner(id)
             val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body)
             val room = parseVoiceRoom(joinJson)
@@ -569,7 +588,7 @@ fun PartyVoicePanel() {
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             PartyMark(Modifier.size(42.dp))
             Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -612,7 +631,7 @@ fun PartyVoicePanel() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public rooms", color = VoiceText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable) { Text("Refresh", color = VoiceMuted) }
-                        Button(onClick = { showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
+                        Button(onClick = { roomName = PARTY_NAME_PRESETS.random(); showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
                             Text("+ Create", color = VoiceAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -644,6 +663,8 @@ fun PartyVoicePanel() {
                                 PartyMark(Modifier.size(40.dp))
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    val creatorName = room.members.firstOrNull { it.id == room.hostMemberId }?.name ?: "Host"
+                                    Text("Created by $creatorName", color = VoiceMuted, fontSize = 10.sp, maxLines = 1)
                                     Text("${room.count} here  ·  ${room.visibility.replaceFirstChar { it.uppercase() }}", color = VoiceMuted, fontSize = 10.sp)
                                 }
                                 Surface(color = Color(0xFFF6E4ED), shape = CircleShape) {
@@ -656,7 +677,7 @@ fun PartyVoicePanel() {
             }
         } else {
             val room = joined!!
-            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!networkAvailable) CastDooOfflineBanner("Party connection lost", "Reconnect to the internet. Voice and room updates will recover when your connection returns.")
                 Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -729,7 +750,7 @@ fun PartyVoicePanel() {
                 }
                 val displayMembers = room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
                 Column(
-                    modifier = Modifier.fillMaxWidth().height(224.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     displayMembers.chunked(3).forEach { group ->
@@ -805,8 +826,8 @@ fun PartyVoicePanel() {
                 Text("Voice stays between members. No recordings.", color = VoiceMuted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
-        if (error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
-        Text("Rooms and live connection state are temporary. A server restart clears them.", color = VoiceMuted, fontSize = 10.sp)
+        if (joined == null && error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
+        if (joined == null) Text("Rooms and live connection state are temporary. A server restart clears them.", color = VoiceMuted, fontSize = 10.sp)
     }
 
     if (showRemoteScreen) {
@@ -926,6 +947,66 @@ fun PartyVoicePanel() {
                         shape = RoundedCornerShape(15.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))
                     ) { Text(if (member.id in voiceState.mutedMembers || member.muted) "Unmute for me" else "Mute for me", color = VoiceAccent) }
+                    val currentRoom = joined
+                    val isHost = currentRoom?.hostMemberId == memberId
+                    if (isHost && currentRoom != null) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    memberActionBusy = true
+                                    runCatching {
+                                        voiceRequest(currentRoom.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                            JSONObject().put("roomId", currentRoom.id).put("memberId", memberId)
+                                                .put("voiceToken", currentRoom.voiceToken)
+                                                .put("action", if (member.muted) "unmute" else "mute")
+                                                .put("targetMemberId", member.id))
+                                    }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = currentRoom.voiceToken, serverUrl = currentRoom.serverUrl) }
+                                        .onFailure { error = it.message ?: "Could not update member mute." }
+                                    memberActionBusy = false
+                                }
+                            },
+                            enabled = !memberActionBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)
+                        ) { Text(if (memberActionBusy) "Please wait…" else if (member.muted) "Unmute member" else "Mute member") }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    memberActionBusy = true
+                                    runCatching {
+                                        voiceRequest(currentRoom.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                            JSONObject().put("roomId", currentRoom.id).put("memberId", memberId)
+                                                .put("voiceToken", currentRoom.voiceToken).put("action", "kick")
+                                                .put("targetMemberId", member.id))
+                                    }.onSuccess {
+                                        joined = parseVoiceRoom(it).copy(voiceToken = currentRoom.voiceToken, serverUrl = currentRoom.serverUrl)
+                                        selectedMember = null
+                                    }.onFailure { error = it.message ?: "Could not remove member." }
+                                    memberActionBusy = false
+                                }
+                            },
+                            enabled = !memberActionBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Remove from party", color = Color(0xFFB94150)) }
+                    }
+                    if (member.profileId.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    memberActionBusy = true
+                                    runCatching { castDooSendFriendRequest(context, member.profileId) }
+                                        .onSuccess { error = "Friend request sent to ${member.name}." }
+                                        .onFailure { error = it.message ?: "Could not send friend request." }
+                                    memberActionBusy = false
+                                }
+                            },
+                            enabled = !memberActionBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Send friend request", color = VoiceAccent) }
+                        CastDooUserSafetyActions(member.profileId, member.name, "voice_party")
+                    } else {
+                        Text("Profile actions are unavailable for this older room member.", color = VoiceMuted, fontSize = 10.sp)
+                    }
                 }
             }
         }
@@ -955,7 +1036,7 @@ fun PartyVoicePanel() {
                         loading = true
                         runCatching {
                             val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode()
-                            val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" })
+                            val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
