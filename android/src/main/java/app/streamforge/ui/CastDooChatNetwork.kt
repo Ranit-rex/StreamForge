@@ -199,6 +199,21 @@ internal object CastDooChatNetwork {
         return data.getString("groupId")
     }
 
+    suspend fun addGroupMembers(context: Context, groupId: String, members: List<String>): JSONObject {
+        val encoded = java.net.URLEncoder.encode(groupId, "UTF-8")
+        return request(context, "/v1/groups/$encoded/members", "POST",
+            JSONObject().put("members", JSONArray(members.distinct().filter { it.isNotBlank() })))
+    }
+
+    suspend fun removeGroupMember(context: Context, groupId: String, targetProfileId: String): JSONObject {
+        val encodedGroup = java.net.URLEncoder.encode(groupId, "UTF-8")
+        val encodedTarget = java.net.URLEncoder.encode(targetProfileId, "UTF-8")
+        return request(context, "/v1/groups/$encodedGroup/members/$encodedTarget", "DELETE")
+    }
+
+    suspend fun leaveGroup(context: Context, groupId: String, profileId: String): JSONObject =
+        removeGroupMember(context, groupId, profileId)
+
     suspend fun distributeGroupKey(context: Context, groupId: String, members: List<String>, key: ByteArray) {
         val envelopes = JSONArray()
         for (member in members.distinct()) {

@@ -238,14 +238,15 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
                                         val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                         val members = (0 until memberArray.length()).map { memberArray.optString(it) }
-                                        updateDurably { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members) }
+                                        updateDurably { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members, meta.optString("owner_id")) }
                                     }
                                     "direct_message" -> {
                                         val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                                         val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
                                             ?: ChatContact(senderId, "CastDoo User")
                                         updateDurably {
-                                            receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId, messageId)
+                                            receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId, messageId,
+                                                senderId, packet.optString("senderName").ifBlank { contact.name })
                                         }
                                     }
                                     "group_message" -> {
@@ -256,12 +257,13 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                             val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
                                             val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                             val members = (0 until memberArray.length()).map { memberArray.optString(it) }
-                                            ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members)
+                                            ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members, ownerId = meta.optString("owner_id"))
                                         }.getOrElse { ChatConvo(roomId, "Group", isGroup = true) }
                                         updateDurably {
                                             receiveMessage(
                                                 if (it.any { convo -> convo.id == roomId }) it else it + group,
-                                                roomId, plain, createdAt, openId == roomId, messageId
+                                                roomId, plain, createdAt, openId == roomId, messageId, senderId,
+                                                packet.optString("senderName").ifBlank { CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "CastDoo User" }
                                             )
                                         }
                                     }
@@ -464,7 +466,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     val meta = CastDooChatNetwork.request(context, "/v1/groups/" + pendingRoom)
                     val array = meta.optJSONArray("members") ?: org.json.JSONArray()
                     val members = (0 until array.length()).map { array.optString(it) }
-                    update { ensureGroupConvo(it, pendingRoom, meta.optString("name").ifBlank { "Group" }, members) }
+                    update { ensureGroupConvo(it, pendingRoom, meta.optString("name").ifBlank { "Group" }, members, meta.optString("owner_id")) }
                 }
             } else if (kind != "incoming_call") {
                 val contact = CastDooChatBridge.friends.firstOrNull { it.id == pendingRoom }
@@ -493,7 +495,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         val key = CastDooChatCrypto.newGroupKey()
                         CastDooChatCrypto.saveGroupKey(context, groupId, key)
                         CastDooChatNetwork.distributeGroupKey(context, groupId, members, key)
-                        update { ensureGroupConvo(it, groupId, name, (members + profileId).distinct()) }
+                        update { ensureGroupConvo(it, groupId, name, (members + profileId).distinct(), profileId) }
                         openId = groupId
                     } catch (error: Exception) {
                         Toast.makeText(context, error.message ?: "Could not create group.", Toast.LENGTH_LONG).show()
@@ -504,7 +506,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         )
     } else {
         ChatRoom(
-            convo = open, all = convos, isTyping = typing[open.id] == true, chatReady = connection == "Encrypted chat ready", connection = connection, onHome = onHome,
+            convo = open, all = convos, profileId = profileId, isTyping = typing[open.id] == true, chatReady = connection == "Encrypted chat ready", connection = connection, onHome = onHome,
             onBack = { openId = null },
             onChange = { f -> update(f) },
             onPrivateCall = {
@@ -698,7 +700,7 @@ private fun ChatSheet(title: String, onDismiss: () -> Unit, content: @Composable
         Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
             Surface(
                 color = Chat.bg, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).navigationBarsPadding().imePadding()
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(max = 680.dp).navigationBarsPadding().imePadding()
                     .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = {})
             ) {
                 Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp, bottom = 16.dp)) {
@@ -949,7 +951,7 @@ private fun HeaderIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, de
 
 @Composable
 private fun ChatRoom(
-    convo: ChatConvo, all: List<ChatConvo>, isTyping: Boolean, chatReady: Boolean, connection: String, onHome: () -> Unit, onBack: () -> Unit,
+    convo: ChatConvo, all: List<ChatConvo>, profileId: String, isTyping: Boolean, chatReady: Boolean, connection: String, onHome: () -> Unit, onBack: () -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit, onPrivateCall: () -> Unit, onSent: (String, String) -> Unit
 ) {
     val context = LocalContext.current
@@ -986,6 +988,11 @@ private fun ChatRoom(
     var unblockUserAsk by remember { mutableStateOf(false) }
     var blockedByMe by remember(convo.id) { mutableStateOf(false) }
     var busyBlockUser by remember { mutableStateOf(false) }
+    var addGroupMembersOpen by remember(convo.id) { mutableStateOf(false) }
+    val selectedGroupAdds = remember(convo.id) { mutableStateListOf<String>() }
+    var groupActionBusy by remember(convo.id) { mutableStateOf(false) }
+    var kickTarget by remember(convo.id) { mutableStateOf<ChatContact?>(null) }
+    var leaveGroupAsk by remember(convo.id) { mutableStateOf(false) }
 
     LaunchedEffect(convo.id, convo.isGroup) {
         if (!convo.isGroup) {
@@ -1153,18 +1160,30 @@ private fun ChatRoom(
                 HorizontalDivider(color = Chat.rule)
                 CastDooUserSafetyActions(convo.id, convo.name, "private_chat", onBlocked = { blockedByMe = true })
             } else {
-                val otherMembers = convo.members.filter { it.isNotBlank() && it != CastDooChatBridge.myProfileId }
-                if (otherMembers.isNotEmpty()) {
-                    HorizontalDivider(color = Chat.rule)
-                    Text("Group members", color = Chat.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    otherMembers.forEach { memberId ->
-                        val memberName = CastDooChatBridge.friends.firstOrNull { it.id == memberId }?.name ?: "CastDoo User"
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(memberName, color = Chat.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            CastDooUserSafetyActions(memberId, memberName, "group_chat")
-                        }
+                val isGroupOwner = convo.ownerId.isNotBlank() && convo.ownerId == profileId
+                HorizontalDivider(color = Chat.rule)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Group members", color = Chat.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (isGroupOwner) TextButton(onClick = { selectedGroupAdds.clear(); addGroupMembersOpen = true }) {
+                        Text("+ Add members", color = Chat.accent, fontSize = 12.sp)
                     }
                 }
+                convo.members.filter { it.isNotBlank() }.distinct().forEach { memberId ->
+                    val isMe = memberId == profileId
+                    val memberName = if (isMe) "You" else CastDooChatBridge.friends.firstOrNull { it.id == memberId }?.name ?: "CastDoo User"
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Avatar(memberName, 34)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(memberName, color = Chat.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(if (memberId == convo.ownerId) "Group owner" else if (isMe) "You" else memberId.take(10), color = Chat.muted, fontSize = 10.sp)
+                        }
+                        if (isGroupOwner && !isMe) TextButton(onClick = { kickTarget = ChatContact(memberId, memberName) }, enabled = !groupActionBusy) {
+                            Text("Remove", color = CastDooPalette.Danger, fontSize = 11.sp)
+                        }
+                        if (!isMe) CastDooUserSafetyActions(memberId, memberName, "group_chat")
+                    }
+                }
+                InfoAction("Leave group", CastDooPalette.Danger) { leaveGroupAsk = true }
             }
             HorizontalDivider(color = Chat.rule)
             InfoAction("Search in chat") { infoOpen = false; searching = true }
@@ -1199,6 +1218,98 @@ private fun ChatRoom(
             InfoAction("Clear chat", CastDooPalette.Danger) { infoOpen = false; clearAsk = true }
         }
     }
+    if (kickTarget != null) {
+        val target = kickTarget!!
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) kickTarget = null },
+            title = { Text("Remove ${target.name}?") },
+            text = { Text("They will no longer be able to send or receive messages in this group.") },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    scope.launch {
+                        groupActionBusy = true
+                        runCatching { CastDooChatNetwork.removeGroupMember(context, convo.id, target.id) }
+                            .onSuccess {
+                                onChange { list -> list.map { item -> if (item.id == convo.id) item.copy(members = item.members.filterNot { it == target.id }) else item } }
+                                kickTarget = null
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: "Could not remove member.", Toast.LENGTH_LONG).show() }
+                        groupActionBusy = false
+                    }
+                }) { Text(if (groupActionBusy) "Removing…" else "Remove", color = CastDooPalette.Danger) }
+            },
+            dismissButton = { TextButton(enabled = !groupActionBusy, onClick = { kickTarget = null }) { Text("Cancel") } }
+        )
+    }
+    if (leaveGroupAsk) {
+        AlertDialog(
+            onDismissRequest = { if (!groupActionBusy) leaveGroupAsk = false },
+            title = { Text("Leave ${convo.name}?") },
+            text = { Text(if (convo.ownerId == profileId) "Group ownership will pass to the next member. If you are the last member, the group will close." else "You will leave this group and stop receiving its messages.") },
+            confirmButton = {
+                TextButton(enabled = !groupActionBusy, onClick = {
+                    scope.launch {
+                        groupActionBusy = true
+                        runCatching { CastDooChatNetwork.leaveGroup(context, convo.id, profileId) }
+                            .onSuccess {
+                                onChange { list -> deleteChat(list, convo.id) }
+                                leaveGroupAsk = false
+                                infoOpen = false
+                                onBack()
+                            }
+                            .onFailure { Toast.makeText(context, it.message ?: "Could not leave group.", Toast.LENGTH_LONG).show() }
+                        groupActionBusy = false
+                    }
+                }) { Text(if (groupActionBusy) "Leaving…" else "Leave group", color = CastDooPalette.Danger) }
+            },
+            dismissButton = { TextButton(enabled = !groupActionBusy, onClick = { leaveGroupAsk = false }) { Text("Stay") } }
+        )
+    }
+    if (addGroupMembersOpen) {
+        ChatSheet("Add people to group", onDismiss = { if (!groupActionBusy) addGroupMembersOpen = false }) {
+            val candidates = CastDooChatBridge.friends.filter { it.id !in convo.members }
+            Text("Choose friends to add. Only the group owner can manage members.", color = Chat.muted, fontSize = 12.sp)
+            if (candidates.isEmpty()) Text("All your current friends are already in this group.", color = Chat.muted, fontSize = 13.sp)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                candidates.forEach { person ->
+                    val checked = person.id in selectedGroupAdds
+                    Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                        if (checked) selectedGroupAdds.remove(person.id) else selectedGroupAdds.add(person.id)
+                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Avatar(person.name, 38)
+                        Text(person.name, Modifier.weight(1f), color = Chat.text, fontSize = 14.sp)
+                        Checkbox(checked = checked, onCheckedChange = { value ->
+                            if (value) selectedGroupAdds.add(person.id) else selectedGroupAdds.remove(person.id)
+                        })
+                    }
+                }
+            }
+            Surface(color = if (selectedGroupAdds.isNotEmpty() && !groupActionBusy) Chat.accent else Chat.raised, shape = RoundedCornerShape(50),
+                modifier = Modifier.fillMaxWidth().castDooPress(enabled = selectedGroupAdds.isNotEmpty() && !groupActionBusy, cue = CastDooCue.Success) {
+                    val ids = selectedGroupAdds.toList()
+                    scope.launch {
+                        groupActionBusy = true
+                        runCatching {
+                            val result = CastDooChatNetwork.addGroupMembers(context, convo.id, ids)
+                            val memberArray = result.optJSONArray("members") ?: org.json.JSONArray()
+                            val updatedMembers = (0 until memberArray.length()).map { memberArray.optString(it) }.filter { it.isNotBlank() }
+                            val key = CastDooChatCrypto.groupKey(context, convo.id) ?: throw IllegalStateException("Group encryption key is missing.")
+                            CastDooChatNetwork.distributeGroupKey(context, convo.id, updatedMembers.filter { it != profileId }, key)
+                            onChange { list -> list.map { item -> if (item.id == convo.id) item.copy(members = updatedMembers, ownerId = result.optString("owner_id").ifBlank { item.ownerId }) else item } }
+                        }.onSuccess {
+                            selectedGroupAdds.clear()
+                            addGroupMembersOpen = false
+                        }.onFailure { Toast.makeText(context, it.message ?: "Could not add members.", Toast.LENGTH_LONG).show() }
+                        groupActionBusy = false
+                    }
+                }) {
+                Box(Modifier.padding(vertical = 13.dp), contentAlignment = Alignment.Center) {
+                    Text(if (groupActionBusy) "Please wait…" else "Add ${selectedGroupAdds.size} members", color = if (selectedGroupAdds.isNotEmpty()) Chat.onAccent else Chat.muted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+
     if (callDialog) CastDooActiveCallScreen(
         title = convo.name, status = voiceState.status, connected = voiceState.mediaConnected,
         micOn = voiceState.micEnabled, speakerOn = voiceState.speakerEnabled,
@@ -1336,6 +1447,15 @@ private fun ChatRoom(
                             HorizontalDivider(Modifier.weight(1f), color = Chat.rule.copy(alpha = .6f))
                         }
                     } else if (row is ChatEntry) {
+                        if (convo.isGroup && !row.mine && row.senderName.isNotBlank()) {
+                            val previousFromSameSender = (rows.getOrNull(index - 1) as? ChatEntry)?.takeIf { !it.mine && it.senderId == row.senderId }
+                            if (previousFromSameSender == null) {
+                                Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 5.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Avatar(row.senderName, 22)
+                                    Text(row.senderName, color = Chat.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                         val before = (rows.getOrNull(index - 1) as? ChatEntry)?.takeIf { it.mine == row.mine }
                         val after = (rows.getOrNull(index + 1) as? ChatEntry)?.takeIf { it.mine == row.mine }
                         Bubble(

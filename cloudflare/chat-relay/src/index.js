@@ -496,10 +496,26 @@ export class GroupRoom {
     if (url.pathname === "/members/remove" && request.method === "POST") {
       const body = await request.json();
       const meta = this.state.storage.sql.exec("SELECT owner_id FROM group_meta WHERE id=1").toArray()[0];
-      if (!meta || (body.actorId !== meta.owner_id && body.actorId !== body.profileId)) return json({ error: "NOT_MEMBER" }, 403);
-      if (body.profileId === meta.owner_id) return json({ error: "OWNER_TRANSFER_REQUIRED" }, 409);
-      this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", body.profileId);
-      return json({ ok: true });
+      const actorId = String(body.actorId || "");
+      const targetId = String(body.profileId || "");
+      if (!meta || !targetId || (actorId !== meta.owner_id && actorId !== targetId)) return json({ error: "NOT_MEMBER" }, 403);
+      if (targetId === meta.owner_id) {
+        if (actorId !== meta.owner_id) return json({ error: "NOT_ALLOWED" }, 403);
+        const successor = this.state.storage.sql.exec(
+          "SELECT profile_id FROM members WHERE profile_id<>? ORDER BY joined_at LIMIT 1", targetId
+        ).toArray()[0];
+        if (successor) {
+          this.state.storage.sql.exec("UPDATE members SET role='owner' WHERE profile_id=?", successor.profile_id);
+          this.state.storage.sql.exec("UPDATE group_meta SET owner_id=? WHERE id=1", successor.profile_id);
+          this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", targetId);
+          return json({ ok: true, ownerId: successor.profile_id, members: this.members(), ownerTransferred: true });
+        }
+        this.state.storage.sql.exec("DELETE FROM members");
+        this.state.storage.sql.exec("DELETE FROM group_meta WHERE id=1");
+        return json({ ok: true, groupClosed: true, members: [] });
+      }
+      this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", targetId);
+      return json({ ok: true, ownerId: meta.owner_id, members: this.members() });
     }
     if (url.pathname === "/message" && request.method === "POST") {
       const body = await request.json();

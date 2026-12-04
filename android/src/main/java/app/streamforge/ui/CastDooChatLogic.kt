@@ -25,7 +25,9 @@ internal data class ChatEntry(
     val starred: Boolean = false,
     val forwarded: Boolean = false,
     val image: String = "",
-    val remoteId: String = ""
+    val remoteId: String = "",
+    val senderId: String = "",
+    val senderName: String = ""
 )
 
 internal data class ChatConvo(
@@ -38,7 +40,8 @@ internal data class ChatConvo(
     val draft: String = "",
     val messages: List<ChatEntry> = emptyList(),
     val isGroup: Boolean = false,
-    val members: List<String> = emptyList()
+    val members: List<String> = emptyList(),
+    val ownerId: String = ""
 )
 
 internal const val CHAT_MAX_CONVOS = 100
@@ -81,12 +84,12 @@ internal fun encodeChats(convos: List<ChatConvo>): String {
             msgs.put(
                 JSONObject().put("i", m.id).put("m", m.mine).put("t", m.text).put("a", m.at).put("s", m.status)
                     .put("r", m.replyTo).put("x", m.reaction).put("e", m.edited).put("d", m.deleted)
-                    .put("st", m.starred).put("f", m.forwarded).put("im", m.image).put("rid", m.remoteId)
+                    .put("st", m.starred).put("f", m.forwarded).put("im", m.image).put("rid", m.remoteId).put("sid", m.senderId).put("sn", m.senderName)
             )
         }
         arr.put(
             JSONObject().put("id", c.id).put("n", c.name).put("p", c.pinned).put("mu", c.muted).put("ar", c.archived)
-                .put("u", c.unread).put("dr", c.draft).put("ms", msgs).put("g", c.isGroup).put("members", JSONArray(c.members))
+                .put("u", c.unread).put("dr", c.draft).put("ms", msgs).put("g", c.isGroup).put("members", JSONArray(c.members)).put("owner", c.ownerId)
         )
     }
     return arr.toString()
@@ -110,13 +113,13 @@ internal fun decodeChats(raw: String?): List<ChatConvo> {
             if (mid <= 0L || !ids.add(mid)) continue
             msgs += ChatEntry(
                 mid, m.optBoolean("m"), m.optString("t"), m.optLong("a"), m.optInt("s").coerceIn(0, 2), m.optLong("r"),
-                m.optString("x"), m.optBoolean("e"), m.optBoolean("d"), m.optBoolean("st"), m.optBoolean("f"), m.optString("im"), m.optString("rid")
+                m.optString("x"), m.optBoolean("e"), m.optBoolean("d"), m.optBoolean("st"), m.optBoolean("f"), m.optString("im"), m.optString("rid"), m.optString("sid"), m.optString("sn")
             )
         }
         val membersArray = o.optJSONArray("members") ?: JSONArray()
         val members = (0 until membersArray.length()).mapNotNull { membersArray.optString(it).takeIf { value -> value.isNotBlank() } }
         out += ChatConvo(id, o.optString("n").ifBlank { "Chat" }, o.optBoolean("p"), o.optBoolean("mu"), o.optBoolean("ar"),
-            o.optInt("u").coerceAtLeast(0), o.optString("dr"), msgs.sortedBy { it.at }, o.optBoolean("g"), members)
+            o.optInt("u").coerceAtLeast(0), o.optString("dr"), msgs.sortedBy { it.at }, o.optBoolean("g"), members, o.optString("owner"))
     }
     return out.take(CHAT_MAX_CONVOS)
 }
@@ -151,8 +154,11 @@ private fun List<ChatConvo>.change(id: String, f: (ChatConvo) -> ChatConvo) = ma
 internal fun ensureConvo(convos: List<ChatConvo>, contact: ChatContact): List<ChatConvo> =
     if (convos.any { it.id == contact.id }) convos else convos + ChatConvo(contact.id, contact.name)
 
-internal fun ensureGroupConvo(convos: List<ChatConvo>, groupId: String, name: String, members: List<String>): List<ChatConvo> =
-    if (convos.any { it.id == groupId }) convos else convos + ChatConvo(groupId, name, isGroup = true, members = members.distinct())
+internal fun ensureGroupConvo(convos: List<ChatConvo>, groupId: String, name: String, members: List<String>, ownerId: String = ""): List<ChatConvo> =
+    if (convos.any { it.id == groupId }) convos.map { current ->
+        if (current.id == groupId) current.copy(name = name.ifBlank { current.name }, isGroup = true,
+            members = members.distinct(), ownerId = ownerId.ifBlank { current.ownerId }) else current
+    } else convos + ChatConvo(groupId, name, isGroup = true, members = members.distinct(), ownerId = ownerId)
 
 internal fun nextMsgId(convo: ChatConvo?, now: Long): Long = maxOf(now, (convo?.messages?.maxOfOrNull { it.id } ?: 0L) + 1L)
 
@@ -167,7 +173,8 @@ internal fun sendMessage(convos: List<ChatConvo>, convoId: String, text: String,
 
 /** A message from the other person. Unread only counts while the chat is not open and not muted. */
 internal fun receiveMessage(
-    convos: List<ChatConvo>, convoId: String, text: String, now: Long, chatOpen: Boolean, remoteId: String = ""
+    convos: List<ChatConvo>, convoId: String, text: String, now: Long, chatOpen: Boolean, remoteId: String = "",
+    senderId: String = "", senderName: String = ""
 ): List<ChatConvo> =
     convos.change(convoId) { c ->
         // Cloudflare can replay an unacknowledged envelope after reconnect/app resume.
@@ -184,7 +191,7 @@ internal fun receiveMessage(
                     if (index == legacyIndex) entry.copy(remoteId = remoteId) else entry
                 })
             } else c.copy(
-                messages = (c.messages + ChatEntry(nextMsgId(c, now), false, clean, now, remoteId = remoteId)).takeLast(CHAT_MAX_MESSAGES),
+                messages = (c.messages + ChatEntry(nextMsgId(c, now), false, clean, now, remoteId = remoteId, senderId = senderId, senderName = senderName)).takeLast(CHAT_MAX_MESSAGES),
                 unread = if (chatOpen || c.muted) c.unread else c.unread + 1
             )
         }
