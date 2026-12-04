@@ -896,7 +896,7 @@ private fun ChatList(
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 0.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(fabOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
                     listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
