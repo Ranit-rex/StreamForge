@@ -111,3 +111,4 @@ jobs:
           if-no-files-found: error
           archive: false
           retention-days: 30
+# Manual build trigger support retained.
