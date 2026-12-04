@@ -793,7 +793,8 @@ private fun ChatList(
         }
     }
     if (groupPicker) {
-        val contacts = CastDooChatBridge.friends.filter { it.name.contains(groupSearch, ignoreCase = true) }
+        val allContacts = CastDooChatBridge.friends
+        val contacts = allContacts.filter { it.name.contains(groupSearch, ignoreCase = true) }
         ChatSheet("Create a group", onDismiss = { groupPicker = false; groupSearch = "" }) {
             Text("Give your group a name and choose the people to add.", color = Chat.muted, fontSize = 13.sp)
             Surface(color = Chat.raised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -830,7 +831,7 @@ private fun ChatList(
             Surface(
                 color = if (canCreate) Chat.accent else Chat.raised, shape = RoundedCornerShape(50),
                 modifier = Modifier.fillMaxWidth().castDooPress(enabled = canCreate, cue = CastDooCue.Success) {
-                    val selected = contacts.filter { it.id in selectedGroupMembers }
+                    val selected = allContacts.filter { it.id in selectedGroupMembers }
                     onCreateGroup(groupName.trim(), selected)
                     groupPicker = false
                     groupName = ""
