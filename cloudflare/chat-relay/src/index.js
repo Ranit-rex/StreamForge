@@ -450,14 +450,34 @@ export class GroupRoom {
       if (!["accepted", "declined", "ended"].includes(next)) return json({ error: "INVALID_CALL_STATUS" }, 400);
       if (["ended", "declined", "missed"].includes(row.status)) return json({ ok: true, status: row.status, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
       if (next === "accepted" && actor === row.caller_id) return json({ error: "NOT_MEMBER" }, 403);
+
+      // Declining an invite removes only the invited participant. Declining
+      // the original incoming call still declines the pending two-person call.
       if (next === "declined" && actor !== row.callee_id && actor !== row.caller_id) {
         this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", actor);
-        return json({ ok: true, status: "declined", left: true, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+        const remaining = this.members();
+        return json({ ok: true, status: row.status, left: true, callerId: row.caller_id, calleeId: row.callee_id, members: remaining });
       }
-      if (next === "ended" && actor !== row.caller_id) {
+      if (next === "declined" && (actor === row.callee_id || actor === row.caller_id)) {
+        const now = Date.now();
+        this.state.storage.sql.exec("UPDATE call_sessions SET status='declined',expires_at=? WHERE call_id=?", now + 60000, body.callId);
+        await this.state.storage.setAlarm(now + 60000);
+        return json({ ok: true, status: "declined", callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+      }
+
+      // A leave removes only that user. Keep the group alive while at least
+      // two participants remain; close it when one or zero would remain.
+      if (next === "ended") {
         this.state.storage.sql.exec("DELETE FROM members WHERE profile_id=?", actor);
-        return json({ ok: true, status: "ended", left: true, callerId: row.caller_id, calleeId: row.callee_id, members: this.members() });
+        const remaining = this.members();
+        const nextStatus = remaining.length <= 1 ? "ended" : "accepted";
+        const now = Date.now();
+        const expiresAt = nextStatus === "accepted" ? now + 4 * 60 * 60 * 1000 : now + 60000;
+        this.state.storage.sql.exec("UPDATE call_sessions SET status=?,expires_at=? WHERE call_id=?", nextStatus, expiresAt, body.callId);
+        await this.state.storage.setAlarm(expiresAt);
+        return json({ ok: true, status: nextStatus, left: true, callerId: row.caller_id, calleeId: row.callee_id, members: remaining });
       }
+
       const now = Date.now();
       const expiresAt = next === "accepted" ? now + 4 * 60 * 60 * 1000 : now + 60000;
       this.state.storage.sql.exec("UPDATE call_sessions SET status=?,expires_at=? WHERE call_id=?", next, expiresAt, body.callId);
