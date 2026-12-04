@@ -1185,8 +1185,9 @@ class StreamService : Service(), ConnectChecker {
                     put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
                 }
                 contentResolver.update(uri, ready, null, null)
+                // Keep the app copy: the Recordings library lists these files, so deleting
+                // it here made every finished recording vanish from history.
                 status.value = "Recording saved to Movies/CastDoo"
-                source.delete()
                 if (recordFile == source) recordFile = null
             } catch (error: Throwable) {
                 android.util.Log.w("StreamService", "Could not publish recording to Movies/CastDoo", error)

@@ -53,7 +53,8 @@ fun RecordingLibrary() {
         )
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    val serviceStatus = app.streamforge.stream.StreamService.status.collectAsState().value
+    LaunchedEffect(serviceStatus) { refresh() }
 
     var deleteTarget by remember { mutableStateOf<File?>(null) }
     deleteTarget?.let { target ->
