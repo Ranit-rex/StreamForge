@@ -59,7 +59,7 @@ private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
-fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenApiUsage: () -> Unit = {}) {
+fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -362,11 +362,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenApiUsage: () -> 
                         sounds = it
                         CastDooFeedback.setPreferences(context, haptics, sounds)
                         if (it) CastDooFeedback.perform(context, CastDooCue.Success)
-                    }
-                }
-                ProfileGroup("Diagnostics") {
-                    ProfileRow(Icons.Outlined.Refresh, CastDooPalette.MintTint, "API usage monitor", "See request counts, endpoints, errors and latency") {
-                        onOpenApiUsage()
                     }
                 }
                 ProfileGroup("Account") {
