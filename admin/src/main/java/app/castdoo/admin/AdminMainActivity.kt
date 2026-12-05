@@ -1919,6 +1919,7 @@ private fun AdminRoles(token: String) {
     var roleName by remember { mutableStateOf("") }
     var selectedPermissions by remember { mutableStateOf(setOf<String>()) }
     var busy by remember { mutableStateOf(false) }
+    var canManageRoles by remember { mutableStateOf(false) }
     var revokeId by remember { mutableStateOf("") }
     var showRevoke by remember { mutableStateOf(false) }
     fun refresh() {
@@ -1929,6 +1930,7 @@ private fun AdminRoles(token: String) {
                 roles = data.optJSONArray("roles") ?: org.json.JSONArray()
                 devices = data.optJSONArray("devices") ?: org.json.JSONArray()
                 permissions = data.optJSONArray("permissions") ?: org.json.JSONArray()
+                canManageRoles = data.optBoolean("canManage", false)
                 status = roles.length().toString() + " roles · " + devices.length() + " active admin devices"
             } else status = data.optString("error", "Role list unavailable")
         }
@@ -1959,7 +1961,7 @@ private fun AdminRoles(token: String) {
                             if (role.isNotBlank()) FilterChip(selected = chosenRole == role, onClick = { chosenRole = role }, label = { Text(role) })
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (canManageRoles) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = {
                             busy = true
                             adminRequest(token, "PATCH", "/api/admin/admin-devices/" + id + "/role", JSONObject().put("role", chosenRole)) { ok, result ->
@@ -1980,6 +1982,7 @@ private fun AdminRoles(token: String) {
             val names = role.optJSONArray("permissions") ?: org.json.JSONArray()
             AdminCard(role.optString("name").uppercase(), (0 until names.length()).map { names.optString(it) }.joinToString(" · "))
         }
+        if (canManageRoles) {
         Divider(color = Color(0xFFBDCEE3))
         Text("CREATE CUSTOM ROLE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         OutlinedTextField(roleName, { roleName = it }, label = { Text("Role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -2000,6 +2003,7 @@ private fun AdminRoles(token: String) {
                 if (ok) { roleName = ""; selectedPermissions = emptySet(); refresh() }
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
+        }
         if (showRevoke) AlertDialog(
             onDismissRequest = { showRevoke = false },
             title = { Text("Revoke admin device?") },
