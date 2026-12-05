@@ -35,6 +35,10 @@ function hasAdminPermission(req, permission) {
   const permissions=req.adminPermissions||[];
   return permissions.includes("*")||permissions.includes(permission);
 }
+function istDayStart(date=new Date()) {
+  const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
+  return new Date(day+"T00:00:00+05:30");
+}
 
 function readServiceAccount() {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO || process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
@@ -1350,6 +1354,84 @@ async function handler(req,res) {
   try {
     const d = await database();
 
+    if (req.method === "GET" && url.pathname === "/api/admin/roles") {
+      const [customRoles,devices]=await Promise.all([
+        d.collection("admin_roles").find({active:true}).sort({name:1}).toArray(),
+        d.collection("admin_devices").find({revokedAt:null}).sort({createdAt:1}).toArray()
+      ]);
+      const builtIn=Object.entries(ROLE_DEFAULTS).map(([name,permissions])=>({name,permissions,builtIn:true}));
+      return send(res,200,{roles:[...builtIn,...customRoles.map(({_id,...role})=>({...role,builtIn:false}))],
+        devices:devices.map(({_id,tokenHash,...device})=>({id:String(_id),...device,role:device.role||"owner"})),
+        permissions:ALL_ADMIN_PERMISSIONS});
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/roles") {
+      const input=await body(req);
+      const name=String(input.name||"").trim().toLowerCase().replace(/[^a-z0-9_-]/g,"-").slice(0,32);
+      const permissions=Array.isArray(input.permissions)?[...new Set(input.permissions.map(String).filter(value=>ALL_ADMIN_PERMISSIONS.includes(value)))]:[];
+      if(!/^[a-z][a-z0-9_-]{1,31}$/.test(name)||ROLE_DEFAULTS[name])return send(res,400,{error:"Choose a unique custom role name"});
+      if(!permissions.length)return send(res,400,{error:"Select at least one permission"});
+      await d.collection("admin_roles").updateOne({name},{$set:{name,permissions,active:true,updatedAt:new Date()},$setOnInsert:{createdAt:new Date()}},{upsert:true});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_role.saved",role:name,permissions,actorRole:req.adminRole,createdAt:new Date()});
+      return send(res,200,{saved:true,name,permissions});
+    }
+    const adminDeviceRoleMatch=url.pathname.match(/^\/api\/admin\/admin-devices\/([a-f0-9]{24})\/role$/);
+    if(req.method==="PATCH"&&adminDeviceRoleMatch){
+      const input=await body(req),role=String(input.role||"").trim().toLowerCase();
+      const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
+      if(!ROLE_DEFAULTS[role]&&!custom)return send(res,400,{error:"Unknown role"});
+      if(role==="owner"&&req.adminRole!=="owner")return send(res,403,{error:"Only an owner can grant owner access"});
+      const targetId=new ObjectId(adminDeviceRoleMatch[1]);
+      const target=await d.collection("admin_devices").findOne({_id:targetId,revokedAt:null});
+      if(!target)return send(res,404,{error:"Admin device not found"});
+      if(target.role==="owner"&&role!=="owner"){
+        const owners=await d.collection("admin_devices").countDocuments({revokedAt:null,role:"owner"});
+        if(owners<=1)return send(res,409,{error:"At least one active owner must remain"});
+      }
+      await d.collection("admin_devices").updateOne({_id:targetId},{$set:{role,roleUpdatedAt:new Date()}});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_device.role_changed",deviceId:String(targetId),role,actorRole:req.adminRole,createdAt:new Date()});
+      return send(res,200,{updated:true,role});
+    }
+    const adminDeviceRevokeMatch=url.pathname.match(/^\/api\/admin\/admin-devices\/([a-f0-9]{24})$/);
+    if(req.method==="DELETE"&&adminDeviceRevokeMatch){
+      const targetId=new ObjectId(adminDeviceRevokeMatch[1]);
+      if(req.adminDeviceId===String(targetId))return send(res,409,{error:"You cannot revoke the device currently in use"});
+      const target=await d.collection("admin_devices").findOne({_id:targetId,revokedAt:null});
+      if(!target)return send(res,404,{error:"Admin device not found"});
+      if(target.role==="owner"){
+        const owners=await d.collection("admin_devices").countDocuments({revokedAt:null,role:"owner"});
+        if(owners<=1)return send(res,409,{error:"At least one active owner must remain"});
+      }
+      await d.collection("admin_devices").updateOne({_id:targetId},{$set:{revokedAt:new Date()}});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_device.revoked",deviceId:String(targetId),actorRole:req.adminRole,createdAt:new Date()});
+      return send(res,200,{revoked:true});
+    }
+    if(req.method==="GET"&&url.pathname==="/api/admin/actions/summary"){
+      const since=istDayStart();
+      const [eventRows,auditRows,telemetry]=await Promise.all([
+        d.collection("admin_events").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:"$type",count:{$sum:1}}},{$sort:{count:-1}}]).toArray(),
+        d.collection("admin_audit_logs").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:"$action",count:{$sum:1}}},{$sort:{count:-1}}]).toArray(),
+        supabaseRest("castdoo_infra_telemetry_batches?select=provider,server_id,request_count,error_count,latency_p95_ms,active_rooms,created_at&created_at=gte."+encodeURIComponent(since.toISOString())+"&order=created_at.desc&limit=5000")
+      ]);
+      const counts=Object.fromEntries(eventRows.map(row=>[String(row._id||"unknown"),row.count]));
+      const categoryCount=pattern=>Object.entries(counts).filter(([name])=>pattern.test(name)).reduce((sum,[,count])=>sum+count,0);
+      const byServer=new Map();
+      for(const row of telemetry||[]){
+        const id=String(row.server_id||("unassigned-"+(row.provider||"unknown")));
+        const item=byServer.get(id)||{serverId:id,provider:row.provider||"unknown",requests:0,errors:0,latencyP95Ms:-1,activeRooms:0};
+        item.requests+=Math.max(0,Number(row.request_count)||0);
+        item.errors+=Math.max(0,Number(row.error_count)||0);
+        item.latencyP95Ms=Math.max(item.latencyP95Ms,Number(row.latency_p95_ms)||-1);
+        if(item.activeRooms===0)item.activeRooms=Math.max(0,Number(row.active_rooms)||0);
+        byServer.set(id,item);
+      }
+      return send(res,200,{date:since.toISOString().slice(0,10),timezone:"Asia/Kolkata",
+        totals:{calls:categoryCount(/call|voice|rtc/i),messages:categoryCount(/message|chat/i),parties:categoryCount(/party|room/i),
+          appEvents:eventRows.reduce((sum,row)=>sum+row.count,0),apiRequests:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0),
+          apiErrors:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.error_count)||0),0)},
+        eventTypes:eventRows,auditActions:auditRows,serverStats:[...byServer.values()],
+        coverage:{calls:eventRows.some(row=>/call|voice|rtc/i.test(String(row._id))),messages:eventRows.some(row=>/message|chat/i.test(String(row._id))),
+          parties:eventRows.some(row=>/party|room/i.test(String(row._id))),serverRequests:(telemetry||[]).length>0}});
+    }
     if (req.method === "GET" && url.pathname === "/api/push/status") {
       const canonicalDevices = await canonicalPushDevices(d);
       const registeredDevices = canonicalDevices.length;
