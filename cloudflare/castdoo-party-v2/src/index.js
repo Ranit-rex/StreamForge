@@ -115,7 +115,8 @@ export class PartyRoom {
       const room=this.room();
       if(!room)return json(404,{error:"Room not found."});
       const roomId=String(room.room_id);
-      reportAdminEvent(this.env,"party.room_stopped",roomId,this.ctx);
+      const adminAction=url.searchParams.get("action")==="delete"?"delete":"stop";
+      reportAdminEvent(this.env,adminAction==="delete"?"party.room_deleted":"party.room_stopped",roomId,this.ctx);
       for(const socket of this.ctx.getWebSockets()){
         try{socket.close(1000,"Room closed by CastDoo administrator");}catch{}
       }
@@ -125,7 +126,7 @@ export class PartyRoom {
       await this.ctx.storage.deleteAlarm();
       const directory=roomDirectory(this.env,roomId);
       await directory.fetch("https://directory.internal/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({roomId})});
-      return json(200,{ok:true,roomId,stopped:true});
+      return json(200,{ok:true,roomId,action:adminAction,stopped:true});
     }
     if (request.method === "GET" && url.pathname === "/info") {
       const room = this.publicRoom();
@@ -469,7 +470,7 @@ export default {
       if(!adminControlAuthorized(request,env))return send(401,{error:"Admin control authorization required."});
       const roomId=adminRoomMatch[1],action=adminRoomMatch[2];
       const stub=env.ROOMS.get(env.ROOMS.idFromName(roomId));
-      const response=await stub.fetch("https://room.internal/admin/delete",{method:"POST"});
+      const response=await stub.fetch("https://room.internal/admin/delete?action="+action,{method:"POST"});
       const data=await response.json().catch(()=>({}));
       return send(response.status,{...data,action});
     }
