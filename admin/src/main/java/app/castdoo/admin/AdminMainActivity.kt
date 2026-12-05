@@ -1689,14 +1689,32 @@ private fun AdminInfrastructure(token: String) {
                 sample.optLong("requests", -1L).takeIf { it >= 0 }?.toFloat()
             }
             val latencySeries = (0 until series.length()).mapNotNull { index -> series.optJSONObject(index)?.optDouble("latency_p95_ms", -1.0)?.takeIf { it >= 0 }?.toFloat() }
+            val cpuLabels = (0 until series.length()).mapNotNull { index ->
+                val item = series.optJSONObject(index) ?: return@mapNotNull null
+                val value = item.optDouble(cpuKey, -1.0)
+                if (value >= 0) formatIstTime(item.optString("captured_at")) else null
+            }
+            val ramLabels = (0 until series.length()).mapNotNull { index ->
+                val item = series.optJSONObject(index) ?: return@mapNotNull null
+                if (item.optDouble("memory_percent", -1.0) >= 0) formatIstTime(item.optString("captured_at")) else null
+            }
+            val requestLabels = (0 until series.length()).mapNotNull { index ->
+                val item = series.optJSONObject(index) ?: return@mapNotNull null
+                if (item.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false || item.optLong("requests", -1L) < 0) null
+                else formatIstTime(item.optString("captured_at"))
+            }
+            val latencyLabels = (0 until series.length()).mapNotNull { index ->
+                val item = series.optJSONObject(index) ?: return@mapNotNull null
+                if (item.optDouble("latency_p95_ms", -1.0) >= 0) formatIstTime(item.optString("captured_at")) else null
+            }
             Text(if (isCloudflare) "CPU time p99 · ms" else "CPU usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, cpuSeries.indices.maxByOrNull { cpuSeries[it] } ?: -1, {}) else AdminCard("CPU history", "Waiting for provider metrics.")
+            if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, selectedGraphIndex, { selectedGraphIndex = it }, cpuLabels, if (isCloudflare) " ms" else "%") else AdminCard("CPU history", "Waiting for provider metrics.")
             Text("RAM usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (ramSeries.isNotEmpty()) InteractiveActivityGraph(ramSeries, ramSeries.indices.maxByOrNull { ramSeries[it] } ?: -1, {}) else AdminCard("RAM history", "Waiting for provider metrics.")
+            if (ramSeries.isNotEmpty()) InteractiveActivityGraph(ramSeries, selectedGraphIndex, { selectedGraphIndex = it }, ramLabels, "%") else AdminCard("RAM history", "Waiting for provider metrics.")
             Text("Requests per sample", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, requestSeries.indices.maxByOrNull { requestSeries[it] } ?: -1, {}) else AdminCard("Request history", "Waiting for provider metrics.")
+            if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, selectedGraphIndex, { selectedGraphIndex = it }, requestLabels, " req") else AdminCard("Request history", "Waiting for provider metrics.")
             Text("p95 latency · ms", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, latencySeries.indices.maxByOrNull { latencySeries[it] } ?: -1, {}) else AdminCard("Latency history", "Waiting for provider metrics.")
+            if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, selectedGraphIndex, { selectedGraphIndex = it }, latencyLabels, " ms") else AdminCard("Latency history", "Waiting for provider metrics.")
             val storageBytes = latest.optLong("disk_used_bytes", -1L)
             val storageLabel = when {
                 isCloudflare && storageBytes >= 0L -> "Account R2 usage: ${formatInfraBytes(storageBytes)}"
