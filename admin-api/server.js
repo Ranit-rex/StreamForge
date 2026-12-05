@@ -68,6 +68,7 @@ if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVI
 const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
 const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
+const OWNER_ADMIN_EMAIL = "mranit66@gmail.com";
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -625,18 +626,29 @@ async function authorized(req) {
       const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null });
       if (device) {
         await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
-        const role=String(device.role||"owner");
-        const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
         req.adminDeviceId=String(device._id);
-        req.adminRole=role;
-        req.adminPermissions=custom?.permissions||ROLE_DEFAULTS[role]||["dashboard.view"];
+        req.adminEmail=OWNER_ADMIN_EMAIL;
+        req.adminRole="owner";
+        req.adminPermissions=["*"];
         return true;
       }
     } catch { return false; }
   }
   const decoded = await firebaseUser(req);
-  if(decoded?.admin===true){req.adminRole="owner";req.adminPermissions=["*"];return true;}
-  return false;
+  const email=String(decoded?.email||"").trim().toLowerCase();
+  if(!email)return false;
+  if(email===OWNER_ADMIN_EMAIL){req.adminEmail=email;req.adminRole="owner";req.adminPermissions=["*"];return true;}
+  if(!URI)return false;
+  try{
+    const d=await database();
+    const assignment=await d.collection("admin_users").findOne({email,active:true});
+    if(!assignment)return false;
+    const role=String(assignment.role||"viewer").toLowerCase();
+    const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
+    req.adminEmail=email;req.adminRole=role;
+    req.adminPermissions=custom?.permissions||ROLE_DEFAULTS[role]||["dashboard.view"];
+    return true;
+  }catch{return false;}
 }
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
@@ -1272,7 +1284,7 @@ async function handler(req,res) {
         const dayStart = new Date(Date.parse(todayIst + "T00:00:00+05:30")).toISOString();
         const dailyParams = new URLSearchParams({select:"server_id,requests,errors,metadata,captured_at",order:"captured_at.asc",limit:"20000"});
         dailyParams.append("captured_at","gte." + dayStart);
-        const dailyTelemetryParams = new URLSearchParams({select:"request_count,error_count,created_at",order:"created_at.asc",limit:"20000"});
+        const dailyTelemetryParams = new URLSearchParams({select:"server_id,provider,request_count,error_count,created_at",order:"created_at.asc",limit:"20000"});
         dailyTelemetryParams.append("created_at","gte." + dayStart);
         const [rows,servers,dailySamples,dailyTelemetry] = await Promise.all([
           supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString()),
@@ -1463,56 +1475,49 @@ async function handler(req,res) {
     const d = await database();
 
     if (req.method === "GET" && url.pathname === "/api/admin/roles") {
-      const [customRoles,devices]=await Promise.all([
+      const [customRoles,assignments]=await Promise.all([
         d.collection("admin_roles").find({active:true}).sort({name:1}).toArray(),
-        d.collection("admin_devices").find({revokedAt:null}).sort({createdAt:1}).toArray()
+        d.collection("admin_users").find({active:true}).sort({email:1}).toArray()
       ]);
       const builtIn=Object.entries(ROLE_DEFAULTS).map(([name,permissions])=>({name,permissions,builtIn:true}));
+      const owner={email:OWNER_ADMIN_EMAIL,role:"owner",active:true,protected:true};
+      const users=[owner,...assignments.filter(item=>String(item.email||"").toLowerCase()!==OWNER_ADMIN_EMAIL).map(({_id,email,role,active,createdAt,updatedAt})=>({id:String(_id),email,role,active,createdAt,updatedAt}))];
       return send(res,200,{roles:[...builtIn,...customRoles.map(({_id,...role})=>({...role,builtIn:false}))],
-        devices:devices.map(({_id,tokenHash,...device})=>({id:String(_id),...device,role:device.role||"owner"})),
-        permissions:ALL_ADMIN_PERMISSIONS,canManage:hasAdminPermission(req,"roles.manage")});
+        assignments:users,permissions:ALL_ADMIN_PERMISSIONS,canManage:req.adminRole==="owner",currentEmail:req.adminEmail||OWNER_ADMIN_EMAIL});
+    }
+    if(req.method==="POST"&&url.pathname==="/api/admin/roles/assignments"){
+      if(req.adminRole!=="owner")return send(res,403,{error:"Only the Owner can assign admin roles."});
+      const input=await body(req);
+      const email=String(input.email||"").trim().toLowerCase();
+      const role=String(input.role||"").trim().toLowerCase();
+      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return send(res,400,{error:"Enter a valid email address."});
+      const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
+      if(!ROLE_DEFAULTS[role]&&!custom)return send(res,400,{error:"Choose an existing role."});
+      if(email===OWNER_ADMIN_EMAIL&&role!=="owner")return send(res,409,{error:"The primary Owner account cannot be demoted."});
+      await d.collection("admin_users").updateOne({email},{$set:{email,role,active:true,updatedAt:new Date(),updatedBy:req.adminEmail||OWNER_ADMIN_EMAIL},$setOnInsert:{createdAt:new Date()}},{upsert:true});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_user.role_assigned",email,role,actorEmail:req.adminEmail||OWNER_ADMIN_EMAIL,createdAt:new Date()});
+      return send(res,200,{saved:true,email,role});
+    }
+    const adminAssignmentMatch=url.pathname.match(/^\\/api\\/admin\\/roles\\/assignments\\/([^/]+)$/);
+    if(req.method==="DELETE"&&adminAssignmentMatch){
+      if(req.adminRole!=="owner")return send(res,403,{error:"Only the Owner can revoke admin access."});
+      const email=decodeURIComponent(adminAssignmentMatch[1]).trim().toLowerCase();
+      if(email===OWNER_ADMIN_EMAIL)return send(res,409,{error:"The primary Owner account cannot be revoked."});
+      const result=await d.collection("admin_users").updateOne({email,active:true},{$set:{active:false,revokedAt:new Date(),revokedBy:req.adminEmail||OWNER_ADMIN_EMAIL}});
+      if(!result.modifiedCount)return send(res,404,{error:"Admin email assignment not found."});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_user.access_revoked",email,actorEmail:req.adminEmail||OWNER_ADMIN_EMAIL,createdAt:new Date()});
+      return send(res,200,{revoked:true,email});
     }
     if (req.method === "POST" && url.pathname === "/api/admin/roles") {
+      if(req.adminRole!=="owner")return send(res,403,{error:"Only the Owner can create roles."});
       const input=await body(req);
       const name=String(input.name||"").trim().toLowerCase().replace(/[^a-z0-9_-]/g,"-").slice(0,32);
       const permissions=Array.isArray(input.permissions)?[...new Set(input.permissions.map(String).filter(value=>ALL_ADMIN_PERMISSIONS.includes(value)))]:[];
       if(!/^[a-z][a-z0-9_-]{1,31}$/.test(name)||ROLE_DEFAULTS[name])return send(res,400,{error:"Choose a unique custom role name"});
       if(!permissions.length)return send(res,400,{error:"Select at least one permission"});
       await d.collection("admin_roles").updateOne({name},{$set:{name,permissions,active:true,updatedAt:new Date()},$setOnInsert:{createdAt:new Date()}},{upsert:true});
-      await d.collection("admin_audit_logs").insertOne({action:"admin_role.saved",role:name,permissions,actorRole:req.adminRole,createdAt:new Date()});
+      await d.collection("admin_audit_logs").insertOne({action:"admin_role.saved",role:name,permissions,actorEmail:req.adminEmail||OWNER_ADMIN_EMAIL,createdAt:new Date()});
       return send(res,200,{saved:true,name,permissions});
-    }
-    const adminDeviceRoleMatch=url.pathname.match(/^\/api\/admin\/admin-devices\/([a-f0-9]{24})\/role$/);
-    if(req.method==="PATCH"&&adminDeviceRoleMatch){
-      const input=await body(req),role=String(input.role||"").trim().toLowerCase();
-      const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
-      if(!ROLE_DEFAULTS[role]&&!custom)return send(res,400,{error:"Unknown role"});
-      if(role==="owner"&&req.adminRole!=="owner")return send(res,403,{error:"Only an owner can grant owner access"});
-      const targetId=new ObjectId(adminDeviceRoleMatch[1]);
-      const target=await d.collection("admin_devices").findOne({_id:targetId,revokedAt:null});
-      if(!target)return send(res,404,{error:"Admin device not found"});
-      if(String(target.role||"owner")==="owner"&&role!=="owner"){
-        const owners=await d.collection("admin_devices").countDocuments({revokedAt:null,$or:[{role:"owner"},{role:{$exists:false}}]});
-        if(owners<=1)return send(res,409,{error:"At least one active owner must remain"});
-      }
-      await d.collection("admin_devices").updateOne({_id:targetId},{$set:{role,roleUpdatedAt:new Date()}});
-      await d.collection("admin_audit_logs").insertOne({action:"admin_device.role_changed",deviceId:String(targetId),role,actorRole:req.adminRole,createdAt:new Date()});
-      return send(res,200,{updated:true,role});
-    }
-    const adminDeviceRevokeMatch=url.pathname.match(/^\/api\/admin\/admin-devices\/([a-f0-9]{24})$/);
-    if(req.method==="DELETE"&&adminDeviceRevokeMatch){
-      const targetId=new ObjectId(adminDeviceRevokeMatch[1]);
-      if(req.adminDeviceId===String(targetId))return send(res,409,{error:"You cannot revoke the device currently in use"});
-      const target=await d.collection("admin_devices").findOne({_id:targetId,revokedAt:null});
-      if(!target)return send(res,404,{error:"Admin device not found"});
-      if(String(target.role||"owner")==="owner" && req.adminRole!=="owner")return send(res,403,{error:"Only an owner can revoke an owner device"});
-      if(String(target.role||"owner")==="owner"){
-        const owners=await d.collection("admin_devices").countDocuments({revokedAt:null,$or:[{role:"owner"},{role:{$exists:false}}]});
-        if(owners<=1)return send(res,409,{error:"At least one active owner must remain"});
-      }
-      await d.collection("admin_devices").updateOne({_id:targetId},{$set:{revokedAt:new Date()}});
-      await d.collection("admin_audit_logs").insertOne({action:"admin_device.revoked",deviceId:String(targetId),actorRole:req.adminRole,createdAt:new Date()});
-      return send(res,200,{revoked:true});
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/actions/summary"){
       const since=istDayStart();
