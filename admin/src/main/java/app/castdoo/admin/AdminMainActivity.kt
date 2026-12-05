@@ -780,7 +780,7 @@ private fun AdminAnalytics(token: String) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("APP ACTIVITY · 24 HOURS", color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text(if (selected in values.indices) "Selected hour: ${formatIstTime(hourly?.optJSONObject(selected)?.optString("hour", "—").orEmpty())} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
-                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, { selected = it })
+                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, { selected = it }, (0 until values.size).map { index -> formatIstTime(hourly?.optJSONObject(index)?.optString("hour", "—").orEmpty()) }, " events")
                 else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF53566A), fontSize = 12.sp)
             }
         }
@@ -2016,7 +2016,7 @@ private fun AdminRoles(token: String) {
         OutlinedTextField(roleName, { roleName = it }, label = { Text("Role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         for (i in 0 until permissions.length()) {
             val permission = permissions.optString(i)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Checkbox(checked = permission in selectedPermissions, onCheckedChange = { checked ->
                     selectedPermissions = if (checked) selectedPermissions + permission else selectedPermissions - permission
                 })
