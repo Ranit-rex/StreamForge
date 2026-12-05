@@ -1374,6 +1374,10 @@ private fun AdminInfrastructure(token: String) {
     var selectedRam by remember { mutableIntStateOf(-1) }
     var selectedRequests by remember { mutableIntStateOf(-1) }
     var selectedLatency by remember { mutableIntStateOf(-1) }
+    var selectedOverviewCpu by remember { mutableIntStateOf(-1) }
+    var selectedOverviewRam by remember { mutableIntStateOf(-1) }
+    var selectedOverviewRequests by remember { mutableIntStateOf(-1) }
+    var selectedOverviewLatency by remember { mutableIntStateOf(-1) }
     var busyServer by remember { mutableStateOf("") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
@@ -1456,6 +1460,23 @@ private fun AdminInfrastructure(token: String) {
     val age = if (lastMetricsAt > 0L) (now - lastMetricsAt).coerceAtLeast(0L) / 1000L else Long.MAX_VALUE
     val overallQuota = accountQuota(allServers)
     val overallRequests = providerRequests(allServers)
+    fun combinedTrend(key: String, providerFilter: String = "", divisor: Double = 1.0, sumValues: Boolean = false): Pair<List<Float>, List<String>> {
+        val buckets = sortedMapOf<String, MutableList<Double>>()
+        for (item in (0 until serverMetrics.length()).mapNotNull { serverMetrics.optJSONObject(it) }) {
+            if (providerFilter.isNotBlank() && !item.optString("provider").equals(providerFilter, true)) continue
+            val points = item.optJSONArray("series") ?: continue
+            for (j in 0 until points.length()) {
+                val point = points.optJSONObject(j) ?: continue
+                if (key == "requests" && point.optJSONObject("metadata")?.optBoolean("requestsReported", true) == false) continue
+                val value = point.optDouble(key, -1.0)
+                val stamp = point.optString("captured_at")
+                if (value < 0.0 || !value.isFinite() || stamp.isBlank()) continue
+                buckets.getOrPut(stamp) { mutableListOf() }.add(value / divisor)
+            }
+        }
+        val rows = buckets.map { (stamp, values) -> stamp to (if (sumValues) values.sum() else values.average()).toFloat() }
+        return rows.map { it.second } to rows.map { formatIstTime(it.first) }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1528,6 +1549,22 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("RAM", if (metrics.isNull("ramPercent")) "—" else metrics.optDouble("ramPercent").toInt().toString() + "%", Modifier.weight(1f))
                 MetricTile("Errors / 5m", if (metrics.isNull("errors5m")) "—" else metrics.optInt("errors5m").toString(), Modifier.weight(1f))
             }
+            Text("OVERALL LOAD GRAPHS · TOUCH ANY POINT", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+            val renderCpuTrend = combinedTrend("cpu_percent", "render")
+            val cloudflareCpuTrend = combinedTrend("cpu_time_p99_us", "cloudflare", 1000.0)
+            val ramTrend = combinedTrend("memory_percent")
+            val requestTrend = combinedTrend("requests", sumValues = true)
+            val latencyTrend = combinedTrend("latency_p95_ms")
+            Text("Render CPU · %", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (renderCpuTrend.first.isNotEmpty()) InteractiveActivityGraph(renderCpuTrend.first, selectedOverviewCpu, { selectedOverviewCpu = it }, renderCpuTrend.second, "%") else AdminCard("Render CPU", "Waiting for Render CPU samples.")
+            Text("Cloudflare CPU time p99 · ms", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (cloudflareCpuTrend.first.isNotEmpty()) InteractiveActivityGraph(cloudflareCpuTrend.first, selectedOverviewCpu, { selectedOverviewCpu = it }, cloudflareCpuTrend.second, " ms") else AdminCard("Cloudflare CPU", "Waiting for Cloudflare CPU samples.")
+            Text("Average RAM · %", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (ramTrend.first.isNotEmpty()) InteractiveActivityGraph(ramTrend.first, selectedOverviewRam, { selectedOverviewRam = it }, ramTrend.second, "%") else AdminCard("RAM", "Waiting for RAM samples.")
+            Text("Total API requests per sample", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (requestTrend.first.isNotEmpty()) InteractiveActivityGraph(requestTrend.first, selectedOverviewRequests, { selectedOverviewRequests = it }, requestTrend.second, " req") else AdminCard("API requests", "Waiting for request samples.")
+            Text("Latency p95 · ms", color = Color(0xFF53566A), fontSize = 11.sp)
+            if (latencyTrend.first.isNotEmpty()) InteractiveActivityGraph(latencyTrend.first, selectedOverviewLatency, { selectedOverviewLatency = it }, latencyTrend.second, " ms") else AdminCard("Latency", "Waiting for latency samples.")
         } else if (selectedServerId.isBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { selectedProvider = "all" }) { Text("‹ Overall") }
@@ -1548,7 +1585,9 @@ private fun AdminInfrastructure(token: String) {
                 val sample = metricFor(id)?.optJSONObject("latest") ?: JSONObject()
                 val ping = server.optInt("latencyMs", -1)
                 val reqs = dailyRequests(server)
-                val limit = quota(server)
+                val accountRows = if (server.optString("provider").equals("cloudflare", true)) providerRows.filter { it.optString("account_slot") == server.optString("account_slot") } else listOf(server)
+                val displayedRequests = if (server.optString("provider").equals("cloudflare", true)) providerRequests(accountRows) ?: reqs.takeIf { it >= 0L } ?: -1L else reqs
+                val limit = if (server.optString("provider").equals("cloudflare", true)) accountQuota(accountRows) else quota(server)
                 val sharedWith = server.optJSONObject("metadata")?.optString("quotaSharedWith").orEmpty()
                 val health = server.optString("health", "unknown")
                 Card(Modifier.fillMaxWidth().clickable { selectedServerId = id }, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
@@ -1567,10 +1606,9 @@ private fun AdminInfrastructure(token: String) {
                             MetricTile("RAM", if (sample.isNull("memory_percent")) "—" else sample.optDouble("memory_percent").toInt().toString() + "%", Modifier.weight(1f))
                         }
                         when {
-                            sharedWith.isNotBlank() -> Text("Request quota shared with " + sharedWith + " on this Cloudflare account", color = Color(0xFF93551F), fontSize = 10.sp)
                             limit > 0L -> {
-                                Text((if (reqs >= 0L) String.format(Locale.US, "%,d", reqs) else "—") + " / " + String.format(Locale.US, "%,d", limit) + " requests today · resets in " + resetCountdown(), color = Color(0xFF1E1F27), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                LinearProgressIndicator(progress = { (reqs.coerceAtLeast(0L).toFloat() / limit.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                                Text((if (displayedRequests >= 0L) String.format(Locale.US, "%,d", displayedRequests) else "—") + " / " + String.format(Locale.US, "%,d", limit) + " requests today · resets in " + resetCountdown() + if (sharedWith.isNotBlank()) " · shared account usage" else "", color = Color(0xFF1E1F27), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                LinearProgressIndicator(progress = { (displayedRequests.coerceAtLeast(0L).toFloat() / limit.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                             }
                             else -> Text("Requests today: " + (if (reqs >= 0L) String.format(Locale.US, "%,d", reqs) else "No samples") + " · quota not configured", color = Color(0xFF53566A), fontSize = 10.sp)
                         }
@@ -1587,7 +1625,9 @@ private fun AdminInfrastructure(token: String) {
             Text(selectedServer?.optString("name", selectedServerId) ?: selectedServerId, color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text((selectedServer?.optString("provider") ?: "server").uppercase() + " · " + selectedServer?.optString("role") + " · " + selectedServer?.optString("endpoint"), color = Color(0xFF53566A), fontSize = 10.sp)
             val reqs = selectedServer?.let { dailyRequests(it) } ?: -1L
-            val limit = selectedServer?.let { quota(it) } ?: 0L
+            val selectedAccountRows = if (selectedServer?.optString("provider") == "cloudflare") allServers.filter { it.optString("account_slot") == selectedServer.optString("account_slot") } else listOfNotNull(selectedServer)
+            val displayRequests = if (selectedServer?.optString("provider") == "cloudflare") providerRequests(selectedAccountRows) ?: reqs else reqs
+            val limit = if (selectedServer?.optString("provider") == "cloudflare") accountQuota(selectedAccountRows) else selectedServer?.let { quota(it) } ?: 0L
             val shared = selectedServer?.optJSONObject("metadata")?.optString("quotaSharedWith").orEmpty()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MetricTile("Health", selectedServer?.optString("health", "—")?.uppercase() ?: "—", Modifier.weight(1f))
@@ -1605,13 +1645,11 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("Disk", if (latest.isNull("disk_percent")) "—" else latest.optDouble("disk_percent").toInt().toString() + "%", Modifier.weight(1f))
                 MetricTile("Errors today", selectedMetric?.optLong("dailyErrors")?.toString() ?: "—", Modifier.weight(1f))
             }
-            if (shared.isNotBlank()) {
-                AdminCard("Shared account quota", "This Worker shares Cloudflare account usage with " + shared + ". The account limit is counted once in the provider total.")
-            } else if (limit > 0L) {
-                Text("DAILY API REQUESTS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
-                Text((if (reqs >= 0L) String.format(Locale.US, "%,d", reqs) else "—") + " / " + String.format(Locale.US, "%,d", limit) + " requests · " + String.format(Locale.US, "%,d", (limit - reqs.coerceAtLeast(0L)).coerceAtLeast(0L)) + " remaining", color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                LinearProgressIndicator(progress = { (reqs.coerceAtLeast(0L).toFloat() / limit.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                Text("Live reset countdown " + resetCountdown() + " · UTC day", color = Color(0xFF53566A), fontSize = 10.sp)
+            if (limit > 0L) {
+                Text("DAILY API REQUESTS" + if (shared.isNotBlank()) " · SHARED ACCOUNT" else "", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+                Text((if (displayRequests >= 0L) String.format(Locale.US, "%,d", displayRequests) else "—") + " / " + String.format(Locale.US, "%,d", limit) + " requests · " + String.format(Locale.US, "%,d", (limit - displayRequests.coerceAtLeast(0L)).coerceAtLeast(0L)) + " remaining", color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                LinearProgressIndicator(progress = { (displayRequests.coerceAtLeast(0L).toFloat() / limit.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                Text("Live reset countdown " + resetCountdown() + " · UTC day" + if (shared.isNotBlank()) " · shared with " + shared else "", color = Color(0xFF53566A), fontSize = 10.sp)
             } else {
                 AdminCard("Daily API requests", if (reqs >= 0L) String.format(Locale.US, "%,d", reqs) + " requests recorded today" else "No per-server request sample yet. The count appears when the server reports it.")
             }
