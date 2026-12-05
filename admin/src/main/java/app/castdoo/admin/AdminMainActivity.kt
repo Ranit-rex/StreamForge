@@ -2130,7 +2130,7 @@ private fun AdminOperations(token: String) {
             AlertDialog(
                 onDismissRequest = { if (!roomActionBusy) pendingRoom = null },
                 title = { Text(if (pendingAction == "stop") "Stop this live room?" else "Delete this live room?") },
-                text = { Text("Room " + roomId + " on " + room.optString("serverName", serverId) + " will be closed for all connected members. This cannot be undone.") },
+                text = { Text(if (pendingAction == "stop") "This ends active call connections in room " + roomId + " but keeps the party room available." else "This permanently deletes party room " + roomId + " and disconnects all members. This cannot be undone.") },
                 confirmButton = { TextButton(onClick = {
                     roomActionBusy = true
                     adminRequest(token, "POST", "/api/admin/operations/rooms/" + serverId + "/" + roomId + "/" + pendingAction, JSONObject()) { ok, result ->
