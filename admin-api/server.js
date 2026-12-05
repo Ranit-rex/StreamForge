@@ -40,6 +40,51 @@ let client;
 let db;
 let connecting;
 const pairingFailures = new Map();
+const ROLE_DEFAULTS = {
+  owner: ["*"],
+  admin: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view"],
+  operator: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","audit.view"],
+  analyst: ["dashboard.view","analytics.view","infra.view","actions.view","audit.view"],
+  support: ["dashboard.view","users.view","users.manage","reports.view","reports.manage","audit.view"],
+  viewer: ["dashboard.view","analytics.view","infra.view","actions.view","operations.view","users.view","reports.view","audit.view","roles.view"]
+};
+const ALL_ADMIN_PERMISSIONS = ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view","roles.manage"];
+function requiredAdminPermission(req, pathname) {
+  const method = req.method;
+  if (pathname.startsWith("/api/admin/infrastructure")) return method === "GET" ? "infra.view" : "infra.manage";
+  if (pathname.startsWith("/api/admin/actions")) return "actions.view";
+  if (pathname.startsWith("/api/admin/operations")) return method === "GET" ? "operations.view" : "operations.manage";
+  if (pathname.startsWith("/api/admin/roles") || pathname.startsWith("/api/admin/admin-devices")) return method === "GET" ? "roles.view" : "roles.manage";
+  if (pathname.startsWith("/api/admin/users")) return method === "GET" ? "users.view" : "users.manage";
+  if (pathname.startsWith("/api/admin/reports")) return method === "GET" ? "reports.view" : "reports.manage";
+  if (pathname === "/api/analytics/summary") return "analytics.view";
+  if (pathname === "/api/admin/audit") return "audit.view";
+  return method === "GET" ? "dashboard.view" : "admin.manage";
+}
+function hasAdminPermission(req, permission) {
+  const permissions = req.adminPermissions || [];
+  return permissions.includes("*") || permissions.includes(permission);
+}
+async function supabaseRest(table, params = {}, method = "GET") {
+  const base = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+  if (!base || !key) throw Object.assign(new Error("Supabase service-role connection is not configured"), {status:503});
+  const query = new URLSearchParams(params);
+  const response = await fetch(base + "/rest/v1/" + table + (query.size ? "?" + query.toString() : ""), {
+    method,
+    headers: { apikey:key, Authorization:"Bearer " + key, Accept:"application/json", ...(method === "DELETE" ? {Prefer:"count=exact,return=minimal"} : {}) }
+  });
+  if (!response.ok) throw Object.assign(new Error("Supabase " + table + " query failed (" + response.status + ")"), {status:502});
+  const text = await response.text();
+  const countHeader = response.headers.get("content-range") || "";
+  const count = Number((countHeader.split("/")[1] || "").trim());
+  return {rows:text ? JSON.parse(text) : [], count:Number.isFinite(count) ? count : null};
+}
+function istDayStart(date = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
+  return new Date(parts + "T00:00:00+05:30");
+}
+
 
 async function database() {
   if (!URI) throw Object.assign(new Error("MongoDB connection is not configured on the admin service."), { status: 503 });
@@ -85,8 +130,10 @@ async function firebaseUser(req) {
 async function authorized(req) {
   const apiKey = String(req.headers["x-admin-key"] || "");
   if (ADMIN_API_KEY && apiKey && apiKey.length === ADMIN_API_KEY.length &&
-      crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(ADMIN_API_KEY))) return true;
-  const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+      crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(ADMIN_API_KEY))) {
+    req.adminRole = "owner"; req.adminPermissions = ["*"]; return true;
+  }
+  const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
   if (!match) return false;
   const bearer = match[1];
   if (bearer.length >= 40 && URI) {
@@ -96,12 +143,18 @@ async function authorized(req) {
       const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null });
       if (device) {
         await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
+        const role = String(device.role || "owner");
+        const custom = ROLE_DEFAULTS[role] ? null : await d.collection("admin_roles").findOne({name:role,active:true});
+        req.adminDeviceId = String(device._id);
+        req.adminRole = role;
+        req.adminPermissions = custom?.permissions || ROLE_DEFAULTS[role] || ["dashboard.view"];
         return true;
       }
     } catch { return false; }
   }
   const decoded = await firebaseUser(req);
-  return decoded?.admin === true;
+  if (decoded?.admin === true) { req.adminRole = "owner"; req.adminPermissions = ["*"]; return true; }
+  return false;
 }
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
@@ -294,6 +347,8 @@ async function handler(req,res) {
   }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+  const requiredPermission = requiredAdminPermission(req, url.pathname);
+  if (!hasAdminPermission(req, requiredPermission)) return send(res,403,{error:"Permission denied",requiredPermission,role:req.adminRole || "viewer"});
   if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/metrics") {
     try {
       const supabaseUrl = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
