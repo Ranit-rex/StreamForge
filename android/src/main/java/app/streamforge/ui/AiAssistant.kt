@@ -225,11 +225,15 @@ fun MiniAiAssistant(appContext: String, onOpenFull: () -> Unit, onAction: (Strin
 }
 
 private suspend fun fetchModels(p:Provider,key:String):List<Model> = withContext(Dispatchers.IO){
- val c=URL(p.url+"/models").openConnection() as HttpURLConnection
+ val requestUrl=p.url+"/models"
+ val startedAt=android.os.SystemClock.elapsedRealtime()
+ var statusCode=-1
+ val c=URL(requestUrl).openConnection() as HttpURLConnection
  try{
   c.connectTimeout=15000;c.readTimeout=20000
   when(p.kind){"gemini"->c.setRequestProperty("x-goog-api-key",key);"anthropic"->{c.setRequestProperty("x-api-key",key);c.setRequestProperty("anthropic-version","2023-06-01")};else->c.setRequestProperty("Authorization","Bearer "+key)}
-  val code=c.responseCode;val body=(if(code in 200..299)c.inputStream else c.errorStream).bufferedReader().use{it.readText()}
+  val code=c.responseCode;statusCode=code
+  val body=(if(code in 200..299)c.inputStream else c.errorStream).bufferedReader().use{it.readText()}
   if(code !in 200..299)throw IllegalStateException(apiError(code,body))
   val root=JSONObject(body);val arr=if(p.kind=="gemini")root.optJSONArray("models") else root.optJSONArray("data")
   val out=mutableListOf<Model>()
@@ -241,11 +245,16 @@ private suspend fun fetchModels(p:Provider,key:String):List<Model> = withContext
    out.add(Model(id,item.optString("name").takeIf{it.isNotBlank()&&it!="null"}?:id))
   }
   out.distinctBy{it.id}.sortedBy{it.name.lowercase()}
- }finally{c.disconnect()}
+ }finally{
+  ApiUsageMonitor.record("AI assistant","GET",requestUrl,statusCode,android.os.SystemClock.elapsedRealtime()-startedAt)
+  c.disconnect()
+ }
 }
 
 private suspend fun sendChat(p:Provider,key:String,model:Model,history:List<ChatMsg>,systemPrompt:String=""):String=withContext(Dispatchers.IO){
  val endpoint=when(p.kind){"gemini"->p.url+"/"+model.id+":generateContent";"anthropic"->p.url+"/messages";else->p.url+"/chat/completions"}
+ val startedAt=android.os.SystemClock.elapsedRealtime()
+ var statusCode=-1
  val c=URL(endpoint).openConnection() as HttpURLConnection
  try{
   c.requestMethod="POST";c.doOutput=true;c.connectTimeout=20000;c.readTimeout=90000;c.setRequestProperty("Content-Type","application/json")
@@ -256,14 +265,18 @@ private suspend fun sendChat(p:Provider,key:String,model:Model,history:List<Chat
    else->{val a=JSONArray();if(systemPrompt.isNotBlank())a.put(JSONObject().put("role","system").put("content",systemPrompt));history.forEach{a.put(JSONObject().put("role",it.role).put("content",it.text))};JSONObject().put("model",model.id).put("messages",a)}
   }
   c.outputStream.use{it.write(body.toString().toByteArray())}
-  val code=c.responseCode;val response=(if(code in 200..299)c.inputStream else c.errorStream).bufferedReader().use{it.readText()}
+  val code=c.responseCode;statusCode=code
+  val response=(if(code in 200..299)c.inputStream else c.errorStream).bufferedReader().use{it.readText()}
   if(code !in 200..299)throw IllegalStateException(apiError(code,response))
   val root=JSONObject(response)
   when(p.kind){"gemini"->root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
    "anthropic"->root.optJSONArray("content")?.optJSONObject(0)?.optString("text")
    else->root.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
   }?.takeIf{!it.isNullOrBlank()&&it!="null"}?:"Empty response from provider."
- }finally{c.disconnect()}
+ }finally{
+  ApiUsageMonitor.record("AI assistant", "POST", endpoint, statusCode, android.os.SystemClock.elapsedRealtime()-startedAt)
+  c.disconnect()
+ }
 }
 private fun apiError(code:Int,body:String):String{
  val detail=runCatching{JSONObject(body).optJSONObject("error")?.optString("message")}.getOrNull()
