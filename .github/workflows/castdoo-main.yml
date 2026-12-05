@@ -9,7 +9,7 @@ on:
         type: choice
         options: [stable, beta]
   push:
-    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization]
+    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor]
     paths:
       - "android/**"
       - "admin/**"
