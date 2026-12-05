@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 import app.streamforge.ui.YouTubeApiKeyStore
 import java.net.HttpURLConnection
+import app.streamforge.ui.ApiUsageMonitor
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
@@ -41,11 +42,15 @@ object YouTubeLiveChat {
                     if (userApiKey.isNotBlank()) {
                         var chatId = prefs.getString("youtube_active_chat_id", "").orEmpty()
                         if (chatId.isBlank()) {
-                            val videoConn = URL("https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" + enc(videoId) + "&key=" + enc(userApiKey)).openConnection() as HttpURLConnection
+                            val videoUrl = "https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=" + enc(videoId) + "&key=" + enc(userApiKey)
+                            val videoStartedAt = android.os.SystemClock.elapsedRealtime()
+                            val videoConn = URL(videoUrl).openConnection() as HttpURLConnection
                             videoConn.connectTimeout = 12000
                             videoConn.readTimeout = 18000
                             val videoCode = videoConn.responseCode
                             val videoBody = (if (videoCode in 200..299) videoConn.inputStream else videoConn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            ApiUsageMonitor.record("YouTube live chat", "GET", videoUrl, videoCode,
+                                android.os.SystemClock.elapsedRealtime() - videoStartedAt)
                             videoConn.disconnect()
                             if (videoCode !in 200..299) throw IllegalStateException(runCatching { JSONObject(videoBody).getJSONObject("error").optString("message") }.getOrNull().orEmpty().ifBlank { "YouTube API key error ($videoCode)" })
                             chatId = JSONObject(videoBody).optJSONArray("items")?.optJSONObject(0)?.optJSONObject("liveStreamingDetails")?.optString("activeLiveChatId").orEmpty()
@@ -57,6 +62,7 @@ object YouTubeLiveChat {
                         val query = "videoId=" + enc(videoId) + if (pageToken.isNotBlank()) "&pageToken=" + enc(pageToken) else ""
                         requestUrl = "$API_BASE/api/youtube/live-chat?$query"
                     }
+                    val pollStartedAt = android.os.SystemClock.elapsedRealtime()
                     conn = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         connectTimeout = 12000
@@ -64,6 +70,8 @@ object YouTubeLiveChat {
                         setRequestProperty("Accept", "application/json")
                     }
                     val code = conn.responseCode
+                    ApiUsageMonitor.record("YouTube live chat", "GET", requestUrl, code,
+                        android.os.SystemClock.elapsedRealtime() - pollStartedAt)
                     val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     if (code !in 200..299) {
                         val message = runCatching { JSONObject(body).optString("error") }.getOrNull().orEmpty()
