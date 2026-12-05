@@ -1516,30 +1516,50 @@ async function handler(req,res) {
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/actions/summary"){
       const since=istDayStart();
-      const [eventRows,auditRows,telemetry]=await Promise.all([
+      const [eventRows,auditRows,telemetry,metricRows]=await Promise.all([
         d.collection("admin_events").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:"$type",count:{$sum:1}}},{$sort:{count:-1}}]).toArray(),
         d.collection("admin_audit_logs").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:"$action",count:{$sum:1}}},{$sort:{count:-1}}]).toArray(),
-        supabaseRest("castdoo_infra_telemetry_batches?select=provider,server_id,request_count,error_count,latency_p95_ms,active_rooms,created_at&created_at=gte."+encodeURIComponent(since.toISOString())+"&order=created_at.desc&limit=5000")
+        supabaseRest("castdoo_infra_telemetry_batches?select=provider,server_id,request_count,error_count,latency_p95_ms,active_rooms,created_at&created_at=gte."+encodeURIComponent(since.toISOString())+"&order=created_at.desc&limit=5000"),
+        supabaseRest("castdoo_infra_metric_samples?select=provider,server_id,requests,errors,latency_p95_ms,active_rooms,captured_at&captured_at=gte."+encodeURIComponent(since.toISOString())+"&order=captured_at.desc&limit=5000")
       ]);
       const counts=Object.fromEntries(eventRows.map(row=>[String(row._id||"unknown"),row.count]));
       const categoryCount=pattern=>Object.entries(counts).filter(([name])=>pattern.test(name)).reduce((sum,[,count])=>sum+count,0);
       const byServer=new Map();
-      for(const row of telemetry||[]){
+      const ensure=(id,provider)=>byServer.get(id)||{serverId:id,provider:provider||"unknown",requests:0,errors:0,latencyP95Ms:-1,activeRooms:0,metricRequests:0,telemetryRequests:0,metricErrors:0,telemetryErrors:0,latestAt:0};
+      for(const row of metricRows||[]){
         const id=String(row.server_id||("unassigned-"+(row.provider||"unknown")));
-        const item=byServer.get(id)||{serverId:id,provider:row.provider||"unknown",requests:0,errors:0,latencyP95Ms:-1,activeRooms:0};
-        item.requests+=Math.max(0,Number(row.request_count)||0);
-        item.errors+=Math.max(0,Number(row.error_count)||0);
+        const item=ensure(id,row.provider);
+        item.metricRequests+=Math.max(0,Number(row.requests)||0);
+        item.metricErrors+=Math.max(0,Number(row.errors)||0);
         item.latencyP95Ms=Math.max(item.latencyP95Ms,Number(row.latency_p95_ms)||-1);
-        if(item.activeRooms===0)item.activeRooms=Math.max(0,Number(row.active_rooms)||0);
+        const at=new Date(row.captured_at||0).getTime();
+        if(at>=item.latestAt){item.latestAt=at;item.activeRooms=Math.max(0,Number(row.active_rooms)||0);}
         byServer.set(id,item);
       }
+      for(const row of telemetry||[]){
+        const id=String(row.server_id||("unassigned-"+(row.provider||"unknown")));
+        const item=ensure(id,row.provider);
+        item.telemetryRequests+=Math.max(0,Number(row.request_count)||0);
+        item.telemetryErrors+=Math.max(0,Number(row.error_count)||0);
+        item.latencyP95Ms=Math.max(item.latencyP95Ms,Number(row.latency_p95_ms)||-1);
+        const at=new Date(row.created_at||0).getTime();
+        if(at>=item.latestAt){item.latestAt=at;item.activeRooms=Math.max(0,Number(row.active_rooms)||0);}
+        byServer.set(id,item);
+      }
+      const serverStats=[...byServer.values()].map(item=>({
+        serverId:item.serverId,provider:item.provider,
+        requests:Math.max(item.metricRequests,item.telemetryRequests),
+        errors:Math.max(item.metricErrors,item.telemetryErrors),
+        latencyP95Ms:item.latencyP95Ms,activeRooms:item.activeRooms
+      }));
       return send(res,200,{date:since.toISOString().slice(0,10),timezone:"Asia/Kolkata",
         totals:{calls:categoryCount(/call|voice|rtc/i),messages:categoryCount(/message|chat/i),parties:categoryCount(/party|room/i),tokenRequests:categoryCount(/token|auth/i),
-          appEvents:eventRows.reduce((sum,row)=>sum+row.count,0),apiRequests:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0),
-          apiErrors:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.error_count)||0),0)},
-        eventTypes:eventRows,auditActions:auditRows,serverStats:[...byServer.values()],
+          appEvents:eventRows.reduce((sum,row)=>sum+row.count,0),
+          apiRequests:serverStats.reduce((sum,row)=>sum+row.requests,0),
+          apiErrors:serverStats.reduce((sum,row)=>sum+row.errors,0)},
+        eventTypes:eventRows,auditActions:auditRows,serverStats,
         coverage:{calls:eventRows.some(row=>/call|voice|rtc/i.test(String(row._id))),messages:eventRows.some(row=>/message|chat/i.test(String(row._id))),tokens:eventRows.some(row=>/token|auth/i.test(String(row._id))),
-          parties:eventRows.some(row=>/party|room/i.test(String(row._id))),serverRequests:(telemetry||[]).length>0}});
+          parties:eventRows.some(row=>/party|room/i.test(String(row._id))),serverRequests:serverStats.length>0}});
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
       const servers=await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
