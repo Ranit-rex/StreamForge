@@ -2016,8 +2016,15 @@ private fun AdminRoles(token: String) {
 @Composable
 private fun AdminOperations(token: String) {
     var servers by remember { mutableStateOf(org.json.JSONArray()) }
+    var rooms by remember { mutableStateOf(org.json.JSONArray()) }
+    var serverResults by remember { mutableStateOf(org.json.JSONArray()) }
     var status by remember { mutableStateOf("Checking live party infrastructure…") }
+    var roomsStatus by remember { mutableStateOf("Loading live rooms…") }
+    var canManage by remember { mutableStateOf(false) }
     var busyServer by remember { mutableStateOf("") }
+    var roomActionBusy by remember { mutableStateOf(false) }
+    var pendingRoom by remember { mutableStateOf<JSONObject?>(null) }
+    var pendingAction by remember { mutableStateOf("stop") }
     fun refresh() {
         adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
             if (ok) {
@@ -2025,12 +2032,83 @@ private fun AdminOperations(token: String) {
                 status = servers.length().toString() + " infrastructure servers · live health checks"
             } else status = data.optString("error", "Infrastructure status unavailable")
         }
+        adminRequest(token, "GET", "/api/admin/operations/rooms", JSONObject()) { ok, data ->
+            if (ok) {
+                rooms = data.optJSONArray("rooms") ?: org.json.JSONArray()
+                serverResults = data.optJSONArray("servers") ?: org.json.JSONArray()
+                canManage = data.optBoolean("canManage", false)
+                roomsStatus = rooms.length().toString() + " active rooms · " + data.optInt("availableServers") + " servers connected · " + data.optInt("unavailableServers") + " unavailable"
+            } else {
+                rooms = org.json.JSONArray()
+                roomsStatus = data.optString("error", "Live room directory unavailable")
+            }
+        }
     }
     LaunchedEffect(token) { refresh(); while (true) { delay(20000); refresh() } }
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Text("Live operations", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
-        AdminCard("Party, room and call controls", "Server health and traffic admission controls are available. Individual room/call stop or delete requires authenticated control endpoints on each party worker. Those commands are not currently exposed, so the app will not simulate a successful destructive action.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Active rooms", rooms.length().toString(), Modifier.weight(1f))
+            MetricTile("Party servers", servers.length().toString(), Modifier.weight(1f))
+        }
+        Text("LIVE PARTIES & CALL ROOMS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        Text(roomsStatus, color = Color(0xFF53566A), fontSize = 11.sp)
+        OutlinedButton(onClick = { refresh() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh live rooms") }
+        if (rooms.length() == 0) AdminCard("No active rooms returned", "If some servers are marked unavailable below, their admin control route or shared control token still needs deployment.")
+        for (i in 0 until rooms.length()) {
+            val room = rooms.optJSONObject(i) ?: continue
+            val roomId = room.optString("roomId")
+            val serverId = room.optString("serverId")
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(room.optString("name", "Party room"), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                            Text(roomId + " · " + room.optString("visibility", "unknown").uppercase(), color = Color(0xFF53566A), fontSize = 10.sp)
+                        }
+                        Text(room.optInt("memberCount").toString() + "/" + room.optInt("maxMembers", 6), color = Color(0xFF246FE5), fontWeight = FontWeight.Bold)
+                    }
+                    Text(room.optString("serverName", serverId) + " · " + room.optString("provider").uppercase(), color = Color(0xFF53566A), fontSize = 11.sp)
+                    val members = room.optJSONArray("members") ?: org.json.JSONArray()
+                    if (members.length() > 0) {
+                        Text("Members: " + (0 until members.length()).mapNotNull { members.optJSONObject(it)?.optString("displayName") }.joinToString(", "), color = Color(0xFF53566A), fontSize = 10.sp)
+                    }
+                    if (canManage) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { pendingRoom = room; pendingAction = "stop" }, enabled = !roomActionBusy, modifier = Modifier.weight(1f)) { Text("Stop call / room", color = Color(0xFFB0384A)) }
+                        OutlinedButton(onClick = { pendingRoom = room; pendingAction = "delete" }, enabled = !roomActionBusy, modifier = Modifier.weight(1f)) { Text("Delete room", color = Color(0xFFB0384A)) }
+                    }
+                }
+            }
+        }
+        if (serverResults.length() > 0) {
+            Text("SERVER CONTROL COVERAGE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+            for (i in 0 until serverResults.length()) {
+                val item = serverResults.optJSONObject(i) ?: continue
+                if (!item.optBoolean("available")) AdminCard(item.optString("serverName", item.optString("serverId")), "Room control unavailable · " + item.optString("error", "Not connected"))
+            }
+        }
+        if (pendingRoom != null) {
+            val room = pendingRoom!!
+            val roomId = room.optString("roomId")
+            val serverId = room.optString("serverId")
+            AlertDialog(
+                onDismissRequest = { if (!roomActionBusy) pendingRoom = null },
+                title = { Text(if (pendingAction == "stop") "Stop this live room?" else "Delete this live room?") },
+                text = { Text("Room " + roomId + " on " + room.optString("serverName", serverId) + " will be closed for all connected members. This cannot be undone.") },
+                confirmButton = { TextButton(onClick = {
+                    roomActionBusy = true
+                    adminRequest(token, "POST", "/api/admin/operations/rooms/" + serverId + "/" + roomId + "/" + pendingAction, JSONObject()) { ok, result ->
+                        roomActionBusy = false
+                        pendingRoom = null
+                        roomsStatus = if (ok) "Room " + roomId + " " + pendingAction + " completed." else result.optString("error", "Room action failed")
+                        refresh()
+                    }
+                }, enabled = !roomActionBusy) { Text(if (pendingAction == "stop") "Stop room" else "Delete room", color = Color(0xFFB0384A)) } },
+                dismissButton = { TextButton(onClick = { pendingRoom = null }, enabled = !roomActionBusy) { Text("Cancel") } }
+            )
+        }
+        Text("SERVER ADMISSION CONTROLS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         for (i in 0 until servers.length()) {
             val server = servers.optJSONObject(i) ?: continue
             val id = server.optString("id")
@@ -2056,7 +2134,6 @@ private fun AdminOperations(token: String) {
                 }
             }
         }
-        Text("Individual room and call controls will be enabled after the workers expose authenticated commands.", color = Color(0xFF93551F), fontSize = 11.sp)
     }
 }
 
