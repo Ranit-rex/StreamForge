@@ -44,6 +44,7 @@ import app.streamforge.ui.EditorAssetDownloads
 import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
 import app.streamforge.ui.CastDooGlobalCallOverlay
+import app.streamforge.ui.ApiUsageMonitor
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
 import app.streamforge.notifications.CastDooPushRegistration
@@ -160,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ApiUsageMonitor.initialize(applicationContext)
         FirebaseAuth.getInstance().addAuthStateListener(pushAuthListener)
         lifecycleScope.launch {
             StreamService.recordingPrepared.collect { prepared ->
