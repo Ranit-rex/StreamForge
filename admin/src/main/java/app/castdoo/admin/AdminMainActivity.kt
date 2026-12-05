@@ -408,7 +408,7 @@ private fun AdminRoot(
                     "actions" -> AdminActionInfo(token)
                     "operations" -> AdminOperations(token)
                     "roles" -> AdminRoles(token)
-                    "testing" -> AdminTesting(onBack = { section = "overview" })
+                    "testing" -> AdminTesting(savedPassword = savedTestingPassword, savePassword = saveTestingPassword, onBack = { section = "overview" })
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
                         AdminCard("User operations", "Search CastDoo accounts and suspend or restore access with a recorded audit trail.")
