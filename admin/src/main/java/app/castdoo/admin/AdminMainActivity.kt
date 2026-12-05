@@ -903,7 +903,7 @@ private fun AdminReports(token: String) {
             if (ok) {
                 val array = data.optJSONArray("reports")
                 rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "${rows.size} report(s) · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                status = "${rows.size} report(s) · refreshed " + java.text.SimpleDateFormat("h:mm:ss a", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
             } else status = data.optString("error", "Report inbox unavailable")
         }
     }
