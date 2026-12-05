@@ -95,12 +95,16 @@ $("publishRelease").onclick=async()=>{const track=$("releaseTrack").value,update
 async function loadInfra(){
  try{
   const range=$("infraRange")?.value||"24h";
-  const [o,m,a]=await Promise.all([call("/api/admin/infrastructure/overview"),call("/api/admin/infrastructure/metrics?range="+encodeURIComponent(range)),call("/api/admin/infrastructure/archives")]);
+  const [o,m,a]=await Promise.all([call("/api/admin/infrastructure/overview"),call("/api/admin/infrastructure/metrics?range="+encodeURIComponent(range)+"&_="+Date.now()),call("/api/admin/infrastructure/archives")]);
   const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString("en-IN");
+  const perServerDaily=(m.serverMetrics||[]).reduce((sum,s)=>sum+Math.max(0,Number(s.dailyRequests)||0),0);
+  const telemetryDaily=perServerDaily+Math.max(0,Number(x.dailyUnassignedRequests)||0);
+  const dailyActual=Math.max(0,Number(x.dailyApiRequests)||0);
+  const dailyUsed=dailyActual>0?dailyActual:telemetryDaily;
   const fmtBytes=v=>{if(v==null||Number(v)<0)return "—";const b=Number(v);return b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B"};
-  $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);$("infraDailyRequests").textContent=n(x.dailyApiRequests);
-  const dailyCap=Number(x.dailyApiRequestLimit)||0,dailyUsed=Math.max(0,Number(x.dailyApiRequests)||0),dailyPct=dailyCap?Math.min(100,dailyUsed/dailyCap*100):0;
-  $("infraDailyBudgetLabel").textContent=n(x.dailyApiRequests)+" / "+(dailyCap?dailyCap.toLocaleString("en-IN"):"quota unavailable")+" requests";
+  $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);$("infraDailyRequests").textContent=n(dailyUsed);
+  const dailyCap=Number(x.dailyApiRequestLimit)||0,dailyPct=dailyCap?Math.min(100,dailyUsed/dailyCap*100):0;
+  $("infraDailyBudgetLabel").textContent=n(dailyUsed)+" / "+(dailyCap?dailyCap.toLocaleString("en-IN"):"quota unavailable")+" requests";
   $("infraDailyBudgetPct").textContent=dailyCap?dailyPct.toFixed(1)+"%":"—";
   $("infraDailyBudgetFill").style.width=dailyPct+"%";$("infraDailyBudgetFill").title=dailyCap?dailyUsed.toLocaleString("en-IN")+" of "+dailyCap.toLocaleString("en-IN")+" observed requests":"Daily quota is not configured";
   $("infraErrors").textContent=n(x.errors5m)+(x.errorRatePercent==null?"":" · "+x.errorRatePercent+"%");
