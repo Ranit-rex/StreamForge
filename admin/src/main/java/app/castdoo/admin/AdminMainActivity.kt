@@ -1882,12 +1882,14 @@ private fun AdminActionInfo(token: String) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("App events", totals.optInt("appEvents", 0).toString(), Modifier.weight(1f))
-            MetricTile("Party / room", if (coverage.optBoolean("parties")) totals.optInt("parties", 0).toString() else "Not tracked", Modifier.weight(1f))
+            MetricTile("Token / auth", if (coverage.optBoolean("tokens")) totals.optInt("tokenRequests", 0).toString() else "Not tracked", Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Party / room", if (coverage.optBoolean("parties")) totals.optInt("parties", 0).toString() else "Not tracked", Modifier.weight(1f))
             MetricTile("Calling", if (coverage.optBoolean("calls")) totals.optInt("calls", 0).toString() else "Not tracked", Modifier.weight(1f))
             MetricTile("Messaging", if (coverage.optBoolean("messages")) totals.optInt("messages", 0).toString() else "Not tracked", Modifier.weight(1f))
         }
+
         Text("PER-SERVER ACTIVITY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         if (serverRows.length() == 0) AdminCard("No per-server request telemetry", "Current telemetry batches do not include server IDs. Attribution appears when each server reports its own ID.")
         else for (i in 0 until serverRows.length()) {
