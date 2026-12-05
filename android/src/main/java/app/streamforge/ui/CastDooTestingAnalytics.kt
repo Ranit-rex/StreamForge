@@ -18,8 +18,11 @@ object CastDooTestingAnalytics {
             val idToken = result.token ?: return@addOnSuccessListener
             Thread {
                 var connection: HttpURLConnection? = null
+                val requestUrl = "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events"
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                var statusCode = -1
                 try {
-                    connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
+                    connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
                         connectTimeout = 10000
                         readTimeout = 10000
@@ -35,10 +38,15 @@ object CastDooTestingAnalytics {
                         .put("username", CastDooChatBridge.myDisplayName.ifBlank { user.displayName ?: user.email?.substringBefore("@") ?: "CastDoo User" })
                         .put("events", JSONArray().put(event))
                     connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                    if (connection.responseCode !in 200..299) Log.w("CastDooTestingAnalytics", "Event upload rejected: " + connection.responseCode)
+                    statusCode = connection.responseCode
+                    if (statusCode !in 200..299) Log.w("CastDooTestingAnalytics", "Event upload rejected: " + statusCode)
                 } catch (error: Exception) {
                     Log.w("CastDooTestingAnalytics", "Event upload failed", error)
-                } finally { connection?.disconnect() }
+                } finally {
+                    ApiUsageMonitor.record("Testing analytics", "POST", requestUrl, statusCode,
+                        android.os.SystemClock.elapsedRealtime() - startedAt)
+                    connection?.disconnect()
+                }
             }.start()
         }.addOnFailureListener { Log.w("CastDooTestingAnalytics", "Could not authenticate event", it) }
     }
