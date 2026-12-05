@@ -206,10 +206,13 @@ internal class PartyVoiceEngine(
             .replaceFirst("https://", "wss://")
             .replaceFirst("http://", "ws://")
         val url = wsBase + "/api/voice/signaling?roomId=" + roomId + "&memberId=" + memberId + "&displayName=" + android.net.Uri.encode(displayName)
+        val socketStartedAt = SystemClock.elapsedRealtime()
         socket = client.newWebSocket(
             Request.Builder().url(url).header("Authorization", "Bearer " + token).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    ApiUsageMonitor.record("Party voice", "GET", url, response.code,
+                        SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
                     if (closed) {
                         webSocket.close(1000, "Voice session closed")
                         return
@@ -230,6 +233,8 @@ internal class PartyVoiceEngine(
                 }
 
                 override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
+                    ApiUsageMonitor.record("Party voice", "GET", url, response?.code ?: -1,
+                        SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
                     signalingConnected = false
                     val statusCode = response?.code ?: -1
                     Log.e(TAG, "Signaling socket failed: HTTP " + statusCode)
@@ -914,15 +919,18 @@ internal class PartyVoiceEngine(
         }
 
         var connection: HttpURLConnection? = null
+        val requestUrl = endpointKey + "/api/voice/ice-servers"
+        val requestStartedAt = SystemClock.elapsedRealtime()
+        var statusCode = -1
         return try {
-            connection = URL(endpointKey + "/api/voice/ice-servers").openConnection() as HttpURLConnection
+            connection = URL(requestUrl).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 7000
             connection.readTimeout = 7000
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer " + token)
-            val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
+            statusCode = connection.responseCode
+            if (statusCode !in 200..299) throw IllegalStateException("ICE service returned " + statusCode)
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val result = parseIceServers(body)
             // Backend TURN credentials expire after 60 minutes; refresh after 50.
@@ -937,6 +945,8 @@ internal class PartyVoiceEngine(
             publish("Using direct voice route · relay unavailable")
             fallback
         } finally {
+            ApiUsageMonitor.record("Party voice / ICE", "GET", requestUrl, statusCode,
+                SystemClock.elapsedRealtime() - requestStartedAt)
             connection?.disconnect()
         }
     }
