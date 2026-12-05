@@ -1320,6 +1320,16 @@ async function handler(req,res) {
           current.samples += 1;
           dailyByServer.set(key, current);
         }
+        const dailyTelemetryByServer = new Map();
+        for (const row of dailyTelemetry || []) {
+          const key=String(row.server_id||"");
+          if(!key)continue;
+          const current=dailyTelemetryByServer.get(key)||{requests:0,errors:0,samples:0};
+          current.requests+=Math.max(0,Number(row.request_count)||0);
+          current.errors+=Math.max(0,Number(row.error_count)||0);
+          current.samples+=1;
+          dailyTelemetryByServer.set(key,current);
+        }
         const dailyProviderTotal = [...dailyByServer.values()].reduce((acc,item)=>({requests:acc.requests+item.requests,errors:acc.errors+item.errors}),{requests:0,errors:0});
         const dailyAppRequests = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.request_count)||0),0);
         const dailyAppErrors = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.error_count)||0),0);
@@ -1328,7 +1338,7 @@ async function handler(req,res) {
           errors: Math.max(dailyProviderTotal.errors, dailyAppErrors)
         };
         const serverMetrics=(servers||[]).map(server=>{
-          const daily = dailyByServer.get(String(server.id)) || null;
+          const daily = dailyByServer.get(String(server.id)) || dailyTelemetryByServer.get(String(server.id)) || null;
           const samples=(history||[]).filter(sample=>sample.server_id===server.id);
           let latest=samples.length ? {...samples[samples.length-1]} : null;
           if(latest) {
