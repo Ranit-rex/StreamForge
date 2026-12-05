@@ -863,7 +863,7 @@ private fun AdminDevices(token: String) {
                 if (ok) {
                     val array = data.optJSONArray("devices")
                     rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                    status = "${rows.size} device record(s) · Firebase + Supabase ID mapping · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    status = "${rows.size} device record(s) · Firebase + Supabase ID mapping · refreshed " + java.text.SimpleDateFormat("h:mm:ss a", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
                 } else status = data.optString("error", "Device list unavailable")
             }
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
