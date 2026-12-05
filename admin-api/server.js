@@ -1373,7 +1373,7 @@ async function handler(req,res) {
       const builtIn=Object.entries(ROLE_DEFAULTS).map(([name,permissions])=>({name,permissions,builtIn:true}));
       return send(res,200,{roles:[...builtIn,...customRoles.map(({_id,...role})=>({...role,builtIn:false}))],
         devices:devices.map(({_id,tokenHash,...device})=>({id:String(_id),...device,role:device.role||"owner"})),
-        permissions:ALL_ADMIN_PERMISSIONS});
+        permissions:ALL_ADMIN_PERMISSIONS,canManage:hasAdminPermission(req,"roles.manage")});
     }
     if (req.method === "POST" && url.pathname === "/api/admin/roles") {
       const input=await body(req);
