@@ -1347,7 +1347,7 @@ async function handler(req,res) {
             return {...server,health:"unreachable",httpStatus:0,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
           }
         }));
-        return send(res,200,{servers:health,config:configs?.[0]||null,metrics:{source:"active health probes",persisted:false},limitations:["CPU/RAM/storage metrics require provider API credentials and are not yet connected.","Party traffic weights are stored centrally but are not yet applied to live Workers."]});
+        return send(res,200,{servers:health,config:configs?.[0]||null,canManage:hasAdminPermission(req,"infra.manage"),metrics:{source:"active health probes",persisted:false},limitations:["CPU/RAM/storage metrics require provider API credentials and are not yet connected.","Party traffic weights are stored centrally but are not yet applied to live Workers."]});
       }
       return send(res,404,{error:"Infrastructure endpoint not found."});
     } catch(error) {
