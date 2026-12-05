@@ -274,9 +274,14 @@ private fun AdminRoot(
     var pairing by remember { mutableStateOf(false) }
     var pairAttempt by remember { mutableIntStateOf(0) }
     var showTestingLogin by remember { mutableStateOf(false) }
+    var showOwnerPairing by remember { mutableStateOf(false) }
+    var loginEmail by remember { mutableStateOf("") }
+    var loginPassword by remember { mutableStateOf("") }
+    var loginStatus by remember { mutableStateOf("") }
+    var loginBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(pairAttempt) {
-        if (token.isBlank() && !showTestingLogin) {
+        if (token.isBlank() && showOwnerPairing && !showTestingLogin) {
             pairing = true
             pairError = ""
             pairAdminDevice(PRIVATE_ADMIN_PAIRING_CODE) { ok, data ->
@@ -305,21 +310,44 @@ private fun AdminRoot(
                 Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center
             ) {
-                Text("CASTDOO", color = Color(0xFF246FE5), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("CASTDOO ADMIN", color = Color(0xFF246FE5), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(10.dp))
-                Text("Private Admin", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                Text(if (showOwnerPairing) "Owner connection" else "Sign in", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    if (pairing) "Connecting this private device securely…" else "The admin service could not be reached.",
-                    color = Color(0xFF53566A), fontSize = 14.sp, lineHeight = 21.sp
-                )
-                if (pairError.isNotBlank()) {
+                Text(if (showOwnerPairing) {
+                    if (pairing) "Connecting owner access…" else "Use the private owner connection on your trusted admin installation."
+                } else "Sign in with your CastDoo account. The Owner assigns your admin role by email.", color = Color(0xFF53566A), fontSize = 13.sp, lineHeight = 20.sp)
+                Spacer(Modifier.height(16.dp))
+                if (showOwnerPairing) {
+                    if (pairError.isNotBlank()) Text(pairError, color = Color(0xFFB0384A), fontSize = 12.sp)
+                    Button(onClick = { pairAttempt++ }, enabled = !pairing, modifier = Modifier.fillMaxWidth()) { Text(if (pairing) "Connecting…" else "Connect as Owner") }
+                    TextButton(onClick = { showOwnerPairing = false; pairError = "" }, modifier = Modifier.fillMaxWidth()) { Text("Back to email sign in") }
+                } else {
+                    OutlinedTextField(value = loginEmail, onValueChange = { loginEmail = it }, label = { Text("CastDoo email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Spacer(Modifier.height(9.dp))
+                    OutlinedTextField(value = loginPassword, onValueChange = { loginPassword = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    if (loginStatus.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(loginStatus, color = Color(0xFFB0384A), fontSize = 12.sp)
+                    }
                     Spacer(Modifier.height(12.dp))
-                    Text(pairError, color = Color(0xFFB0384A), fontSize = 13.sp)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = { pairAttempt++ }, modifier = Modifier.fillMaxWidth()) { Text("Retry connection") }
+                    Button(onClick = {
+                        loginBusy = true
+                        loginStatus = ""
+                        adminRequest("", "POST", "/api/admin/email-login", JSONObject().put("email", loginEmail.trim()).put("password", loginPassword)) { ok, data ->
+                            loginBusy = false
+                            if (ok && data.optString("token").isNotBlank()) {
+                                saveToken(data.optString("token"))
+                                token = data.optString("token")
+                                loginPassword = ""
+                            } else loginStatus = data.optString("error", "Sign in failed")
+                        }
+                    }, enabled = !loginBusy && loginEmail.contains("@") && loginPassword.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                        Text(if (loginBusy) "Signing in…" else "Sign in securely")
+                    }
+                    TextButton(onClick = { showOwnerPairing = true; pairAttempt++ }, modifier = Modifier.fillMaxWidth()) { Text("Owner private connection") }
+                    TextButton(onClick = { showTestingLogin = true }, modifier = Modifier.fillMaxWidth()) { Text("Testing Analytics login") }
                 }
-                TextButton(onClick = { showTestingLogin = true }) { Text("Open Testing Analytics with password") }
             }
         } else {
             Scaffold(
@@ -364,7 +392,7 @@ private fun AdminRoot(
                             Text("Control Center", color = Color(0xFF1E1F27), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("PRIVATE DEVICE", color = Color(0xFF1F7157), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("ADMIN ACCOUNT", color = Color(0xFF1F7157), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(18.dp))
                 val activeRoot = when (section) {
