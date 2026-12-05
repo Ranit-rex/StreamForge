@@ -5,7 +5,7 @@ import { WebSocketServer, WebSocket } from "ws";
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
 const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
-const ADMIN_EVENTS_URL = (process.env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/,"");
+const ADMIN_EVENTS_URL = (process.env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\/+$/,"");
 const RENDER_SERVICE_LABEL = String(process.env.RENDER_SERVICE_NAME || "");
 const RENDER_SERVER_ID = RENDER_SERVICE_LABEL.includes("signal-")
   ? "render-signal-" + (RENDER_SERVICE_LABEL.split("signal-").pop() || "unknown").toLowerCase()
