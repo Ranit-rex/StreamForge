@@ -37,9 +37,14 @@ private val BetaNeutral = Color(0xFF8A8D98)
 private val BetaNoData = Color(0xFF05070A)
 
 @Composable
-internal fun AdminTesting(onBack: (() -> Unit)? = null) {
+internal fun AdminTesting(
+    savedPassword: String = "",
+    savePassword: (String) -> Unit = {},
+    onBack: (() -> Unit)? = null
+) {
     var sessionToken by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf(savedPassword) }
+    var rememberPassword by remember { mutableStateOf(savedPassword.isNotBlank()) }
     var loggingIn by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf("") }
 
@@ -50,13 +55,23 @@ internal fun AdminTesting(onBack: (() -> Unit)? = null) {
             Text("Testing Analytics", color = BetaInk, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text("Enter the private testing password to open the beta dashboard.", color = BetaMuted, fontSize = 13.sp)
             OutlinedTextField(value = password, onValueChange = { password = it; loginError = "" }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Testing password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), shape = RoundedCornerShape(13.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = rememberPassword, onCheckedChange = { rememberPassword = it })
+                Column(Modifier.weight(1f)) {
+                    Text("Remember on this device", color = BetaInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Encrypted storage · only on this Admin device", color = BetaMuted, fontSize = 10.sp)
+                }
+            }
             if (loginError.isNotBlank()) Text(loginError, color = BetaRed, fontSize = 12.sp)
             Button(onClick = {
                 loggingIn = true
                 testingCloudflareLogin(password) { ok, data ->
                     loggingIn = false
-                    if (ok && data.optString("token").isNotBlank()) { sessionToken = data.optString("token"); password = "" }
-                    else loginError = data.optString("error", "Incorrect password or service unavailable.")
+                    if (ok && data.optString("token").isNotBlank()) {
+                        sessionToken = data.optString("token")
+                        if (rememberPassword) savePassword(password) else savePassword("")
+                        password = ""
+                    } else loginError = data.optString("error", "Incorrect password or service unavailable.")
                 }
             }, enabled = password.isNotBlank() && !loggingIn, modifier = Modifier.fillMaxWidth()) { Text(if (loggingIn) "Verifying…" else "Unlock Testing Analytics") }
         }
