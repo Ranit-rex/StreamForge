@@ -397,7 +397,8 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         12 -> CastDooNotificationsPanel()
-                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
+                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenApiUsage = { selectedTab = 17 })
+                        17 -> ApiUsageMonitorScreen()
                         7 -> DestinationsPanel()
                         8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it })
                         4 -> {
@@ -751,7 +752,7 @@ fun StreamForgeApp(
                     destinations.forEach { (tab, label, icon) ->
                         val isSelected = if (tab == 13) {
                             selectedTab == 13 || selectedTab == 3 || selectedTab == 4 || selectedTab == 7 ||
-                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 15
+                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 15 || selectedTab == 17
                         } else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
