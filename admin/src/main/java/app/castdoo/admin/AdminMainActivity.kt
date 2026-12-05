@@ -955,13 +955,16 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
     val failColor = Color(0xFF7B3038)
     val workingColor = Color(0xFF245A91)
     val idleColor = Color(0xFF394553)
+    val noDataColor = Color(0xFF05070A)
     fun stateColor(state: String): Color = when (state) {
+        "NO_DATA" -> noDataColor
         "PASS" -> passColor
         "FAIL" -> failColor
         "WORKING" -> workingColor
         else -> idleColor
     }
     fun stateMark(state: String): String = when (state) {
+        "NO_DATA" -> "—"
         "PASS" -> "✓"
         "FAIL" -> "×"
         "WORKING" -> "…"
@@ -1002,7 +1005,8 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 val selectedDayMeta = users.firstOrNull { it.optString("userId") == selectedUser }?.optJSONArray("days")
                 val selectedMeta = (0 until (selectedDayMeta?.length() ?: 0)).mapNotNull { selectedDayMeta?.optJSONObject(it) }.firstOrNull { it.optInt("day") == selectedDay }
                 val seconds = dayRow?.optInt("activeSeconds") ?: selectedMeta?.optInt("activeSeconds") ?: 0
-                val dayState = selectedMeta?.optString("state").orEmpty().ifBlank {
+                val hasOpenedApp = users.firstOrNull { it.optString("userId") == selectedUser }?.optInt("sessions", 0)?.let { it > 0 } ?: true
+                val dayState = if (!hasOpenedApp) "NO_DATA" else selectedMeta?.optString("state").orEmpty().ifBlank {
                     if (seconds >= 300) "PASS" else if (selectedMeta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (selectedMeta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && seconds == 0)) "NOT_STARTED" else if (selectedMeta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1015,21 +1019,23 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFF9BAABD), fontSize = 12.sp)
                 Text("D1–D20 status · Select a day to inspect its activity", color = Color(0xFF9BAABD), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     (1..20).forEach { dayNumber ->
-                        val metaArray = users.firstOrNull { it.optString("userId") == selectedUser }?.optJSONArray("days")
+                        val selectedTester = users.firstOrNull { it.optString("userId") == selectedUser }
+                        val metaArray = selectedTester?.optJSONArray("days")
                         val meta = (0 until (metaArray?.length() ?: 0)).mapNotNull { metaArray?.optJSONObject(it) }.firstOrNull { it.optInt("day") == dayNumber }
                         val daySeconds = meta?.optInt("activeSeconds") ?: 0
-                        val state = meta?.optString("state").orEmpty().ifBlank {
+                        val hasOpenedApp = (selectedTester?.optInt("sessions", 0) ?: 0) > 0
+                        val state = if (!hasOpenedApp) "NO_DATA" else meta?.optString("state").orEmpty().ifBlank {
                             if (daySeconds >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && daySeconds == 0)) "NOT_STARTED" else if (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
                         }
-                        Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                        Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                             Box(
-                                Modifier.width(42.dp).height(36.dp).background(stateColor(state), RoundedCornerShape(8.dp))
+                                Modifier.fillMaxWidth().height(30.dp).background(stateColor(state), RoundedCornerShape(5.dp))
                                     .clickable { selectedDay = dayNumber },
                                 contentAlignment = androidx.compose.ui.Alignment.Center
-                            ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold) }
-                            Text("D$dayNumber", color = if (selectedDay == dayNumber) Color(0xFF55D6FF) else Color(0xFF9BAABD), fontSize = 10.sp)
+                            ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 10.sp) }
+                            Text("D$dayNumber", color = if (selectedDay == dayNumber) Color(0xFF55D6FF) else Color(0xFF9BAABD), fontSize = 7.sp, maxLines = 1)
                         }
                     }
                 }
@@ -1037,7 +1043,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("D$selectedDay · ${selectedMeta?.optString("date", "Date unavailable")}", color = Color.White, fontWeight = FontWeight.Bold)
                         Text(
-                            "${seconds / 60}m ${seconds % 60}s foreground · ${if (dayState == "PASS") "PASSED" else if (dayState == "WORKING") "IN PROGRESS" else if (dayState == "FAIL") "FAILED" else "NOT STARTED"}",
+                            "${seconds / 60}m ${seconds % 60}s foreground · ${if (dayState == "PASS") "PASSED" else if (dayState == "WORKING") "IN PROGRESS" else if (dayState == "FAIL") "FAILED" else if (dayState == "NO_DATA") "NO APP OPEN" else "NOT STARTED"}",
                             color = stateColor(dayState), fontWeight = FontWeight.Bold, fontSize = 13.sp
                         )
                         Text(
@@ -1047,7 +1053,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         TextButton(onClick = { showLogs = true }) { Text("Open D$selectedDay activity logs") }
                     }
                 }
-                Text("Legend: green passed · red failed · blue working · grey not started", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                Text("Legend: green passed · red failed · blue working · grey not started · black no app open", color = Color(0xFF9BAABD), fontSize = 11.sp)
                 if (showLogs) {
                     Dialog(onDismissRequest = { showLogs = false }) {
                         Card(Modifier.fillMaxWidth().heightIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF111B27)), shape = RoundedCornerShape(18.dp)) {
@@ -1096,37 +1102,43 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         }
                     }
                 }
-                Text("All Testers · scroll horizontally for D1–D20", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Username", Modifier.width(142.dp), color = Color(0xFF9BAABD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("Email", Modifier.width(190.dp), color = Color(0xFF9BAABD), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    (1..20).forEach { Text("D$it", Modifier.width(42.dp), color = Color(0xFF9BAABD), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                Text("All Testers · D1–D20 fit on this screen", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    (1..20).forEach { dayNumber ->
+                        Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                            Text("D$dayNumber", color = Color(0xFF9BAABD), fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
                 users.forEach { user ->
                     val userDays = user.optJSONArray("days")
                     val dayObjects = (0 until (userDays?.length() ?: 0)).mapNotNull { userDays?.optJSONObject(it) }
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).background(Color(0xFF151F2B), RoundedCornerShape(10.dp)).padding(8.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    val hasOpenedApp = user.optInt("sessions", 0) > 0
+                    Column(
+                        Modifier.fillMaxWidth().background(Color(0xFF151F2B), RoundedCornerShape(10.dp)).padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(Modifier.width(142.dp)) {
-                            Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
-                            Text("Open details", color = Color(0xFF55D6FF), fontSize = 9.sp,
-                                modifier = Modifier.clickable { openTester(user.optString("userId"), 1) })
-                        }
-                        Text(user.optString("email", "—"), Modifier.width(190.dp), color = Color(0xFF9BAABD), fontSize = 10.sp, maxLines = 1)
-                        (1..20).forEach { dayNumber ->
-                            val meta = dayObjects.firstOrNull { it.optInt("day") == dayNumber }
-                            val state = meta?.optString("state").orEmpty().ifBlank {
-                                val secs = meta?.optInt("activeSeconds") ?: 0
-                                if (secs >= 300) "PASS" else if (meta?.optString("date").orEmpty() > java.time.LocalDate.now().toString() || (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString() && secs == 0)) "NOT_STARTED" else if (meta?.optString("date").orEmpty() == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                Text("Open details", color = Color(0xFF55D6FF), fontSize = 9.sp,
+                                    modifier = Modifier.clickable { openTester(user.optString("userId"), 1) })
                             }
-                            Box(
-                                Modifier.width(42.dp).height(32.dp).padding(end = 3.dp)
-                                    .background(stateColor(state), RoundedCornerShape(6.dp))
-                                    .clickable { openTester(user.optString("userId"), dayNumber) },
-                                contentAlignment = androidx.compose.ui.Alignment.Center
-                            ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                            Text(user.optString("email", "—"), Modifier.weight(1f), color = Color(0xFF9BAABD), fontSize = 9.sp, maxLines = 1)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            (1..20).forEach { dayNumber ->
+                                val meta = dayObjects.firstOrNull { it.optInt("day") == dayNumber }
+                                val state = if (!hasOpenedApp || meta == null) "NO_DATA" else meta.optString("state").ifBlank {
+                                    val secs = meta.optInt("activeSeconds")
+                                    if (secs >= 300) "PASS" else if (meta.optString("date") > java.time.LocalDate.now().toString() || (meta.optString("date") == java.time.LocalDate.now().toString() && secs == 0)) "NOT_STARTED" else if (meta.optString("date") == java.time.LocalDate.now().toString()) "WORKING" else "FAIL"
+                                }
+                                Box(
+                                    Modifier.weight(1f).height(26.dp).background(stateColor(state), RoundedCornerShape(4.dp))
+                                        .clickable { openTester(user.optString("userId"), dayNumber) },
+                                    contentAlignment = androidx.compose.ui.Alignment.Center
+                                ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 9.sp, maxLines = 1) }
+                            }
                         }
                     }
                 }
