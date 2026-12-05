@@ -1601,7 +1601,10 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
 private const val STREAMFORGE_YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
 
 private suspend fun fetchYouTubeChannel(accessToken: String): Pair<String, String> = withContext(Dispatchers.IO) {
-    val connection = (URL("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true").openConnection() as HttpURLConnection).apply {
+    val requestUrl = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
+    val startedAt = android.os.SystemClock.elapsedRealtime()
+    var statusCode = -1
+    val connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         connectTimeout = 15000
         readTimeout = 20000
@@ -1610,6 +1613,7 @@ private suspend fun fetchYouTubeChannel(accessToken: String): Pair<String, Strin
     }
     try {
         val code = connection.responseCode
+        statusCode = code
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
         val body = stream.bufferedReader().use { it.readText() }
         if (code !in 200..299) {
