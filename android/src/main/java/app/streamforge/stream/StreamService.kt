@@ -1099,6 +1099,7 @@ class StreamService : Service(), ConnectChecker {
                 applyScene(activeSceneIndex)
                 startPreviewIfAvailable()
                 Handler(Looper.getMainLooper()).post { showFloatingControls() }
+                nudgeScreenFrames()
             }
             .onFailure { error ->
                 recording.value = false
@@ -1110,6 +1111,26 @@ class StreamService : Service(), ConnectChecker {
                     stopSelf()
                 }
             }
+    }
+
+    /**
+     * A VirtualDisplay only delivers a frame when the screen changes. On a still screen the
+     * encoder can get no frame for a while and the file starts (or stays) black. Resizing the
+     * display by two pixels and back forces the compositor to push a fresh frame.
+     */
+    private fun nudgeScreenFrames() {
+        val handler = Handler(Looper.getMainLooper())
+        listOf(250L, 1200L, 3000L).forEach { delayMs ->
+            handler.postDelayed({
+                if (!recording.value || recordingPaused.value) return@postDelayed
+                val source = activeScreenSource ?: return@postDelayed
+                val w = activeStreamWidth
+                val h = activeStreamHeight
+                if (w <= 0 || h <= 0) return@postDelayed
+                runCatching { source.resize(w + 2, h) }
+                handler.postDelayed({ runCatching { source.resize(w, h) } }, 120L)
+            }, delayMs)
+        }
     }
 
     private fun toggleRecordingPause() {

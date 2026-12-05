@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -57,6 +58,9 @@ fun RecordingLibrary() {
     LaunchedEffect(serviceStatus) { refresh() }
 
     var deleteTarget by remember { mutableStateOf<File?>(null) }
+
+    var playing by remember { mutableStateOf<File?>(null) }
+    playing?.let { file -> InAppVideoPlayer(file) { playing = null } }
     deleteTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
@@ -93,19 +97,7 @@ fun RecordingLibrary() {
             }
         }
         files.forEach { file ->
-            val play = {
-                runCatching {
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    val playIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "video/mp4")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(playIntent)
-                }.onFailure {
-                    Toast.makeText(context, "No video player found or file unavailable", Toast.LENGTH_SHORT).show()
-                }
-                Unit
-            }
+            val play = { playing = file }
             Surface(
                 color = CastDooPalette.Surface,
                 shape = RoundedCornerShape(22.dp),
@@ -188,3 +180,33 @@ private fun exportRecordingToGallery(context: android.content.Context, file: Fil
         context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
     }
 }.getOrNull()
+
+/** Full-screen player so recordings open inside CastDoo instead of another app. */
+@androidx.compose.runtime.Composable
+private fun InAppVideoPlayer(file: File, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val player = androidx.compose.runtime.remember(file) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(context.applicationContext).build().apply {
+            setMediaItem(androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(file)))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(player) { onDispose { player.release() } }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onClose,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black)) {
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { viewContext ->
+                    androidx.media3.ui.PlayerView(viewContext).apply { useController = true; this.player = player }
+                }
+            )
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close player", tint = androidx.compose.ui.graphics.Color.White)
+            }
+        }
+    }
+}

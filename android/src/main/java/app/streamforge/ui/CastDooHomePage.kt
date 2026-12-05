@@ -1,6 +1,17 @@
 package app.streamforge.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.matchParentSize
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
@@ -107,10 +118,7 @@ internal fun CastDooHomePage(
         }
     }
     val t = rememberInfiniteTransition(label = "deck")
-    val drift by t.animateFloat(0f, 1f, infiniteRepeatable(tween(7000, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "drift")
-    val bars = listOf(620, 840, 530, 710, 450).mapIndexed { i, ms ->
-        t.animateFloat(.25f, 1f, infiniteRepeatable(tween(ms, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "bar$i")
-    }
+    val level by t.animateFloat(.25f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "level")
     val active = isStreaming || isRecording
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -124,29 +132,35 @@ internal fun CastDooHomePage(
             Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(13) }) { HomeAvatar(name, 40, 0) }
         }
 
-        // The deck
-        Surface(shape = RoundedCornerShape(28.dp), color = CastDooPalette.Ink, modifier = Modifier.fillMaxWidth().castDooEntrance(1)) {
-            Column(
-                Modifier.drawBehind {
-                    drawCircle(CastDooPalette.GlowBlue.copy(alpha = .42f), radius = size.height * .9f, center = Offset(size.width * (.05f + .3f * drift), 0f))
-                    drawCircle(CastDooPalette.GlowPink.copy(alpha = .38f), radius = size.height * .8f, center = Offset(size.width * (.98f - .3f * drift), size.height))
-                }.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Promo banner, swipes by itself
+        HomePromoBanner(Modifier.castDooEntrance(1), onNavigate)
+
+        // The deck: a flat console panel with an LED level meter
+        Surface(
+            shape = RoundedCornerShape(26.dp), color = Color(0xFF2B2D38),
+            border = BorderStroke(1.dp, Color(0xFF454856)), modifier = Modifier.fillMaxWidth().castDooEntrance(2)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (isStreaming) "You are live" else if (isRecording) "Recording now" else "Your control deck", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text(if (active) "Tap a pad to jump back in" else "Everything for your stream, one tap away", color = Color.White.copy(alpha = .78f), fontSize = 12.sp)
+                        Text(if (isStreaming) "You are live" else if (isRecording) "Recording now" else "Your control deck", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text(if (active) "Tap a pad to jump back in" else "Everything for your stream, one tap away", color = Color(0xFFC9CCDA), fontSize = 12.sp)
                     }
-                    Row(Modifier.height(30.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                        bars.forEachIndexed { i, st ->
-                            Box(
-                                Modifier.width(5.dp).fillMaxHeight().graphicsLayer {
-                                    scaleY = if (active) st.value else .25f
-                                    transformOrigin = TransformOrigin(.5f, 1f)
-                                }.clip(RoundedCornerShape(3.dp)).background(if (i % 2 == 0) CastDooPalette.GlowBlue else CastDooPalette.GlowPink)
-                            )
+                }
+                // LED meter: lit segments sweep only while live or recording
+                Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                    val count = 24
+                    val gap = 4.dp.toPx()
+                    val w = (size.width - gap * (count - 1)) / count
+                    val lit = if (active) (level * count).toInt() else 0
+                    for (i in 0 until count) {
+                        val on = i < lit
+                        val tone = when {
+                            i < count * 0.6f -> Color(0xFF58D0A3)
+                            i < count * 0.85f -> Color(0xFF7DB2FF)
+                            else -> Color(0xFFF06A93)
                         }
+                        drawRoundRect(if (on) tone else Color(0xFF3C3F4D), topLeft = Offset(i * (w + gap), 0f), size = androidx.compose.ui.geometry.Size(w, size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
                     }
                 }
                 val pads = listOf(
@@ -158,12 +172,14 @@ internal fun CastDooHomePage(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     pads.forEach { p ->
                         Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(Brush.verticalGradient(listOf(p.color, p.color.copy(alpha = .72f))))
-                                .castDooPress(cue = CastDooCue.Select) { onNavigate(p.tab) }.padding(vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Color(0xFF383B49))
+                                .castDooPress(cue = CastDooCue.Select) { onNavigate(p.tab) }.padding(top = 12.dp, bottom = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            Icon(p.icon, contentDescription = null, tint = p.onInk, modifier = Modifier.size(26.dp))
-                            Text(p.label, color = p.onInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(p.color), contentAlignment = Alignment.Center) {
+                                Icon(p.icon, contentDescription = null, tint = p.onInk, modifier = Modifier.size(23.dp))
+                            }
+                            Text(p.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -210,7 +226,7 @@ internal fun CastDooHomePage(
                 }
             }
         }
-        LazyRow(state = cardState, modifier = Modifier.fillMaxWidth().castDooEntrance(3), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(state = cardState, modifier = Modifier.fillMaxWidth().castDooEntrance(4), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(cards.size) { i ->
                 val (text, tab, colors) = cards[i]
                 Column(
@@ -230,6 +246,10 @@ internal fun CastDooHomePage(
                 }
             }
         }
+
+        HomeWeekStats(Modifier.castDooEntrance(5), friendsNow.size)
+        HomeChecklist(Modifier.castDooEntrance(6))
+        HomeNextStream(Modifier.castDooEntrance(7))
 
         // Friends with story rings
         val friends = CastDooChatBridge.friends
@@ -305,5 +325,179 @@ private fun HomeIconButton(icon: ImageVector, description: String, badge: Int, o
         BadgedBox(badge = { if (badge > 0) Badge(containerColor = CastDooPalette.AccentPink, contentColor = CastDooPalette.Ink) { Text(if (badge > 9) "9+" else "$badge") } }) {
             Icon(icon, contentDescription = description, tint = CastDooPalette.Accent, modifier = Modifier.size(22.dp))
         }
+    }
+}
+
+private class Promo(val title: String, val text: String, val tab: Int, val a: Color, val b: Color, val art: Int)
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HomePromoBanner(modifier: Modifier, onNavigate: (Int) -> Unit) {
+    val promos = remember {
+        listOf(
+            Promo("Go live in one tap", "Pick a scene, press Go live", 0, Color(0xFFD96A9D), Color(0xFFF6A9C8), 0),
+            Promo("Record in full quality", "Countdown, floating controls, saved here", 0, Color(0xFF246FE5), Color(0xFF7DB2FF), 1),
+            Promo("Party rooms with friends", "Talk live with up to 8 people", 9, Color(0xFF1F9D74), Color(0xFF6BDDB2), 2),
+            Promo("Build scenes your way", "Camera, overlays and chroma key", 2, Color(0xFF6A56D6), Color(0xFFB4A3FA), 3)
+        )
+    }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { promos.size }
+    LaunchedEffect(pager) {
+        while (true) {
+            delay(4000L)
+            if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % promos.size)
+        }
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, Modifier.fillMaxWidth().height(116.dp), pageSpacing = 10.dp) { page ->
+            val p = promos[page]
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(p.a, p.b)))
+                    .castDooPress(cue = CastDooCue.Select) { onNavigate(p.tab) }
+            ) {
+                Canvas(Modifier.matchParentSize()) { drawPromoArt(p.art) }
+                Column(Modifier.align(Alignment.CenterStart).padding(start = 18.dp).fillMaxWidth(.62f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(p.title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+                    Text(p.text, color = Color.White.copy(alpha = .95f), fontSize = 12.sp)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            promos.indices.forEach { i ->
+                val on = pager.currentPage == i
+                Box(Modifier.padding(horizontal = 2.dp).height(5.dp).width(if (on) 16.dp else 5.dp).clip(CircleShape).background(if (on) CastDooPalette.Accent else CastDooPalette.Rule))
+            }
+        }
+    }
+}
+
+/** Simple vector illustrations for the promo slides, drawn on the right side of each card. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPromoArt(kind: Int) {
+    val w = size.width
+    val h = size.height
+    val white = Color.White
+    when (kind) {
+        0 -> { // phone with a live badge
+            drawCircle(white.copy(alpha = .18f), h * .75f, Offset(w * .86f, h * .5f))
+            drawRoundRect(white, Offset(w * .74f, h * .14f), androidx.compose.ui.geometry.Size(w * .17f, h * .72f), androidx.compose.ui.geometry.CornerRadius(14f))
+            drawRoundRect(Color(0xFF23242C), Offset(w * .755f, h * .22f), androidx.compose.ui.geometry.Size(w * .135f, h * .54f), androidx.compose.ui.geometry.CornerRadius(8f))
+            drawRoundRect(Color(0xFFFF4D6D), Offset(w * .765f, h * .27f), androidx.compose.ui.geometry.Size(w * .06f, h * .12f), androidx.compose.ui.geometry.CornerRadius(8f))
+        }
+        1 -> { // record dot with ring
+            drawCircle(white.copy(alpha = .2f), h * .8f, Offset(w * .84f, h * .5f))
+            drawCircle(white, h * .34f, Offset(w * .84f, h * .5f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 8f))
+            drawCircle(Color(0xFFFF4D6D), h * .2f, Offset(w * .84f, h * .5f))
+        }
+        2 -> { // three friends
+            listOf(.72f to .62f, .84f to .38f, .94f to .64f).forEachIndexed { i, (x, y) ->
+                drawCircle(white.copy(alpha = if (i == 1) 1f else .85f), h * .2f, Offset(w * x, h * y))
+                drawCircle(Color(0xFF1F9D74).copy(alpha = .35f), h * .09f, Offset(w * x, h * y))
+            }
+        }
+        else -> { // stacked scene layers
+            listOf(0f, 1f, 2f).forEach { i ->
+                drawRoundRect(white.copy(alpha = .3f + i * .3f), Offset(w * (.68f + i * .05f), h * (.5f - i * .1f)), androidx.compose.ui.geometry.Size(w * .2f, h * .3f), androidx.compose.ui.geometry.CornerRadius(14f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeWeekStats(modifier: Modifier, friendCount: Int) {
+    val context = LocalContext.current
+    val stats by produceState(initialValue = Triple(0, 0f, 0), CastDooChatBridge.refreshChats) {
+        value = withContext(Dispatchers.IO) {
+            val files = runCatching {
+                context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.listFiles { f -> f.extension.equals("mp4", true) }?.toList().orEmpty()
+            }.getOrDefault(emptyList())
+            val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600 * 1000
+            Triple(files.size, files.sumOf { it.length() } / 1048576f / 1024f, files.count { it.lastModified() >= weekAgo })
+        }
+    }
+    SectionTitle("Your activity")
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StatBox("${stats.third}", "Recorded this week", Color(0xFFD0E3FC), Color(0xFF1763C6), Modifier.weight(1f))
+        StatBox("${stats.first}", "Videos saved", Color(0xFFF8EADF), Color(0xFFB8631C), Modifier.weight(1f))
+        StatBox(String.format(java.util.Locale.US, "%.1f GB", stats.second), "Storage used", Color(0xFFE6E1F7), Color(0xFF5B4BD6), Modifier.weight(1f))
+        StatBox("$friendCount", "Friends", Color(0xFFF6E4ED), Color(0xFFC0467A), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatBox(value: String, label: String, tint: Color, ink: Color, modifier: Modifier) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(tint).padding(horizontal = 8.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = CastDooPalette.Text, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 2)
+    }
+}
+
+@Composable
+private fun HomeChecklist(modifier: Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("streamforge_home", 0) }
+    val items = listOf("Mic and audio checked", "Scene picked", "Notifications silenced", "Phone charging")
+    val checked = remember { mutableStateListOf<Boolean>().apply { items.forEachIndexed { i, _ -> add(prefs.getBoolean("check_$i", false)) } } }
+    val done = checked.count { it }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SectionTitle("Before you go live") }
+            Text("$done of ${items.size} ready", color = if (done == items.size) Color(0xFF1F7A5C) else CastDooPalette.Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Surface(color = CastDooPalette.LightSurface, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                items.forEachIndexed { i, label ->
+                    Row(
+                        Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
+                            checked[i] = !checked[i]
+                            prefs.edit().putBoolean("check_$i", checked[i]).apply()
+                        }.padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            Modifier.size(22.dp).clip(CircleShape).background(if (checked[i]) Color(0xFF3FBF94) else Color.Transparent)
+                                .border(2.dp, if (checked[i]) Color(0xFF3FBF94) else CastDooPalette.Rule, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { if (checked[i]) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp)) }
+                        Text(label, color = CastDooPalette.Text, fontSize = 14.sp, textDecoration = if (checked[i]) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeNextStream(modifier: Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("streamforge_home", 0) }
+    var plan by remember { mutableStateOf(prefs.getString("next_stream", "").orEmpty()) }
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    if (editing) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Plan your next stream") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(draft, { draft = it.take(80) }, singleLine = true, placeholder = { Text("Title, game or time") })
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    plan = draft.trim(); prefs.edit().putString("next_stream", plan).apply(); editing = false
+                }) { Text("Save plan") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { editing = false }) { Text("Cancel") } }
+        )
+    }
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Brush.linearGradient(listOf(Color(0xFFE6E1F7), Color(0xFFF6E4ED))))
+            .castDooPress(cue = CastDooCue.Select) { draft = plan; editing = true }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(Icons.Outlined.Event, contentDescription = null, tint = Color(0xFF5B4BD6), modifier = Modifier.size(26.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Next stream", color = CastDooPalette.Muted, fontSize = 12.sp)
+            Text(plan.ifBlank { "Tap to plan one" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Outlined.Edit, contentDescription = "Edit plan", tint = CastDooPalette.Muted, modifier = Modifier.size(20.dp))
     }
 }
