@@ -52,6 +52,8 @@ internal object InfraTelemetry {
                 .put("latencyP50Ms", samples.getOrNull(((samples.size - 1) * 0.50).toInt()) ?: 0)
                 .put("latencyP95Ms", samples.getOrNull(((samples.size - 1) * 0.95).toInt()) ?: 0)
                 .put("streamBytes", 0)
+            val telemetryStartedAt = SystemClock.elapsedRealtime()
+            var telemetryStatusCode = -1
             val connection = URL(INGEST_URL).openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "POST"
@@ -61,8 +63,10 @@ internal object InfraTelemetry {
                 connection.setRequestProperty("Authorization", "Bearer $token")
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                connection.responseCode
+                telemetryStatusCode = connection.responseCode
             } finally {
+                ApiUsageMonitor.record("Party telemetry", "POST", INGEST_URL, telemetryStatusCode,
+                    SystemClock.elapsedRealtime() - telemetryStartedAt)
                 connection.disconnect()
             }
         } catch (_: Throwable) {
