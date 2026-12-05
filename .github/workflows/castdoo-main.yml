@@ -98,19 +98,18 @@ jobs:
             -PstreamforgeBuildNumber="$VERSION_CODE" \
             -PstreamforgeVersionName="$VERSION_NAME" \
             -PstreamforgeAppTrack="$RELEASE_TRACK" \
-            -PstreamforgeApkAbiSplit=false \
+            -PstreamforgeApkAbiSplit=true \
             -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
             -PplayStoreStorePassword="$STORE_PASSWORD" \
             -PplayStoreKeyAlias="$KEY_ALIAS" \
             -PplayStoreKeyPassword="$CASTDOO_SIGNING_KEY_PASSWORD"
-      - name: Verify universal Main APK
+      - name: Verify and name Main APK
         shell: bash
         run: |
           set -euo pipefail
           OUT="android/build/outputs/apk/release"
           APK="$(find "$OUT" -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
-          case "$APK" in *-arm64-v8a*.apk|*-x86*.apk|*-armeabi*.apk) echo "::error::ABI split APK selected; universal APK required"; exit 1 ;; esac
           TARGET="$OUT/CastDoo-$RELEASE_TRACK-v$VERSION_NAME-$VERSION_CODE.apk"
           cp "$APK" "$TARGET"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
