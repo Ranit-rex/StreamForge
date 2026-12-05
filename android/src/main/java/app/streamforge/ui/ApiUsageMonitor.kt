@@ -63,14 +63,19 @@ internal object ApiUsageMonitor {
         val uri = runCatching { Uri.parse(url) }.getOrNull()
         val host = uri?.host?.lowercase(Locale.US).orEmpty().ifBlank { "unknown-host" }
         val rawPath = uri?.encodedPath.orEmpty().ifBlank { "/" }
-        val safePath = rawPath.split("/").joinToString("/") { segment ->
+        val pathSegments = rawPath.split("/")
+        val idParents = setOf("keys", "calls", "groups", "rooms", "messages", "users", "profiles", "friends")
+        val staticChildRoutes = setOf("direct", "pending", "join", "leave", "members", "monitor", "index")
+        val safePath = pathSegments.mapIndexed { index, segment ->
+            val followsIdParent = index > 0 && pathSegments[index - 1] in idParents && segment !in staticChildRoutes
             when {
+                followsIdParent -> "{id}"
                 segment.matches(Regex("[0-9]{4,}")) -> "{id}"
                 segment.matches(Regex("(?i)[0-9a-f]{8}-[0-9a-f-]{27,}")) -> "{id}"
                 segment.length > 48 -> "{id}"
                 else -> segment
             }
-        }.take(180)
+        }.joinToString("/").take(180)
         val now = System.currentTimeMillis()
         val event = JSONObject().put("at", now).put("feature", feature.take(48))
             .put("host", host.take(120)).put("path", safePath)
