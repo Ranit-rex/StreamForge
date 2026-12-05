@@ -742,7 +742,7 @@ async function handler(req,res) {
           auto_mode:Boolean(config.auto_mode),
           updated_at:config.updated_at
         },
-        servers:(servers||[]).map(server=>({
+        servers:(servers||[]).filter(server=>server.role==="party-rooms").map(server=>({
           id:server.id,name:server.name,provider:server.provider,account_slot:server.account_slot,
           role:server.role,endpoint:server.endpoint,enabled:server.enabled!==false,
           paused:Boolean(server.paused),drain:Boolean(server.drain),weight:Number(server.weight)||0,
@@ -1128,7 +1128,7 @@ async function handler(req,res) {
         const currentConfig = currentConfigRows?.[0] || {};
         const paused = typeof input.creation_paused === "boolean" ? input.creation_paused : Boolean(currentConfig.creation_paused);
         const autoMode = typeof input.auto_mode === "boolean" ? input.auto_mode : Boolean(currentConfig.auto_mode);
-        const partyRows = (await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,weight&id=neq.render-admin-api")) || [];
+        const partyRows = (await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,role,weight&role=eq.party-rooms")) || [];
         const groups = [
           {provider:"render",accountSlot:null,target:values[0]},
           {provider:"cloudflare",accountSlot:"cloudflare-account-1",target:values[1]},
@@ -1174,9 +1174,9 @@ async function handler(req,res) {
           const weight=Number(input.weight);
           if (!Number.isFinite(weight)||weight<0||weight>100) return send(res,400,{error:"Global traffic share must be between 0 and 100."});
           if (serverMatch[1] === "render-admin-api") return send(res,400,{error:"The Admin API is not a Party traffic node."});
-          const partyRows=(await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,weight&id=neq.render-admin-api"))||[];
+          const partyRows=(await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,role,weight&role=eq.party-rooms"))||[];
           const target=partyRows.find(row=>row.id===serverMatch[1]);
-          if(!target)return send(res,404,{error:"Party server not found."});
+          if(!target||target.role!=="party-rooms")return send(res,404,{error:"Only Party room servers can receive room-routing weights."});
           const others=partyRows.filter(row=>row.id!==target.id);
           const remaining=Math.max(0,100-weight);
           if(!others.length && remaining>0)return send(res,400,{error:"No other Party nodes are available to receive the remaining share."});
