@@ -1501,7 +1501,8 @@ async function handler(req,res) {
         const health=await Promise.all((servers||[]).map(async server=>{
           const started=Date.now();
           try {
-            const response=await fetch(server.endpoint.replace(/\/+$/,"")+server.health_path,{signal:AbortSignal.timeout(4500),headers:{accept:"application/json"}});
+            const healthPath=server.provider==="cloudflare"?"/api/voice/monitor/stats":(["party-signaling","chat-api"].includes(String(server.role||""))?"/api/voice/health":(server.health_path||"/health"));
+            const response=await fetch(server.endpoint.replace(/\/+$/,"")+healthPath,{signal:AbortSignal.timeout(4500),headers:{accept:"application/json"}});
             return {...server,health:response.ok?"reachable":"unhealthy",httpStatus:response.status,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
           } catch {
             return {...server,health:"unreachable",httpStatus:0,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
