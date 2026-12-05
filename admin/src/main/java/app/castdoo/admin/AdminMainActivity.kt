@@ -1581,8 +1581,9 @@ private fun AdminInfrastructure(token: String) {
             AdminCard("Cloudflare account 2", providerConnections.optString("cloudflare2", "Not checked"))
             Text("SERVER INVENTORY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             var currentProvider = ""
-            for (i in 0 until servers.length()) {
-                val server = servers.optJSONObject(i) ?: continue
+            val visibleServers = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
+                .filter { selectedProvider == "all" || it.optString("provider").equals(selectedProvider, true) }
+            for (server in visibleServers) {
                 val id = server.optString("id")
                 val providerName = server.optString("provider").lowercase()
                 if (providerName != currentProvider) {
@@ -1595,6 +1596,9 @@ private fun AdminInfrastructure(token: String) {
                 val sampleRooms = if (sample.isNull("active_rooms")) -1 else sample.optInt("active_rooms", -1)
                 val rooms = if (sampleRooms >= 0) sampleRooms else server.optInt("roomCount", -1)
                 val health = server.optString("health", "unknown").uppercase()
+                val ping = server.optInt("pingMs", -1)
+                val dailyRequests = requestsTodayByServer.optLong(id, -1L)
+                val dailyQuota = requestQuotaByServer.optLong(id, 0L)
                 val isHealthy = health in setOf("REACHABLE", "HEALTHY", "OK", "LIVE")
                 Card(Modifier.fillMaxWidth().clickable { selectedServerId = id }, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1605,11 +1609,14 @@ private fun AdminInfrastructure(token: String) {
                             }
                             Text(health, color = if (isHealthy) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            MetricTile("Ping", if (ping >= 0) ping.toString() + " ms" else "—", Modifier.weight(1f))
                             MetricTile("Rooms", if (rooms >= 0) rooms.toString() else "—", Modifier.weight(1f))
-                            MetricTile("CPU", if (cpu >= 0) "${cpu.toInt()}%" else if (sample.optDouble("cpu_time_p99_us", -1.0) >= 0) "${(sample.optDouble("cpu_time_p99_us")/1000.0).toInt()} ms p99" else "—", Modifier.weight(1f))
-                            MetricTile("RAM", if (ram >= 0) "${ram.toInt()}%" else "—", Modifier.weight(1f))
+                            MetricTile("CPU", if (cpu >= 0) cpu.toInt().toString() + "%" else if (sample.optDouble("cpu_time_p99_us", -1.0) >= 0) (sample.optDouble("cpu_time_p99_us")/1000.0).toInt().toString() + " ms p99" else "—", Modifier.weight(1f))
+                            MetricTile("RAM", if (ram >= 0) ram.toInt().toString() + "%" else "—", Modifier.weight(1f))
                         }
+                        Text("Today: " + if (dailyRequests >= 0) dailyRequests.toString() else "No per-server request data" +
+                            if (dailyQuota > 0) " / " + dailyQuota + " requests" else "", color = Color(0xFF53566A), fontSize = 10.sp)
                         Text("Tap for full metrics, peak charts and server controls", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
