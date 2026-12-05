@@ -672,7 +672,7 @@ async function handler(req,res) {
       const input=await body(req);
       const email=String(input.email||"").trim().toLowerCase();
       const password=String(input.password||"");
-      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!password)return send(res,400,{error:"Enter your CastDoo email and password."});
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!password)return send(res,400,{error:"Enter your CastDoo email and password."});
       if(!SUPABASE_PUBLIC_KEY)return send(res,503,{error:"Admin email sign-in is not configured."});
       const response=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{
         method:"POST",headers:{apikey:SUPABASE_PUBLIC_KEY,"content-type":"application/json"},
