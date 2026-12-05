@@ -1459,7 +1459,7 @@ async function handler(req,res) {
         }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
       }));
       const rooms=results.flatMap(result=>result.rooms.map(room=>({...room,serverId:result.serverId,serverName:result.serverName,provider:result.provider})));
-      return send(res,200,{rooms,servers:results,availableServers:results.filter(row=>row.available).length,unavailableServers:results.filter(row=>!row.available).length});
+      return send(res,200,{rooms,servers:results,availableServers:results.filter(row=>row.available).length,unavailableServers:results.filter(row=>!row.available).length,canManage:hasAdminPermission(req,"operations.manage")});
     }
     const operationRoomMatch=url.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
     if(req.method==="POST"&&operationRoomMatch){
