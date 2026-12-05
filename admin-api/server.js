@@ -1107,6 +1107,16 @@ async function handler(req,res) {
         publicPartyControlCache = null;
         return send(res,200,{server:updatedServer,appliedToRoomAdmission:true,appliedToProvider:false,note:"Global server share is live in Main APK routing. New room admission is enforced on this node; existing rooms stay active."});
       }
+      const serverDataDeleteMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)\/data$/);
+      if(req.method==="DELETE"&&serverDataDeleteMatch){
+        const serverId=serverDataDeleteMatch[1];
+        await Promise.all([
+          supabaseRest("castdoo_infra_metric_samples?server_id=eq."+encodeURIComponent(serverId),{method:"DELETE",headers:{Prefer:"return=minimal"}}),
+          supabaseRest("castdoo_infra_telemetry_batches?server_id=eq."+encodeURIComponent(serverId),{method:"DELETE",headers:{Prefer:"return=minimal"}})
+        ]);
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server_data_deleted",target_id:serverId,details:{source:"admin-app"}})});
+        return send(res,200,{deleted:true,serverId,message:"Saved telemetry for this server was deleted. The live server was not stopped."});
+      }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
         const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,generated_at,metric_count,telemetry_count,checksum_md5&order=archive_date.desc&limit=90");
         return send(res,200,{archives:archives||[]});
