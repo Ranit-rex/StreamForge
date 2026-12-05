@@ -270,15 +270,19 @@ const server = http.createServer(async (req, res) => {
         const action = adminRoomMatch[2];
         const room = voiceRooms.get(roomId);
         if (!room) return send(res, 404, { error: "Room is not active on this server." });
-        reportAdminEvent(action === "stop" ? "party.room_stopped" : "party.room_deleted", roomId);
-        for (const member of [...room.members]) removeVoiceMember(roomId, member.memberId, "Room closed by CastDoo administrator");
         const peers = voiceSockets.get(roomId);
         for (const peer of peers?.values() || []) {
-          try { peer.close(1000, "Room closed by CastDoo administrator"); } catch {}
+          try { peer.close(1000, "Call stopped by CastDoo administrator"); } catch {}
         }
         voiceSockets.delete(roomId);
+        if (action === "stop") {
+          reportAdminEvent("party.room_stopped", roomId);
+          return send(res, 200, { ok: true, roomId, action, stopped: true, roomPreserved: true });
+        }
+        reportAdminEvent("party.room_deleted", roomId);
+        for (const member of [...room.members]) removeVoiceMember(roomId, member.memberId, "Room deleted by CastDoo administrator");
         voiceRooms.delete(roomId);
-        return send(res, 200, { ok: true, roomId, action, stopped: true });
+        return send(res, 200, { ok: true, roomId, action, deleted: true });
       }
       if (req.method === "GET" && url.pathname === "/api/voice/rooms") {
         return send(res, 200, { rooms: [...voiceRooms.values()].filter(r => r.visibility === "public").map(publicRoom) });
