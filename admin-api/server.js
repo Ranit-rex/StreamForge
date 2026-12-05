@@ -1636,7 +1636,7 @@ async function handler(req,res) {
     if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
       const servers=await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
       if(!ADMIN_CONTROL_TOKEN)return send(res,503,{error:"Server control token is not configured on the Admin API"});
-      const eligible=(servers||[]).filter(server=>server.role!=="admin-api");
+      const eligible=(servers||[]).filter(server=>["party-signaling","chat-api","party-rooms"].includes(String(server.role||"")));
       const results=await Promise.all(eligible.map(async server=>{
         try{
           const response=await fetch(String(server.endpoint).replace(/\/+$/,"")+"/api/voice/admin/rooms",{
