@@ -119,9 +119,9 @@ async function loadInfra(){
   const renderServer=s=>{
     const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
     const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
-    const dailyReq=v.dailyRequests==null?"—":n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
+    const dailyReq=v.dailyRequests==null?(v.dailyRequestStatus==="analytics token missing"?"Token missing":v.dailyRequestStatus==="analytics unavailable"?"Unavailable":"—"):n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
     const dailyLimit=Number(v.dailyRequestLimit)||0,serverPct=dailyLimit&&v.dailyRequests!=null?Math.min(100,Math.max(0,Number(v.dailyRequests)||0)/dailyLimit*100):0;
-    const dailyLabel=dailyLimit?"Today "+dailyReq+" / "+dailyLimit.toLocaleString("en-IN")+" API req · "+dailyErr+" errors":"Today "+dailyReq+" API req · "+dailyErr+" errors";
+    const dailyLabel=(dailyLimit?"Today "+dailyReq+" / "+dailyLimit.toLocaleString("en-IN")+" API req":"Today "+dailyReq+" API req")+" · "+dailyErr+" errors"+(v.dailyRequestStatus&&v.dailyRequestStatus!=="live"?" · "+v.dailyRequestStatus:"");
     const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
     const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
     const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
