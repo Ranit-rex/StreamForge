@@ -272,31 +272,39 @@ class PartyVoiceService : Service() {
             return
         }
         startForegroundNow()
-        // Refresh the room token and presence after Android recreates a sticky service.
+        // Reuse the token issued by the original join. Service recreation must
+        // never POST /join again: that endpoint is reserved for an explicit user join.
+        val savedToken = prefs.getString("voice_token", "").orEmpty()
+        if (savedToken.isBlank()) {
+            Log.w("StreamForgePartyVoice", "Saved voice token missing; refusing an implicit re-join")
+            state.value = VoiceEngineState(status = "Session expired · rejoin the Party")
+            updateNotification()
+            return
+        }
         thread(name = "sf-party-voice-restore") {
             runCatching {
-                val connection = URL(endpoint.trimEnd('/') + "/api/voice/rooms/join").openConnection() as HttpURLConnection
+                val connection = URL(endpoint.trimEnd('/') + "/api/voice/rooms/$roomId").openConnection() as HttpURLConnection
                 try {
-                    connection.requestMethod = "POST"
+                    connection.requestMethod = "GET"
                     connection.connectTimeout = 10000
                     connection.readTimeout = 12000
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    val payload = JSONObject().put("roomId", roomId).put("memberId", memberId).put("displayName", displayName)
-                    connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                    connection.setRequestProperty("Accept", "application/json")
                     val code = connection.responseCode
                     val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
                     if (code !in 200..299) throw IllegalStateException("Room restore failed ($code)")
-                    val token = JSONObject(body).optJSONObject("you")?.optString("voiceToken").orEmpty()
-                    if (token.isBlank()) throw IllegalStateException("Room security token missing")
-                    saveSession(token)
-                    android.os.Handler(mainLooper).post { startEngine(token) }
+                    val room = JSONObject(body).optJSONObject("room") ?: JSONObject(body)
+                    val members = room.optJSONArray("members") ?: JSONArray()
+                    val stillMember = (0 until members.length()).any { index ->
+                        members.optJSONObject(index)?.optString("memberId") == memberId
+                    }
+                    if (!stillMember) throw IllegalStateException("Party membership expired")
+                    android.os.Handler(mainLooper).post { startEngine(savedToken) }
                 } finally {
                     connection.disconnect()
                 }
             }.onFailure {
                 Log.e("StreamForgePartyVoice", "Could not restore voice session", it)
-                state.value = VoiceEngineState(status = "Voice reconnect failed · reopen Party Voice")
+                state.value = VoiceEngineState(status = "Voice reconnect failed · rejoin Party")
                 updateNotification()
             }
         }
