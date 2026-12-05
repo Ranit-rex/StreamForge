@@ -48,6 +48,14 @@ function adminControlAuthorized(request, env) {
   for(let i=0;i<expected.length;i++)mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
   return mismatch===0;
 }
+function reportAdminEvent(env,type,roomId="") {
+  const token=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");
+  if(!token)return;
+  const serverId=String(env.SERVER_ID||(String(env.ROOM_PREFIX||"").startsWith("9")?"cf-party-2":"cf-party-1"));
+  const api=String(env.CASTDOO_ADMIN_API_URL||"https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/,"");
+  fetch(api+"/api/infra/events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+    body:JSON.stringify({type,roomId,serverId,provider:"cloudflare"})}).catch(()=>{});
+}
 
 export class PartyRoom {
   constructor(ctx, env) {
@@ -106,6 +114,7 @@ export class PartyRoom {
       const room=this.room();
       if(!room)return json(404,{error:"Room not found."});
       const roomId=String(room.room_id);
+      reportAdminEvent(this.env,"party.room_stopped",roomId);
       for(const socket of this.ctx.getWebSockets()){
         try{socket.close(1000,"Room closed by CastDoo administrator");}catch{}
       }
@@ -140,6 +149,8 @@ export class PartyRoom {
       );
       await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
       await this.syncDirectory();
+      reportAdminEvent(this.env,"party.room_created",roomId);
+      reportAdminEvent(this.env,"party.member_joined",roomId);
       return json(201, { room: this.publicRoom(), you: { memberId, voiceToken: token } });
     }
     if (request.method === "POST" && url.pathname === "/join") {
@@ -149,6 +160,7 @@ export class PartyRoom {
       const memberId = String(body.memberId || "").slice(0, 64);
       if (!memberId) return json(400, { error: "Member ID is required." });
       let member = this.members().find(m => m.member_id === memberId);
+      const isNewMember=!member;
       if (!member && room.locked) return json(423, { error: "This Party room is locked by its host." });
       if (!member && this.members().length >= MAX_MEMBERS) return json(409, { error: "This room is full." });
       if (!member) {
@@ -161,12 +173,15 @@ export class PartyRoom {
       }
       this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
       await this.syncDirectory();
+      if(isNewMember)reportAdminEvent(this.env,"party.member_joined",room.room_id);
       member = this.members().find(m => m.member_id === memberId);
       return json(200, { room: this.publicRoom(), you: { memberId, voiceToken: member.voice_token } });
     }
     if (request.method === "POST" && url.pathname === "/leave") {
       const body = await request.json();
+      const roomId=this.room()?.room_id||"";
       await this.removeMember(String(body.memberId || ""));
+      reportAdminEvent(this.env,"party.member_left",roomId);
       return json(200, { ok: true, roomClosed: !this.room() });
     }
     if (request.method === "POST" && url.pathname === "/control") return this.control(request);
