@@ -78,10 +78,13 @@ const SUPABASE_PUBLIC_KEY = (process.env.SUPABASE_ANON_KEY || process.env.SUPABA
 const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
 const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
 const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
+const CLOUDFLARE_API_TOKEN_3 = (process.env.CLOUDFLARE_API_TOKEN_3 || "").trim();
 const CLOUDFLARE_ACCOUNT_IDS = {
   "cloudflare-account-1": "fe793a2f83a4e897558b6d5b025d646b",
-  "cloudflare-account-2": "d12c9617e118ee79bda2c9d3dc6936df"
+  "cloudflare-account-2": "d12c9617e118ee79bda2c9d3dc6936df",
+  "cloudflare-account-3": "abccb1ad04b3f18db45739c44a693d61"
 };
+const cloudflareTokenFor = slot => ({"cloudflare-account-1":CLOUDFLARE_API_TOKEN_1,"cloudflare-account-2":CLOUDFLARE_API_TOKEN_2,"cloudflare-account-3":CLOUDFLARE_API_TOKEN_3})[slot] || "";
 let infraMetricCollectionAt = 0;
 let infraMetricCollectionPromise = null;
 let publicPartyControlCache = null;
@@ -208,7 +211,7 @@ async function renderMetricSeries(metric, resourceIds, start, end, extra = {}) {
 }
 
 async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
-  const token = accountSlot === "cloudflare-account-1" ? CLOUDFLARE_API_TOKEN_1 : CLOUDFLARE_API_TOKEN_2;
+  const token = cloudflareTokenFor(accountSlot);
   const accountId = CLOUDFLARE_ACCOUNT_IDS[accountSlot];
   if (!token || !accountId || !scriptName) return null;
   const query = `query {
@@ -238,7 +241,7 @@ async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
 }
 
 async function cloudflareR2Metrics(accountSlot) {
-  const token = accountSlot === "cloudflare-account-1" ? CLOUDFLARE_API_TOKEN_1 : CLOUDFLARE_API_TOKEN_2;
+  const token = cloudflareTokenFor(accountSlot);
   const accountId = CLOUDFLARE_ACCOUNT_IDS[accountSlot];
   if (!token || !accountId) return null;
   const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + accountId + "/r2/metrics", {
@@ -289,7 +292,8 @@ async function collectProviderMetrics(servers) {
     const status = {
       render: RENDER_API_KEY ? "connected" : "missing RENDER_API_KEY",
       cloudflare1: CLOUDFLARE_API_TOKEN_1 ? "connected" : "missing CLOUDFLARE_API_TOKEN_1",
-      cloudflare2: CLOUDFLARE_API_TOKEN_2 ? "connected" : "missing CLOUDFLARE_API_TOKEN_2"
+      cloudflare2: CLOUDFLARE_API_TOKEN_2 ? "connected" : "missing CLOUDFLARE_API_TOKEN_2",
+      cloudflare3: CLOUDFLARE_API_TOKEN_3 ? "connected" : "missing CLOUDFLARE_API_TOKEN_3"
     };
 
     if (RENDER_API_KEY && renderServers.length) {
@@ -379,7 +383,7 @@ async function collectProviderMetrics(servers) {
 
     for (const server of cloudflareServers) {
       const accountSlot = String(server.account_slot || "");
-      const cfStatusKey = accountSlot === "cloudflare-account-1" ? "cloudflare1" : "cloudflare2";
+      const cfStatusKey = accountSlot === "cloudflare-account-1" ? "cloudflare1" : accountSlot === "cloudflare-account-2" ? "cloudflare2" : "cloudflare3";
       const health = healthByServer.get(server.id) || {};
       const rows = await cloudflareWorkerMetrics(accountSlot, server.metadata.worker, start, end).catch(error => {
         status[cfStatusKey] = "metrics API error: " + String(error?.message || "provider error").slice(0, 100);
@@ -1339,7 +1343,7 @@ async function handler(req,res) {
           supabaseRest("castdoo_infra_metric_samples?" + dailyParams.toString()),
           supabaseRest("castdoo_infra_telemetry_batches?" + dailyTelemetryParams.toString())
         ]);
-        const collection = await collectProviderMetrics(servers || []).catch(() => ({status:{render:"collector error",cloudflare1:"collector error",cloudflare2:"collector error"},sampleCount:0}));
+        const collection = await collectProviderMetrics(servers || []).catch(() => ({status:{render:"collector error",cloudflare1:"collector error",cloudflare2:"collector error",cloudflare3:"collector error"},sampleCount:0}));
         const range = String(url.searchParams.get("range") || "24h");
         const rangeMs = ({ "1h":3600000, "24h":86400000, "7d":604800000, "30d":2592000000 })[range] || 86400000;
         const historySince = new Date(Date.now() - rangeMs).toISOString();
@@ -1441,6 +1445,7 @@ async function handler(req,res) {
             ...server,
             dailyRequests:daily?.requests ?? null,
             dailyErrors:daily?.errors ?? null,
+            dailyRequestLimit:Number(server.metadata?.requestLimitPerDay)||null,
             dailySamples:daily?.samples ?? 0,
             latest,
             peaks:{
@@ -1469,6 +1474,14 @@ async function handler(req,res) {
         const telemetryBytes=rows?.length?sum("stream_bytes"):0;
         const providerNetworkBytes=currentSamples.reduce((total,sample)=>total+Math.max(0,Number(sample.network_in_bytes)||0)+Math.max(0,Number(sample.network_out_bytes)||0),0);
         const requestTotal=hasProviderRequests?providerRequests:(rows?.length?requests:null);
+        const dailyLimitByAccount=new Map();
+        for(const server of servers||[]){
+          if(server.provider!=="cloudflare")continue;
+          const slot=String(server.account_slot||server.id);
+          const limit=Math.max(0,Number(server.metadata?.requestLimitPerDay)||0);
+          if(limit)dailyLimitByAccount.set(slot,Math.max(dailyLimitByAccount.get(slot)||0,limit));
+        }
+        const dailyApiRequestLimit=[...dailyLimitByAccount.values()].reduce((total,value)=>total+value,0)||null;
         const errorTotal=hasProviderErrors?providerErrors:(rows?.length?errors:null);
         return send(res,200,{
           status:history?.length?"Provider telemetry received": "Waiting for provider metrics",
@@ -1480,6 +1493,7 @@ async function handler(req,res) {
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
             requests5m:requestTotal,errors5m:errorTotal,
             dailyApiRequests:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.requests:null,
+            dailyApiRequestLimit,
             dailyApiErrors:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.errors:null,
             latencyP50Ms:p50All.length?Math.round(p50All.reduce((a,b)=>a+b,0)/p50All.length):-1,
             latencyP95Ms:p95All.length?Math.max(...p95All):-1,
@@ -1501,7 +1515,7 @@ async function handler(req,res) {
         const health=await Promise.all((servers||[]).map(async server=>{
           const started=Date.now();
           try {
-            const healthPath=server.provider==="cloudflare"?"/api/voice/monitor/stats":(["party-signaling","chat-api"].includes(String(server.role||""))?"/api/voice/health":(server.health_path||"/health"));
+            const healthPath=server.provider==="cloudflare"&&server.role==="voice-signaling"?"/api/voice/monitor/stats":(["party-signaling","chat-api"].includes(String(server.role||""))?"/api/voice/health":(server.health_path||"/health"));
             const response=await fetch(server.endpoint.replace(/\/+$/,"")+healthPath,{signal:AbortSignal.timeout(4500),headers:{accept:"application/json"}});
             return {...server,health:response.ok?"reachable":"unhealthy",httpStatus:response.status,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
           } catch {
