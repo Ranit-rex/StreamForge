@@ -1746,29 +1746,34 @@ private fun AdminActionInfo(token: String) {
 @Composable
 private fun AdminRoles(token: String) {
     var roles by remember { mutableStateOf(org.json.JSONArray()) }
-    var devices by remember { mutableStateOf(org.json.JSONArray()) }
+    var assignments by remember { mutableStateOf(org.json.JSONArray()) }
     var permissions by remember { mutableStateOf(org.json.JSONArray()) }
-    var status by remember { mutableStateOf("Loading admin roles…") }
+    var status by remember { mutableStateOf("Loading email-based admin roles…") }
     var roleName by remember { mutableStateOf("") }
+    var targetEmail by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf("viewer") }
     var selectedPermissions by remember { mutableStateOf(setOf<String>()) }
     var busy by remember { mutableStateOf(false) }
     var canManageRoles by remember { mutableStateOf(false) }
-    var revokeId by remember { mutableStateOf("") }
+    var revokeEmail by remember { mutableStateOf("") }
     var showRevoke by remember { mutableStateOf(false) }
+
     fun refresh() {
         busy = true
         adminRequest(token, "GET", "/api/admin/roles", JSONObject()) { ok, data ->
             busy = false
             if (ok) {
                 roles = data.optJSONArray("roles") ?: org.json.JSONArray()
-                devices = data.optJSONArray("devices") ?: org.json.JSONArray()
+                assignments = data.optJSONArray("assignments") ?: org.json.JSONArray()
                 permissions = data.optJSONArray("permissions") ?: org.json.JSONArray()
                 canManageRoles = data.optBoolean("canManage", false)
-                status = roles.length().toString() + " roles · " + devices.length() + " active admin devices"
+                status = assignments.length().toString() + " email account(s) · Owner controlled"
+                if ((0 until roles.length()).none { roles.optJSONObject(it)?.optString("name") == selectedRole }) selectedRole = "viewer"
             } else status = data.optString("error", "Role list unavailable")
         }
     }
     LaunchedEffect(token) { refresh() }
+
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -1777,37 +1782,85 @@ private fun AdminRoles(token: String) {
             }
             OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text("Refresh") }
         }
-        Text("ACTIVE ADMIN DEVICES", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
-        if (devices.length() == 0) AdminCard("No admin devices", "Paired devices will appear here.")
-        for (i in 0 until devices.length()) {
-            val device = devices.optJSONObject(i) ?: continue
-            val id = device.optString("id")
-            val currentRole = device.optString("role", "viewer")
-            var chosenRole by remember(id, currentRole) { mutableStateOf(currentRole) }
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
-                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(device.optString("label", "Admin device"), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
-                    Text("Role: " + currentRole + " · Last active: " + formatIstTime(device.optString("lastSeenAt")), color = Color(0xFF53566A), fontSize = 10.sp)
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        for (j in 0 until roles.length()) {
-                            val role = roles.optJSONObject(j)?.optString("name").orEmpty()
-                            if (role.isNotBlank()) FilterChip(selected = chosenRole == role, onClick = { chosenRole = role }, label = { Text(role) })
-                        }
+        AdminCard("Owner account", "mranit66@gmail.com · Full access · Protected primary Owner")
+        Text("ASSIGN ROLE BY EMAIL", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (canManageRoles) {
+            OutlinedTextField(
+                value = targetEmail,
+                onValueChange = { targetEmail = it.trimStart() },
+                label = { Text("Admin email address") },
+                placeholder = { Text("person@example.com") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Text("Choose permissions preset", color = Color(0xFF53566A), fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (i in 0 until roles.length()) {
+                    val name = roles.optJSONObject(i)?.optString("name").orEmpty()
+                    if (name.isNotBlank()) FilterChip(selected = selectedRole == name, onClick = { selectedRole = name }, label = { Text(name.replaceFirstChar { it.uppercase() }) })
+                }
+            }
+            Button(
+                onClick = {
+                    busy = true
+                    val payload = JSONObject().put("email", targetEmail.trim().lowercase()).put("role", selectedRole)
+                    adminRequest(token, "POST", "/api/admin/roles/assignments", payload) { ok, result ->
+                        busy = false
+                        status = if (ok) "Role assigned to " + result.optString("email") else result.optString("error", "Role assignment failed")
+                        if (ok) targetEmail = ""
+                        refresh()
                     }
-                    if (canManageRoles) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            busy = true
-                            adminRequest(token, "PATCH", "/api/admin/admin-devices/" + id + "/role", JSONObject().put("role", chosenRole)) { ok, result ->
-                                busy = false
-                                status = if (ok) "Role updated" else result.optString("error", "Role update failed")
-                                refresh()
+                },
+                enabled = !busy && targetEmail.contains("@") && selectedRole.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (busy) "Saving…" else "Assign role") }
+        } else {
+            AdminCard("Read only", "Only the primary Owner can assign, change or revoke email-based admin access.")
+        }
+
+        Divider(color = Color(0xFFBDCEE3))
+        Text("ADMIN EMAIL ACCOUNTS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (assignments.length() == 0) AdminCard("No admin assignments", "Add an email address above to grant access.")
+        for (i in 0 until assignments.length()) {
+            val assignment = assignments.optJSONObject(i) ?: continue
+            val email = assignment.optString("email")
+            val role = assignment.optString("role", "viewer")
+            val protectedOwner = assignment.optBoolean("protected", false)
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(email, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(if (protectedOwner) "PRIMARY OWNER · FULL ACCESS" else "ROLE · " + role.uppercase(), color = Color(0xFF246FE5), fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                        }
+                        if (protectedOwner) Text("OWNER", color = Color(0xFF1F7157), fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    }
+                    if (!protectedOwner && canManageRoles) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            var changeRole by remember(email, role) { mutableStateOf(role) }
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                for (j in 0 until roles.length()) {
+                                    val name = roles.optJSONObject(j)?.optString("name").orEmpty()
+                                    if (name.isNotBlank()) FilterChip(selected = changeRole == name, onClick = { changeRole = name }, label = { Text(name) })
+                                }
                             }
-                        }, enabled = !busy && chosenRole != currentRole, modifier = Modifier.weight(1f)) { Text("Save role") }
-                        TextButton(onClick = { revokeId = id; showRevoke = true }, enabled = !busy) { Text("Revoke", color = Color(0xFFB0384A)) }
+                            TextButton(enabled = !busy && changeRole != role, onClick = {
+                                busy = true
+                                adminRequest(token, "POST", "/api/admin/roles/assignments", JSONObject().put("email", email).put("role", changeRole)) { ok, result ->
+                                    busy = false
+                                    status = if (ok) "Updated " + email else result.optString("error", "Role update failed")
+                                    refresh()
+                                }
+                            }) { Text("Save") }
+                        }
+                        TextButton(onClick = { revokeEmail = email; showRevoke = true }, enabled = !busy) {
+                            Text("Revoke access", color = Color(0xFFB0384A))
+                        }
                     }
                 }
             }
         }
+
         Divider(color = Color(0xFFBDCEE3))
         Text("ROLE PERMISSIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         for (i in 0 until roles.length()) {
@@ -1816,37 +1869,40 @@ private fun AdminRoles(token: String) {
             AdminCard(role.optString("name").uppercase(), (0 until names.length()).map { names.optString(it) }.joinToString(" · "))
         }
         if (canManageRoles) {
-        Divider(color = Color(0xFFBDCEE3))
-        Text("CREATE CUSTOM ROLE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
-        OutlinedTextField(roleName, { roleName = it }, label = { Text("Role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        for (i in 0 until permissions.length()) {
-            val permission = permissions.optString(i)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Checkbox(checked = permission in selectedPermissions, onCheckedChange = { checked ->
-                    selectedPermissions = if (checked) selectedPermissions + permission else selectedPermissions - permission
-                })
-                Text(permission, color = Color(0xFF1E1F27), fontSize = 12.sp)
+            Divider(color = Color(0xFFBDCEE3))
+            Text("CREATE CUSTOM ROLE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+            OutlinedTextField(roleName, { roleName = it }, label = { Text("Role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            for (i in 0 until permissions.length()) {
+                val permission = permissions.optString(i)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = permission in selectedPermissions, onCheckedChange = { checked ->
+                        selectedPermissions = if (checked) selectedPermissions + permission else selectedPermissions - permission
+                    })
+                    Text(permission, color = Color(0xFF1E1F27), fontSize = 12.sp)
+                }
             }
-        }
-        Button(enabled = !busy && roleName.trim().length >= 2 && selectedPermissions.isNotEmpty(), onClick = {
-            busy = true
-            adminRequest(token, "POST", "/api/admin/roles", JSONObject().put("name", roleName.trim()).put("permissions", org.json.JSONArray(selectedPermissions.toList()))) { ok, result ->
-                busy = false
-                status = if (ok) "Custom role saved" else result.optString("error", "Role creation failed")
-                if (ok) { roleName = ""; selectedPermissions = emptySet(); refresh() }
-            }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
+            Button(enabled = !busy && roleName.trim().length >= 2 && selectedPermissions.isNotEmpty(), onClick = {
+                busy = true
+                adminRequest(token, "POST", "/api/admin/roles", JSONObject().put("name", roleName.trim()).put("permissions", org.json.JSONArray(selectedPermissions.toList()))) { ok, result ->
+                    busy = false
+                    status = if (ok) "Custom role saved" else result.optString("error", "Role creation failed")
+                    if (ok) { roleName = ""; selectedPermissions = emptySet(); refresh() }
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
         }
         if (showRevoke) AlertDialog(
             onDismissRequest = { showRevoke = false },
-            title = { Text("Revoke admin device?") },
-            text = { Text("This device will lose Admin access immediately. The last active Owner cannot be revoked.") },
+            title = { Text("Revoke admin access?") },
+            text = { Text("The email " + revokeEmail + " will no longer be able to access CastDoo Admin.") },
             confirmButton = { TextButton(onClick = {
-                showRevoke = false; busy = true
-                adminRequest(token, "DELETE", "/api/admin/admin-devices/" + revokeId, JSONObject()) { ok, result ->
-                    busy = false; status = if (ok) "Admin device revoked" else result.optString("error", "Revoke failed"); refresh()
+                showRevoke = false
+                busy = true
+                adminRequest(token, "DELETE", "/api/admin/roles/assignments/" + java.net.URLEncoder.encode(revokeEmail, "UTF-8"), JSONObject()) { ok, result ->
+                    busy = false
+                    status = if (ok) "Admin access revoked" else result.optString("error", "Revoke failed")
+                    refresh()
                 }
-            }) { Text("Revoke device", color = Color(0xFFB0384A)) } },
+            }) { Text("Revoke", color = Color(0xFFB0384A)) } },
             dismissButton = { TextButton(onClick = { showRevoke = false }) { Text("Cancel") } }
         )
     }
