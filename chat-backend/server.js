@@ -5,6 +5,19 @@ import { WebSocketServer, WebSocket } from "ws";
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
 const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
+const ADMIN_EVENTS_URL = (process.env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/,"");
+const RENDER_SERVICE_LABEL = String(process.env.RENDER_SERVICE_NAME || "");
+const RENDER_SERVER_ID = RENDER_SERVICE_LABEL.includes("signal-")
+  ? "render-signal-" + (RENDER_SERVICE_LABEL.split("signal-").pop() || "unknown").toLowerCase()
+  : "render-chat-api";
+function reportAdminEvent(type, roomId = "") {
+  if (!ADMIN_CONTROL_TOKEN) return;
+  fetch(ADMIN_EVENTS_URL + "/api/infra/events", {
+    method:"POST",
+    headers:{authorization:"Bearer " + ADMIN_CONTROL_TOKEN,"content-type":"application/json"},
+    body:JSON.stringify({type,roomId,serverId:RENDER_SERVER_ID,provider:"render"})
+  }).catch(()=>{});
+}
 const cache = new Map();
 const rate = new Map();
 // Voice rooms are intentionally ephemeral: no database or persistent storage.
@@ -118,6 +131,7 @@ function removeVoiceMember(roomId, memberId, reason = "Member left room") {
   if (timer) clearTimeout(timer);
   memberDisconnectTimers.delete(timerKey);
   room.members = room.members.filter(member => member.memberId !== memberId);
+  reportAdminEvent("party.member_left", roomId);
   const peers = voiceSockets.get(roomId);
   const socket = peers?.get(memberId);
   if (socket) { peers.delete(memberId); socket.close(1000, reason); }
@@ -256,6 +270,7 @@ const server = http.createServer(async (req, res) => {
         const action = adminRoomMatch[2];
         const room = voiceRooms.get(roomId);
         if (!room) return send(res, 404, { error: "Room is not active on this server." });
+        reportAdminEvent(action === "stop" ? "party.room_stopped" : "party.room_deleted", roomId);
         for (const member of [...room.members]) removeVoiceMember(roomId, member.memberId, "Room closed by CastDoo administrator");
         const peers = voiceSockets.get(roomId);
         for (const peer of peers?.values() || []) {
@@ -293,6 +308,8 @@ const server = http.createServer(async (req, res) => {
         const room = { roomId, name, visibility, createdAt: Date.now(), updatedAt: Date.now(),
           members: [{ memberId, displayName, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") }] };
         voiceRooms.set(roomId, room);
+        reportAdminEvent("party.room_created", roomId);
+        reportAdminEvent("party.member_joined", roomId);
         return send(res, 201, { room: publicRoom(room), you: { memberId, voiceToken: room.members[0].voiceToken } });
       }
       if (req.method === "POST" && url.pathname === "/api/voice/rooms/join") {
@@ -305,7 +322,10 @@ const server = http.createServer(async (req, res) => {
         if (!memberId) return send(res, 400, { error: "Member ID is required" });
         const existing = room.members.find(m => m.memberId === memberId);
         if (!existing && room.members.length >= MAX_ROOM_MEMBERS) return send(res, 409, { error: "This room is full." });
-        if (!existing) room.members.push({ memberId, displayName, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") });
+        if (!existing) {
+          room.members.push({ memberId, displayName, joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") });
+          reportAdminEvent("party.member_joined", roomId);
+        }
         room.updatedAt = Date.now();
         return send(res, 200, { room: publicRoom(room), you: { memberId, voiceToken: room.members.find(m => m.memberId === memberId).voiceToken } });
       }
@@ -396,6 +416,7 @@ wss.on("connection", (ws, _req, identity) => {
   if (previousSocket && previousSocket !== ws) previousSocket.close(4001, "Replaced by a newer connection");
   peers.set(memberId, ws);
   console.log(JSON.stringify({ event: "voice_socket_connected", roomId, memberId, peerCount: existingPeers.length }));
+  reportAdminEvent("call.started", roomId);
   ws.send(JSON.stringify({ type: "ready", selfId: memberId, peers: existingPeers }));
   for (const [id, peer] of peers) {
     if (id !== memberId && peer.readyState === WebSocket.OPEN) {
@@ -408,6 +429,7 @@ wss.on("connection", (ws, _req, identity) => {
     let message;
     try { message = JSON.parse(raw.toString()); } catch { return; }
     if (!message || !SIGNAL_TYPES.has(message.type)) return;
+    if (message.type === "offer" || message.type === "answer") reportAdminEvent("call.signal", roomId);
     if (message.type === "speaking" || message.type === "mute" || message.type === "screen-share") {
       const active = Boolean(message.active);
       const roomMember = room?.members.find(m => m.memberId === memberId);
@@ -438,6 +460,7 @@ wss.on("connection", (ws, _req, identity) => {
     // Ignore close events from a previous socket replaced by a reconnect.
     if (current?.get(memberId) !== ws) return;
     current.delete(memberId);
+    reportAdminEvent("call.ended", roomId);
     if (current.size === 0) voiceSockets.delete(roomId);
     const roomMember = voiceRooms.get(roomId)?.members.find(m => m.memberId === memberId);
     if (roomMember) roomMember.screenSharing = false;
