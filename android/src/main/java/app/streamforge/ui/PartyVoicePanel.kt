@@ -523,7 +523,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             joined = instantRoom
             if (!PartyVoiceService.active.value) startVoice(instantRoom)
 
-panel restore GET block
+
         }
     }
 
