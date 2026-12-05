@@ -731,7 +731,9 @@ async function handler(req,res) {
       }
       await attempts.deleteOne({ ipHash });
       const token = crypto.randomBytes(32).toString("base64url");
+      const activeAdminDevices=await d.collection("admin_devices").countDocuments({revokedAt:null});
       await d.collection("admin_devices").insertOne({
+        role:activeAdminDevices===0?"owner":"viewer",
         tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
         label: String(input.label || "CastDoo Admin Android").slice(0,80),
         createdAt: now, lastSeenAt: now, revokedAt: null
