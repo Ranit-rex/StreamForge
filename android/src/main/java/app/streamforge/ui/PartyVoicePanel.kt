@@ -148,7 +148,10 @@ private data class VoiceRoom(
 )
 
 private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
-    val connection = URL(baseUrl.trim().trimEnd('/') + path).openConnection() as HttpURLConnection
+    val requestUrl = baseUrl.trim().trimEnd('/') + path
+    val startedAt = android.os.SystemClock.elapsedRealtime()
+    var statusCode = -1
+    val connection = URL(requestUrl).openConnection() as HttpURLConnection
     try {
         connection.requestMethod = method
         connection.connectTimeout = 10000
@@ -159,12 +162,16 @@ private suspend fun voiceRequest(baseUrl: String, path: String, method: String =
             connection.setRequestProperty("Content-Type", "application/json")
             connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
         }
-        val code = connection.responseCode
-        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+        statusCode = connection.responseCode
+        val body = (if (statusCode in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         val json = runCatching { JSONObject(body) }.getOrElse { JSONObject().put("error", "Invalid response from voice server") }
-        if (code !in 200..299) throw IllegalStateException(json.optString("error").ifBlank { "Voice server error ($code)" })
+        if (statusCode !in 200..299) throw IllegalStateException(json.optString("error").ifBlank { "Voice server error ($statusCode)" })
         json
-    } finally { connection.disconnect() }
+    } finally {
+        ApiUsageMonitor.record("Party", method, requestUrl, statusCode,
+            android.os.SystemClock.elapsedRealtime() - startedAt)
+        connection.disconnect()
+    }
 }
 
 private fun parseVoiceRoom(json: JSONObject): VoiceRoom {
