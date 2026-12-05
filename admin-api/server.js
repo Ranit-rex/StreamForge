@@ -66,7 +66,7 @@ function hasAdminPermission(req, permission) {
   return permissions.includes("*") || permissions.includes(permission);
 }
 async function supabaseRest(table, params = {}, method = "GET") {
-  const base = String(process.env.SUPABASE_URL || "").replace(/\\/+$/, "");
+  const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
   const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
   if (!base || !key) throw Object.assign(new Error("Supabase service-role connection is not configured"), {status:503});
   const query = new URLSearchParams(params);
@@ -133,7 +133,7 @@ async function authorized(req) {
       crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(ADMIN_API_KEY))) {
     req.adminRole = "owner"; req.adminPermissions = ["*"]; return true;
   }
-  const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+  const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return false;
   const bearer = match[1];
   if (bearer.length >= 40 && URI) {
@@ -469,7 +469,7 @@ async function handler(req,res) {
       return send(res,200,{archives:result.rows});
     } catch(error) { return send(res,error.status||503,{error:error.message || "Infrastructure archives unavailable"}); }
   }
-  const infraDataDeleteMatch=url.pathname.match(/^\\/api\\/admin\\/infrastructure\\/servers\\/([a-zA-Z0-9_-]+)\\/data$/);
+  const infraDataDeleteMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)\/data$/);
   if (req.method === "DELETE" && infraDataDeleteMatch) {
     try {
       const serverId=infraDataDeleteMatch[1];
