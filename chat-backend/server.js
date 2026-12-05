@@ -4,6 +4,7 @@ import { WebSocketServer, WebSocket } from "ws";
 
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.YOUTUBE_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
 const cache = new Map();
 const rate = new Map();
 // Voice rooms are intentionally ephemeral: no database or persistent storage.
@@ -157,7 +158,7 @@ function send(res, status, body) {
     "Cache-Control": "no-store",
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type"
+    "Access-Control-Allow-Headers": "Content-Type, Authorization"
   });
   res.end(JSON.stringify(body));
 }
@@ -233,6 +234,36 @@ const server = http.createServer(async (req, res) => {
           }
         ];
         return send(res, 200, { iceServers, relayConfigured: true });
+      }
+      if (url.pathname === "/api/voice/admin/rooms" && req.method === "GET") {
+        const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+        const expected = Buffer.from(ADMIN_CONTROL_TOKEN);
+        const actual = Buffer.from(supplied);
+        if (!ADMIN_CONTROL_TOKEN || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+          return send(res, 401, { error: "Admin control authorization required." });
+        }
+        return send(res, 200, { rooms: [...voiceRooms.values()].map(publicRoom) });
+      }
+      const adminRoomMatch = url.pathname.match(/^\/api\/voice\/admin\/rooms\/([0-9]{6})\/(stop|delete)$/);
+      if (adminRoomMatch && req.method === "POST") {
+        const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+        const expected = Buffer.from(ADMIN_CONTROL_TOKEN);
+        const actual = Buffer.from(supplied);
+        if (!ADMIN_CONTROL_TOKEN || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+          return send(res, 401, { error: "Admin control authorization required." });
+        }
+        const roomId = adminRoomMatch[1];
+        const action = adminRoomMatch[2];
+        const room = voiceRooms.get(roomId);
+        if (!room) return send(res, 404, { error: "Room is not active on this server." });
+        for (const member of [...room.members]) removeVoiceMember(roomId, member.memberId, "Room closed by CastDoo administrator");
+        const peers = voiceSockets.get(roomId);
+        for (const peer of peers?.values() || []) {
+          try { peer.close(1000, "Room closed by CastDoo administrator"); } catch {}
+        }
+        voiceSockets.delete(roomId);
+        voiceRooms.delete(roomId);
+        return send(res, 200, { ok: true, roomId, action, stopped: true });
       }
       if (req.method === "GET" && url.pathname === "/api/voice/rooms") {
         return send(res, 200, { rooms: [...voiceRooms.values()].filter(r => r.visibility === "public").map(publicRoom) });
