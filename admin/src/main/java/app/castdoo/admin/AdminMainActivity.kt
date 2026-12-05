@@ -1369,6 +1369,7 @@ private fun AdminInfrastructure(token: String) {
     var loading by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Loading infrastructure…") }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var lastMetricsAt by remember { mutableLongStateOf(0L) }
     var selectedCpu by remember { mutableIntStateOf(-1) }
     var selectedRam by remember { mutableIntStateOf(-1) }
     var selectedRequests by remember { mutableIntStateOf(-1) }
@@ -1395,6 +1396,7 @@ private fun AdminInfrastructure(token: String) {
         adminRequest(token, "GET", "/api/admin/infrastructure/metrics?range=" + selectedRange, JSONObject()) { ok, data ->
             if (ok) {
                 metrics = data.optJSONObject("metrics") ?: JSONObject()
+                lastMetricsAt = data.optLong("generatedAt", System.currentTimeMillis())
                 serverMetrics = data.optJSONArray("serverMetrics") ?: org.json.JSONArray()
                 status = data.optString("status", "Infrastructure metrics refreshed")
             } else status = data.optString("error", "Metrics unavailable")
@@ -1451,7 +1453,7 @@ private fun AdminInfrastructure(token: String) {
     val selectedMetric = if (selectedServerId.isNotBlank()) metricFor(selectedServerId) else null
     val latest = selectedMetric?.optJSONObject("latest") ?: JSONObject()
     val series = selectedMetric?.optJSONArray("series") ?: org.json.JSONArray()
-    val age = (now - metrics.optLong("generatedAt", 0L)).coerceAtLeast(0L) / 1000L
+    val age = if (lastMetricsAt > 0L) (now - lastMetricsAt).coerceAtLeast(0L) / 1000L else Long.MAX_VALUE
     val overallQuota = accountQuota(allServers)
     val overallRequests = providerRequests(allServers)
 
