@@ -7,6 +7,12 @@ import android.os.Looper
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import androidx.activity.ComponentActivity
@@ -372,7 +378,7 @@ private fun AdminRoot(
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
-                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure")
+                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "actions" to "Action Info", "operations" to "Operations", "roles" to "Roles")
                     else -> emptyList()
                 }
                 if (subItems.isNotEmpty()) {
@@ -399,6 +405,9 @@ private fun AdminRoot(
                     "settings" -> AdminSystemSettings(token)
                     "ai_ops" -> AdminAiOps(token)
                     "infrastructure" -> AdminInfrastructure(token)
+                    "actions" -> AdminActionInfo(token)
+                    "operations" -> AdminOperations(token)
+                    "roles" -> AdminRoles(token)
                     "testing" -> AdminTesting(onBack = { section = "overview" })
                     else -> {
                         AdminCard("Live analytics", "Interactive 24-hour usage graph, active users, registered devices and delivery trends.")
@@ -743,7 +752,7 @@ private fun AdminAnalytics(token: String) {
             adminRequest(token, "GET", "/api/analytics/summary", JSONObject()) { ok, data ->
                 if (ok) {
                     summary = data
-                    status = "Live refresh · " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    status = "Live refresh · " + java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
                 } else status = data.optString("error", "Analytics unavailable")
             }
             delay(30_000)
@@ -769,7 +778,7 @@ private fun AdminAnalytics(token: String) {
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("APP ACTIVITY · 24 HOURS", color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(if (selected in values.indices) "Selected hour: ${hourly?.optJSONObject(selected)?.optString("hour", "—")} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
+                Text(if (selected in values.indices) "Selected hour: ${formatIstTime(hourly?.optJSONObject(selected)?.optString("hour", "—").orEmpty())} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
                 if (values.isNotEmpty()) InteractiveActivityGraph(values, selected) { selected = it }
                 else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF53566A), fontSize = 12.sp)
             }
@@ -793,37 +802,52 @@ private fun MetricTile(label: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
+private fun InteractiveActivityGraph(
+    values: List<Float>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    pointLabels: List<String> = emptyList(),
+    valueSuffix: String = ""
+) {
     val maxValue = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
-    Canvas(
-        Modifier.fillMaxWidth().height(176.dp).pointerInput(values) {
-            detectTapGestures { point ->
-                if (values.isNotEmpty() && size.width > 0) {
-                    onSelect((point.x / size.width * values.size).toInt().coerceIn(values.indices))
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            if (selected in values.indices) {
+                val label = pointLabels.getOrNull(selected) ?: "Point ${selected + 1}"
+                "Selected · $label · ${String.format(Locale.US, "%.1f", values[selected])}$valueSuffix"
+            } else "Touch any point to inspect its exact time and value",
+            color = Color(0xFF53566A), fontSize = 10.sp
+        )
+        Canvas(
+            Modifier.fillMaxWidth().height(176.dp).pointerInput(values) {
+                detectTapGestures { point ->
+                    if (values.isNotEmpty() && size.width > 0) {
+                        onSelect((point.x / size.width * (values.lastIndex.coerceAtLeast(0))).toInt().coerceIn(values.indices))
+                    }
                 }
             }
-        }
-    ) {
-        val left = 8f
-        val right = size.width - 8f
-        val top = 12f
-        val bottom = size.height - 14f
-        repeat(4) { row ->
-            val y = top + (bottom - top) * row / 3f
-            drawLine(Color(0xFFBDCEE3), Offset(left, y), Offset(right, y), 1f)
-        }
-        val points = values.mapIndexed { index, value ->
-            Offset(
-                left + (right - left) * (if (values.size <= 1) 0f else index.toFloat() / (values.size - 1)),
-                bottom - (bottom - top) * (value / maxValue).coerceIn(0f, 1f)
-            )
-        }
-        for (index in 1 until points.size) drawLine(Color(0xFF246FE5), points[index - 1], points[index], 4f)
-        if (selected in points.indices) {
-            drawLine(Color(0xFF1F7157), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
-            drawCircle(Color(0xFF1F7157), 7f, points[selected])
-        } else if (points.isNotEmpty()) {
-            drawCircle(Color(0xFF246FE5), 5f, points.last())
+        ) {
+            val left = 8f
+            val right = size.width - 8f
+            val top = 12f
+            val bottom = size.height - 14f
+            repeat(4) { row ->
+                val y = top + (bottom - top) * row / 3f
+                drawLine(Color(0xFFBDCEE3), Offset(left, y), Offset(right, y), 1f)
+            }
+            val points = values.mapIndexed { index, value ->
+                Offset(
+                    left + (right - left) * (if (values.size <= 1) 0f else index.toFloat() / (values.size - 1)),
+                    bottom - (bottom - top) * (value / maxValue).coerceIn(0f, 1f)
+                )
+            }
+            for (index in 1 until points.size) drawLine(Color(0xFF246FE5), points[index - 1], points[index], 4f)
+            if (selected in points.indices) {
+                drawLine(Color(0xFF1F7157), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
+                drawCircle(Color(0xFF1F7157), 7f, points[selected])
+            } else if (points.isNotEmpty()) {
+                drawCircle(Color(0xFF246FE5), 5f, points.last())
+            }
         }
     }
 }
