@@ -87,6 +87,8 @@ const CLOUDFLARE_ACCOUNT_IDS = {
 const cloudflareTokenFor = slot => ({"cloudflare-account-1":CLOUDFLARE_API_TOKEN_1,"cloudflare-account-2":CLOUDFLARE_API_TOKEN_2,"cloudflare-account-3":CLOUDFLARE_API_TOKEN_3})[slot] || "";
 let infraMetricCollectionAt = 0;
 let infraMetricCollectionPromise = null;
+let cloudflareDailyUsageCache = { dayStart: "", expiresAt: 0, values: new Map() };
+let cloudflareDailyUsagePromise = null;
 let publicPartyControlCache = null;
 let publicPartyControlCacheAt = 0;
 const pushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
@@ -210,14 +212,14 @@ async function renderMetricSeries(metric, resourceIds, start, end, extra = {}) {
   return Array.isArray(data) ? data : data?.items || [];
 }
 
-async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
+async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end, limit = 100) {
   const token = cloudflareTokenFor(accountSlot);
   const accountId = CLOUDFLARE_ACCOUNT_IDS[accountSlot];
   if (!token || !accountId || !scriptName) return null;
   const query = `query {
     viewer {
       accounts(filter: { accountTag: "${accountId}" }) {
-        workersInvocationsAdaptive(limit: 100, filter: {
+        workersInvocationsAdaptive(limit: ${Math.max(1,Math.min(10000,Number(limit)||100))}, filter: {
           scriptName: "${String(scriptName).replace(/"/g, "")}",
           datetime_geq: "${start}",
           datetime_leq: "${end}"
@@ -238,6 +240,41 @@ async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.errors?.length) throw new Error("Cloudflare analytics query failed");
   return data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive || [];
+}
+
+async function cloudflareWorkerDailyUsage(accountSlot, scriptName, start, end, depth = 0) {
+  const rows = await cloudflareWorkerMetrics(accountSlot, scriptName, start, end, 10000);
+  if (rows === null) return null;
+  if (rows.length < 10000 || depth >= 5) {
+    return rows.reduce((total,row)=>({
+      requests:total.requests+Math.max(0,Number(row.sum?.requests)||0),
+      errors:total.errors+Math.max(0,Number(row.sum?.errors)||0)
+    }),{requests:0,errors:0});
+  }
+  const middle = new Date((Date.parse(start)+Date.parse(end))/2).toISOString();
+  const [left,right] = await Promise.all([
+    cloudflareWorkerDailyUsage(accountSlot,scriptName,start,middle,depth+1),
+    cloudflareWorkerDailyUsage(accountSlot,scriptName,middle,end,depth+1)
+  ]);
+  if (!left || !right) return null;
+  return {requests:left.requests+right.requests,errors:left.errors+right.errors};
+}
+
+async function collectCloudflareDailyUsage(servers, dayStartUtc, end) {
+  if (cloudflareDailyUsageCache.dayStart===dayStartUtc && Date.now()<cloudflareDailyUsageCache.expiresAt) return cloudflareDailyUsageCache.values;
+  if (cloudflareDailyUsagePromise) return cloudflareDailyUsagePromise;
+  cloudflareDailyUsagePromise = (async()=>{
+    const entries = await Promise.all((servers||[]).filter(server=>server.provider==="cloudflare"&&server.metadata?.worker).map(async server=>{
+      try {
+        const value = await cloudflareWorkerDailyUsage(String(server.account_slot||""),String(server.metadata.worker),dayStartUtc,end);
+        return value ? [server.id,value] : null;
+      } catch { return null; }
+    }));
+    const values = new Map(entries.filter(Boolean));
+    cloudflareDailyUsageCache = {dayStart:dayStartUtc,expiresAt:Date.now()+60000,values};
+    return values;
+  })().finally(()=>{cloudflareDailyUsagePromise=null;});
+  return cloudflareDailyUsagePromise;
 }
 
 async function cloudflareR2Metrics(accountSlot) {
@@ -1405,6 +1442,15 @@ async function handler(req,res) {
             errors:Math.max(provider.errors,telemetry.errors),
             samples:provider.samples+telemetry.samples
           }:telemetry);
+        }
+        const cloudflareDailyUsage = await collectCloudflareDailyUsage(servers||[],dayStartUtc,new Date().toISOString());
+        for (const [serverId,usage] of cloudflareDailyUsage) {
+          const current = dailyCombinedByServer.get(serverId) || {requests:0,errors:0,samples:0};
+          dailyCombinedByServer.set(serverId,{
+            requests:Math.max(current.requests,usage.requests),
+            errors:Math.max(current.errors,usage.errors),
+            samples:Math.max(current.samples,1)
+          });
         }
         const unassignedDailyTelemetry=(dailyTelemetry||[]).filter(row=>!String(row.server_id||"") && Date.parse(row.created_at||0)>=Date.parse(row.provider==="cloudflare"?dayStartUtc:dayStartIst));
         const unassignedRequests=unassignedDailyTelemetry.reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0);
