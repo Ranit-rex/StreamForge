@@ -1115,8 +1115,26 @@ async function handler(req,res) {
           supabaseRest("castdoo_infra_metric_samples?server_id=eq."+encodeURIComponent(serverId),{method:"DELETE",headers:{Prefer:"return=minimal"}}),
           supabaseRest("castdoo_infra_telemetry_batches?server_id=eq."+encodeURIComponent(serverId),{method:"DELETE",headers:{Prefer:"return=minimal"}})
         ]);
-        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server_data_deleted",target_id:serverId,details:{source:"admin-app"}})});
-        return send(res,200,{deleted:true,serverId,message:"Saved telemetry for this server was deleted. The live server was not stopped."});
+        const archives=await supabaseRest("castdoo_infra_daily_archives?select=archive_date,metric_rows,telemetry_rows&limit=120");
+        let archivesUpdated=0;
+        for(const archive of archives||[]){
+          const metrics=Array.isArray(archive.metric_rows)?archive.metric_rows:[];
+          const telemetry=Array.isArray(archive.telemetry_rows)?archive.telemetry_rows:[];
+          const filteredMetrics=metrics.filter(row=>String(row.server_id||row.serverId||"")!==serverId);
+          const filteredTelemetry=telemetry.filter(row=>String(row.server_id||row.serverId||"")!==serverId);
+          if(filteredMetrics.length!==metrics.length||filteredTelemetry.length!==telemetry.length){
+            await supabaseRest("castdoo_infra_daily_archives?archive_date=eq."+encodeURIComponent(archive.archive_date),{
+              method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({
+                metric_rows:filteredMetrics,telemetry_rows:filteredTelemetry,
+                metric_count:filteredMetrics.length,telemetry_count:filteredTelemetry.length,
+                generated_at:new Date().toISOString(),checksum_md5:null
+              })
+            });
+            archivesUpdated++;
+          }
+        }
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"infrastructure.server_data_deleted",target_id:serverId,details:{source:"admin-app",archivesUpdated}})});
+        return send(res,200,{deleted:true,serverId,archivesUpdated,message:"Saved live and archived telemetry for this server was deleted. The live server was not stopped."});
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
         const archives = await supabaseRest("castdoo_infra_daily_archives?select=archive_date,generated_at,metric_count,telemetry_count,checksum_md5&order=archive_date.desc&limit=90");
