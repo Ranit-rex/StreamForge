@@ -55,27 +55,41 @@ internal object CastDooChatNetwork {
 
     suspend fun request(context: Context, path: String, method: String = "GET", body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            val requestStartedAt = android.os.SystemClock.elapsedRealtime()
             val token = currentAccessToken(context)
-            val builder = Request.Builder().url(BASE_URL + path)
+            val requestUrl = BASE_URL + path
+            val requestStartedAt = android.os.SystemClock.elapsedRealtime()
+            var statusCode = -1
+            val builder = Request.Builder().url(requestUrl)
                 .header("Authorization", "Bearer " + token)
                 .header("Accept", "application/json")
             if (method == "GET") builder.get()
             else if (method == "DELETE") builder.delete()
             else builder.method(method, (body ?: JSONObject()).toString().toRequestBody(jsonType))
-            http.newCall(builder.build()).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
-                val elapsedMs = android.os.SystemClock.elapsedRealtime() - requestStartedAt
-                if (path == "/v1/messages/direct") {
-                    android.util.Log.i("CastDooChatTiming", "direct POST total=${elapsedMs}ms server=${data.optJSONObject("timing") ?: JSONObject()}")
-                } else if (path.startsWith("/v1/keys/") || path == "/v1/chat/warm" || path == "/v1/messages/pending") {
-                    android.util.Log.i("CastDooChatTiming", "${method} ${if (path.startsWith("/v1/keys/")) "/v1/keys/{peer}" else path} took ${elapsedMs}ms")
+            try {
+                http.newCall(builder.build()).execute().use { response ->
+                    statusCode = response.code
+                    val raw = response.body?.string().orEmpty()
+                    val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                    val elapsedMs = android.os.SystemClock.elapsedRealtime() - requestStartedAt
+                    if (path == "/v1/messages/direct") {
+                        android.util.Log.i("CastDooChatTiming", "direct POST total=${elapsedMs}ms server=${data.optJSONObject("timing") ?: JSONObject()}")
+                    } else if (path.startsWith("/v1/keys/") || path == "/v1/chat/warm" || path == "/v1/messages/pending") {
+                        android.util.Log.i("CastDooChatTiming", "${method} ${if (path.startsWith("/v1/keys/")) "/v1/keys/{peer}" else path} took ${elapsedMs}ms")
+                    }
+                    if (!response.isSuccessful || !data.optBoolean("ok", true)) {
+                        throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (" + response.code + ")." })
+                    }
+                    data
                 }
-                if (!response.isSuccessful || !data.optBoolean("ok", true)) {
-                    throw IllegalStateException(data.optString("error").ifBlank { "Chat server unavailable (" + response.code + ")." })
+            } finally {
+                val feature = when {
+                    path.startsWith("/v1/calls") || path.startsWith("/v1/groups/") && path.contains("/members") -> "Calling"
+                    path.startsWith("/v1/messages") || path.startsWith("/v1/groups") -> "Chat"
+                    path.startsWith("/v1/keys") -> "Chat security"
+                    else -> "Chat"
                 }
-                data
+                ApiUsageMonitor.record(feature, method, requestUrl, statusCode,
+                    android.os.SystemClock.elapsedRealtime() - requestStartedAt)
             }
         }
 
@@ -260,15 +274,23 @@ internal object CastDooChatNetwork {
         onClosed: () -> Unit = {}
     ): WebSocket = withContext(Dispatchers.IO) {
         val token = currentAccessToken(context)
-        val request = Request.Builder().url(BASE_URL.replace("https://", "wss://") + "/v1/ws")
+        val socketUrl = BASE_URL.replace("https://", "wss://") + "/v1/ws"
+        val socketStartedAt = android.os.SystemClock.elapsedRealtime()
+        val request = Request.Builder().url(socketUrl)
             .header("Authorization", "Bearer " + token).build()
         http.newWebSocket(request, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { onConnected() }
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                ApiUsageMonitor.record("Chat & calls", "GET", socketUrl, response.code,
+                    android.os.SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
+                onConnected()
+            }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 val packet = runCatching { JSONObject(text) }.getOrNull() ?: return
                 onPacket(packet)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                ApiUsageMonitor.record("Chat & calls", "GET", socketUrl, response?.code ?: -1,
+                    android.os.SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
                 onFailure(t.message ?: "Chat connection lost.")
                 onClosed()
             }
