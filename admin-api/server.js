@@ -12,24 +12,30 @@ const URI = (process.env.MONGODB_URI || "").trim();
 const DB_NAME = process.env.MONGODB_DATABASE || "streamforge";
 const ROLE_DEFAULTS = {
   owner: ["*"],
-  admin: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view"],
-  operator: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","audit.view"],
-  analyst: ["dashboard.view","analytics.view","infra.view","actions.view","audit.view"],
-  support: ["dashboard.view","users.view","users.manage","reports.view","reports.manage","audit.view"],
-  viewer: ["dashboard.view","analytics.view","infra.view","actions.view","operations.view","users.view","reports.view","audit.view","roles.view"]
+  admin: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","devices.view","devices.manage","growth.view","growth.manage","versions.view","versions.manage","settings.view","settings.manage","ai_ops.view","ai_ops.manage","testing.view","testing.manage","audit.view","roles.view"],
+  operator: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","devices.view","testing.view","audit.view"],
+  analyst: ["dashboard.view","analytics.view","infra.view","actions.view","devices.view","testing.view","audit.view"],
+  support: ["dashboard.view","users.view","users.manage","reports.view","reports.manage","devices.view","audit.view"],
+  viewer: ["dashboard.view","analytics.view","infra.view","actions.view","operations.view","users.view","reports.view","devices.view","growth.view","versions.view","settings.view","ai_ops.view","testing.view","audit.view","roles.view"]
 };
-const ALL_ADMIN_PERMISSIONS = ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view","roles.manage"];
+const ALL_ADMIN_PERMISSIONS = ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","devices.view","devices.manage","growth.view","growth.manage","versions.view","versions.manage","settings.view","settings.manage","ai_ops.view","ai_ops.manage","testing.view","testing.manage","audit.view","roles.view","roles.manage"];
 function requiredAdminPermission(req, pathname) {
-  const method=req.method;
-  if(pathname.startsWith("/api/admin/infrastructure")) return method==="GET"?"infra.view":"infra.manage";
+  const method=req.method, view=method==="GET";
+  if(pathname.startsWith("/api/admin/infrastructure")) return view?"infra.view":"infra.manage";
   if(pathname.startsWith("/api/admin/actions")) return "actions.view";
-  if(pathname.startsWith("/api/admin/operations")) return method==="GET"?"operations.view":"operations.manage";
-  if(pathname.startsWith("/api/admin/roles")||pathname.startsWith("/api/admin/admin-devices")) return method==="GET"?"roles.view":"roles.manage";
-  if(pathname.startsWith("/api/admin/users")) return method==="GET"?"users.view":"users.manage";
-  if(pathname.startsWith("/api/admin/reports")) return method==="GET"?"reports.view":"reports.manage";
+  if(pathname.startsWith("/api/admin/operations")) return view?"operations.view":"operations.manage";
+  if(pathname.startsWith("/api/admin/roles")||pathname.startsWith("/api/admin/admin-devices")) return view?"roles.view":"roles.manage";
+  if(pathname.startsWith("/api/admin/users")) return view?"users.view":"users.manage";
+  if(pathname.startsWith("/api/admin/reports")) return view?"reports.view":"reports.manage";
+  if(pathname.startsWith("/api/admin/devices")) return view?"devices.view":"devices.manage";
+  if(pathname.startsWith("/api/admin/announcements")||pathname.startsWith("/api/admin/campaigns")||pathname.startsWith("/api/push")) return view?"growth.view":"growth.manage";
+  if(pathname.startsWith("/api/admin/versions")||pathname.startsWith("/api/admin/releases")) return view?"versions.view":"versions.manage";
+  if(pathname.startsWith("/api/admin/settings")) return view?"settings.view":"settings.manage";
+  if(pathname.startsWith("/api/admin/ai-ops")||pathname.startsWith("/api/admin/ai")) return view?"ai_ops.view":"ai_ops.manage";
+  if(pathname.startsWith("/api/admin/testing")) return view?"testing.view":"testing.manage";
   if(pathname==="/api/analytics/summary") return "analytics.view";
   if(pathname==="/api/admin/audit") return "audit.view";
-  return method==="GET"?"dashboard.view":"admin.manage";
+  return view?"dashboard.view":"admin.manage";
 }
 function hasAdminPermission(req, permission) {
   const permissions=req.adminPermissions||[];
