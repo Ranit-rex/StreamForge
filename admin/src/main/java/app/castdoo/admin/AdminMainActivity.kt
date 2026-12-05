@@ -1351,7 +1351,14 @@ private fun AdminInfrastructure(token: String) {
     var selectedRange by remember { mutableStateOf("24h") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
-    var selectedGraphIndex by remember { mutableIntStateOf(-1) }
+    var selectedRenderCpuIndex by remember { mutableIntStateOf(-1) }
+    var selectedCloudflareCpuIndex by remember { mutableIntStateOf(-1) }
+    var selectedRamIndex by remember { mutableIntStateOf(-1) }
+    var selectedRequestIndex by remember { mutableIntStateOf(-1) }
+    var selectedServerCpuIndex by remember { mutableIntStateOf(-1) }
+    var selectedServerRamIndex by remember { mutableIntStateOf(-1) }
+    var selectedServerRequestIndex by remember { mutableIntStateOf(-1) }
+    var selectedServerLatencyIndex by remember { mutableIntStateOf(-1) }
     var loading by remember { mutableStateOf(false) }
     var metricsLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Loading infrastructure…") }
@@ -1462,7 +1469,16 @@ private fun AdminInfrastructure(token: String) {
         }
     }
 
-    LaunchedEffect(selectedServerId, selectedRange) { selectedGraphIndex = -1 }
+    LaunchedEffect(selectedServerId, selectedRange) {
+        selectedRenderCpuIndex = -1
+        selectedCloudflareCpuIndex = -1
+        selectedRamIndex = -1
+        selectedRequestIndex = -1
+        selectedServerCpuIndex = -1
+        selectedServerRamIndex = -1
+        selectedServerRequestIndex = -1
+        selectedServerLatencyIndex = -1
+    }
 
     LaunchedEffect(Unit) {
         refresh()
@@ -1590,13 +1606,13 @@ private fun AdminInfrastructure(token: String) {
             val ramTrend = trendPoints("memory_percent")
             val requestTrend = trendPoints("requests", sumValues = true)
             Text("Render CPU usage · ${peakSummary(renderCpuTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (renderCpuTrend.isNotEmpty()) InteractiveActivityGraph(renderCpuTrend.map { it.second }, selectedGraphIndex, { selectedGraphIndex = it }, renderCpuTrend.map { formatIstTime(it.first) }, "%") else AdminCard("Render CPU trend", "Waiting for the Render metrics connection.")
+            if (renderCpuTrend.isNotEmpty()) InteractiveActivityGraph(renderCpuTrend.map { it.second }, selectedRenderCpuIndex, { selectedRenderCpuIndex = it }, renderCpuTrend.map { formatIstTime(it.first) }, "%") else AdminCard("Render CPU trend", "Waiting for the Render metrics connection.")
             Text("Cloudflare CPU time p99 · ${peakSummary(cloudflareCpuTrend, " ms")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (cloudflareCpuTrend.isNotEmpty()) InteractiveActivityGraph(cloudflareCpuTrend.map { it.second }, selectedGraphIndex, { selectedGraphIndex = it }, cloudflareCpuTrend.map { formatIstTime(it.first) }, " ms") else AdminCard("Cloudflare CPU trend", "Waiting for the Cloudflare Analytics API connection.")
+            if (cloudflareCpuTrend.isNotEmpty()) InteractiveActivityGraph(cloudflareCpuTrend.map { it.second }, selectedCloudflareCpuIndex, { selectedCloudflareCpuIndex = it }, cloudflareCpuTrend.map { formatIstTime(it.first) }, " ms") else AdminCard("Cloudflare CPU trend", "Waiting for the Cloudflare Analytics API connection.")
             Text("Average RAM usage · ${peakSummary(ramTrend, "%")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (ramTrend.isNotEmpty()) InteractiveActivityGraph(ramTrend.map { it.second }, selectedGraphIndex, { selectedGraphIndex = it }, ramTrend.map { formatIstTime(it.first) }, "%") else AdminCard("RAM trend", "Waiting for provider memory samples.")
+            if (ramTrend.isNotEmpty()) InteractiveActivityGraph(ramTrend.map { it.second }, selectedRamIndex, { selectedRamIndex = it }, ramTrend.map { formatIstTime(it.first) }, "%") else AdminCard("RAM trend", "Waiting for provider memory samples.")
             Text("Combined requests per sample · ${peakSummary(requestTrend, " req")}", color = Color(0xFF53566A), fontSize = 11.sp)
-            if (requestTrend.isNotEmpty()) InteractiveActivityGraph(requestTrend.map { it.second }, selectedGraphIndex, { selectedGraphIndex = it }, requestTrend.map { formatIstTime(it.first) }, " req") else AdminCard("Request trend", "Waiting for provider request samples.")
+            if (requestTrend.isNotEmpty()) InteractiveActivityGraph(requestTrend.map { it.second }, selectedRequestIndex, { selectedRequestIndex = it }, requestTrend.map { formatIstTime(it.first) }, " req") else AdminCard("Request trend", "Waiting for provider request samples.")
             Text("PROVIDER CONNECTIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             AdminCard("Render metrics", providerConnections.optString("render", "Not checked"))
             AdminCard("Cloudflare account 1", providerConnections.optString("cloudflare1", "Not checked"))
@@ -1727,13 +1743,13 @@ private fun AdminInfrastructure(token: String) {
                 if (item.optDouble("latency_p95_ms", -1.0) >= 0) formatIstTime(item.optString("captured_at")) else null
             }
             Text(if (isCloudflare) "CPU time p99 · ms" else "CPU usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, selectedGraphIndex, { selectedGraphIndex = it }, cpuLabels, if (isCloudflare) " ms" else "%") else AdminCard("CPU history", "Waiting for provider metrics.")
+            if (cpuSeries.isNotEmpty()) InteractiveActivityGraph(cpuSeries, selectedServerCpuIndex, { selectedServerCpuIndex = it }, cpuLabels, if (isCloudflare) " ms" else "%") else AdminCard("CPU history", "Waiting for provider metrics.")
             Text("RAM usage · %", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (ramSeries.isNotEmpty()) InteractiveActivityGraph(ramSeries, selectedGraphIndex, { selectedGraphIndex = it }, ramLabels, "%") else AdminCard("RAM history", "Waiting for provider metrics.")
+            if (ramSeries.isNotEmpty()) InteractiveActivityGraph(ramSeries, selectedServerRamIndex, { selectedServerRamIndex = it }, ramLabels, "%") else AdminCard("RAM history", "Waiting for provider metrics.")
             Text("Requests per sample", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, selectedGraphIndex, { selectedGraphIndex = it }, requestLabels, " req") else AdminCard("Request history", "Waiting for provider metrics.")
+            if (requestSeries.isNotEmpty()) InteractiveActivityGraph(requestSeries, selectedServerRequestIndex, { selectedServerRequestIndex = it }, requestLabels, " req") else AdminCard("Request history", "Waiting for provider metrics.")
             Text("p95 latency · ms", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, selectedGraphIndex, { selectedGraphIndex = it }, latencyLabels, " ms") else AdminCard("Latency history", "Waiting for provider metrics.")
+            if (latencySeries.isNotEmpty()) InteractiveActivityGraph(latencySeries, selectedServerLatencyIndex, { selectedServerLatencyIndex = it }, latencyLabels, " ms") else AdminCard("Latency history", "Waiting for provider metrics.")
             val storageBytes = latest.optLong("disk_used_bytes", -1L)
             val storageLabel = when {
                 isCloudflare && storageBytes >= 0L -> "Account R2 usage: ${formatInfraBytes(storageBytes)}"
