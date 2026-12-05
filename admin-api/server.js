@@ -65,14 +65,15 @@ function hasAdminPermission(req, permission) {
   const permissions = req.adminPermissions || [];
   return permissions.includes("*") || permissions.includes(permission);
 }
-async function supabaseRest(table, params = {}, method = "GET") {
+async function supabaseRest(table, params = {}, method = "GET", payload = null) {
   const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
   const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
   if (!base || !key) throw Object.assign(new Error("Supabase service-role connection is not configured"), {status:503});
   const query = new URLSearchParams(params);
   const response = await fetch(base + "/rest/v1/" + table + (query.size ? "?" + query.toString() : ""), {
     method,
-    headers: { apikey:key, Authorization:"Bearer " + key, Accept:"application/json", ...(method === "DELETE" ? {Prefer:"count=exact,return=minimal"} : {}) }
+    headers: { apikey:key, Authorization:"Bearer " + key, Accept:"application/json", ...(payload ? {"Content-Type":"application/json",Prefer:"return=representation"} : {}), ...(method === "DELETE" ? {Prefer:"count=exact,return=minimal"} : {}) },
+    ...(payload ? {body:JSON.stringify(payload)} : {})
   });
   if (!response.ok) throw Object.assign(new Error("Supabase " + table + " query failed (" + response.status + ")"), {status:502});
   const text = await response.text();
@@ -462,6 +463,38 @@ async function handler(req,res) {
         requestsTodayByServer:byServer,requestQuotaByServer:quotaByServer
       });
     } catch(error) { return send(res,error.status||503,{error:error.message || "Live infrastructure metrics unavailable"}); }
+  }
+  const infraServerPatchMatch=url.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([a-zA-Z0-9_-]+)$/);
+  if (req.method === "PATCH" && infraServerPatchMatch) {
+    try {
+      const serverId=infraServerPatchMatch[1], input=await body(req), patch={};
+      for (const key of ["enabled","paused","drain"]) if (typeof input[key]==="boolean") patch[key]=input[key];
+      if (input.weight!==undefined) {
+        const weight=Number(input.weight);
+        if (!Number.isFinite(weight)||weight<0||weight>100) return send(res,400,{error:"Weight must be between 0 and 100"});
+        patch.weight=weight;
+      }
+      if (!Object.keys(patch).length) return send(res,400,{error:"No supported server policy fields supplied"});
+      patch.updated_at=new Date().toISOString();
+      const result=await supabaseRest("castdoo_infra_servers",{id:"eq."+serverId,select:"id,name,provider,enabled,paused,drain,weight"},"PATCH",patch);
+      if (!result.rows.length) return send(res,404,{error:"Infrastructure server not found"});
+      const d=await database();
+      await d.collection("admin_audit_logs").insertOne({action:"infrastructure.server_policy_updated",serverId,patch,actorRole:req.adminRole,createdAt:new Date()});
+      return send(res,200,{updated:true,server:result.rows[0]});
+    } catch(error) { return send(res,error.status||500,{error:error.message||"Server policy update failed"}); }
+  }
+  if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
+    try {
+      const input=await body(req);
+      const render=Number(input.render_weight),cf1=Number(input.cloudflare_1_weight),cf2=Number(input.cloudflare_2_weight);
+      if (![render,cf1,cf2].every(value=>Number.isFinite(value)&&value>=0&&value<=100)||Math.abs(render+cf1+cf2-100)>0.001) return send(res,400,{error:"Provider weights must total exactly 100"});
+      const patch={render_weight:render,cloudflare_1_weight:cf1,cloudflare_2_weight:cf2,creation_paused:Boolean(input.creation_paused),auto_mode:Boolean(input.auto_mode),updated_at:new Date().toISOString()};
+      const result=await supabaseRest("castdoo_party_routing_config",{id:"eq.1",select:"*"},"PATCH",patch);
+      if (!result.rows.length) return send(res,404,{error:"Party routing config row is missing"});
+      const d=await database();
+      await d.collection("admin_audit_logs").insertOne({action:"infrastructure.routing_updated",patch,actorRole:req.adminRole,createdAt:new Date()});
+      return send(res,200,{saved:true,note:"Routing policy saved",config:result.rows[0]});
+    } catch(error) { return send(res,error.status||500,{error:error.message||"Routing config update failed"}); }
   }
   if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/archives") {
     try {
