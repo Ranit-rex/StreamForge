@@ -10,6 +10,30 @@ const RENDER_SERVICE_LABEL = String(process.env.RENDER_SERVICE_NAME || "");
 const RENDER_SERVER_ID = RENDER_SERVICE_LABEL.includes("signal-")
   ? "render-signal-" + (RENDER_SERVICE_LABEL.split("signal-").pop() || "unknown").toLowerCase()
   : "render-chat-api";
+let serverRequestCount=0, serverErrorCount=0;
+let serverRequestDurations=[];
+function trackAdminRequest(req,res){
+  if(!String(req.url||"").startsWith("/api/"))return;
+  serverRequestCount++;
+  const started=Date.now(),originalEnd=res.end;
+  res.end=function(...args){
+    if(Number(res.statusCode)>=500)serverErrorCount++;
+    serverRequestDurations.push(Date.now()-started);
+    if(serverRequestDurations.length>3000)serverRequestDurations.shift();
+    return originalEnd.apply(this,args);
+  };
+}
+function reportAdminTelemetry(batch){
+  if(!ADMIN_CONTROL_TOKEN||!batch.requestCount)return;
+  fetch(ADMIN_EVENTS_URL+"/api/infra/server-telemetry",{method:"POST",
+    headers:{authorization:"Bearer "+ADMIN_CONTROL_TOKEN,"content-type":"application/json"},
+    body:JSON.stringify({...batch,serverId:RENDER_SERVER_ID,provider:"render"})}).catch(()=>{});
+}
+function percentile(values,p){
+  if(!values.length)return null;
+  const sorted=[...values].sort((a,b)=>a-b);
+  return Math.round(sorted[Math.min(sorted.length-1,Math.floor((sorted.length-1)*p))]);
+}
 function reportAdminEvent(type, roomId = "") {
   if (!ADMIN_CONTROL_TOKEN) return;
   fetch(ADMIN_EVENTS_URL + "/api/infra/events", {
@@ -207,6 +231,7 @@ async function resolveChatId(videoId) {
 }
 
 const server = http.createServer(async (req, res) => {
+  trackAdminRequest(req,res);
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://localhost");
   if (url.pathname.startsWith("/api/voice/")) {
@@ -495,3 +520,11 @@ const heartbeat = setInterval(() => {
 heartbeat.unref();
 
 server.listen(PORT, "0.0.0.0", () => console.log(`StreamForge Chat API listening on ${PORT}`));
+const adminTelemetryTimer=setInterval(()=>{
+  const requestCount=serverRequestCount,errorCount=serverErrorCount,durations=serverRequestDurations.splice(0);
+  serverRequestCount=0;serverErrorCount=0;
+  if(!requestCount)return;
+  reportAdminTelemetry({requestCount,errorCount,activeRooms:voiceRooms.size,roomPollCount:0,pollWindowSeconds:60,
+    streamBytes:0,latencyP50Ms:percentile(durations,0.50),latencyP95Ms:percentile(durations,0.95)});
+},60000);
+adminTelemetryTimer.unref();
