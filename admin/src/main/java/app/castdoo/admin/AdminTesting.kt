@@ -56,7 +56,7 @@ internal fun AdminTesting(
             Text("Enter the private testing password to open the beta dashboard.", color = BetaMuted, fontSize = 13.sp)
             OutlinedTextField(value = password, onValueChange = { password = it; loginError = "" }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Testing password") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), shape = RoundedCornerShape(13.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = rememberPassword, onCheckedChange = { rememberPassword = it })
+                Checkbox(checked = rememberPassword, onCheckedChange = { rememberPassword = it; if (!it) savePassword("") })
                 Column(Modifier.weight(1f)) {
                     Text("Remember on this device", color = BetaInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     Text("Encrypted storage · only on this Admin device", color = BetaMuted, fontSize = 10.sp)
