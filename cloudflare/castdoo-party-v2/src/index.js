@@ -118,7 +118,13 @@ export class PartyRoom {
       const adminAction=url.searchParams.get("action")==="delete"?"delete":"stop";
       reportAdminEvent(this.env,adminAction==="delete"?"party.room_deleted":"party.room_stopped",roomId,this.ctx);
       for(const socket of this.ctx.getWebSockets()){
-        try{socket.close(1000,"Room closed by CastDoo administrator");}catch{}
+        try{socket.close(1000,adminAction==="stop"?"Call stopped by CastDoo administrator":"Room deleted by CastDoo administrator");}catch{}
+      }
+      if(adminAction==="stop"){
+        this.sql.exec("UPDATE members SET disconnected_at=?",Date.now());
+        this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?",Date.now(),roomId);
+        await this.syncDirectory();
+        return json(200,{ok:true,roomId,action:adminAction,stopped:true,roomPreserved:true});
       }
       this.sql.exec("DELETE FROM chat");
       this.sql.exec("DELETE FROM members");
@@ -126,7 +132,7 @@ export class PartyRoom {
       await this.ctx.storage.deleteAlarm();
       const directory=roomDirectory(this.env,roomId);
       await directory.fetch("https://directory.internal/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({roomId})});
-      return json(200,{ok:true,roomId,action:adminAction,stopped:true});
+      return json(200,{ok:true,roomId,action:adminAction,deleted:true});
     }
     if (request.method === "GET" && url.pathname === "/info") {
       const room = this.publicRoom();
