@@ -1901,7 +1901,7 @@ private fun AdminActionInfo(token: String) {
             val latency = row.optDouble("latencyP95Ms", -1.0)
             AdminCard(row.optString("serverId", "Unknown server"),
                 row.optString("provider", "unknown").uppercase() + " · " + row.optLong("requests") + " requests today · " +
-                    row.optLong("errors") + " errors · p95 " + if (latency >= 0) latency.toInt().toString() + " ms" else "—" +
+                    row.optLong("errors") + " errors · p95 " + (if (latency >= 0) latency.toInt().toString() + " ms" else "—") +
                     " · active rooms " + row.optInt("activeRooms"))
         }
         Text("EVENT BREAKDOWN", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
