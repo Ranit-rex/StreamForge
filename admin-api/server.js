@@ -1498,7 +1498,7 @@ async function handler(req,res) {
       await d.collection("admin_audit_logs").insertOne({action:"admin_user.role_assigned",email,role,actorEmail:req.adminEmail||OWNER_ADMIN_EMAIL,createdAt:new Date()});
       return send(res,200,{saved:true,email,role});
     }
-    const adminAssignmentMatch=url.pathname.match(/^\\/api\\/admin\\/roles\\/assignments\\/([^/]+)$/);
+    const adminAssignmentMatch=url.pathname.match(/^\/api\/admin\/roles\/assignments\/([^/]+)$/);
     if(req.method==="DELETE"&&adminAssignmentMatch){
       if(req.adminRole!=="owner")return send(res,403,{error:"Only the Owner can revoke admin access."});
       const email=decodeURIComponent(adminAssignmentMatch[1]).trim().toLowerCase();
