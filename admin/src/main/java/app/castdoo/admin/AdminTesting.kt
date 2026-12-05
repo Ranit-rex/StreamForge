@@ -139,8 +139,8 @@ private fun AdminTestingDashboard(token: String) {
         }
 
         if (page == "ALL") {
-            Text("ALL TESTERS · EXCEL VIEW", color = BetaInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text("Every tester in one table. Swipe horizontally to see D1–D20.", color = BetaMuted, fontSize = 10.sp)
+            Text("ALL TESTERS · 20 DAY VIEW", color = BetaInk, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("All 20 testing days fit on one screen. Black means no app activity recorded.", color = BetaMuted, fontSize = 10.sp)
             OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search username, email or CastDoo ID") }, shape = RoundedCornerShape(12.dp))
             if (filtered.isEmpty()) {
                 Surface(color = Color.White, shape = RoundedCornerShape(14.dp)) {
@@ -150,30 +150,34 @@ private fun AdminTestingDashboard(token: String) {
                     }
                 }
             } else {
-                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(vertical = 8.dp)) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("USERNAME", modifier = Modifier.width(132.dp), color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        Text("EMAIL", modifier = Modifier.width(190.dp), color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        (1..20).forEach { d -> Text("D$d", modifier = Modifier.width(38.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = BetaMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 7.dp), color = Color(0xFFE8ECF2))
+                Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(12.dp)).padding(vertical = 7.dp, horizontal = 7.dp)) {
                     filtered.forEach { user ->
                         val first = betaLocalDate(user.optString("firstSeenAt")) ?: today
-                        val dailyByDate = user.optJSONArray("daily").asBetaObjects().associateBy { it.optString("day") }
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).clickable { openTester(user.optString("userId")) }.padding(horizontal = 8.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        val dailyRecords = user.optJSONArray("daily").asBetaObjects()
+                        val dailyByDate = dailyRecords.associateBy { it.optString("day") }
+                        val hasOpenedApp = user.optInt("sessions", 0) > 0 ||
+                            dailyRecords.any { it.optInt("sessions", 0) > 0 || it.optLong("activeSeconds", 0L) > 0L }
+                        Column(
+                            Modifier.fillMaxWidth().clickable { openTester(user.optString("userId")) }.padding(vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Column(Modifier.width(132.dp)) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(user.optString("username", "CastDoo Tester"), color = BetaInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(user.optString("userId"), color = BetaMuted, fontSize = 8.sp, maxLines = 1)
+                                Text(user.optString("email", "Email unavailable"), color = BetaMuted, fontSize = 9.sp, maxLines = 1)
                             }
-                            Text(user.optString("email", "Email unavailable"), modifier = Modifier.width(190.dp), color = BetaMuted, fontSize = 9.sp, maxLines = 1)
-                            (0 until 20).forEach { index ->
-                                val date = first.plusDays(index.toLong())
-                                val seconds = dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L
-                                val state = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
-                                BetaDayCell("D${index + 1}", state, Modifier.width(38.dp).clickable { openTester(user.optString("userId")) })
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+                                (0 until 20).forEach { index ->
+                                    val date = first.plusDays(index.toLong())
+                                    val seconds = dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L
+                                    val state = when {
+                                        !hasOpenedApp -> "NO_DATA"
+                                        seconds >= 120 -> "PASS"
+                                        date.isAfter(today) -> "WAIT"
+                                        date.isEqual(today) -> "WORK"
+                                        else -> "FAIL"
+                                    }
+                                    BetaDayCell("D${index + 1}", state, Modifier.weight(1f))
+                                }
                             }
                         }
                         HorizontalDivider(color = Color(0xFFF0F2F6))
@@ -197,12 +201,12 @@ private fun AdminTestingDashboard(token: String) {
 
 @Composable
 private fun BetaDayCell(label: String, state: String, modifier: Modifier = Modifier) {
-    val color = when (state) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }
-    Column(modifier.padding(horizontal = 1.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Box(Modifier.size(25.dp).background(color.copy(alpha = 0.13f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
-            Text(when (state) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val color = when (state) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; "NO_DATA" -> BetaNoData; else -> BetaNeutral }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Box(Modifier.fillMaxWidth().height(19.dp).background(if (state == "NO_DATA") BetaNoData else color.copy(alpha = 0.13f), RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+            Text(when (state) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = if (state == "NO_DATA") Color.White else color, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
-        Text(label, color = color, fontSize = 8.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = color, fontSize = 7.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -220,8 +224,15 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
     val selectedRecord = dailyByDate[selectedDate.toString()] ?: JSONObject()
     val selectedEvents = events.filter { it.optString("day") == selectedDate.toString() }.sortedBy { it.optString("occurredAt") }
     val selectedSeconds = selectedRecord.optLong("activeSeconds", 0L).coerceAtMost(900L)
-    val state = when { selectedSeconds >= 120 -> "PASSED"; selectedDate.isAfter(today) -> "NOT STARTED"; selectedDate.isEqual(today) -> "WORKING"; else -> "FAILED" }
-    val stateColor = when (state) { "PASSED" -> BetaGreen; "WORKING" -> BetaBlue; "FAILED" -> BetaRed; else -> BetaNeutral }
+    val hasOpenedApp = user.optInt("sessions", 0) > 0 || daily.any { it.optInt("sessions", 0) > 0 || it.optLong("activeSeconds", 0L) > 0L } || events.isNotEmpty()
+    val state = when {
+        !hasOpenedApp -> "NO APP OPEN"
+        selectedSeconds >= 120 -> "PASSED"
+        selectedDate.isAfter(today) -> "NOT STARTED"
+        selectedDate.isEqual(today) -> "WORKING"
+        else -> "FAILED"
+    }
+    val stateColor = when (state) { "PASSED" -> BetaGreen; "WORKING" -> BetaBlue; "FAILED" -> BetaRed; "NO APP OPEN" -> BetaNoData; else -> BetaNeutral }
 
     Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(16.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -235,20 +246,27 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
         }
         Text("D1–D20 PROGRESS", color = BetaInk, fontSize = 12.sp, fontWeight = FontWeight.Bold)
         Text("Select a day to see its activity. Daily activity capture is capped at 15 minutes.", color = BetaMuted, fontSize = 10.sp)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             (0 until 20).forEach { index ->
                 val date = first.plusDays(index.toLong())
                 val seconds = (dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L).coerceAtMost(900L)
-                val dayState = when { seconds >= 120 -> "PASS"; date.isAfter(today) -> "WAIT"; date.isEqual(today) -> "WORK"; else -> "FAIL" }
+                val dayState = when {
+                    !hasOpenedApp -> "NO_DATA"
+                    seconds >= 120 -> "PASS"
+                    date.isAfter(today) -> "WAIT"
+                    date.isEqual(today) -> "WORK"
+                    else -> "FAIL"
+                }
+                val dayColor = when (dayState) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; "NO_DATA" -> BetaNoData; else -> BetaNeutral }
                 Surface(
-                    modifier = Modifier.width(42.dp).clickable { selectedDay = index },
+                    modifier = Modifier.weight(1f).clickable { selectedDay = index },
                     color = if (selectedDay == index) BetaPale else Color(0xFFF7F8FA),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(5.dp),
                     border = if (selectedDay == index) androidx.compose.foundation.BorderStroke(1.dp, BetaBlue) else null
                 ) {
-                    Column(Modifier.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("D${index + 1}", color = when (dayState) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(when (dayState) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = when (dayState) { "PASS" -> BetaGreen; "FAIL" -> BetaRed; "WORK" -> BetaBlue; else -> BetaNeutral }, fontSize = 12.sp)
+                    Column(Modifier.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("D${index + 1}", color = dayColor, fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(when (dayState) { "PASS" -> "✓"; "FAIL" -> "×"; "WORK" -> "•"; else -> "—" }, color = if (dayState == "NO_DATA") Color.White else dayColor, fontSize = 10.sp)
                     }
                 }
             }
