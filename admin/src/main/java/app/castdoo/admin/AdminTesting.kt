@@ -170,11 +170,17 @@ private fun AdminTestingDashboard(token: String) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
                                 (0 until 20).forEach { index ->
                                     val date = first.plusDays(index.toLong())
-                                    val seconds = dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L
+                                    val dayRecord = dailyByDate[date.toString()]
+                                    val seconds = dayRecord?.optLong("activeSeconds", 0L) ?: 0L
+                                    val dayHasActivity = dayRecord != null &&
+                                        (dayRecord.optInt("sessions", 0) > 0 || seconds > 0L ||
+                                            dayRecord.optInt("streamStarts") > 0 || dayRecord.optInt("recordingStarts") > 0 ||
+                                            dayRecord.optInt("chatMessages") > 0 || dayRecord.optInt("partyJoins") > 0 ||
+                                            dayRecord.optInt("partyHosts") > 0 || dayRecord.optInt("crashes") > 0)
                                     val state = when {
-                                        !hasOpenedApp -> "NO_DATA"
-                                        seconds >= 120 -> "PASS"
                                         date.isAfter(today) -> "WAIT"
+                                        !dayHasActivity -> "NO_DATA"
+                                        seconds >= 120 -> "PASS"
                                         date.isEqual(today) -> "WORK"
                                         else -> "FAIL"
                                     }
@@ -226,11 +232,15 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
     val selectedRecord = dailyByDate[selectedDate.toString()] ?: JSONObject()
     val selectedEvents = events.filter { it.optString("day") == selectedDate.toString() }.sortedBy { it.optString("occurredAt") }
     val selectedSeconds = selectedRecord.optLong("activeSeconds", 0L).coerceAtMost(900L)
-    val hasOpenedApp = user.optInt("sessions", 0) > 0 || daily.any { it.optInt("sessions", 0) > 0 || it.optLong("activeSeconds", 0L) > 0L } || events.isNotEmpty()
+    val selectedHasActivity = selectedRecord.optInt("sessions", 0) > 0 || selectedSeconds > 0L ||
+        selectedRecord.optInt("streamStarts") > 0 || selectedRecord.optInt("recordingStarts") > 0 ||
+        selectedRecord.optInt("chatMessages") > 0 || selectedRecord.optInt("partyJoins") > 0 ||
+        selectedRecord.optInt("partyHosts") > 0 || selectedRecord.optInt("crashes") > 0 ||
+        events.any { it.optString("day") == selectedDate.toString() }
     val state = when {
-        !hasOpenedApp -> "NO APP OPEN"
-        selectedSeconds >= 120 -> "PASSED"
         selectedDate.isAfter(today) -> "NOT STARTED"
+        !selectedHasActivity -> "NO APP OPEN"
+        selectedSeconds >= 120 -> "PASSED"
         selectedDate.isEqual(today) -> "WORKING"
         else -> "FAILED"
     }
@@ -251,11 +261,18 @@ private fun BetaTesterDetails(data: JSONObject, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             (0 until 20).forEach { index ->
                 val date = first.plusDays(index.toLong())
-                val seconds = (dailyByDate[date.toString()]?.optLong("activeSeconds", 0L) ?: 0L).coerceAtMost(900L)
+                val dayRecord = dailyByDate[date.toString()]
+                val seconds = (dayRecord?.optLong("activeSeconds", 0L) ?: 0L).coerceAtMost(900L)
+                val dayHasActivity = dayRecord != null &&
+                    (dayRecord.optInt("sessions", 0) > 0 || seconds > 0L ||
+                        dayRecord.optInt("streamStarts") > 0 || dayRecord.optInt("recordingStarts") > 0 ||
+                        dayRecord.optInt("chatMessages") > 0 || dayRecord.optInt("partyJoins") > 0 ||
+                        dayRecord.optInt("partyHosts") > 0 || dayRecord.optInt("crashes") > 0 ||
+                        events.any { it.optString("day") == date.toString() })
                 val dayState = when {
-                    !hasOpenedApp -> "NO_DATA"
-                    seconds >= 120 -> "PASS"
                     date.isAfter(today) -> "WAIT"
+                    !dayHasActivity -> "NO_DATA"
+                    seconds >= 120 -> "PASS"
                     date.isEqual(today) -> "WORK"
                     else -> "FAIL"
                 }
