@@ -44,7 +44,7 @@ internal fun AdminTesting(
 ) {
     var sessionToken by remember { mutableStateOf("") }
     var password by remember { mutableStateOf(savedPassword) }
-    var rememberPassword by remember { mutableStateOf(savedPassword.isNotBlank()) }
+    var rememberPassword by remember { mutableStateOf(true) }
     var loggingIn by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf("") }
 
