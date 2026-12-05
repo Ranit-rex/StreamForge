@@ -48,13 +48,14 @@ function adminControlAuthorized(request, env) {
   for(let i=0;i<expected.length;i++)mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
   return mismatch===0;
 }
-function reportAdminEvent(env,type,roomId="") {
+function reportAdminEvent(env,type,roomId="",ctx=null) {
   const token=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");
   if(!token)return;
   const serverId=String(env.SERVER_ID||(String(env.ROOM_PREFIX||"").startsWith("9")?"cf-party-2":"cf-party-1"));
   const api=String(env.CASTDOO_ADMIN_API_URL||"https://streamforge-admin-api-y6ie.onrender.com").replace(/\/+$/,"");
-  fetch(api+"/api/infra/events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
+  const task=fetch(api+"/api/infra/events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
     body:JSON.stringify({type,roomId,serverId,provider:"cloudflare"})}).catch(()=>{});
+  if(ctx?.waitUntil)ctx.waitUntil(task);
 }
 
 export class PartyRoom {
@@ -114,7 +115,7 @@ export class PartyRoom {
       const room=this.room();
       if(!room)return json(404,{error:"Room not found."});
       const roomId=String(room.room_id);
-      reportAdminEvent(this.env,"party.room_stopped",roomId);
+      reportAdminEvent(this.env,"party.room_stopped",roomId,this.ctx);
       for(const socket of this.ctx.getWebSockets()){
         try{socket.close(1000,"Room closed by CastDoo administrator");}catch{}
       }
@@ -149,8 +150,8 @@ export class PartyRoom {
       );
       await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
       await this.syncDirectory();
-      reportAdminEvent(this.env,"party.room_created",roomId);
-      reportAdminEvent(this.env,"party.member_joined",roomId);
+      reportAdminEvent(this.env,"party.room_created",roomId,this.ctx);
+      reportAdminEvent(this.env,"party.member_joined",roomId,this.ctx);
       return json(201, { room: this.publicRoom(), you: { memberId, voiceToken: token } });
     }
     if (request.method === "POST" && url.pathname === "/join") {
@@ -173,7 +174,7 @@ export class PartyRoom {
       }
       this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
       await this.syncDirectory();
-      if(isNewMember)reportAdminEvent(this.env,"party.member_joined",room.room_id);
+      if(isNewMember)reportAdminEvent(this.env,"party.member_joined",room.room_id,this.ctx);
       member = this.members().find(m => m.member_id === memberId);
       return json(200, { room: this.publicRoom(), you: { memberId, voiceToken: member.voice_token } });
     }
@@ -259,7 +260,7 @@ export class PartyRoom {
       return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: Boolean(m?.screen_sharing) };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
-    reportAdminEvent(this.env,"call.started",room.room_id);
+    reportAdminEvent(this.env,"call.started",room.room_id,this.ctx);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -295,7 +296,7 @@ export class PartyRoom {
     const targetId = String(data.to || "");
     const target = this.ctx.getWebSockets().find(peer => peer.deserializeAttachment()?.memberId === targetId);
     if (!target || targetId === actor.memberId) return;
-    if(data.type==="offer"||data.type==="answer")reportAdminEvent(this.env,"call.signal",this.room()?.room_id||"");
+    if(data.type==="offer"||data.type==="answer")reportAdminEvent(this.env,"call.signal",this.room()?.room_id||"",this.ctx);
     const payload = data.type === "ice" ? { candidate: data.candidate } : { description: data.description };
     try { target.send(JSON.stringify({ type: data.type, from: actor.memberId, ...payload })); } catch {}
   }
@@ -306,7 +307,7 @@ export class PartyRoom {
     const replacement = this.ctx.getWebSockets().some(peer => peer !== ws && peer.deserializeAttachment()?.memberId === actor.memberId);
     if (replacement) return;
     this.sql.exec("UPDATE members SET disconnected_at=? WHERE member_id=?", Date.now(), actor.memberId);
-    reportAdminEvent(this.env,"call.ended",this.room()?.room_id||"");
+    reportAdminEvent(this.env,"call.ended",this.room()?.room_id||"",this.ctx);
     this.broadcast({ type: "peer-left", memberId: actor.memberId }, actor.memberId);
     this.ctx.storage.setAlarm(Date.now() + RECONNECT_GRACE_MS);
   }
@@ -315,7 +316,7 @@ export class PartyRoom {
   async removeMember(memberId) {
     if (!memberId) return;
     const room = this.room();
-    reportAdminEvent(this.env,"party.member_left",room?.room_id||"");
+    reportAdminEvent(this.env,"party.member_left",room?.room_id||"",this.ctx);
     this.sql.exec("DELETE FROM members WHERE member_id=?", memberId);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.deserializeAttachment()?.memberId === memberId) { try { ws.close(1000, "Member left"); } catch {} }
