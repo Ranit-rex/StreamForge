@@ -10,6 +10,32 @@ import { getFirestore } from "firebase-admin/firestore";
 const PORT = Number(process.env.PORT || 3000);
 const URI = (process.env.MONGODB_URI || "").trim();
 const DB_NAME = process.env.MONGODB_DATABASE || "streamforge";
+const ROLE_DEFAULTS = {
+  owner: ["*"],
+  admin: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view"],
+  operator: ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","audit.view"],
+  analyst: ["dashboard.view","analytics.view","infra.view","actions.view","audit.view"],
+  support: ["dashboard.view","users.view","users.manage","reports.view","reports.manage","audit.view"],
+  viewer: ["dashboard.view","analytics.view","infra.view","actions.view","operations.view","users.view","reports.view","audit.view","roles.view"]
+};
+const ALL_ADMIN_PERMISSIONS = ["dashboard.view","analytics.view","infra.view","infra.manage","actions.view","operations.view","operations.manage","users.view","users.manage","reports.view","reports.manage","audit.view","roles.view","roles.manage"];
+function requiredAdminPermission(req, pathname) {
+  const method=req.method;
+  if(pathname.startsWith("/api/admin/infrastructure")) return method==="GET"?"infra.view":"infra.manage";
+  if(pathname.startsWith("/api/admin/actions")) return "actions.view";
+  if(pathname.startsWith("/api/admin/operations")) return method==="GET"?"operations.view":"operations.manage";
+  if(pathname.startsWith("/api/admin/roles")||pathname.startsWith("/api/admin/admin-devices")) return method==="GET"?"roles.view":"roles.manage";
+  if(pathname.startsWith("/api/admin/users")) return method==="GET"?"users.view":"users.manage";
+  if(pathname.startsWith("/api/admin/reports")) return method==="GET"?"reports.view":"reports.manage";
+  if(pathname==="/api/analytics/summary") return "analytics.view";
+  if(pathname==="/api/admin/audit") return "audit.view";
+  return method==="GET"?"dashboard.view":"admin.manage";
+}
+function hasAdminPermission(req, permission) {
+  const permissions=req.adminPermissions||[];
+  return permissions.includes("*")||permissions.includes(permission);
+}
+
 function readServiceAccount() {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO || process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_JSON || process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
   if (!raw) return null;
@@ -573,7 +599,9 @@ async function friendRoutes(req, res, url) {
 async function authorized(req) {
   const apiKey = String(req.headers["x-admin-key"] || "");
   if (ADMIN_API_KEY && apiKey && apiKey.length === ADMIN_API_KEY.length &&
-      crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(ADMIN_API_KEY))) return true;
+      crypto.timingSafeEqual(Buffer.from(apiKey), Buffer.from(ADMIN_API_KEY))) {
+    req.adminRole="owner"; req.adminPermissions=["*"]; return true;
+  }
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return false;
   const bearer = match[1];
@@ -584,12 +612,18 @@ async function authorized(req) {
       const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null });
       if (device) {
         await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
+        const role=String(device.role||"owner");
+        const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
+        req.adminDeviceId=String(device._id);
+        req.adminRole=role;
+        req.adminPermissions=custom?.permissions||ROLE_DEFAULTS[role]||["dashboard.view"];
         return true;
       }
     } catch { return false; }
   }
   const decoded = await firebaseUser(req);
-  return decoded?.admin === true;
+  if(decoded?.admin===true){req.adminRole="owner";req.adminPermissions=["*"];return true;}
+  return false;
 }
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
@@ -929,6 +963,8 @@ async function handler(req,res) {
 
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+  const requiredPermission=requiredAdminPermission(req,url.pathname);
+  if(!hasAdminPermission(req,requiredPermission)) return send(res,403,{error:"Permission denied",requiredPermission,role:req.adminRole||"viewer"});
 
   const testingAnalyticsProxy = async (path, res) => {
     const key = String(process.env.CASTDOO_TESTING_ADMIN_KEY || PAIRING_CODE || "").trim();
