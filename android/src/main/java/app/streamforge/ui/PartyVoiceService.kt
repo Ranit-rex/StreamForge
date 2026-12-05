@@ -333,7 +333,10 @@ class PartyVoiceService : Service() {
         if (oldEndpoint.isNotBlank() && oldRoomId.isNotBlank() && oldMemberId.isNotBlank()) {
             thread(name = "sf-party-voice-leave") {
                 runCatching {
-                    val connection = URL(oldEndpoint.trimEnd('/') + "/api/voice/rooms/leave").openConnection() as HttpURLConnection
+                    val requestUrl = oldEndpoint.trimEnd('/') + "/api/voice/rooms/leave"
+                    val startedAt = android.os.SystemClock.elapsedRealtime()
+                    var statusCode = -1
+                    val connection = URL(requestUrl).openConnection() as HttpURLConnection
                     try {
                         connection.requestMethod = "POST"
                         connection.connectTimeout = 5000
@@ -342,8 +345,12 @@ class PartyVoiceService : Service() {
                         connection.setRequestProperty("Content-Type", "application/json")
                         val payload = JSONObject().put("roomId", oldRoomId).put("memberId", oldMemberId)
                         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                        connection.responseCode
-                    } finally { connection.disconnect() }
+                        statusCode = connection.responseCode
+                    } finally {
+                        ApiUsageMonitor.record("Party", "POST", requestUrl, statusCode,
+                            android.os.SystemClock.elapsedRealtime() - startedAt)
+                        connection.disconnect()
+                    }
                 }
             }
         }
