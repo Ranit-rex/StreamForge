@@ -40,6 +40,14 @@ const json = (status, value) => new Response(JSON.stringify(value), {
 function roomDirectory(env, roomId) {
   return env.DIRECTORY.get(env.DIRECTORY.idFromName(String(roomId || "").startsWith("9") ? "rooms-9" : "rooms-global"));
 }
+function adminControlAuthorized(request, env) {
+  const expected=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");
+  const supplied=String(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+  if(!expected||expected.length!==supplied.length)return false;
+  let mismatch=0;
+  for(let i=0;i<expected.length;i++)mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
+  return mismatch===0;
+}
 
 export class PartyRoom {
   constructor(ctx, env) {
@@ -94,6 +102,21 @@ export class PartyRoom {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/signaling" && request.headers.get("Upgrade") === "websocket") return this.connect(request);
+    if (request.method === "POST" && url.pathname === "/admin/delete") {
+      const room=this.room();
+      if(!room)return json(404,{error:"Room not found."});
+      const roomId=String(room.room_id);
+      for(const socket of this.ctx.getWebSockets()){
+        try{socket.close(1000,"Room closed by CastDoo administrator");}catch{}
+      }
+      this.sql.exec("DELETE FROM chat");
+      this.sql.exec("DELETE FROM members");
+      this.sql.exec("DELETE FROM room");
+      await this.ctx.storage.deleteAlarm();
+      const directory=roomDirectory(this.env,roomId);
+      await directory.fetch("https://directory.internal/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({roomId})});
+      return json(200,{ok:true,roomId,stopped:true});
+    }
     if (request.method === "GET" && url.pathname === "/info") {
       const room = this.publicRoom();
       return room ? json(200, { room }) : json(404, { error: "Room not found." });
@@ -337,6 +360,10 @@ export class PartyDirectory {
   }
   async fetch(request) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/admin-list") {
+      const rows=this.sql.exec("SELECT room_id,name,visibility,member_count,host_member_id,locked,updated_at FROM rooms WHERE updated_at>? ORDER BY updated_at DESC LIMIT 200",Date.now()-ROOM_TTL_MS).toArray();
+      return Response.json({rooms:rows.map(r=>({roomId:r.room_id,name:r.name,visibility:r.visibility,memberCount:r.member_count,maxMembers:MAX_MEMBERS,hostMemberId:r.host_member_id,locked:Boolean(r.locked),updatedAt:r.updated_at,members:[]}))});
+    }
     if (request.method === "GET" && url.pathname === "/list") {
       const rows = this.sql.exec("SELECT room_id,name,visibility,member_count,host_member_id,locked,updated_at FROM rooms WHERE visibility='public' AND updated_at>? ORDER BY updated_at DESC LIMIT 100", Date.now() - ROOM_TTL_MS).toArray();
       return Response.json({ rooms: rows.map(r => ({ roomId: r.room_id, name: r.name, visibility: r.visibility, memberCount: r.member_count, maxMembers: MAX_MEMBERS, hostMemberId: r.host_member_id, locked: Boolean(r.locked), members: [] })) });
@@ -396,7 +423,7 @@ export default {
     const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
     const cors = {
       "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET,POST,OPTIONS",
+      "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
       "access-control-allow-headers": "Content-Type,Authorization",
       "cache-control": "no-store"
     };
@@ -413,6 +440,21 @@ export default {
       return send(503, { error: "Request quota protection is temporarily unavailable. Please retry.", code: "QUOTA_GUARD_UNAVAILABLE" });
     }
     const directory = roomDirectory(env, String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT));
+    if (url.pathname === "/api/voice/admin/rooms" && request.method === "GET") {
+      if(!adminControlAuthorized(request,env))return send(401,{error:"Admin control authorization required."});
+      const response=await directory.fetch("https://directory.internal/admin-list");
+      const data=await response.json().catch(()=>({rooms:[]}));
+      return send(response.status,data);
+    }
+    const adminRoomMatch=url.pathname.match(/^\\/api\\/voice\\/admin\\/rooms\\/([0-9]{5,6})\\/(stop|delete)$/);
+    if(adminRoomMatch&&request.method==="POST"){
+      if(!adminControlAuthorized(request,env))return send(401,{error:"Admin control authorization required."});
+      const roomId=adminRoomMatch[1],action=adminRoomMatch[2];
+      const stub=env.ROOMS.get(env.ROOMS.idFromName(roomId));
+      const response=await stub.fetch("https://room.internal/admin/delete",{method:"POST"});
+      const data=await response.json().catch(()=>({}));
+      return send(response.status,{...data,action});
+    }
     if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-v2", provider: "cloudflare", serverId: String(env.SERVER_ID || "cloudflare-party"), roomCodePrefix: String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT), maxMembers: MAX_MEMBERS });
     if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: String(env.SERVER_ID || "cloudflare-party"), provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
     if (url.pathname === "/api/voice/ice-servers") {
