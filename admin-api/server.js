@@ -1325,11 +1325,14 @@ async function handler(req,res) {
           created_at:"gte." + since,order:"created_at.desc",limit:"2000"
         });
         const todayIst = new Date(Date.now() + 19800000).toISOString().slice(0,10);
-        const dayStart = new Date(Date.parse(todayIst + "T00:00:00+05:30")).toISOString();
-        const dailyParams = new URLSearchParams({select:"server_id,requests,errors,metadata,captured_at",order:"captured_at.asc",limit:"20000"});
-        dailyParams.append("captured_at","gte." + dayStart);
+        const dayStartIst = new Date(Date.parse(todayIst + "T00:00:00+05:30")).toISOString();
+        const utcNow = new Date();
+        const dayStartUtc = new Date(Date.UTC(utcNow.getUTCFullYear(),utcNow.getUTCMonth(),utcNow.getUTCDate())).toISOString();
+        const dailyQueryStart = dayStartIst < dayStartUtc ? dayStartIst : dayStartUtc;
+        const dailyParams = new URLSearchParams({select:"server_id,provider,requests,errors,metadata,captured_at",order:"captured_at.asc",limit:"20000"});
+        dailyParams.append("captured_at","gte." + dailyQueryStart);
         const dailyTelemetryParams = new URLSearchParams({select:"server_id,provider,request_count,error_count,created_at",order:"created_at.asc",limit:"20000"});
-        dailyTelemetryParams.append("created_at","gte." + dayStart);
+        dailyTelemetryParams.append("created_at","gte." + dailyQueryStart);
         const [rows,servers,dailySamples,dailyTelemetry] = await Promise.all([
           supabaseRest("castdoo_infra_telemetry_batches?" + telemetryParams.toString()),
           supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
@@ -1367,6 +1370,8 @@ async function handler(req,res) {
         }
         const dailyByServer = new Map();
         for (const sample of dailySamples || []) {
+          const sampleStart = sample.provider === "cloudflare" ? dayStartUtc : dayStartIst;
+          if (Date.parse(sample.captured_at || 0) < Date.parse(sampleStart)) continue;
           const meta = sample.metadata || {};
           if (meta.requestsReported === false || sample.requests === null || sample.requests === undefined) continue;
           const key = String(sample.server_id || "");
@@ -1378,6 +1383,8 @@ async function handler(req,res) {
         }
         const dailyTelemetryByServer = new Map();
         for (const row of dailyTelemetry || []) {
+          const rowStart = row.provider === "cloudflare" ? dayStartUtc : dayStartIst;
+          if (Date.parse(row.created_at || 0) < Date.parse(rowStart)) continue;
           const key=String(row.server_id||"");
           if(!key)continue;
           const current=dailyTelemetryByServer.get(key)||{requests:0,errors:0,samples:0};
@@ -1395,7 +1402,7 @@ async function handler(req,res) {
             samples:provider.samples+telemetry.samples
           }:telemetry);
         }
-        const unassignedDailyTelemetry=(dailyTelemetry||[]).filter(row=>!String(row.server_id||""));
+        const unassignedDailyTelemetry=(dailyTelemetry||[]).filter(row=>!String(row.server_id||"") && Date.parse(row.created_at||0)>=Date.parse(row.provider==="cloudflare"?dayStartUtc:dayStartIst));
         const unassignedRequests=unassignedDailyTelemetry.reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0);
         const unassignedErrors=unassignedDailyTelemetry.reduce((sum,row)=>sum+Math.max(0,Number(row.error_count)||0),0);
         const dailyTotal=[...dailyCombinedByServer.values()].reduce((acc,item)=>({
