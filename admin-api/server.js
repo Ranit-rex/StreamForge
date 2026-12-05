@@ -39,7 +39,9 @@ function requiredAdminPermission(req, pathname) {
 }
 function hasAdminPermission(req, permission) {
   const permissions=req.adminPermissions||[];
-  return permissions.includes("*")||permissions.includes(permission);
+  if(permissions.includes("*")||permissions.includes(permission))return true;
+  const [scope,action]=String(permission).split(".");
+  return action==="view"&&permissions.includes(scope+".manage");
 }
 function istDayStart(date=new Date()) {
   const day=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(date);
