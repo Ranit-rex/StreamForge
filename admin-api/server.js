@@ -976,6 +976,35 @@ async function handler(req,res) {
     }
   }
 
+  if(req.method==="POST"&&url.pathname==="/api/infra/server-telemetry"){
+    const supplied=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
+    const expected=Buffer.from(ADMIN_CONTROL_TOKEN),actual=Buffer.from(supplied);
+    if(!ADMIN_CONTROL_TOKEN||expected.length!==actual.length||!crypto.timingSafeEqual(expected,actual))return send(res,401,{error:"Internal telemetry authorization required"});
+    try{
+      const input=await body(req);
+      const integer=(value,max=1000000000)=>Number.isSafeInteger(Number(value))&&Number(value)>=0&&Number(value)<=max?Number(value):null;
+      const requestCount=integer(input.requestCount,100000000);
+      const errorCount=integer(input.errorCount,100000000);
+      const activeRooms=integer(input.activeRooms,1000000);
+      const pollWindowSeconds=integer(input.pollWindowSeconds,3600);
+      const streamBytes=integer(input.streamBytes,Number.MAX_SAFE_INTEGER);
+      if([requestCount,errorCount,activeRooms,pollWindowSeconds,streamBytes].some(value=>value===null)||pollWindowSeconds<1||errorCount>requestCount)return send(res,400,{error:"Invalid server telemetry batch"});
+      const serverId=String(input.serverId||"").slice(0,120);
+      const provider=String(input.provider||"").slice(0,40);
+      if(!serverId||!["render","cloudflare"].includes(provider))return send(res,400,{error:"A valid server ID and provider are required"});
+      const p50=input.latencyP50Ms==null?null:integer(input.latencyP50Ms,600000);
+      const p95=input.latencyP95Ms==null?null:integer(input.latencyP95Ms,600000);
+      if((input.latencyP50Ms!=null&&p50===null)||(input.latencyP95Ms!=null&&p95===null))return send(res,400,{error:"Invalid latency values"});
+      await supabaseRest("castdoo_infra_telemetry_batches",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({
+        source:"server",identity_provider:"internal",provider,server_id:serverId,
+        active_rooms:activeRooms,room_poll_count:integer(input.roomPollCount,100000000)||0,
+        poll_window_seconds:pollWindowSeconds,request_count:requestCount,error_count:errorCount,
+        latency_p50_ms:p50,latency_p95_ms:p95,stream_bytes:streamBytes,
+        metadata:input.metadata&&typeof input.metadata==="object"&&!Array.isArray(input.metadata)?input.metadata:{}
+      })});
+      return send(res,202,{accepted:true,serverId});
+    }catch(error){return send(res,error.status||500,{error:error.message||"Server telemetry ingestion failed"});}
+  }
   if(req.method==="POST"&&url.pathname==="/api/infra/events"){
     const supplied=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
     const expected=Buffer.from(ADMIN_CONTROL_TOKEN),actual=Buffer.from(supplied);
