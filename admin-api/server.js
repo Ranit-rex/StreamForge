@@ -1504,6 +1504,7 @@ async function handler(req,res) {
             dailyRequests:daily?.requests ?? null,
             dailyErrors:daily?.errors ?? null,
             dailyRequestLimit:Number(server.metadata?.requestLimitPerDay)||null,
+            dailyRequestStatus:daily?("live"):(server.provider==="cloudflare"?(cloudflareTokenFor(String(server.account_slot||""))?"analytics unavailable":"analytics token missing"):"telemetry pending"),
             dailySamples:daily?.samples ?? 0,
             latest,
             peaks:{
