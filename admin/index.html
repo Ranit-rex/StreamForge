@@ -89,32 +89,39 @@ async function loadInfra(){
  try{
   const range=$("infraRange")?.value||"24h";
   const [o,m,a]=await Promise.all([call("/api/admin/infrastructure/overview"),call("/api/admin/infrastructure/metrics?range="+encodeURIComponent(range)),call("/api/admin/infrastructure/archives")]);
-  const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString();
+  const x=m.metrics||{}, n=v=>v==null||Number(v)<0?"—":Number(v).toLocaleString("en-IN");
   const fmtBytes=v=>{if(v==null||Number(v)<0)return "—";const b=Number(v);return b>=1073741824?(b/1073741824).toFixed(2)+" GB":b>=1048576?(b/1048576).toFixed(1)+" MB":b>=1024?(b/1024).toFixed(1)+" KB":b+" B"};
   $("infraRooms").textContent=n(x.activeRooms);$("infraRequests").textContent=n(x.requests5m);$("infraDailyRequests").textContent=n(x.dailyApiRequests);
-  const dailyCap=20000,dailyUsed=Math.max(0,Number(x.dailyApiRequests)||0),dailyPct=Math.min(100,dailyUsed/dailyCap*100);
-  $("infraDailyBudgetLabel").textContent=n(x.dailyApiRequests)+" / 20,000 requests";
-  $("infraDailyBudgetPct").textContent=dailyPct.toFixed(1)+"%";
-  $("infraDailyBudgetFill").style.width=dailyPct+"%";$("infraDailyBudgetFill").title=dailyUsed.toLocaleString()+" of "+dailyCap.toLocaleString()+" observed requests";
+  const dailyCap=Number(x.dailyApiRequestLimit)||0,dailyUsed=Math.max(0,Number(x.dailyApiRequests)||0),dailyPct=dailyCap?Math.min(100,dailyUsed/dailyCap*100):0;
+  $("infraDailyBudgetLabel").textContent=n(x.dailyApiRequests)+" / "+(dailyCap?dailyCap.toLocaleString("en-IN"):"quota unavailable")+" requests";
+  $("infraDailyBudgetPct").textContent=dailyCap?dailyPct.toFixed(1)+"%":"—";
+  $("infraDailyBudgetFill").style.width=dailyPct+"%";$("infraDailyBudgetFill").title=dailyCap?dailyUsed.toLocaleString("en-IN")+" of "+dailyCap.toLocaleString("en-IN")+" observed requests":"Daily quota is not configured";
   $("infraErrors").textContent=n(x.errors5m)+(x.errorRatePercent==null?"":" · "+x.errorRatePercent+"%");
   $("infraPolls").textContent=n(x.pollsPerMinute);
   $("infraLatency").textContent=(Number(x.latencyP50Ms)>=0?x.latencyP50Ms+" / ":"— / ")+(Number(x.latencyP95Ms)>=0?x.latencyP95Ms+" ms":"—");
   $("infraTraffic").textContent=fmtBytes(x.streamBytes5m);$("infraCpu").textContent=x.cpuPercent==null?"—":Number(x.cpuPercent).toFixed(1)+"%";$("infraRam").textContent=x.ramPercent==null?"—":Number(x.ramPercent).toFixed(1)+"%";
-  $("infraStatus").textContent=(m.status||"Metrics loaded")+" · "+(m.sampleCount||0)+" telemetry batches · "+(m.historySampleCount||0)+" provider samples · refreshed "+new Date(m.generatedAt||Date.now()).toLocaleTimeString();
+  $("infraStatus").textContent=(m.status||"Metrics loaded")+" · "+(m.sampleCount||0)+" telemetry batches · "+(m.historySampleCount||0)+" provider samples · refreshed "+new Date(m.generatedAt||Date.now()).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true});
   const con=m.providerConnections||{};
-  $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
+  $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2","cloudflare3"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":k==="cloudflare3"?"Cloudflare account 3":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
   const stats=new Map((m.serverMetrics||[]).map(v=>[v.id,v]));
   const servers=o.servers||[];
-  $("infraServers").innerHTML=servers.length?servers.map(s=>{
-   const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
-   const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
-   const dailyReq=v.dailyRequests==null?"—":n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
-   const serverPct=v.dailyRequests==null?0:Math.min(100,Math.max(0,Number(v.dailyRequests)||0)/20000*100);
-   const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
-   const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
-   const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
-   return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Disk '+disk+' · Net '+net+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+' · '+(s.paused?"paused":s.drain?"draining":s.enabled?"accepting new rooms":"disabled")+'</small>'+controls+'</div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>Today '+dailyReq+' / 20,000 API req · '+dailyErr+' errors</small><div class="quota-mini"><i style="width:'+serverPct+'%"></i></div><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">Image</button></div></div>';
-  }).join(""):'No server records returned.';
+  const renderServer=s=>{
+    const v=stats.get(s.id)||{},z=v.latest||{},meta=z.metadata||{};
+    const req=meta.requestsReported===false?"—":n(z.requests),err=meta.errorsReported===false?"—":n(z.errors);
+    const dailyReq=v.dailyRequests==null?"—":n(v.dailyRequests),dailyErr=v.dailyErrors==null?"—":n(v.dailyErrors);
+    const dailyLimit=Number(v.dailyRequestLimit)||0,serverPct=dailyLimit&&v.dailyRequests!=null?Math.min(100,Math.max(0,Number(v.dailyRequests)||0)/dailyLimit*100):0;
+    const dailyLabel=dailyLimit?"Today "+dailyReq+" / "+dailyLimit.toLocaleString("en-IN")+" API req · "+dailyErr+" errors":"Today "+dailyReq+" API req · "+dailyErr+" errors";
+    const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
+    const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
+    const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
+    return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Disk '+disk+' · Net '+net+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+' · '+(s.paused?"paused":s.drain?"draining":s.enabled?"accepting new rooms":"disabled")+'</small>'+controls+'</div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>'+dailyLabel+'</small><div class="quota-mini"><i style="width:'+serverPct+'%"></i></div><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">Export CSV</button></div></div>';
+  };
+  const providerGroup=(provider,label)=>{
+    const group=servers.filter(s=>s.provider===provider);
+    return group.length?'<details class="provider-group" open><summary><b>'+label+'</b><span>'+group.length+' servers</span></summary>'+group.map(renderServer).join("")+'</details>':'';
+  };
+  const otherServers=servers.filter(s=>!["render","cloudflare"].includes(s.provider));
+  $("infraServers").innerHTML=servers.length?providerGroup("render","Render servers")+providerGroup("cloudflare","Cloudflare servers")+(otherServers.length?'<details class="provider-group" open><summary><b>Other infrastructure</b><span>'+otherServers.length+' servers</span></summary>'+otherServers.map(renderServer).join("")+'</details>':''):'No server records returned.';
   const select=$("infraServerFilter"),old=select.value;
   select.innerHTML='<option value="">All servers</option>'+servers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join("");
   select.value=servers.some(s=>s.id===old)?old:"";
