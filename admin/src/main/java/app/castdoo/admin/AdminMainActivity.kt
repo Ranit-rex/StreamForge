@@ -1886,6 +1886,7 @@ private fun AdminActionInfo(token: String) {
     val totals = data.optJSONObject("totals") ?: JSONObject()
     val coverage = data.optJSONObject("coverage") ?: JSONObject()
     val eventRows = data.optJSONArray("eventTypes") ?: org.json.JSONArray()
+    val auditRows = data.optJSONArray("auditActions") ?: org.json.JSONArray()
     val serverRows = data.optJSONArray("serverStats") ?: org.json.JSONArray()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -1927,6 +1928,12 @@ private fun AdminActionInfo(token: String) {
             AdminCard(row.optString("_id", "Unknown event"), row.optInt("count").toString() + " event(s) today")
         }
         AdminCard("Coverage note", "Uninstrumented calling, messaging or party actions are labelled Not tracked instead of showing a misleading zero.")
+        Text("ADMIN ACTION HISTORY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (auditRows.length() == 0) AdminCard("No admin actions recorded today", "Role changes, telemetry deletion and room control actions will appear here after they occur.")
+        else for (i in 0 until auditRows.length()) {
+            val row = auditRows.optJSONObject(i) ?: continue
+            AdminCard(row.optString("_id", "Admin action"), row.optInt("count").toString() + " action(s) today")
+        }
     }
 }
 
