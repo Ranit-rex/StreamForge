@@ -1349,6 +1349,7 @@ private fun AdminInfrastructure(token: String) {
     var selectedRange by remember { mutableStateOf("24h") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
+    var selectedGraphIndex by remember { mutableIntStateOf(-1) }
     var loading by remember { mutableStateOf(false) }
     var metricsLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Loading infrastructure…") }
@@ -1441,6 +1442,8 @@ private fun AdminInfrastructure(token: String) {
             refresh()
         }
     }
+
+    LaunchedEffect(selectedServerId, selectedRange) { selectedGraphIndex = -1 }
 
     LaunchedEffect(Unit) {
         refresh()
@@ -1615,8 +1618,8 @@ private fun AdminInfrastructure(token: String) {
                             MetricTile("CPU", if (cpu >= 0) cpu.toInt().toString() + "%" else if (sample.optDouble("cpu_time_p99_us", -1.0) >= 0) (sample.optDouble("cpu_time_p99_us")/1000.0).toInt().toString() + " ms p99" else "—", Modifier.weight(1f))
                             MetricTile("RAM", if (ram >= 0) ram.toInt().toString() + "%" else "—", Modifier.weight(1f))
                         }
-                        Text("Today: " + if (dailyRequests >= 0) dailyRequests.toString() else "No per-server request data" +
-                            if (dailyQuota > 0) " / " + dailyQuota + " requests" else "", color = Color(0xFF53566A), fontSize = 10.sp)
+                        Text("Today: " + (if (dailyRequests >= 0) dailyRequests.toString() else "No per-server request data") +
+                            (if (dailyQuota > 0) " / " + dailyQuota + " requests" else ""), color = Color(0xFF53566A), fontSize = 10.sp)
                         Text("Tap for full metrics, peak charts and server controls", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -1650,6 +1653,11 @@ private fun AdminInfrastructure(token: String) {
             } else peaks.optDouble("cpuPercent", -1.0)
             Text(selected?.optString("name", selectedServerId) ?: selectedServerId, color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("${selected?.optString("provider")?.uppercase() ?: "SERVER"} · ${selected?.optString("endpoint").orEmpty()}", color = Color(0xFF53566A), fontSize = 10.sp)
+            val serverDailyRequests = requestsTodayByServer.optLong(selectedServerId, -1L)
+            val serverDailyQuota = requestQuotaByServer.optLong(selectedServerId, 0L)
+            Text("Ping: " + (selected?.optInt("pingMs", -1)?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
+                " · Requests today: " + (if (serverDailyRequests >= 0) serverDailyRequests.toString() else "No per-server data") +
+                (if (serverDailyQuota > 0) " / " + serverDailyQuota else ""), color = Color(0xFF53566A), fontSize = 11.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile(if (isCloudflare) "CPU p99" else "CPU latest", if (cpuValue >= 0) if (isCloudflare) "${String.format(java.util.Locale.US, "%.1f", cpuValue)} ms" else "${cpuValue.toInt()}%" else "—", Modifier.weight(1f))
                 MetricTile("RAM", if (latest.optDouble("memory_percent", -1.0) >= 0) "${latest.optDouble("memory_percent").toInt()}%" else "—", Modifier.weight(1f))
@@ -1724,6 +1732,9 @@ private fun AdminInfrastructure(token: String) {
                 AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
             }
             Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
+            OutlinedButton(onClick = { deleteServerDataId = selectedServerId; showDeleteServerData = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Delete this server's telemetry data", color = Color(0xFFB0384A))
+            }
             Text("Archived server reports", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
             for (i in 0 until archives.length()) {
                 val archive = archives.optJSONObject(i) ?: continue
@@ -1735,6 +1746,21 @@ private fun AdminInfrastructure(token: String) {
             }
         }
 
+        if (showDeleteServerData) AlertDialog(
+            onDismissRequest = { showDeleteServerData = false },
+            title = { Text("Delete server telemetry?") },
+            text = { Text("This permanently deletes saved metrics and request telemetry for " + deleteServerDataId + ". It does not stop the server or delete party data.") },
+            confirmButton = { TextButton(onClick = {
+                showDeleteServerData = false
+                loading = true
+                adminRequest(token, "DELETE", "/api/admin/infrastructure/servers/" + deleteServerDataId + "/data", JSONObject()) { ok, result ->
+                    loading = false
+                    message = if (ok) "Deleted " + result.optInt("metricRows") + " metric samples and " + result.optInt("telemetryRows") + " telemetry batches." else result.optString("error", "Telemetry deletion failed")
+                    refreshMetrics(); refreshArchives()
+                }
+            }) { Text("Delete telemetry", color = Color(0xFFB0384A)) } },
+            dismissButton = { TextButton(onClick = { showDeleteServerData = false }) { Text("Cancel") } }
+        )
         if (selectedServerId.isBlank()) {
             AdminCard("Traffic allocation", "Current: Render $renderWeight% · Cloudflare account 1 $cf1Weight% · Cloudflare account 2 $cf2Weight%. Provider changes rebalance each provider's nodes.")
             OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
