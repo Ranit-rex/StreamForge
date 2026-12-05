@@ -1,3 +1,4 @@
+// Build 1223 baseline: compact D1-D20 testing analytics layout.
 package app.castdoo.admin
 
 import androidx.compose.foundation.background
