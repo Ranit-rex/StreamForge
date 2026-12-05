@@ -1436,11 +1436,11 @@ async function handler(req,res) {
         byServer.set(id,item);
       }
       return send(res,200,{date:since.toISOString().slice(0,10),timezone:"Asia/Kolkata",
-        totals:{calls:categoryCount(/call|voice|rtc/i),messages:categoryCount(/message|chat/i),parties:categoryCount(/party|room/i),
+        totals:{calls:categoryCount(/call|voice|rtc/i),messages:categoryCount(/message|chat/i),parties:categoryCount(/party|room/i),tokenRequests:categoryCount(/token|auth/i),
           appEvents:eventRows.reduce((sum,row)=>sum+row.count,0),apiRequests:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0),
           apiErrors:(telemetry||[]).reduce((sum,row)=>sum+Math.max(0,Number(row.error_count)||0),0)},
         eventTypes:eventRows,auditActions:auditRows,serverStats:[...byServer.values()],
-        coverage:{calls:eventRows.some(row=>/call|voice|rtc/i.test(String(row._id))),messages:eventRows.some(row=>/message|chat/i.test(String(row._id))),
+        coverage:{calls:eventRows.some(row=>/call|voice|rtc/i.test(String(row._id))),messages:eventRows.some(row=>/message|chat/i.test(String(row._id))),tokens:eventRows.some(row=>/token|auth/i.test(String(row._id))),
           parties:eventRows.some(row=>/party|room/i.test(String(row._id))),serverRequests:(telemetry||[]).length>0}});
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
