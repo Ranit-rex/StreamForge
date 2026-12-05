@@ -74,6 +74,7 @@ const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gpqvxqtqqsqfheecermk.supabase.co").replace(/\/+$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+const SUPABASE_PUBLIC_KEY = (process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_SERVICE_KEY).trim();
 const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
 const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
 const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
@@ -632,6 +633,18 @@ async function authorized(req) {
         req.adminPermissions=["*"];
         return true;
       }
+      const session=await d.collection("admin_sessions").findOne({tokenHash,revokedAt:null,expiresAt:{$gt:new Date()}});
+      if(session){
+        const email=String(session.email||"").toLowerCase();
+        const assignment=email===OWNER_ADMIN_EMAIL?{role:"owner"}:await d.collection("admin_users").findOne({email,active:true});
+        if(!assignment)return false;
+        const role=String(assignment.role||"viewer").toLowerCase();
+        const custom=ROLE_DEFAULTS[role]?null:await d.collection("admin_roles").findOne({name:role,active:true});
+        req.adminSessionId=String(session._id);req.adminEmail=email;req.adminRole=role;
+        req.adminPermissions=role==="owner"?["*"]:(custom?.permissions||ROLE_DEFAULTS[role]||["dashboard.view"]);
+        await d.collection("admin_sessions").updateOne({_id:session._id},{$set:{lastSeenAt:new Date()}});
+        return true;
+      }
     } catch { return false; }
   }
   const decoded = await firebaseUser(req);
@@ -654,6 +667,37 @@ async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,fcmConfigured:Boolean(SERVICE_ACCOUNT),webPushConfigured:pushConfigured(),pushTransport:"FCM + Web Push"});
+  if(req.method==="POST"&&url.pathname==="/api/admin/email-login"){
+    try{
+      const input=await body(req);
+      const email=String(input.email||"").trim().toLowerCase();
+      const password=String(input.password||"");
+      if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!password)return send(res,400,{error:"Enter your CastDoo email and password."});
+      if(!SUPABASE_PUBLIC_KEY)return send(res,503,{error:"Admin email sign-in is not configured."});
+      const response=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{
+        method:"POST",headers:{apikey:SUPABASE_PUBLIC_KEY,"content-type":"application/json"},
+        body:JSON.stringify({email,password}),signal:AbortSignal.timeout(12000)
+      });
+      const auth=await response.json().catch(()=>({}));
+      if(!response.ok||!auth.access_token||!auth.user?.email)return send(res,401,{error:"Email or password is incorrect."});
+      const verifiedEmail=String(auth.user.email).trim().toLowerCase();
+      const d=await database();
+      const assignment=verifiedEmail===OWNER_ADMIN_EMAIL?{role:"owner"}:await d.collection("admin_users").findOne({email:verifiedEmail,active:true});
+      if(!assignment)return send(res,403,{error:"This email has no CastDoo Admin role. Ask the Owner to assign one."});
+      const role=String(assignment.role||"viewer").toLowerCase();
+      const token=crypto.randomBytes(36).toString("base64url");
+      const expiresAt=new Date(Date.now()+30*24*60*60*1000);
+      await d.collection("admin_sessions").insertOne({
+        tokenHash:crypto.createHash("sha256").update(token).digest("hex"),
+        email:verifiedEmail,createdAt:new Date(),expiresAt,lastSeenAt:new Date()
+      });
+      await d.collection("admin_audit_logs").insertOne({action:"admin_user.login",email:verifiedEmail,role,createdAt:new Date()});
+      return send(res,200,{token,email:verifiedEmail,role,expiresAt:expiresAt.toISOString()});
+    }catch(error){
+      console.error("admin_email_login_failed",String(error?.message||error).slice(0,140));
+      return send(res,Number(error.status)||500,{error:error.status?error.message:"Admin sign-in is temporarily unavailable."});
+    }
+  }
   // Read-only party control document consumed by every room-creation edge.
   // It contains routing policy only; admin mutations remain authenticated below.
   if (req.method === "GET" && url.pathname === "/api/public/party/control") {
