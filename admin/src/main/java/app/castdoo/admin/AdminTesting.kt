@@ -34,6 +34,7 @@ private val BetaPale = Color(0xFFEAF2FF)
 private val BetaGreen = Color(0xFF1F8A61)
 private val BetaRed = Color(0xFFC04452)
 private val BetaNeutral = Color(0xFF8A8D98)
+private val BetaNoData = Color(0xFF05070A)
 
 @Composable
 internal fun AdminTesting(onBack: (() -> Unit)? = null) {
