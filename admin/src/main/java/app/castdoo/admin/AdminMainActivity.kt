@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -779,7 +780,7 @@ private fun AdminAnalytics(token: String) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("APP ACTIVITY · 24 HOURS", color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text(if (selected in values.indices) "Selected hour: ${formatIstTime(hourly?.optJSONObject(selected)?.optString("hour", "—").orEmpty())} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
-                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected) { selected = it }
+                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, { selected = it })
                 else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF53566A), fontSize = 12.sp)
             }
         }
