@@ -42,7 +42,7 @@ function roomDirectory(env, roomId) {
 }
 function adminControlAuthorized(request, env) {
   const expected=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");
-  const supplied=String(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+  const supplied=String(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
   if(!expected||expected.length!==supplied.length)return false;
   let mismatch=0;
   for(let i=0;i<expected.length;i++)mismatch|=expected.charCodeAt(i)^supplied.charCodeAt(i);
@@ -446,7 +446,7 @@ export default {
       const data=await response.json().catch(()=>({rooms:[]}));
       return send(response.status,data);
     }
-    const adminRoomMatch=url.pathname.match(/^\\/api\\/voice\\/admin\\/rooms\\/([0-9]{5,6})\\/(stop|delete)$/);
+    const adminRoomMatch=url.pathname.match(/^\/api\/voice\/admin\/rooms\/([0-9]{5,6})\/(stop|delete)$/);
     if(adminRoomMatch&&request.method==="POST"){
       if(!adminControlAuthorized(request,env))return send(401,{error:"Admin control authorization required."});
       const roomId=adminRoomMatch[1],action=adminRoomMatch[2];
