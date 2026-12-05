@@ -1536,10 +1536,19 @@ private fun AdminInfrastructure(token: String) {
         }
 
         if (selectedServerId.isBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("all" to "Overall", "render" to "Render", "cloudflare" to "Cloudflare").forEach { (key, label) ->
+                    FilterChip(selected = selectedProvider == key, onClick = { selectedProvider = key }, label = { Text(label) })
+                }
+            }
             Text("PLATFORM OVERVIEW", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile("Active rooms", if (metrics.isNull("activeRooms")) "—" else metrics.optInt("activeRooms").toString(), Modifier.weight(1f))
                 MetricTile("Polls / min", if (metrics.isNull("pollsPerMinute")) "—" else metrics.optInt("pollsPerMinute").toString(), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetricTile("Requests today", metrics.optLong("requestsToday", 0L).toString(), Modifier.weight(1f))
+                MetricTile("Daily quota", if (metrics.optLong("requestQuotaToday", 0L) > 0) metrics.optLong("requestQuotaToday").toString() else "Not configured", Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile("Requests / 5m", if (metrics.isNull("requests5m")) "—" else metrics.optInt("requests5m").toString(), Modifier.weight(1f))
