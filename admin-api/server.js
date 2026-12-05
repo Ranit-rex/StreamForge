@@ -1347,7 +1347,12 @@ async function handler(req,res) {
         }),{requests:unassignedRequests,errors:unassignedErrors});
         const serverMetrics=(servers||[]).map(server=>{
           const daily = dailyCombinedByServer.get(String(server.id)) || null;
-          const samples=(history||[]).filter(sample=>sample.server_id===server.id);
+          const providerSamples=(history||[]).filter(sample=>sample.server_id===server.id);
+          const serverTelemetry=(dailyTelemetry||[]).filter(row=>row.server_id===server.id).map(row=>({
+            ...row,captured_at:row.created_at,requests:row.request_count,errors:row.error_count,
+            metadata:{...(row.metadata||{}),requestsReported:true,errorsReported:true}
+          }));
+          const samples=[...providerSamples,...serverTelemetry].sort((a,b)=>new Date(a.captured_at)-new Date(b.captured_at));
           let latest=samples.length ? {...samples[samples.length-1]} : null;
           if(latest) {
             const metricFields=["cpu_percent","cpu_time_p50_us","cpu_time_p99_us","memory_used_bytes","memory_limit_bytes","memory_percent","disk_used_bytes","disk_capacity_bytes","disk_percent","requests","errors","latency_p50_ms","latency_p95_ms","network_in_bytes","network_out_bytes","active_rooms","connected_members"];
