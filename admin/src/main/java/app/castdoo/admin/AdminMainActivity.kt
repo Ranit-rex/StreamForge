@@ -1347,6 +1347,7 @@ private fun AdminInfrastructure(token: String) {
     var requestsTodayByServer by remember { mutableStateOf(JSONObject()) }
     var requestQuotaByServer by remember { mutableStateOf(JSONObject()) }
     var totalRequestQuota by remember { mutableLongStateOf(0L) }
+    var canManageInfra by remember { mutableStateOf(false) }
     var selectedRange by remember { mutableStateOf("24h") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
@@ -1428,6 +1429,7 @@ private fun AdminInfrastructure(token: String) {
             loading = false
             if (ok) {
                 servers = data.optJSONArray("servers") ?: org.json.JSONArray()
+                canManageInfra = data.optBoolean("canManage", false)
                 requestQuotaByServer = JSONObject()
                 totalRequestQuota = 0L
                 for (index in 0 until servers.length()) {
@@ -1672,7 +1674,7 @@ private fun AdminInfrastructure(token: String) {
             Text("${selected?.optString("provider")?.uppercase() ?: "SERVER"} · ${selected?.optString("endpoint").orEmpty()}", color = Color(0xFF53566A), fontSize = 10.sp)
             val serverDailyRequests = requestsTodayByServer.optLong(selectedServerId, detail?.optLong("dailyRequests", -1L) ?: -1L)
             val serverDailyQuota = requestQuotaByServer.optLong(selectedServerId, 0L)
-            Text("Ping: " + (selected?.optInt("pingMs", -1)?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
+            Text("Ping: " + (selected?.optInt("pingMs", selected.optInt("latencyMs", -1))?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
                 " · Requests today: " + (if (serverDailyRequests >= 0) serverDailyRequests.toString() else "No per-server data") +
                 (if (serverDailyQuota > 0) " / " + serverDailyQuota else ""), color = Color(0xFF53566A), fontSize = 11.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1692,7 +1694,7 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("Peak rooms", peaks.optInt("activeRooms", -1).takeIf { it >= 0 }?.toString() ?: "—", Modifier.weight(1f))
             }
             Text("CPU peak at ${peakTime(series, if (isCloudflare) "cpu_time_p99_us" else "cpu_percent")} · RAM peak at ${peakTime(series, "memory_percent")}", color = Color(0xFF53566A), fontSize = 10.sp)
-            Text("Latest CPU sample: ${(latest.optString(if (isCloudflare) "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at").ifBlank { "—" }).take(16).replace("T", " ")} UTC · RAM sample: ${latest.optString("memory_percent_captured_at").take(16).replace("T", " ")} UTC", color = Color(0xFF53566A), fontSize = 10.sp)
+            Text("Latest CPU sample: " + formatIstTime(latest.optString(if (isCloudflare) "cpu_time_p99_us_captured_at" else "cpu_percent_captured_at")) + " · RAM sample: " + formatIstTime(latest.optString("memory_percent_captured_at")), color = Color(0xFF53566A), fontSize = 10.sp)
             Text(if (isCloudflare) "CPU p99 is per-invocation CPU time; RAM is V8 isolate memory." else "CPU and RAM are measured from Render service metrics.", color = Color(0xFF53566A), fontSize = 11.sp)
             val cpuKey = if (isCloudflare) "cpu_time_p99_us" else "cpu_percent"
             val cpuSeries = (0 until series.length()).mapNotNull { index ->
@@ -1742,32 +1744,32 @@ private fun AdminInfrastructure(token: String) {
             }
             AdminCard("Storage", storageLabel)
             val isTrafficNode = selected?.optString("id") != "render-admin-api" && selected?.optString("role") != "admin-api"
-            if (isTrafficNode) {
+            if (isTrafficNode && canManageInfra) {
                 Text("Server policy", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Accept new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("enabled", true) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("enabled", it)) })
+                    Switch(checked = selected?.optBoolean("enabled", true) == true, enabled = canManageInfra, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("enabled", it)) })
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Pause this server", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("paused", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("paused", it)) })
+                    Switch(checked = selected?.optBoolean("paused", false) == true, enabled = canManageInfra, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("paused", it)) })
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Drain new rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                    Switch(checked = selected?.optBoolean("drain", false) == true, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
+                    Switch(checked = selected?.optBoolean("drain", false) == true, enabled = canManageInfra, onCheckedChange = { updateServer(selectedServerId, JSONObject().put("drain", it)) })
                 }
                 var nodeWeight by remember(selectedServerId, selected?.optDouble("weight", 0.0)) { mutableStateOf(selected?.optDouble("weight", 0.0)?.toString()?.removeSuffix(".0") ?: "0") }
-                OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(value = nodeWeight, onValueChange = { nodeWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Global traffic share (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = canManageInfra)
                 Button(onClick = {
                     val weight = nodeWeight.toDoubleOrNull()
                     if (weight == null || weight !in 0.0..100.0) message = "Weight must be between 0 and 100."
                     else updateServer(selectedServerId, JSONObject().put("weight", weight))
-                }, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
-            } else {
+                }, enabled = canManageInfra, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
+            } else if (!isTrafficNode) {
                 AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
             }
             Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
-            OutlinedButton(onClick = { deleteServerDataId = selectedServerId; showDeleteServerData = true }, modifier = Modifier.fillMaxWidth()) {
+            if (canManageInfra) OutlinedButton(onClick = { deleteServerDataId = selectedServerId; showDeleteServerData = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("Delete this server's telemetry data", color = Color(0xFFB0384A))
             }
             Text("Archived server reports", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1798,16 +1800,16 @@ private fun AdminInfrastructure(token: String) {
         )
         if (selectedServerId.isBlank()) {
             AdminCard("Traffic allocation", "Current: Render $renderWeight% · Cloudflare account 1 $cf1Weight% · Cloudflare account 2 $cf2Weight%. Provider changes rebalance each provider's nodes.")
-            OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(value = cf2Weight, onValueChange = { cf2Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 2 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(value = renderWeight, onValueChange = { renderWeight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Render (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = canManageInfra)
+            OutlinedTextField(value = cf1Weight, onValueChange = { cf1Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 1 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = canManageInfra)
+            OutlinedTextField(value = cf2Weight, onValueChange = { cf2Weight = it.filter { ch -> ch.isDigit() || ch == '.' } }, label = { Text("Cloudflare account 2 (%)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = canManageInfra)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Pause all new Party rooms", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = creationPaused, onCheckedChange = { creationPaused = it })
+                Switch(checked = creationPaused, enabled = canManageInfra, onCheckedChange = { creationPaused = it })
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("Automatic load balancing", color = Color(0xFF1E1F27), fontSize = 13.sp)
-                Switch(checked = autoMode, onCheckedChange = { autoMode = it })
+                Switch(checked = autoMode, enabled = canManageInfra, onCheckedChange = { autoMode = it })
             }
             Button(onClick = {
                 val rw = renderWeight.toDoubleOrNull()
@@ -1825,7 +1827,7 @@ private fun AdminInfrastructure(token: String) {
                         refresh()
                     }
                 }
-            }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text("Save routing configuration") }
+            }, enabled = !loading && canManageInfra, modifier = Modifier.fillMaxWidth()) { Text("Save routing configuration") }
             AdminCard("Control behaviour", "Changing one server to 80% automatically scales all other Party nodes to the remaining 20%. Pause blocks new rooms; drain leaves existing rooms active. Provider processes are not powered off.")
         }
         if (downloadMessage.isNotBlank()) Text(downloadMessage, color = Color(0xFF53566A), fontSize = 12.sp)
