@@ -93,7 +93,12 @@ class AdminMainActivity : ComponentActivity() {
                 AdminRoot(
                     savedToken = prefs.getString("admin_device_token", "").orEmpty(),
                     saveToken = { prefs.edit().putString("admin_device_token", it).apply() },
-                    clearToken = { prefs.edit().remove("admin_device_token").apply() }
+                    clearToken = { prefs.edit().remove("admin_device_token").apply() },
+                    savedTestingPassword = prefs.getString("testing_password", "").orEmpty(),
+                    saveTestingPassword = { value ->
+                        if (value.isBlank()) prefs.edit().remove("testing_password").apply()
+                        else prefs.edit().putString("testing_password", value).apply()
+                    }
                 )
                 }
                 }
@@ -249,7 +254,13 @@ private fun AdminGateScreen(
 }
 
 @Composable
-private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToken: () -> Unit) {
+private fun AdminRoot(
+    savedToken: String,
+    saveToken: (String) -> Unit,
+    clearToken: () -> Unit,
+    savedTestingPassword: String,
+    saveTestingPassword: (String) -> Unit
+) {
     var token by remember { mutableStateOf(savedToken) }
     var section by remember { mutableStateOf("overview") }
     var pairError by remember { mutableStateOf("") }
@@ -277,7 +288,11 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
 
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
         if (token.isBlank() && showTestingLogin) {
-            AdminTesting(onBack = { showTestingLogin = false; pairAttempt++ })
+            AdminTesting(
+                savedPassword = savedTestingPassword,
+                savePassword = saveTestingPassword,
+                onBack = { showTestingLogin = false; pairAttempt++ }
+            )
         } else if (token.isBlank()) {
             Column(
                 Modifier.fillMaxSize().padding(24.dp),
