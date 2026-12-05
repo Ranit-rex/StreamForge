@@ -1674,7 +1674,7 @@ private fun AdminInfrastructure(token: String) {
             Text("${selected?.optString("provider")?.uppercase() ?: "SERVER"} · ${selected?.optString("endpoint").orEmpty()}", color = Color(0xFF53566A), fontSize = 10.sp)
             val serverDailyRequests = requestsTodayByServer.optLong(selectedServerId, detail?.optLong("dailyRequests", -1L) ?: -1L)
             val serverDailyQuota = requestQuotaByServer.optLong(selectedServerId, 0L)
-            Text("Ping: " + (selected?.optInt("pingMs", selected.optInt("latencyMs", -1))?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
+            Text("Ping: " + (selected?.optInt("pingMs", selected?.optInt("latencyMs", -1) ?: -1)?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
                 " · Requests today: " + (if (serverDailyRequests >= 0) serverDailyRequests.toString() else "No per-server data") +
                 (if (serverDailyQuota > 0) " / " + serverDailyQuota else ""), color = Color(0xFF53566A), fontSize = 11.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1767,6 +1767,8 @@ private fun AdminInfrastructure(token: String) {
                 }, enabled = canManageInfra, modifier = Modifier.fillMaxWidth()) { Text("Save server policy") }
             } else if (!isTrafficNode) {
                 AdminCard("Control plane", "This Admin API service is monitored here but does not receive Party room traffic.")
+            } else {
+                AdminCard("Read-only access", "Your Admin role can view this server but cannot change its room admission policy.")
             }
             Button(onClick = { downloadReport(serverId = selectedServerId) }, modifier = Modifier.fillMaxWidth()) { Text("Download this server CSV") }
             if (canManageInfra) OutlinedButton(onClick = { deleteServerDataId = selectedServerId; showDeleteServerData = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1792,7 +1794,7 @@ private fun AdminInfrastructure(token: String) {
                 loading = true
                 adminRequest(token, "DELETE", "/api/admin/infrastructure/servers/" + deleteServerDataId + "/data", JSONObject()) { ok, result ->
                     loading = false
-                    message = if (ok) "Deleted " + result.optInt("metricRows") + " metric samples and " + result.optInt("telemetryRows") + " telemetry batches." else result.optString("error", "Telemetry deletion failed")
+                    message = if (ok) result.optString("message", "Server telemetry deleted.") else result.optString("error", "Telemetry deletion failed")
                     refreshMetrics(); refreshArchives()
                 }
             }) { Text("Delete telemetry", color = Color(0xFFB0384A)) } },
@@ -2023,6 +2025,7 @@ private fun AdminRoles(token: String) {
 
 @Composable
 private fun AdminOperations(token: String) {
+    var canManageInfra by remember { mutableStateOf(false) }
     var servers by remember { mutableStateOf(org.json.JSONArray()) }
     var rooms by remember { mutableStateOf(org.json.JSONArray()) }
     var serverResults by remember { mutableStateOf(org.json.JSONArray()) }
@@ -2037,6 +2040,7 @@ private fun AdminOperations(token: String) {
         adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
             if (ok) {
                 servers = data.optJSONArray("servers") ?: org.json.JSONArray()
+                canManageInfra = data.optBoolean("canManage", false)
                 status = servers.length().toString() + " infrastructure servers · live health checks"
             } else status = data.optString("error", "Infrastructure status unavailable")
         }
@@ -2126,7 +2130,7 @@ private fun AdminOperations(token: String) {
                     Text(server.optString("name", id), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
                     Text(server.optString("provider").uppercase() + " · " + server.optString("health") + " · Ping " + if (ping >= 0) ping.toString() + " ms" else "unavailable", color = Color(0xFF53566A), fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = busyServer != id && server.optString("role") != "admin-api", onClick = {
+                        OutlinedButton(enabled = canManageInfra && busyServer != id && server.optString("role") != "admin-api", onClick = {
                             busyServer = id
                             adminRequest(token, "PATCH", "/api/admin/infrastructure/servers/" + id, JSONObject().put("paused", !server.optBoolean("paused"))) { ok, result ->
                                 busyServer = ""; status = if (ok) "Server room admission updated" else result.optString("error", "Update failed"); refresh()
