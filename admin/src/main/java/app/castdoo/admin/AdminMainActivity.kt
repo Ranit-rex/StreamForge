@@ -1749,6 +1749,232 @@ private fun AdminInfrastructure(token: String) {
 }
 
 
+
+private fun formatIstTime(raw: String): String {
+    if (raw.isBlank() || raw == "—") return "—"
+    val instant = runCatching { Instant.parse(raw) }.getOrElse {
+        runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrElse {
+            runCatching { LocalDateTime.parse(raw).toInstant(java.time.ZoneOffset.UTC) }.getOrNull()
+        }
+    } ?: return raw
+    return instant.atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US))
+}
+
+@Composable
+private fun AdminActionInfo(token: String) {
+    var data by remember { mutableStateOf(JSONObject()) }
+    var status by remember { mutableStateOf("Loading today's action telemetry…") }
+    var busy by remember { mutableStateOf(false) }
+    fun refresh() {
+        busy = true
+        adminRequest(token, "GET", "/api/admin/actions/summary", JSONObject()) { ok, result ->
+            busy = false
+            if (ok) {
+                data = result
+                status = "Today · IST · refreshed " + java.text.SimpleDateFormat("h:mm:ss a", Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
+            } else status = result.optString("error", "Action information unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh(); while (true) { delay(30000); refresh() } }
+    val totals = data.optJSONObject("totals") ?: JSONObject()
+    val coverage = data.optJSONObject("coverage") ?: JSONObject()
+    val eventRows = data.optJSONArray("eventTypes") ?: org.json.JSONArray()
+    val serverRows = data.optJSONArray("serverStats") ?: org.json.JSONArray()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Action information", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Loading…" else "Refresh") }
+        }
+        Text("DAILY TOTALS · ALL SERVERS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("API requests", totals.optLong("apiRequests", 0).toString(), Modifier.weight(1f))
+            MetricTile("API errors", totals.optLong("apiErrors", 0).toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("App events", totals.optInt("appEvents", 0).toString(), Modifier.weight(1f))
+            MetricTile("Party / room", if (coverage.optBoolean("parties")) totals.optInt("parties", 0).toString() else "Not tracked", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Calling", if (coverage.optBoolean("calls")) totals.optInt("calls", 0).toString() else "Not tracked", Modifier.weight(1f))
+            MetricTile("Messaging", if (coverage.optBoolean("messages")) totals.optInt("messages", 0).toString() else "Not tracked", Modifier.weight(1f))
+        }
+        Text("PER-SERVER ACTIVITY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (serverRows.length() == 0) AdminCard("No per-server request telemetry", "Current telemetry batches do not include server IDs. Attribution appears when each server reports its own ID.")
+        else for (i in 0 until serverRows.length()) {
+            val row = serverRows.optJSONObject(i) ?: continue
+            val latency = row.optDouble("latencyP95Ms", -1.0)
+            AdminCard(row.optString("serverId", "Unknown server"),
+                row.optString("provider", "unknown").uppercase() + " · " + row.optLong("requests") + " requests today · " +
+                    row.optLong("errors") + " errors · p95 " + if (latency >= 0) latency.toInt().toString() + " ms" else "—" +
+                    " · active rooms " + row.optInt("activeRooms"))
+        }
+        Text("EVENT BREAKDOWN", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (eventRows.length() == 0) AdminCard("No action events recorded", "Calling, messaging and party actions need explicit server-side event instrumentation.")
+        else for (i in 0 until eventRows.length()) {
+            val row = eventRows.optJSONObject(i) ?: continue
+            AdminCard(row.optString("_id", "Unknown event"), row.optInt("count").toString() + " event(s) today")
+        }
+        AdminCard("Coverage note", "Uninstrumented calling, messaging or party actions are labelled Not tracked instead of showing a misleading zero.")
+    }
+}
+
+@Composable
+private fun AdminRoles(token: String) {
+    var roles by remember { mutableStateOf(org.json.JSONArray()) }
+    var devices by remember { mutableStateOf(org.json.JSONArray()) }
+    var permissions by remember { mutableStateOf(org.json.JSONArray()) }
+    var status by remember { mutableStateOf("Loading admin roles…") }
+    var roleName by remember { mutableStateOf("") }
+    var selectedPermissions by remember { mutableStateOf(setOf<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    var revokeId by remember { mutableStateOf("") }
+    var showRevoke by remember { mutableStateOf(false) }
+    fun refresh() {
+        busy = true
+        adminRequest(token, "GET", "/api/admin/roles", JSONObject()) { ok, data ->
+            busy = false
+            if (ok) {
+                roles = data.optJSONArray("roles") ?: org.json.JSONArray()
+                devices = data.optJSONArray("devices") ?: org.json.JSONArray()
+                permissions = data.optJSONArray("permissions") ?: org.json.JSONArray()
+                status = roles.length().toString() + " roles · " + devices.length() + " active admin devices"
+            } else status = data.optString("error", "Role list unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Admin roles & access", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !busy) { Text("Refresh") }
+        }
+        Text("ACTIVE ADMIN DEVICES", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        if (devices.length() == 0) AdminCard("No admin devices", "Paired devices will appear here.")
+        for (i in 0 until devices.length()) {
+            val device = devices.optJSONObject(i) ?: continue
+            val id = device.optString("id")
+            val currentRole = device.optString("role", "viewer")
+            var chosenRole by remember(id, currentRole) { mutableStateOf(currentRole) }
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(device.optString("label", "Admin device"), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text("Role: " + currentRole + " · Last active: " + formatIstTime(device.optString("lastSeenAt")), color = Color(0xFF53566A), fontSize = 10.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        for (j in 0 until roles.length()) {
+                            val role = roles.optJSONObject(j)?.optString("name").orEmpty()
+                            if (role.isNotBlank()) FilterChip(selected = chosenRole == role, onClick = { chosenRole = role }, label = { Text(role) })
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            busy = true
+                            adminRequest(token, "PATCH", "/api/admin/admin-devices/" + id + "/role", JSONObject().put("role", chosenRole)) { ok, result ->
+                                busy = false
+                                status = if (ok) "Role updated" else result.optString("error", "Role update failed")
+                                refresh()
+                            }
+                        }, enabled = !busy && chosenRole != currentRole, modifier = Modifier.weight(1f)) { Text("Save role") }
+                        TextButton(onClick = { revokeId = id; showRevoke = true }, enabled = !busy) { Text("Revoke", color = Color(0xFFB0384A)) }
+                    }
+                }
+            }
+        }
+        Divider(color = Color(0xFFBDCEE3))
+        Text("ROLE PERMISSIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        for (i in 0 until roles.length()) {
+            val role = roles.optJSONObject(i) ?: continue
+            val names = role.optJSONArray("permissions") ?: org.json.JSONArray()
+            AdminCard(role.optString("name").uppercase(), (0 until names.length()).map { names.optString(it) }.joinToString(" · "))
+        }
+        Divider(color = Color(0xFFBDCEE3))
+        Text("CREATE CUSTOM ROLE", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
+        OutlinedTextField(roleName, { roleName = it }, label = { Text("Role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        for (i in 0 until permissions.length()) {
+            val permission = permissions.optString(i)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = permission in selectedPermissions, onCheckedChange = { checked ->
+                    selectedPermissions = if (checked) selectedPermissions + permission else selectedPermissions - permission
+                })
+                Text(permission, color = Color(0xFF1E1F27), fontSize = 12.sp)
+            }
+        }
+        Button(enabled = !busy && roleName.trim().length >= 2 && selectedPermissions.isNotEmpty(), onClick = {
+            busy = true
+            adminRequest(token, "POST", "/api/admin/roles", JSONObject().put("name", roleName.trim()).put("permissions", org.json.JSONArray(selectedPermissions.toList()))) { ok, result ->
+                busy = false
+                status = if (ok) "Custom role saved" else result.optString("error", "Role creation failed")
+                if (ok) { roleName = ""; selectedPermissions = emptySet(); refresh() }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
+        if (showRevoke) AlertDialog(
+            onDismissRequest = { showRevoke = false },
+            title = { Text("Revoke admin device?") },
+            text = { Text("This device will lose Admin access immediately. The last active Owner cannot be revoked.") },
+            confirmButton = { TextButton(onClick = {
+                showRevoke = false; busy = true
+                adminRequest(token, "DELETE", "/api/admin/admin-devices/" + revokeId, JSONObject()) { ok, result ->
+                    busy = false; status = if (ok) "Admin device revoked" else result.optString("error", "Revoke failed"); refresh()
+                }
+            }) { Text("Revoke device", color = Color(0xFFB0384A)) } },
+            dismissButton = { TextButton(onClick = { showRevoke = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun AdminOperations(token: String) {
+    var servers by remember { mutableStateOf(org.json.JSONArray()) }
+    var status by remember { mutableStateOf("Checking live party infrastructure…") }
+    var busyServer by remember { mutableStateOf("") }
+    fun refresh() {
+        adminRequest(token, "GET", "/api/admin/infrastructure/overview", JSONObject()) { ok, data ->
+            if (ok) {
+                servers = data.optJSONArray("servers") ?: org.json.JSONArray()
+                status = servers.length().toString() + " infrastructure servers · live health checks"
+            } else status = data.optString("error", "Infrastructure status unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh(); while (true) { delay(20000); refresh() } }
+    Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Text("Live operations", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+        AdminCard("Party, room and call controls", "Server health and traffic admission controls are available. Individual room/call stop or delete requires authenticated control endpoints on each party worker. Those commands are not currently exposed, so the app will not simulate a successful destructive action.")
+        for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            val id = server.optString("id")
+            val ping = server.optInt("pingMs", -1)
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(server.optString("name", id), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text(server.optString("provider").uppercase() + " · " + server.optString("health") + " · Ping " + if (ping >= 0) ping.toString() + " ms" else "unavailable", color = Color(0xFF53566A), fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = busyServer != id && server.optString("role") != "admin-api", onClick = {
+                            busyServer = id
+                            adminRequest(token, "PATCH", "/api/admin/infrastructure/servers/" + id, JSONObject().put("paused", !server.optBoolean("paused"))) { ok, result ->
+                                busyServer = ""; status = if (ok) "Server room admission updated" else result.optString("error", "Update failed"); refresh()
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text(if (server.optBoolean("paused")) "Resume rooms" else "Pause new rooms") }
+                        OutlinedButton(enabled = busyServer != id && server.optString("role") != "admin-api", onClick = {
+                            busyServer = id
+                            adminRequest(token, "PATCH", "/api/admin/infrastructure/servers/" + id, JSONObject().put("drain", !server.optBoolean("drain"))) { ok, result ->
+                                busyServer = ""; status = if (ok) "Server drain policy updated" else result.optString("error", "Update failed"); refresh()
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text(if (server.optBoolean("drain")) "Stop draining" else "Drain") }
+                    }
+                }
+            }
+        }
+        Text("Individual room and call controls will be enabled after the workers expose authenticated commands.", color = Color(0xFF93551F), fontSize = 11.sp)
+    }
+}
+
+
 private fun formatInfraBytes(bytes: Long): String = when {
     bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
     bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
