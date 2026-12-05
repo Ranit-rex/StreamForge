@@ -503,6 +503,9 @@ class MainActivity : ComponentActivity() {
     ) {
         Thread {
             var connection: HttpURLConnection? = null
+            val requestUrl = "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events"
+            val requestStartedAt = SystemClock.elapsedRealtime()
+            var statusCode = -1
             try {
                 val payload = JSONObject()
                     .put("sessionId", testingAnalyticsSessionId)
@@ -516,7 +519,7 @@ class MainActivity : ComponentActivity() {
                             .put("occurredAt", java.time.Instant.now().toString())
                             .put("metadata", JSONObject().put("releaseTrack", BuildConfig.APP_TRACK))
                     ))
-                connection = (URL("https://castdoo-testing-analytics.mranit66.workers.dev/v1/events").openConnection() as HttpURLConnection).apply {
+                connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 12000
                     readTimeout = 12000
@@ -527,6 +530,7 @@ class MainActivity : ComponentActivity() {
                 }
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val status = connection.responseCode
+                statusCode = status
                 if (status in 200..299) {
                     android.util.Log.i("CastDooTestingAnalytics", "Event uploaded: $type ($status)")
                 } else {
@@ -535,7 +539,11 @@ class MainActivity : ComponentActivity() {
                 }
             } catch (error: Exception) {
                 android.util.Log.w("CastDooTestingAnalytics", "Cloudflare event upload failed", error)
-            } finally { connection?.disconnect() }
+            } finally {
+                ApiUsageMonitor.record("Testing analytics", "POST", requestUrl, statusCode,
+                    SystemClock.elapsedRealtime() - requestStartedAt)
+                connection?.disconnect()
+            }
         }.start()
     }
 
