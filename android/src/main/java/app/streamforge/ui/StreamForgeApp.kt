@@ -397,8 +397,7 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         12 -> CastDooNotificationsPanel()
-                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenApiUsage = { selectedTab = 17 })
-                        17 -> ApiUsageMonitorScreen()
+                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
                         8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it })
                         4 -> {
