@@ -59,6 +59,7 @@ const SERVICE_ACCOUNT = readServiceAccount();
 if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVICE_ACCOUNT), projectId: "castdoo" });
 const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -1441,6 +1442,41 @@ async function handler(req,res) {
         eventTypes:eventRows,auditActions:auditRows,serverStats:[...byServer.values()],
         coverage:{calls:eventRows.some(row=>/call|voice|rtc/i.test(String(row._id))),messages:eventRows.some(row=>/message|chat/i.test(String(row._id))),
           parties:eventRows.some(row=>/party|room/i.test(String(row._id))),serverRequests:(telemetry||[]).length>0}});
+    }
+    if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
+      const servers=await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
+      if(!ADMIN_CONTROL_TOKEN)return send(res,503,{error:"Server control token is not configured on the Admin API"});
+      const eligible=(servers||[]).filter(server=>server.role!=="admin-api");
+      const results=await Promise.all(eligible.map(async server=>{
+        try{
+          const response=await fetch(String(server.endpoint).replace(/\/+$/,"")+"/api/voice/admin/rooms",{
+            headers:{authorization:"Bearer "+ADMIN_CONTROL_TOKEN,accept:"application/json"},
+            signal:AbortSignal.timeout(8000)
+          });
+          const data=await response.json().catch(()=>({}));
+          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:response.status===404?"Admin room control is not deployed on this server":"Server returned HTTP "+response.status,rooms:[]};
+          return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,rooms:Array.isArray(data.rooms)?data.rooms:[]};
+        }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
+      }));
+      const rooms=results.flatMap(result=>result.rooms.map(room=>({...room,serverId:result.serverId,serverName:result.serverName,provider:result.provider})));
+      return send(res,200,{rooms,servers:results,availableServers:results.filter(row=>row.available).length,unavailableServers:results.filter(row=>!row.available).length});
+    }
+    const operationRoomMatch=url.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
+    if(req.method==="POST"&&operationRoomMatch){
+      if(!ADMIN_CONTROL_TOKEN)return send(res,503,{error:"Server control token is not configured on the Admin API"});
+      const [,serverId,roomId,action]=operationRoomMatch;
+      const rows=await supabaseRest("castdoo_infra_servers?select=id,name,provider,endpoint&id=eq."+encodeURIComponent(serverId));
+      const server=rows?.[0];
+      if(!server)return send(res,404,{error:"Party server not found"});
+      const response=await fetch(String(server.endpoint).replace(/\/+$/,"")+"/api/voice/admin/rooms/"+encodeURIComponent(roomId)+"/"+action,{
+        method:"POST",headers:{authorization:"Bearer "+ADMIN_CONTROL_TOKEN,accept:"application/json"},
+        signal:AbortSignal.timeout(10000)
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)return send(res,response.status,{error:data.error||"Server control action failed"});
+      await d.collection("admin_audit_logs").insertOne({action:"party_room."+action,serverId,roomId,provider:server.provider,actorRole:req.adminRole,createdAt:new Date()});
+      await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party_room."+action,target_id:roomId,details:{serverId,provider:server.provider,actorRole:req.adminRole}})}).catch(()=>{});
+      return send(res,200,{ok:true,serverId,roomId,action,...data});
     }
     if (req.method === "GET" && url.pathname === "/api/push/status") {
       const canonicalDevices = await canonicalPushDevices(d);
