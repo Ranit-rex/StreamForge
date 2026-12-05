@@ -1330,15 +1330,23 @@ async function handler(req,res) {
           current.samples+=1;
           dailyTelemetryByServer.set(key,current);
         }
-        const dailyProviderTotal = [...dailyByServer.values()].reduce((acc,item)=>({requests:acc.requests+item.requests,errors:acc.errors+item.errors}),{requests:0,errors:0});
-        const dailyAppRequests = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.request_count)||0),0);
-        const dailyAppErrors = (dailyTelemetry || []).reduce((sum,row)=>sum + Math.max(0,Number(row.error_count)||0),0);
-        const dailyTotal = {
-          requests: Math.max(dailyProviderTotal.requests, dailyAppRequests),
-          errors: Math.max(dailyProviderTotal.errors, dailyAppErrors)
-        };
+        const dailyCombinedByServer = new Map(dailyByServer);
+        for (const [key, telemetry] of dailyTelemetryByServer) {
+          const provider=dailyCombinedByServer.get(key);
+          dailyCombinedByServer.set(key,provider?{
+            requests:Math.max(provider.requests,telemetry.requests),
+            errors:Math.max(provider.errors,telemetry.errors),
+            samples:provider.samples+telemetry.samples
+          }:telemetry);
+        }
+        const unassignedDailyTelemetry=(dailyTelemetry||[]).filter(row=>!String(row.server_id||""));
+        const unassignedRequests=unassignedDailyTelemetry.reduce((sum,row)=>sum+Math.max(0,Number(row.request_count)||0),0);
+        const unassignedErrors=unassignedDailyTelemetry.reduce((sum,row)=>sum+Math.max(0,Number(row.error_count)||0),0);
+        const dailyTotal=[...dailyCombinedByServer.values()].reduce((acc,item)=>({
+          requests:acc.requests+item.requests,errors:acc.errors+item.errors
+        }),{requests:unassignedRequests,errors:unassignedErrors});
         const serverMetrics=(servers||[]).map(server=>{
-          const daily = dailyByServer.get(String(server.id)) || dailyTelemetryByServer.get(String(server.id)) || null;
+          const daily = dailyCombinedByServer.get(String(server.id)) || null;
           const samples=(history||[]).filter(sample=>sample.server_id===server.id);
           let latest=samples.length ? {...samples[samples.length-1]} : null;
           if(latest) {
