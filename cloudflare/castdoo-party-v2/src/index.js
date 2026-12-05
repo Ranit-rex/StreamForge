@@ -52,7 +52,7 @@ function reportAdminEvent(env,type,roomId="") {
   const token=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");
   if(!token)return;
   const serverId=String(env.SERVER_ID||(String(env.ROOM_PREFIX||"").startsWith("9")?"cf-party-2":"cf-party-1"));
-  const api=String(env.CASTDOO_ADMIN_API_URL||"https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/,"");
+  const api=String(env.CASTDOO_ADMIN_API_URL||"https://streamforge-admin-api-y6ie.onrender.com").replace(/\/+$/,"");
   fetch(api+"/api/infra/events",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},
     body:JSON.stringify({type,roomId,serverId,provider:"cloudflare"})}).catch(()=>{});
 }
@@ -179,9 +179,7 @@ export class PartyRoom {
     }
     if (request.method === "POST" && url.pathname === "/leave") {
       const body = await request.json();
-      const roomId=this.room()?.room_id||"";
       await this.removeMember(String(body.memberId || ""));
-      reportAdminEvent(this.env,"party.member_left",roomId);
       return json(200, { ok: true, roomClosed: !this.room() });
     }
     if (request.method === "POST" && url.pathname === "/control") return this.control(request);
@@ -261,6 +259,7 @@ export class PartyRoom {
       return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: Boolean(m?.screen_sharing) };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
+    reportAdminEvent(this.env,"call.started",room.room_id);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -296,6 +295,7 @@ export class PartyRoom {
     const targetId = String(data.to || "");
     const target = this.ctx.getWebSockets().find(peer => peer.deserializeAttachment()?.memberId === targetId);
     if (!target || targetId === actor.memberId) return;
+    if(data.type==="offer"||data.type==="answer")reportAdminEvent(this.env,"call.signal",this.room()?.room_id||"");
     const payload = data.type === "ice" ? { candidate: data.candidate } : { description: data.description };
     try { target.send(JSON.stringify({ type: data.type, from: actor.memberId, ...payload })); } catch {}
   }
@@ -306,6 +306,7 @@ export class PartyRoom {
     const replacement = this.ctx.getWebSockets().some(peer => peer !== ws && peer.deserializeAttachment()?.memberId === actor.memberId);
     if (replacement) return;
     this.sql.exec("UPDATE members SET disconnected_at=? WHERE member_id=?", Date.now(), actor.memberId);
+    reportAdminEvent(this.env,"call.ended",this.room()?.room_id||"");
     this.broadcast({ type: "peer-left", memberId: actor.memberId }, actor.memberId);
     this.ctx.storage.setAlarm(Date.now() + RECONNECT_GRACE_MS);
   }
@@ -314,6 +315,7 @@ export class PartyRoom {
   async removeMember(memberId) {
     if (!memberId) return;
     const room = this.room();
+    reportAdminEvent(this.env,"party.member_left",room?.room_id||"");
     this.sql.exec("DELETE FROM members WHERE member_id=?", memberId);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.deserializeAttachment()?.memberId === memberId) { try { ws.close(1000, "Member left"); } catch {} }
