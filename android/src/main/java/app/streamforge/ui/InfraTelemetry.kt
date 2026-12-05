@@ -46,7 +46,7 @@ internal object InfraTelemetry {
                 .put("provider", provider)
                 .put("activeRooms", activeRooms.coerceAtLeast(0))
                 .put("roomPollCount", pollCount)
-                .put("pollWindowSeconds", 60)
+                .put("pollWindowSeconds", 300)
                 .put("requestCount", requestCount)
                 .put("errorCount", errorCount.coerceAtMost(requestCount))
                 .put("latencyP50Ms", samples.getOrNull(((samples.size - 1) * 0.50).toInt()) ?: 0)

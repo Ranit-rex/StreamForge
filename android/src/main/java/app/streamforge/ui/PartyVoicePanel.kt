@@ -212,7 +212,12 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         prefs.getString(memberIdKey, null)
             ?: UUID.randomUUID().toString().also { prefs.edit().putString(memberIdKey, it).apply() }
     }
-    var socialProfileId by remember(accountKey) { mutableStateOf(CastDooChatBridge.myProfileId) }
+    var socialProfileId by remember(accountKey) {
+        mutableStateOf(CastDooChatBridge.myProfileId.ifBlank {
+            context.getSharedPreferences("castdoo_chat_identity", Context.MODE_PRIVATE)
+                .getString("profile_id", "").orEmpty()
+        })
+    }
     LaunchedEffect(accountKey) {
         if (socialProfileId.isBlank()) {
             runCatching { CastDooChatNetwork.registerIdentity(context) }
@@ -254,6 +259,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val voiceActive by PartyVoiceService.active.collectAsState()
     var error by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var refreshingRooms by remember { mutableStateOf(false) }
     var serverReady by remember { mutableStateOf(true) }
     var showCreate by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
@@ -335,23 +341,17 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     }
 
     suspend fun findRoomOwner(roomId: String): String {
+        // Room IDs encode their owner. Route directly and let the single join POST
+        // validate the room; do not issue one or more preliminary room-info GETs.
         val known = rooms.firstOrNull { it.id == roomId }?.serverUrl.orEmpty()
-        if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
+        if (known.startsWith("https://")) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
-        val routedEndpoint = when {
+        return when {
+            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             firstDigit == 8 -> CLOUDFLARE_CF1_API
             firstDigit == 9 -> CLOUDFLARE_CF2_API
-            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
-            else -> ""
+            else -> throw IllegalStateException("Room code is invalid or its server is unavailable.")
         }
-        if (routedEndpoint.isNotBlank() &&
-            runCatching { voiceRequest(routedEndpoint, "/api/voice/rooms/$roomId") }.isSuccess
-        ) return routedEndpoint
-        for (endpoint in voiceServerCandidates(serverUrl)) {
-            if (endpoint == known || endpoint == routedEndpoint) continue
-            if (runCatching { voiceRequest(endpoint, "/api/voice/rooms/$roomId") }.isSuccess) return endpoint
-        }
-        throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
     }
 
     suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
@@ -404,90 +404,87 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     }
 
     suspend fun refreshRooms() {
-        val pollStartedAt = System.currentTimeMillis()
-        // Each Cloudflare deployment publishes its own lobby index independently.
-        // The legacy directory is queried only for Render's seven-node pool.
-        val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API)
-        val result = runCatching {
-            val indexes = coroutineScope {
-                indexEndpoints.map { endpoint ->
-                    async {
-                        runCatching {
-                            endpoint to voiceRequest(endpoint, "/api/voice/monitor/rooms")
-                        }.getOrNull()
-                    }
-                }.awaitAll().filterNotNull()
-            }
-            if (indexes.isEmpty()) throw IllegalStateException("No Party lobby index is reachable.")
-            val parsedRooms = mutableListOf<VoiceRoom>()
-            for ((indexEndpoint, response) in indexes) {
-                val array = response.optJSONArray("rooms") ?: continue
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    if (item.optString("visibility", "public").lowercase() == "private") continue
-                    val parsedMembers = mutableListOf<VoiceMember>()
-                    val members = item.optJSONArray("members")
-                    if (members != null) for (j in 0 until members.length()) {
-                        val member = members.optJSONObject(j) ?: continue
-                        parsedMembers.add(VoiceMember(
-                            member.optString("memberId"),
-                            member.optString("displayName", "Guest"),
-                            member.optBoolean("muted"),
-                            member.optString("profileId")
-                        ))
-                    }
-                    val id = item.optString("roomId")
-                    val firstDigit = id.firstOrNull()?.digitToIntOrNull()
-                    val inferredOwner = when (firstDigit) {
-                        8 -> CLOUDFLARE_CF1_API
-                        9 -> CLOUDFLARE_CF2_API
-                        else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
-                    }
-                    val ownerEndpoint = item.optString("endpoint")
-                        .trim().trimEnd('/')
-                        .ifBlank { inferredOwner }
-                    if (id.length == 6 && ownerEndpoint.startsWith("https://")) {
-                        parsedRooms.add(VoiceRoom(
-                            id,
-                            item.optString("name", "Party Room"),
-                            "public",
-                            item.optInt("memberCount", parsedMembers.size),
-                            parsedMembers,
-                            serverUrl = ownerEndpoint,
-                            hostMemberId = item.optString("hostMemberId")
-                        ))
+        if (refreshingRooms) return
+        refreshingRooms = true
+        try {
+            val pollStartedAt = System.currentTimeMillis()
+            // Each Cloudflare deployment publishes its own lobby index independently.
+            // Read the three indexes once; trust their member snapshots and verify
+            // a room only through the single join POST when a user selects it.
+            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API)
+            val result = runCatching {
+                val indexes = coroutineScope {
+                    indexEndpoints.map { endpoint ->
+                        async {
+                            runCatching {
+                                endpoint to voiceRequest(endpoint, "/api/voice/monitor/rooms")
+                            }.getOrNull()
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                if (indexes.isEmpty()) throw IllegalStateException("No Party lobby index is reachable.")
+                val parsedRooms = mutableListOf<VoiceRoom>()
+                for ((indexEndpoint, response) in indexes) {
+                    val array = response.optJSONArray("rooms") ?: continue
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        if (item.optString("visibility", "public").lowercase() == "private") continue
+                        val parsedMembers = mutableListOf<VoiceMember>()
+                        val members = item.optJSONArray("members")
+                        if (members != null) for (j in 0 until members.length()) {
+                            val member = members.optJSONObject(j) ?: continue
+                            parsedMembers.add(VoiceMember(
+                                member.optString("memberId"),
+                                member.optString("displayName", "Guest"),
+                                member.optBoolean("muted"),
+                                member.optString("profileId")
+                            ))
+                        }
+                        val id = item.optString("roomId")
+                        val firstDigit = id.firstOrNull()?.digitToIntOrNull()
+                        val inferredOwner = when (firstDigit) {
+                            8 -> CLOUDFLARE_CF1_API
+                            9 -> CLOUDFLARE_CF2_API
+                            else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
+                        }
+                        val ownerEndpoint = item.optString("endpoint")
+                            .trim().trimEnd('/')
+                            .ifBlank { inferredOwner }
+                        if (id.length == 6 && ownerEndpoint.startsWith("https://")) {
+                            parsedRooms.add(VoiceRoom(
+                                id,
+                                item.optString("name", "Party Room"),
+                                "public",
+                                item.optInt("memberCount", parsedMembers.size),
+                                parsedMembers,
+                                serverUrl = ownerEndpoint,
+                                hostMemberId = item.optString("hostMemberId")
+                            ))
+                        }
                     }
                 }
+                parsedRooms.distinctBy { it.id }.filter { it.count > 0 }
             }
-            // Verify each listing entry against its own room owner; a failed
-            // index or owner node cannot hide rooms hosted on the other provider.
-            coroutineScope {
-                parsedRooms.distinctBy { it.id }.map { candidate ->
-                    async {
-                        runCatching {
-                            val live = voiceRequest(candidate.serverUrl, "/api/voice/rooms/${candidate.id}")
-                            parseVoiceRoom(live).copy(serverUrl = candidate.serverUrl)
-                        }.getOrNull()
-                    }
-                }.awaitAll().filterNotNull().filter { it.count > 0 }
+            serverReady = result.isSuccess
+            if (result.isSuccess) {
+                rooms = result.getOrThrow().distinctBy { it.id }
+                error = ""
+            } else if (rooms.isEmpty()) {
+                error = "Public rooms are temporarily unavailable. Retrying automatically…"
             }
+            val provider = when {
+                rooms.any { it.serverUrl == CLOUDFLARE_CF1_API } -> "cloudflare_cf1"
+                rooms.any { it.serverUrl == CLOUDFLARE_CF2_API } -> "cloudflare_cf2"
+                else -> "render_or_aggregate"
+            }
+            InfraTelemetry.recordLobbyPoll(result.isSuccess, System.currentTimeMillis() - pollStartedAt)
+        } finally {
+            refreshingRooms = false
         }
-        serverReady = result.isSuccess
-        if (result.isSuccess) {
-            rooms = result.getOrThrow().distinctBy { it.id }
-            error = ""
-        } else if (rooms.isEmpty()) {
-            error = "Public rooms are temporarily unavailable. Retrying automatically…"
-        }
-        val provider = when {
-            rooms.any { it.serverUrl == CLOUDFLARE_CF1_API } -> "cloudflare_cf1"
-            rooms.any { it.serverUrl == CLOUDFLARE_CF2_API } -> "cloudflare_cf2"
-            else -> "render_or_aggregate"
-        }
-        InfraTelemetry.recordLobbyPoll(result.isSuccess, System.currentTimeMillis() - pollStartedAt)
     }
 
     suspend fun joinRoom(id: String) {
+        if (loading) return
         loading = true
         error = ""
         runCatching {
@@ -526,26 +523,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             joined = instantRoom
             if (!PartyVoiceService.active.value) startVoice(instantRoom)
 
-            // Refresh room metadata in the background, preferring the exact owner
-            // server saved when the room was joined instead of probing every node.
-            val restoredResult = runCatching {
-                val owner = if (savedServer.startsWith("https://")) {
-                    if (runCatching { voiceRequest(savedServer, "/api/voice/rooms/$savedId") }.isSuccess) {
-                        savedServer
-                    } else {
-                        findRoomOwner(savedId)
-                    }
-                } else {
-                    findRoomOwner(savedId)
-                }
-                val json = voiceRequest(owner, "/api/voice/rooms/$savedId")
-                json to owner
-            }
-            restoredResult.getOrNull()?.let { (json, owner) ->
-                serverUrl = owner
-                prefs.edit().putString("server_url", owner).apply()
-                joined = parseVoiceRoom(json).copy(voiceToken = savedToken, serverUrl = owner)
-            }
+panel restore GET block
         }
     }
 
@@ -559,14 +537,13 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     // Flush one compact telemetry batch per minute; never emit an event per poll.
     LaunchedEffect(Unit) {
         while (true) {
-            delay(60_000)
+            delay(300_000)
             InfraTelemetry.flush(if (joined != null) 1 else rooms.size, "party")
         }
     }
 
-    // Auto-discover public rooms on entry and keep the lobby current.
-    // Poll only the Cloudflare aggregate directory (10s); it includes registered
-    // Render rooms, so the app never wakes every Render Free node.
+    // Lobby and member metadata are refreshed at a low cadence. WebSocket signaling
+    // provides live peer changes, so HTTP is only needed for profile metadata snapshots.
     LaunchedEffect(joined?.id) {
         if (joined == null) {
             while (true) {
@@ -575,13 +552,13 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     continue
                 }
                 refreshRooms()
-                delay(10_000)
+                delay(60_000)
             }
         } else {
-            val room = joined ?: return@LaunchedEffect
-            while (true) {
-                delay(4_000)
+            while (joined != null) {
+                delay(60_000)
                 if (!networkAvailable) continue
+                val room = joined ?: break
                 runCatching {
                     val roomServer = room.serverUrl.ifBlank { serverUrl }
                     val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}"))
@@ -632,7 +609,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public rooms", color = VoiceText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable) { Text("Refresh", color = VoiceMuted) }
+                        TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable && !refreshingRooms) { Text("Refresh", color = VoiceMuted) }
                         Button(onClick = { roomName = PARTY_NAME_PRESETS.random(); showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
                             Text("+ Create", color = VoiceAccent, fontWeight = FontWeight.SemiBold)
                         }
@@ -742,14 +719,21 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     }
                 }
 
+                val memberMetadata = room.members.associateBy { it.id }
+                val liveMembers = voiceState.participants.map { participant ->
+                    val metadata = memberMetadata[participant.id]
+                    VoiceMember(participant.id, participant.name, participant.muted, metadata?.profileId.orEmpty())
+                }
+                val displayMembers = liveMembers.ifEmpty {
+                    room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("People here", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text("Tap a member for volume and mute controls.", color = VoiceMuted, fontSize = 10.sp)
                     }
-                    Text("${room.members.size} / 6", color = VoiceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${displayMembers.size} / 6", color = VoiceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
-                val displayMembers = room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
                 Column(
                     modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(7.dp)

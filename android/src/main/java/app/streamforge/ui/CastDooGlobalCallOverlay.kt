@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -117,14 +118,27 @@ internal fun CastDooGlobalCallOverlay() {
     // One foreground inbox connection keeps call events live even when ChatPage is not mounted.
     LaunchedEffect(activeProvider, lifecycleOwner, CastDooChatBridge.chatPageActive) {
         if ((activeProvider == "google" || activeProvider == "supabase") && !CastDooChatBridge.chatPageActive) {
+            var reconnectAttempts = 0
+            var lastContactsWarmAt = 0L
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (isActive) {
                 val disconnected = CompletableDeferred<Unit>()
+                val openedAt = AtomicLong(0L)
                 var callSocket: okhttp3.WebSocket? = null
                 try {
-                    val profileId = CastDooChatNetwork.registerIdentity(context)
-                    if (profileId.isNotBlank()) CastDooChatBridge.myProfileId = profileId
-                    if (CastDooChatBridge.friends.isEmpty()) {
+                    val cachedProfileId = context.getSharedPreferences("castdoo_chat_identity", android.content.Context.MODE_PRIVATE)
+                        .getString("profile_id", "").orEmpty()
+                    val profileId = CastDooChatBridge.myProfileId.ifBlank {
+                        cachedProfileId.ifBlank { CastDooChatNetwork.registerIdentity(context) }
+                    }
+                    if (profileId.isNotBlank()) {
+                        CastDooChatBridge.myProfileId = profileId
+                        context.getSharedPreferences("castdoo_chat_identity", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("profile_id", profileId).apply()
+                    }
+                    val now = System.currentTimeMillis()
+                    if (CastDooChatBridge.friends.isEmpty() && now - lastContactsWarmAt >= 300_000L) {
+                        lastContactsWarmAt = now
                         scope.launch(Dispatchers.IO) {
                             runCatching { loadCastDooChatContacts(context) }
                                 .onFailure { android.util.Log.w("CastDooCalls", "Could not warm social names", it) }
@@ -187,6 +201,7 @@ internal fun CastDooGlobalCallOverlay() {
                                 }
                             }
                         },
+                        onConnected = { openedAt.set(System.currentTimeMillis()) },
                         onFailure = { disconnected.complete(Unit) },
                         onClosed = { disconnected.complete(Unit) }
                     )
@@ -196,7 +211,16 @@ internal fun CastDooGlobalCallOverlay() {
                 } finally {
                     callSocket?.close(1000, "Foreground call listener reconnect")
                 }
-                if (isActive) delay(1500)
+                if (isActive) {
+                    val connectedAt = openedAt.get()
+                    if (connectedAt > 0L && System.currentTimeMillis() - connectedAt >= 20_000L) {
+                        reconnectAttempts = 0
+                    }
+                    val backoff = longArrayOf(1500L, 3000L, 6000L, 12000L, 24000L, 30000L)
+                    val waitMs = backoff[reconnectAttempts.coerceIn(0, backoff.lastIndex)]
+                    reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(backoff.lastIndex)
+                    delay(waitMs)
+                }
             }
             }
         }

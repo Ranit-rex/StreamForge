@@ -43,6 +43,13 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 import kotlin.concurrent.thread
 
+internal data class VoiceParticipant(
+    val id: String,
+    val name: String,
+    val muted: Boolean = false,
+    val screenSharing: Boolean = false
+)
+
 internal data class VoiceEngineState(
     val connected: Boolean = false,
     val mediaConnected: Boolean = false,
@@ -50,6 +57,7 @@ internal data class VoiceEngineState(
     val speakerEnabled: Boolean = true,
     val speaking: Set<String> = emptySet(),
     val mutedMembers: Set<String> = emptySet(),
+    val participants: List<VoiceParticipant> = emptyList(),
     val localSpeaking: Boolean = false,
     val localLevel: Float = 0f,
     val micCapturing: Boolean = false,
@@ -465,6 +473,10 @@ internal class PartyVoiceEngine(
         when (message.optString("type")) {
             "ready" -> {
                 val list = message.optJSONArray("peers") ?: JSONArray()
+                peerNames.clear()
+                mutedMembers.clear()
+                screenSharingMembers.clear()
+                speaking.clear()
                 for (index in 0 until list.length()) {
                     val peer = list.optJSONObject(index) ?: continue
                     val id = peer.optString("memberId")
@@ -484,6 +496,7 @@ internal class PartyVoiceEngine(
                     if (message.optBoolean("muted")) mutedMembers.add(id) else mutedMembers.remove(id)
                     if (message.optBoolean("screenSharing")) screenSharingMembers.add(id) else screenSharingMembers.remove(id)
                     ensurePeer(id, shouldOffer(id))
+                    publish("Party voice active")
                 }
             }
             "peer-left" -> removePeer(message.optString("memberId"))
@@ -852,23 +865,57 @@ internal class PartyVoiceEngine(
                 remoteVideoFrameSinks.remove(peerId)?.let { sink -> runCatching { track.removeSink(sink) } }
             }
             screenSharingMembers.remove(peerId)
+            mutedMembers.remove(peerId)
+            speaking.remove(peerId)
             videoTransceivers.remove(peerId)
             pendingIce.remove(peerId)
             remoteSdpReady.remove(peerId)
             pendingVideoRenegotiations.remove(peerId)
-            peerNames.remove(peerId)?.let { speaking.remove(it) }
+            peerNames.remove(peerId)
             updateMediaState()
         }
         publish(if (peers.isEmpty()) "Waiting for party members" else "A participant left")
+    }
+
+    private fun parseIceServers(body: String): List<PeerConnection.IceServer> {
+        val array = JSONObject(body).optJSONArray("iceServers")
+            ?: throw IllegalStateException("ICE server list missing")
+        val result = mutableListOf<PeerConnection.IceServer>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val rawUrls = item.opt("urls")
+            val urls = when (rawUrls) {
+                is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
+                is String -> listOf(rawUrls).filter(String::isNotBlank)
+                else -> emptyList()
+            }
+            if (urls.isEmpty()) continue
+            val builder = PeerConnection.IceServer.builder(urls)
+            item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
+            item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
+            result.add(builder.createIceServer())
+        }
+        if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
+        return result
     }
 
     private fun fetchIceServers(): List<PeerConnection.IceServer> {
         val fallback = listOf(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         )
+        val prefs = app.getSharedPreferences("streamforge_party_ice", Context.MODE_PRIVATE)
+        val endpointKey = endpoint.trim().trimEnd('/')
+        val cachedBody = prefs.getString("ice_body", "").orEmpty()
+        val cachedExpiry = prefs.getLong("ice_expires_at", 0L)
+        if (prefs.getString("ice_endpoint", "") == endpointKey &&
+            cachedBody.isNotBlank() && cachedExpiry > System.currentTimeMillis()
+        ) {
+            runCatching { parseIceServers(cachedBody) }.getOrNull()?.let { return it }
+        }
+
         var connection: HttpURLConnection? = null
         return try {
-            connection = URL(endpoint.trimEnd('/') + "/api/voice/ice-servers").openConnection() as HttpURLConnection
+            connection = URL(endpointKey + "/api/voice/ice-servers").openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
             connection.connectTimeout = 7000
             connection.readTimeout = 7000
@@ -877,24 +924,13 @@ internal class PartyVoiceEngine(
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("ICE service returned " + code)
             val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val array = JSONObject(body).optJSONArray("iceServers")
-                ?: throw IllegalStateException("ICE server list missing")
-            val result = mutableListOf<PeerConnection.IceServer>()
-            for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val rawUrls = item.opt("urls")
-                val urls = when (rawUrls) {
-                    is JSONArray -> (0 until rawUrls.length()).mapNotNull { rawUrls.optString(it).takeIf(String::isNotBlank) }
-                    is String -> listOf(rawUrls).filter(String::isNotBlank)
-                    else -> emptyList()
-                }
-                if (urls.isEmpty()) continue
-                val builder = PeerConnection.IceServer.builder(urls)
-                item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
-                item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
-                result.add(builder.createIceServer())
-            }
-            if (result.isEmpty()) throw IllegalStateException("No usable ICE servers")
+            val result = parseIceServers(body)
+            // Backend TURN credentials expire after 60 minutes; refresh after 50.
+            prefs.edit()
+                .putString("ice_endpoint", endpointKey)
+                .putString("ice_body", body)
+                .putLong("ice_expires_at", System.currentTimeMillis() + 50L * 60L * 1000L)
+                .apply()
             result
         } catch (error: Throwable) {
             Log.w(TAG, "TURN configuration unavailable; using STUN fallback", error)
@@ -965,6 +1001,16 @@ internal class PartyVoiceEngine(
     private fun publish(status: String) {
         if (closed) return
         currentStatus = status
+        val participants = mutableListOf<VoiceParticipant>()
+        participants.add(VoiceParticipant(memberId, displayName, muted = !micEnabled, screenSharing = screenSharing))
+        peerNames.forEach { (id, name) ->
+            participants.add(VoiceParticipant(
+                id = id,
+                name = name,
+                muted = id in mutedMembers,
+                screenSharing = id in screenSharingMembers
+            ))
+        }
         onState(
             VoiceEngineState(
                 connected = signalingConnected,
@@ -973,6 +1019,7 @@ internal class PartyVoiceEngine(
                 speakerEnabled = speakerEnabled,
                 speaking = speaking.toSet(),
                 mutedMembers = mutedMembers.toSet(),
+                participants = participants,
                 localSpeaking = localSpeaking,
                 localLevel = localLevel,
                 micCapturing = micCapturing,

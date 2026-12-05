@@ -148,13 +148,24 @@ class PartyVoiceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_JOIN -> {
-                endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
-                roomId = intent.getStringExtra(EXTRA_ROOM_ID).orEmpty()
-                memberId = intent.getStringExtra(EXTRA_MEMBER_ID).orEmpty()
+                val requestedEndpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
+                val requestedRoomId = intent.getStringExtra(EXTRA_ROOM_ID).orEmpty()
+                val requestedMemberId = intent.getStringExtra(EXTRA_MEMBER_ID).orEmpty()
                 val token = intent.getStringExtra(EXTRA_TOKEN).orEmpty()
-                displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME).orEmpty().ifBlank { "Guest" }
-                roomName = intent.getStringExtra(EXTRA_ROOM_NAME).orEmpty().ifBlank { "Voice room" }
-                if (endpoint.isNotBlank() && roomId.isNotBlank() && memberId.isNotBlank() && token.isNotBlank()) {
+                val requestedDisplayName = intent.getStringExtra(EXTRA_DISPLAY_NAME).orEmpty().ifBlank { "Guest" }
+                val requestedRoomName = intent.getStringExtra(EXTRA_ROOM_NAME).orEmpty().ifBlank { "Voice room" }
+                if (requestedEndpoint.isNotBlank() && requestedRoomId.isNotBlank() && requestedMemberId.isNotBlank() && token.isNotBlank()) {
+                    // Repeated JOIN intents for the active session must not create another engine.
+                    if (engine != null && active.value &&
+                        engineEndpoint == requestedEndpoint &&
+                        engineRoomId == requestedRoomId &&
+                        engineMemberId == requestedMemberId
+                    ) return START_STICKY
+                    endpoint = requestedEndpoint
+                    roomId = requestedRoomId
+                    memberId = requestedMemberId
+                    displayName = requestedDisplayName
+                    roomName = requestedRoomName
                     micEnabled = true
                     speakerEnabled = true
                     startForegroundNow()
@@ -228,7 +239,7 @@ class PartyVoiceService : Service() {
     }
 
     private fun startEngine(token: String) {
-        if (engine != null && active.value && state.value.connected &&
+        if (engine != null && active.value &&
             engineEndpoint == endpoint && engineRoomId == roomId && engineMemberId == memberId
         ) {
             if (micEnabled != state.value.micEnabled) engine?.setMicEnabled(micEnabled)
@@ -275,55 +286,15 @@ class PartyVoiceService : Service() {
         memberId = prefs.getString("member_id", "").orEmpty()
         displayName = prefs.getString("display_name", "Guest") ?: "Guest"
         roomName = prefs.getString("room_name", "Voice room") ?: "Voice room"
-        if (roomId.isBlank() || memberId.isBlank() || endpoint.isBlank()) {
+        val savedToken = prefs.getString("voice_token", "").orEmpty()
+        if (roomId.isBlank() || memberId.isBlank() || endpoint.isBlank() || savedToken.isBlank()) {
             stopSelf()
             return
         }
         startForegroundNow()
-        // Refresh the room token and presence after Android recreates a sticky service.
-        thread(name = "sf-party-voice-restore") {
-            runCatching {
-                if (roomId.startsWith("call_")) {
-                    val token = prefs.getString("voice_token", "").orEmpty()
-                    if (token.isBlank()) throw IllegalStateException("Private call session expired")
-                    val connection = URL(endpoint.trimEnd('/') + "/v1/calls/" + java.net.URLEncoder.encode(roomId, "UTF-8")).openConnection() as HttpURLConnection
-                    try {
-                        connection.requestMethod = "GET"
-                        connection.connectTimeout = 7000
-                        connection.readTimeout = 9000
-                        connection.setRequestProperty("Authorization", "Bearer $token")
-                        val code = connection.responseCode
-                        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (code !in 200..299 || JSONObject(body).optString("status") !in setOf("ringing", "accepted")) {
-                            throw IllegalStateException("Private call is no longer active")
-                        }
-                        android.os.Handler(mainLooper).post { startEngine(token) }
-                    } finally { connection.disconnect() }
-                } else {
-                    val connection = URL(endpoint.trimEnd('/') + "/api/voice/rooms/join").openConnection() as HttpURLConnection
-                    try {
-                        connection.requestMethod = "POST"
-                        connection.connectTimeout = 10000
-                        connection.readTimeout = 12000
-                        connection.doOutput = true
-                        connection.setRequestProperty("Content-Type", "application/json")
-                        val payload = JSONObject().put("roomId", roomId).put("memberId", memberId).put("displayName", displayName)
-                        connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                        val code = connection.responseCode
-                        val body = (if (code in 200..299) connection.inputStream else connection.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                        if (code !in 200..299) throw IllegalStateException("Room restore failed ($code)")
-                        val token = JSONObject(body).optJSONObject("you")?.optString("voiceToken").orEmpty()
-                        if (token.isBlank()) throw IllegalStateException("Room security token missing")
-                        saveSession(token)
-                        android.os.Handler(mainLooper).post { startEngine(token) }
-                    } finally { connection.disconnect() }
-                }
-            }.onFailure {
-                Log.e("StreamForgePartyVoice", "Could not restore voice session", it)
-                state.value = VoiceEngineState(status = "Voice reconnect failed · reopen Party Voice")
-                updateNotification()
-            }
-        }
+        // The authenticated signaling WebSocket validates both Party and private-call
+        // sessions. Do not send a duplicate HTTP join or call-status GET on service restore.
+        startEngine(savedToken)
     }
 
     private fun saveSession(token: String) {
@@ -341,6 +312,9 @@ class PartyVoiceService : Service() {
         val oldEndpoint = endpoint
         val oldRoomId = roomId
         val oldMemberId = memberId
+        endpoint = ""
+        roomId = ""
+        memberId = ""
         // Disable the microphone before tearing down WebRTC so no capture survives
         // a room exit, even if the signaling socket is already disconnected.
         micEnabled = false
