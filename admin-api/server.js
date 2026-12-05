@@ -976,6 +976,25 @@ async function handler(req,res) {
     }
   }
 
+  if(req.method==="POST"&&url.pathname==="/api/infra/events"){
+    const supplied=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
+    const expected=Buffer.from(ADMIN_CONTROL_TOKEN),actual=Buffer.from(supplied);
+    if(!ADMIN_CONTROL_TOKEN||expected.length!==actual.length||!crypto.timingSafeEqual(expected,actual))return send(res,401,{error:"Internal event authorization required"});
+    try{
+      const input=await body(req);
+      const allowed=new Set(["party.room_created","party.member_joined","party.member_left","party.room_stopped","party.room_deleted","call.started","call.ended","call.signal","chat.message","auth.token_issued"]);
+      const type=String(input.type||"");
+      if(!allowed.has(type))return send(res,400,{error:"Unsupported event type"});
+      const d=await database();
+      await d.collection("admin_events").insertOne({
+        type,serverId:String(input.serverId||"").slice(0,80)||"unknown",
+        provider:String(input.provider||"").slice(0,30)||"unknown",
+        roomId:String(input.roomId||"").slice(0,16)||null,
+        createdAt:new Date(),source:"party-server"
+      });
+      return send(res,202,{accepted:true});
+    }catch(error){return send(res,error.status||500,{error:error.message||"Event ingestion failed"});}
+  }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
   const requiredPermission=requiredAdminPermission(req,url.pathname);
