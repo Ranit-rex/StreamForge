@@ -242,22 +242,34 @@ async function cloudflareWorkerMetrics(accountSlot, scriptName, start, end, limi
   return data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive || [];
 }
 
-async function cloudflareWorkerDailyUsage(accountSlot, scriptName, start, end, depth = 0) {
-  const rows = await cloudflareWorkerMetrics(accountSlot, scriptName, start, end, 10000);
-  if (rows === null) return null;
-  if (rows.length < 10000 || depth >= 5) {
-    return rows.reduce((total,row)=>({
-      requests:total.requests+Math.max(0,Number(row.sum?.requests)||0),
-      errors:total.errors+Math.max(0,Number(row.sum?.errors)||0)
-    }),{requests:0,errors:0});
-  }
-  const middle = new Date((Date.parse(start)+Date.parse(end))/2).toISOString();
-  const [left,right] = await Promise.all([
-    cloudflareWorkerDailyUsage(accountSlot,scriptName,start,middle,depth+1),
-    cloudflareWorkerDailyUsage(accountSlot,scriptName,middle,end,depth+1)
-  ]);
-  if (!left || !right) return null;
-  return {requests:left.requests+right.requests,errors:left.errors+right.errors};
+async function cloudflareWorkerDailyUsage(accountSlot, scriptName, start, end) {
+  const token=cloudflareTokenFor(accountSlot);
+  const accountId=CLOUDFLARE_ACCOUNT_IDS[accountSlot];
+  if(!token||!accountId||!scriptName)return null;
+  const query=`query {
+    viewer {
+      accounts(filter: { accountTag: "${accountId}" }) {
+        workersInvocationsAdaptive(limit: 1, filter: {
+          scriptName: "${String(scriptName).replace(/"/g,"")}",
+          datetime_geq: "${start}",
+          datetime_leq: "${end}"
+        }) { sum { requests errors } }
+      }
+    }
+  }`;
+  const response=await fetch("https://api.cloudflare.com/client/v4/graphql",{
+    method:"POST",
+    headers:{authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},
+    body:JSON.stringify({query}),
+    signal:AbortSignal.timeout(12000)
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||data.errors?.length)throw new Error("Cloudflare daily analytics query failed");
+  const rows=data.data?.viewer?.accounts?.[0]?.workersInvocationsAdaptive||[];
+  return rows.reduce((total,row)=>({
+    requests:total.requests+Math.max(0,Number(row.sum?.requests)||0),
+    errors:total.errors+Math.max(0,Number(row.sum?.errors)||0)
+  }),{requests:0,errors:0});
 }
 
 async function collectCloudflareDailyUsage(servers, dayStartUtc, end) {
