@@ -1493,6 +1493,7 @@ async function handler(req,res) {
             pollsPerMinute:pollSeconds>0?Math.round(polls/(pollSeconds/60)):null,
             requests5m:requestTotal,errors5m:errorTotal,
             dailyApiRequests:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.requests:null,
+            dailyUnassignedRequests:unassignedRequests,
             dailyApiRequestLimit,
             dailyApiErrors:(dailyByServer.size || dailyTelemetry.length)?dailyTotal.errors:null,
             latencyP50Ms:p50All.length?Math.round(p50All.reduce((a,b)=>a+b,0)/p50All.length):-1,
