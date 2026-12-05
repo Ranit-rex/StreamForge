@@ -1432,6 +1432,7 @@ async function handler(req,res) {
       if(req.adminDeviceId===String(targetId))return send(res,409,{error:"You cannot revoke the device currently in use"});
       const target=await d.collection("admin_devices").findOne({_id:targetId,revokedAt:null});
       if(!target)return send(res,404,{error:"Admin device not found"});
+      if(String(target.role||"owner")==="owner" && req.adminRole!=="owner")return send(res,403,{error:"Only an owner can revoke an owner device"});
       if(String(target.role||"owner")==="owner"){
         const owners=await d.collection("admin_devices").countDocuments({revokedAt:null,$or:[{role:"owner"},{role:{$exists:false}}]});
         if(owners<=1)return send(res,409,{error:"At least one active owner must remain"});
