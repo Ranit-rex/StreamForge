@@ -1346,6 +1346,7 @@ private fun AdminInfrastructure(token: String) {
     var selectedProvider by remember { mutableStateOf("all") }
     var requestsTodayByServer by remember { mutableStateOf(JSONObject()) }
     var requestQuotaByServer by remember { mutableStateOf(JSONObject()) }
+    var totalRequestQuota by remember { mutableLongStateOf(0L) }
     var selectedRange by remember { mutableStateOf("24h") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
@@ -1391,8 +1392,14 @@ private fun AdminInfrastructure(token: String) {
                 providers = data.optJSONArray("providers") ?: org.json.JSONArray()
                 serverMetrics = data.optJSONArray("serverMetrics") ?: org.json.JSONArray()
                 providerConnections = data.optJSONObject("providerConnections") ?: JSONObject()
-                requestsTodayByServer = data.optJSONObject("requestsTodayByServer") ?: JSONObject()
-                requestQuotaByServer = data.optJSONObject("requestQuotaByServer") ?: JSONObject()
+                requestsTodayByServer = data.optJSONObject("requestsTodayByServer") ?: JSONObject().apply {
+                    for (index in 0 until serverMetrics.length()) {
+                        val item = serverMetrics.optJSONObject(index) ?: continue
+                        val daily = item.optLong("dailyRequests", -1L)
+                        if (daily >= 0) put(item.optString("id"), daily)
+                    }
+                }
+                requestQuotaByServer = data.optJSONObject("requestQuotaByServer") ?: requestQuotaByServer
                 val sampleTimes = (0 until serverMetrics.length()).mapNotNull { index ->
                     val timestamp = serverMetrics.optJSONObject(index)?.optJSONObject("latest")?.optString("captured_at").orEmpty()
                     runCatching {
@@ -1421,6 +1428,16 @@ private fun AdminInfrastructure(token: String) {
             loading = false
             if (ok) {
                 servers = data.optJSONArray("servers") ?: org.json.JSONArray()
+                requestQuotaByServer = JSONObject()
+                totalRequestQuota = 0L
+                for (index in 0 until servers.length()) {
+                    val server = servers.optJSONObject(index) ?: continue
+                    val quota = server.optJSONObject("metadata")?.optLong("requestLimitPerDay", 0L) ?: 0L
+                    if (quota > 0L) {
+                        requestQuotaByServer.put(server.optString("id"), quota)
+                        totalRequestQuota += quota
+                    }
+                }
                 val config = data.optJSONObject("config")
                 if (config != null) {
                     renderWeight = config.optDouble("render_weight", 20.0).toString().removeSuffix(".0")
@@ -1550,8 +1567,8 @@ private fun AdminInfrastructure(token: String) {
                 MetricTile("Polls / min", if (metrics.isNull("pollsPerMinute")) "—" else metrics.optInt("pollsPerMinute").toString(), Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MetricTile("Requests today", metrics.optLong("requestsToday", 0L).toString(), Modifier.weight(1f))
-                MetricTile("Daily quota", if (metrics.optLong("requestQuotaToday", 0L) > 0) metrics.optLong("requestQuotaToday").toString() else "Not configured", Modifier.weight(1f))
+                MetricTile("Requests today", metrics.optLong("dailyApiRequests", metrics.optLong("requestsToday", 0L)).toString(), Modifier.weight(1f))
+                MetricTile("Daily quota", if (totalRequestQuota > 0) totalRequestQuota.toString() else "Not configured", Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricTile("Requests / 5m", if (metrics.isNull("requests5m")) "—" else metrics.optInt("requests5m").toString(), Modifier.weight(1f))
@@ -1599,7 +1616,7 @@ private fun AdminInfrastructure(token: String) {
                 val sampleRooms = if (sample.isNull("active_rooms")) -1 else sample.optInt("active_rooms", -1)
                 val rooms = if (sampleRooms >= 0) sampleRooms else server.optInt("roomCount", -1)
                 val health = server.optString("health", "unknown").uppercase()
-                val ping = server.optInt("pingMs", -1)
+                val ping = server.optInt("pingMs", server.optInt("latencyMs", -1))
                 val dailyRequests = requestsTodayByServer.optLong(id, -1L)
                 val dailyQuota = requestQuotaByServer.optLong(id, 0L)
                 val isHealthy = health in setOf("REACHABLE", "HEALTHY", "OK", "LIVE")
@@ -1653,7 +1670,7 @@ private fun AdminInfrastructure(token: String) {
             } else peaks.optDouble("cpuPercent", -1.0)
             Text(selected?.optString("name", selectedServerId) ?: selectedServerId, color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Text("${selected?.optString("provider")?.uppercase() ?: "SERVER"} · ${selected?.optString("endpoint").orEmpty()}", color = Color(0xFF53566A), fontSize = 10.sp)
-            val serverDailyRequests = requestsTodayByServer.optLong(selectedServerId, -1L)
+            val serverDailyRequests = requestsTodayByServer.optLong(selectedServerId, detail?.optLong("dailyRequests", -1L) ?: -1L)
             val serverDailyQuota = requestQuotaByServer.optLong(selectedServerId, 0L)
             Text("Ping: " + (selected?.optInt("pingMs", -1)?.takeIf { it >= 0 }?.let { it.toString() + " ms" } ?: "—") +
                 " · Requests today: " + (if (serverDailyRequests >= 0) serverDailyRequests.toString() else "No per-server data") +
@@ -2017,7 +2034,7 @@ private fun AdminOperations(token: String) {
         for (i in 0 until servers.length()) {
             val server = servers.optJSONObject(i) ?: continue
             val id = server.optString("id")
-            val ping = server.optInt("pingMs", -1)
+            val ping = server.optInt("pingMs", server.optInt("latencyMs", -1))
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp)) {
                 Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(server.optString("name", id), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
