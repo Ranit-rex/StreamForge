@@ -230,7 +230,7 @@ internal fun ApiUsageMonitorScreen() {
             }
         }
         HorizontalDivider(color = Color(0xFFE2E7EF))
-        Text("Privacy: request bodies, tokens, query strings, chat content and member IDs are not stored. WebSocket messages are live frames, not separate HTTP requests; this screen counts their connection handshakes only.",
+        Text("Privacy: request bodies, tokens, query strings, chat content and member IDs are not stored. WebSocket messages are live frames, not separate HTTP requests; this screen counts their connection handshakes only. Firebase/Supabase SDK internal traffic, WebRTC media packets and server-side Worker subrequests are not included in this device view.",
             color = muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
     }
