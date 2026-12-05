@@ -1343,7 +1343,12 @@ private fun AdminInfrastructure(token: String) {
     var creationPaused by remember { mutableStateOf(false) }
     var autoMode by remember { mutableStateOf(false) }
     var selectedServerId by remember { mutableStateOf("") }
+    var selectedProvider by remember { mutableStateOf("all") }
+    var requestsTodayByServer by remember { mutableStateOf(JSONObject()) }
+    var requestQuotaByServer by remember { mutableStateOf(JSONObject()) }
     var selectedRange by remember { mutableStateOf("24h") }
+    var deleteServerDataId by remember { mutableStateOf("") }
+    var showDeleteServerData by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var metricsLoading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Loading infrastructure…") }
@@ -1385,6 +1390,8 @@ private fun AdminInfrastructure(token: String) {
                 providers = data.optJSONArray("providers") ?: org.json.JSONArray()
                 serverMetrics = data.optJSONArray("serverMetrics") ?: org.json.JSONArray()
                 providerConnections = data.optJSONObject("providerConnections") ?: JSONObject()
+                requestsTodayByServer = data.optJSONObject("requestsTodayByServer") ?: JSONObject()
+                requestQuotaByServer = data.optJSONObject("requestQuotaByServer") ?: JSONObject()
                 val sampleTimes = (0 until serverMetrics.length()).mapNotNull { index ->
                     val timestamp = serverMetrics.optJSONObject(index)?.optJSONObject("latest")?.optString("captured_at").orEmpty()
                     runCatching {
@@ -1465,7 +1472,7 @@ private fun AdminInfrastructure(token: String) {
             }
         }
         if (bestTime.isBlank()) return "No sample yet"
-        return bestTime.take(16).replace("T", " ") + " UTC"
+        return formatIstTime(bestTime)
     }
 
     fun trendPoints(key: String, providerFilter: String = "", divisor: Double = 1.0, sumValues: Boolean = false): List<Pair<String, Float>> {
@@ -1490,7 +1497,7 @@ private fun AdminInfrastructure(token: String) {
     }
     fun peakSummary(points: List<Pair<String, Float>>, suffix: String): String {
         val peak = points.maxByOrNull { it.second } ?: return "Waiting for samples"
-        return "Peak ${String.format(java.util.Locale.US, "%.1f", peak.second)}$suffix at ${peak.first.take(16).replace("T", " ")} UTC"
+        return "Peak ${String.format(java.util.Locale.US, "%.1f", peak.second)}$suffix at ${formatIstTime(peak.first)}"
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1500,7 +1507,9 @@ private fun AdminInfrastructure(token: String) {
                 Text("CastDoo infrastructure · live provider telemetry", color = Color(0xFF53566A), fontSize = 12.sp)
             }
             if (selectedServerId.isNotBlank()) {
-                OutlinedButton(onClick = { selectedServerId = "" }) { Text("Back") }
+                OutlinedButton(onClick = { selectedServerId = "" }) { Text("Back to provider") }
+            } else if (selectedProvider != "all") {
+                OutlinedButton(onClick = { selectedProvider = "all" }) { Text("All providers") }
             } else {
                 OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading" else "Refresh") }
             }
