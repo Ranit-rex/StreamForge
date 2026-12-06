@@ -1,6 +1,6 @@
 # CastDoo Party — CF4 staging
 
-CF4 is an independent Cloudflare Worker. Its source is based on the **currently deployed** `castdoo-party-cf2` Worker script retrieved from the connected Cloudflare account, while the Android/Admin API integration is based on the CastDoo release build source at commit `238e20a0fffbf0f3ec38c8051353bdec04ff52d3` (Actions run 47635872453).
+CF4 is an independent Cloudflare Worker. Its source is based on the **currently deployed** `castdoo-party-cf2` Worker script retrieved from the connected Cloudflare account, while Android integration starts from the CastDoo release build source at commit `238e20a0fffbf0f3ec38c8051353bdec04ff52d3` (Actions run 47635872453) and preserves the subsequent PartyServerCatalog refactor already on that same feature branch.
 
 ## Identity and room IDs
 
