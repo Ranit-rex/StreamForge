@@ -11,7 +11,9 @@ const json = (status, value) => new Response(JSON.stringify(value), {
 });
 
 function roomDirectory(env, roomId) {
-  const id = String(roomId || "");\n  const bucket = id.startsWith("10-") ? "rooms-10" : (id.startsWith("9") ? "rooms-9" : "rooms-global");\n  return env.DIRECTORY.get(env.DIRECTORY.idFromName(bucket));
+  const id = String(roomId || "");
+  const bucket = id.startsWith("10-") ? "rooms-10" : (id.startsWith("9") ? "rooms-9" : "rooms-global");
+  return env.DIRECTORY.get(env.DIRECTORY.idFromName(bucket));
 }
 
 export class PartyRoom {
