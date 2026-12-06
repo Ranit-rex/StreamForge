@@ -78,6 +78,9 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
+private const val CLOUDFLARE_VOICE_API_CF2 = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
+private const val CLOUDFLARE_VOICE_API_CF4 = "https://castdoo-party-cf4.castdoo-party-edge.workers.dev"
+private const val PARTY_CONTROL_API = "https://streamforge-admin-api-y6ie.onrender.com"
 private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
 private val RENDER_VOICE_POOL = listOf(
     VOICE_API,
@@ -90,7 +93,7 @@ private val RENDER_VOICE_POOL = listOf(
 )
 private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
 private suspend fun voiceServerCandidates(preferred: String): List<String> =
-    (listOf(preferred, CLOUDFLARE_VOICE_API) + RENDER_VOICE_POOL)
+    (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_VOICE_API_CF2, CLOUDFLARE_VOICE_API_CF4) + RENDER_VOICE_POOL)
         .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
 
 private suspend fun voiceRequestAcross(
@@ -264,6 +267,8 @@ fun PartyVoicePanel() {
         if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         val routedEndpoint = when {
+            roomId.startsWith("10") -> CLOUDFLARE_VOICE_API_CF4
+            firstDigit == 9 -> CLOUDFLARE_VOICE_API_CF2
             firstDigit == 8 -> CLOUDFLARE_VOICE_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             else -> ""
@@ -278,9 +283,44 @@ fun PartyVoicePanel() {
         throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
     }
 
-    fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        // Weighted local scheduler: 6 of every 10 new rooms go to Cloudflare,
-        // while 4 go to the existing Render pool. Existing rooms never move.
+    suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
+        // Prefer the Admin API's live per-server weights. A local legacy fallback
+        // keeps room creation compatible if the control API is temporarily offline.
+        val control = runCatching { voiceRequest(PARTY_CONTROL_API, "/api/public/party/control") }.getOrNull()
+        val servers = control?.optJSONArray("servers")
+        val candidates = mutableListOf<Triple<String, String, Double>>()
+        if (servers != null) for (i in 0 until servers.length()) {
+            val server = servers.optJSONObject(i) ?: continue
+            if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
+            val endpoint = server.optString("endpoint").trim().trimEnd('/')
+            val weight = server.optDouble("weight", 0.0)
+            if (!endpoint.startsWith("https://") || weight <= 0.0) continue
+            val serverId = server.optString("id")
+            val metadata = server.optJSONObject("metadata") ?: JSONObject()
+            val renderIndex = RENDER_VOICE_POOL.indexOf(endpoint)
+            val prefix = metadata.optString("roomPrefix").ifBlank {
+                when (serverId) {
+                    "cf-party-1" -> "8"
+                    "cf-party-2" -> "9"
+                    "cf-party-4" -> "10"
+                    else -> if (renderIndex >= 0) (renderIndex + 1).toString() else ""
+                }
+            }
+            if (prefix.isNotBlank() && prefix.length < 6) candidates += Triple(endpoint, prefix, weight)
+        }
+        val totalWeight = candidates.sumOf { it.third }
+        if (totalWeight > 0.0) {
+            var pick = Math.random() * totalWeight
+            val selected = candidates.firstOrNull { candidate ->
+                pick -= candidate.third
+                pick < 0.0
+            } ?: candidates.last()
+            val suffixLength = 6 - selected.second.length
+            val suffixLimit = Math.pow(10.0, suffixLength.toDouble()).toInt()
+            val suffix = (0 until suffixLimit).random().toString().padStart(suffixLength, '0')
+            return selected.first to (selected.second + suffix)
+        }
+
         val schedule = listOf("cloudflare", "cloudflare", "render", "cloudflare", "render",
             "cloudflare", "render", "cloudflare", "render", "cloudflare")
         val slot = (prefs.getInt("next_provider_slot", 0) % schedule.size).coerceAtLeast(0)
@@ -295,49 +335,50 @@ fun PartyVoicePanel() {
     }
 
     suspend fun refreshRooms() {
-        // One lightweight Cloudflare directory request discovers both Cloudflare
-        // rooms and public Render rooms registered by their owner nodes. Never
-        // fan out lobby polling to all seven sleeping Render Free services.
+        // Poll each Cloudflare directory once. CF1 continues to aggregate public
+        // Render rooms; CF2 and CF4 expose their own independent room directories.
         val result = runCatching {
-            val response = voiceRequest(
-                CLOUDFLARE_VOICE_API,
-                "/api/voice/monitor/rooms"
-            )
+            val directoryEndpoints = listOf(CLOUDFLARE_VOICE_API, CLOUDFLARE_VOICE_API_CF2, CLOUDFLARE_VOICE_API_CF4)
             val parsedRooms = mutableListOf<VoiceRoom>()
-            val array = response.optJSONArray("rooms")
-            if (array != null) for (i in 0 until array.length()) {
-                val item = array.optJSONObject(i) ?: continue
-                if (item.optString("visibility", "public").lowercase() == "private") continue
-                val parsedMembers = mutableListOf<VoiceMember>()
-                val members = item.optJSONArray("members")
-                if (members != null) for (j in 0 until members.length()) {
-                    val member = members.optJSONObject(j) ?: continue
-                    parsedMembers.add(VoiceMember(
-                        member.optString("memberId"),
-                        member.optString("displayName", "Guest"),
-                        member.optBoolean("muted")
-                    ))
-                }
-                val id = item.optString("roomId")
-                val ownerEndpoint = item.optString("endpoint")
-                    .trim().trimEnd('/')
-                    .ifBlank { CLOUDFLARE_VOICE_API }
-                if (id.length == 6 && ownerEndpoint.startsWith("https://")) {
-                    parsedRooms.add(VoiceRoom(
-                        id,
-                        item.optString("name", "Voice Room"),
-                        "public",
-                        item.optInt("memberCount", parsedMembers.size),
-                        parsedMembers,
-                        serverUrl = ownerEndpoint
-                    ))
+            var successfulDirectories = 0
+            for (directoryEndpoint in directoryEndpoints) {
+                val response = runCatching {
+                    voiceRequest(directoryEndpoint, "/api/voice/monitor/rooms")
+                }.getOrNull() ?: continue
+                successfulDirectories++
+                val array = response.optJSONArray("rooms")
+                if (array != null) for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    if (item.optString("visibility", "public").lowercase() == "private") continue
+                    val parsedMembers = mutableListOf<VoiceMember>()
+                    val members = item.optJSONArray("members")
+                    if (members != null) for (j in 0 until members.length()) {
+                        val member = members.optJSONObject(j) ?: continue
+                        parsedMembers.add(VoiceMember(
+                            member.optString("memberId"),
+                            member.optString("displayName", "Guest"),
+                            member.optBoolean("muted")
+                        ))
+                    }
+                    val id = item.optString("roomId")
+                    val ownerEndpoint = item.optString("endpoint")
+                        .trim().trimEnd('/')
+                        .ifBlank { directoryEndpoint }
+                    if (id.length == 6 && ownerEndpoint.startsWith("https://")) {
+                        parsedRooms.add(VoiceRoom(
+                            id,
+                            item.optString("name", "Voice Room"),
+                            "public",
+                            item.optInt("memberCount", parsedMembers.size),
+                            parsedMembers,
+                            serverUrl = ownerEndpoint
+                        ))
+                    }
                 }
             }
-            // The global directory can briefly retain a room after its Render
-            // process has already removed it. Verify each advertised room against
-            // its actual owner before showing it in the lobby.
+            if (successfulDirectories == 0) throw IllegalStateException("No Cloudflare Party directory is reachable")
             coroutineScope {
-                parsedRooms.map { candidate ->
+                parsedRooms.distinctBy { it.id }.map { candidate ->
                     async {
                         runCatching {
                             val live = voiceRequest(candidate.serverUrl, "/api/voice/rooms/${candidate.id}")
@@ -828,7 +869,7 @@ fun PartyVoicePanel() {
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
                             // Register public Render rooms in Cloudflare's lightweight directory.
                             // The Discord monitor reads only Cloudflare, so it never wakes all Render nodes.
-                            if (ownerEndpoint != CLOUDFLARE_VOICE_API && room.visibility == "public") {
+                            if (ownerEndpoint in RENDER_VOICE_POOL && room.visibility == "public") {
                                 val renderIndex = RENDER_VOICE_POOL.indexOf(ownerEndpoint)
                                 val renderName = when (renderIndex) {
                                     0 -> "Legacy"
