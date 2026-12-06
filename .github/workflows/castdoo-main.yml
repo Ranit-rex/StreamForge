@@ -11,7 +11,7 @@ on:
       - "gradle.properties"
       - ".github/workflows/castdoo-main.yml"
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: castdoo-main-${{ github.ref }}
   cancel-in-progress: false
@@ -78,6 +78,17 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: castdoo-main-debug-signing-v1
+      - name: Publish direct APK release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android/build/outputs/apk/debug/CastDoo-Stable-build-${BUILD_NUMBER}.apk"
+          TAG="castdoo-build-${BUILD_NUMBER}"
+          gh release create "$TAG" "$APK" \
+            --title "CastDoo Stable build ${BUILD_NUMBER}" \
+            --notes "Direct APK download for CastDoo build ${BUILD_NUMBER}."
       - name: Upload Main APK
         uses: actions/upload-artifact@v7
         with:
