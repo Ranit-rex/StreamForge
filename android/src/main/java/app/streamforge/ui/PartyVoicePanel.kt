@@ -1,5 +1,8 @@
 package app.streamforge.ui
 
+import app.streamforge.party.network.PartyServerCatalog
+import app.streamforge.party.network.PartyServerCandidate
+
 import android.Manifest
 import android.content.Context
 import android.net.ConnectivityManager
@@ -84,20 +87,12 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import com.google.firebase.auth.FirebaseAuth
 
-private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
-private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
-private const val CLOUDFLARE_CF2_API = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
-private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
-private const val PARTY_CONTROL_API = "https://streamforge-admin-api-y6ie.onrender.com"
-private val RENDER_VOICE_POOL = listOf(
-    VOICE_API,
-    "https://streamforge-signal-a.onrender.com",
-    "https://streamforge-signal-b.onrender.com",
-    "https://streamforge-signal-c.onrender.com",
-    "https://streamforge-signal-d.onrender.com",
-    "https://streamforge-signal-e.onrender.com",
-    "https://streamforge-signal-f.onrender.com"
-)
+private const val CLOUDFLARE_VOICE_API = PartyServerCatalog.CLOUDFLARE_LEGACY
+private const val CLOUDFLARE_CF1_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_1
+private const val CLOUDFLARE_CF2_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_2
+private const val VOICE_API = PartyServerCatalog.RENDER_LEGACY
+private const val PARTY_CONTROL_API = PartyServerCatalog.CONTROL_PLANE
+private val RENDER_VOICE_POOL = PartyServerCatalog.RENDER_POOL
 private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
 private suspend fun voiceServerCandidates(preferred: String): List<String> =
     (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API) + RENDER_VOICE_POOL)
@@ -372,17 +367,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         if (config.optBoolean("creation_paused")) {
             throw IllegalStateException("Party room creation is paused by the administrator.")
         }
-        val prefixByServerId = mapOf(
-            "render-chat-api" to "1",
-            "render-signal-a" to "2",
-            "render-signal-b" to "3",
-            "render-signal-c" to "4",
-            "render-signal-d" to "5",
-            "render-signal-e" to "6",
-            "render-signal-f" to "7",
-            "cf-party-1" to "8",
-            "cf-party-2" to "9"
-        )
+        val prefixByServerId = PartyServerCatalog.roomPrefixByServerId
         val servers = control.optJSONArray("servers") ?: JSONArray()
         val eligible = mutableListOf<Triple<String, String, Double>>()
         for (index in 0 until servers.length()) {
@@ -401,13 +386,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         if (totalWeight <= 0.0) {
             throw IllegalStateException("No Party servers are currently accepting new rooms.")
         }
-        val ticket = kotlin.random.Random.nextDouble(0.0, totalWeight)
-        var cumulative = 0.0
-        val selected = eligible.firstOrNull { candidate ->
-            cumulative += candidate.third
-            ticket < cumulative
-        } ?: eligible.last()
-        return selected.first to (selected.second + (10000..99999).random().toString())
+        val selected = PartyServerCatalog.selectWeighted(
+            eligible.map { PartyServerCandidate(it.first, it.second, it.third) }
+        )
+        return selected.endpoint to (selected.roomPrefix + (10000..99999).random().toString())
     }
 
     suspend fun refreshRooms() {
