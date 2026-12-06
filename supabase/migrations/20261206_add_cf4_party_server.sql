@@ -2,6 +2,7 @@
 -- The account slot is a credential alias; it can point at the same Cloudflare account
 -- that hosts CF2 while using a separately scoped API token for CF4 administration.
 ALTER TABLE public.castdoo_party_routing_config
+  ADD COLUMN IF NOT EXISTS cloudflare_3_weight numeric NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS cloudflare_4_weight numeric NOT NULL DEFAULT 0;
 
 INSERT INTO public.castdoo_infra_servers
