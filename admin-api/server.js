@@ -361,8 +361,7 @@ async function handler(req,res) {
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device unpair failed"}); }
   }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
-  const publicPartyControl = req.method === "GET" && url.pathname === "/api/public/party/control";
-  if (!publicPartyControl && !(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+  if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
   const infraSupabase = async (table, params = {}, method = "GET", payload = null) => {
     const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
@@ -385,43 +384,6 @@ async function handler(req,res) {
   };
   const infraError = (res, error, fallback) => send(res, error.status || 500, { error: error.status ? error.message : fallback });
   const infraRange = value => ({ "1h": 60, "24h": 1440, "7d": 10080, "30d": 43200 }[value] || 1440);
-
-  if (publicPartyControl) {
-    try {
-      const [servers, configs] = await Promise.all([
-        infraSupabase("castdoo_infra_servers", {
-          select: "id,provider,role,endpoint,enabled,paused,drain,weight",
-          order: "provider.asc,id.asc", limit: "100"
-        }),
-        infraSupabase("castdoo_party_routing_config", {
-          select: "render_weight,cloudflare_1_weight,cloudflare_2_weight,cloudflare_4_weight,creation_paused,auto_mode",
-          id: "eq.1", limit: "1"
-        })
-      ]);
-      const config = configs[0] || {};
-      return send(res, 200, {
-        ok: true,
-        servers: servers.map(server => ({
-          id: String(server.id || ""),
-          provider: String(server.provider || ""),
-          role: String(server.role || ""),
-          endpoint: String(server.endpoint || ""),
-          enabled: Boolean(server.enabled),
-          paused: Boolean(server.paused),
-          drain: Boolean(server.drain),
-          weight: Number(server.weight) || 0
-        })),
-        config: {
-          render_weight: Number(config.render_weight ?? 20),
-          cloudflare_1_weight: Number(config.cloudflare_1_weight ?? 30),
-          cloudflare_2_weight: Number(config.cloudflare_2_weight ?? 50),
-          cloudflare_4_weight: Number(config.cloudflare_4_weight ?? 0),
-          creation_paused: Boolean(config.creation_paused),
-          auto_mode: Boolean(config.auto_mode)
-        }
-      });
-    } catch (error) { return infraError(res, error, "Party routing control is temporarily unavailable"); }
-  }
 
   if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
     try {
@@ -451,7 +413,6 @@ async function handler(req,res) {
           render_weight: Number(c.render_weight ?? 20),
           cloudflare_1_weight: Number(c.cloudflare_1_weight ?? 30),
           cloudflare_2_weight: Number(c.cloudflare_2_weight ?? 50),
-          cloudflare_4_weight: Number(c.cloudflare_4_weight ?? 0),
           creation_paused: Boolean(c.creation_paused),
           auto_mode: Boolean(c.auto_mode)
         }
@@ -485,12 +446,12 @@ async function handler(req,res) {
   if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
     try {
       const input = await body(req);
-      const render = Number(input.render_weight), cf1 = Number(input.cloudflare_1_weight), cf2 = Number(input.cloudflare_2_weight), cf4 = Number(input.cloudflare_4_weight);
-      if (![render, cf1, cf2, cf4].every(Number.isFinite) || [render, cf1, cf2, cf4].some(v => v < 0 || v > 100) || Math.abs(render + cf1 + cf2 + cf4 - 100) > 0.001) {
+      const render = Number(input.render_weight), cf1 = Number(input.cloudflare_1_weight), cf2 = Number(input.cloudflare_2_weight);
+      if (![render, cf1, cf2].every(Number.isFinite) || [render, cf1, cf2].some(v => v < 0 || v > 100) || Math.abs(render + cf1 + cf2 - 100) > 0.001) {
         return send(res, 400, { error: "Provider weights must be between 0 and 100 and total exactly 100." });
       }
       const patch = {
-        render_weight: render, cloudflare_1_weight: cf1, cloudflare_2_weight: cf2, cloudflare_4_weight: cf4,
+        render_weight: render, cloudflare_1_weight: cf1, cloudflare_2_weight: cf2,
         creation_paused: Boolean(input.creation_paused), auto_mode: Boolean(input.auto_mode),
         updated_by: "admin", updated_at: new Date().toISOString()
       };
@@ -660,8 +621,7 @@ async function handler(req,res) {
       const providerConnections = {
         render: process.env.RENDER_API_KEY ? "API key configured · provider samples depend on collector" : "Add RENDER_API_KEY to enable Render metrics collection",
         cloudflare1: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_1 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_1",
-        cloudflare2: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_2 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_2",
-        cloudflare4: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_4 && process.env.CLOUDFLARE_ACCOUNT_ID_4 ? "API token and account ID configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_4 and CLOUDFLARE_ACCOUNT_ID_4"
+        cloudflare2: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_2 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_2"
       };
       return send(res, 200, {
         status: samples.length || telemetry.length ? "Stored provider samples and app telemetry loaded" : "Waiting for provider samples and CastDoo app telemetry",
