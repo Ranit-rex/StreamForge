@@ -44,6 +44,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -197,6 +199,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
     val firebaseUser = FirebaseAuth.getInstance().currentUser
+    val isPlayHubOwner = firebaseUser?.email.equals("mranit66@gmail.com", ignoreCase = true)
     val authStatePrefs = remember { context.getSharedPreferences("castdoo_auth_state", 0) }
     val activeProvider = authStatePrefs.getString("active_provider", "").orEmpty()
     val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
@@ -270,6 +273,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var refreshingRooms by remember { mutableStateOf(false) }
     var serverReady by remember { mutableStateOf(true) }
     var showCreate by remember { mutableStateOf(false) }
+    var selectedCreateServerId by remember { mutableStateOf("auto") }
+    var serverMenuExpanded by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
@@ -363,7 +368,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         }
     }
 
-    suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
+    suspend fun nextVoiceServerAndRoomCode(preferredServerId: String? = null): Pair<String, String> {
         // Always read the live control-plane policy. Never fall back to a hardcoded
         // distribution: a failed control read must not bypass an administrator pause.
         val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
@@ -397,8 +402,16 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
             val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
             val endpoint = server.optString("endpoint").trim().trimEnd('/')
-            if (weight <= 0.0 || !endpoint.startsWith("https://")) continue
+            if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
             eligible.add(Triple(endpoint, prefix, weight))
+        }
+        if (preferredServerId != null) {
+            val manual = eligible.firstOrNull { candidate ->
+                (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
+                    .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
+            } ?: throw IllegalStateException("The selected Party server is unavailable.")
+            val digits = if (manual.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+            return manual.first to (manual.second + digits)
         }
         val totalWeight = eligible.sumOf { it.third }
         if (totalWeight <= 0.0) {
@@ -1015,7 +1028,48 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         RadioButton(selected = visibility == "private", onClick = { visibility = "private" })
                         Text("Private")
                     }
-                    Text("Both types use one six-digit Room ID. Private rooms won't appear in the public lobby.", color = VoiceMuted, fontSize = 10.sp)
+                    if (isPlayHubOwner) {
+                        Text("Server selection (owner only)", fontWeight = FontWeight.Bold)
+                        Box {
+                            OutlinedButton(onClick = { serverMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                val selectedLabel = when (selectedCreateServerId) {
+                                    "render-chat-api" -> "Render 1"
+                                    "render-signal-a" -> "Render 2"
+                                    "render-signal-b" -> "Render 3"
+                                    "render-signal-c" -> "Render 4"
+                                    "render-signal-d" -> "Render 5"
+                                    "render-signal-e" -> "Render 6"
+                                    "render-signal-f" -> "Render 7"
+                                    "cf-party-1" -> "Cloudflare 1 (8)"
+                                    "cf-party-2" -> "Cloudflare 2 (9)"
+                                    "cf-party-sentinel" -> "Sentinel (10-####)"
+                                    else -> "Automatic routing"
+                                }
+                                Text(selectedLabel)
+                            }
+                            DropdownMenu(expanded = serverMenuExpanded, onDismissRequest = { serverMenuExpanded = false }) {
+                                listOf(
+                                    "auto" to "Automatic routing",
+                                    "render-chat-api" to "Render 1",
+                                    "render-signal-a" to "Render 2",
+                                    "render-signal-b" to "Render 3",
+                                    "render-signal-c" to "Render 4",
+                                    "render-signal-d" to "Render 5",
+                                    "render-signal-e" to "Render 6",
+                                    "render-signal-f" to "Render 7",
+                                    "cf-party-1" to "Cloudflare 1 (8)",
+                                    "cf-party-2" to "Cloudflare 2 (9)",
+                                    "cf-party-sentinel" to "Sentinel (10-####)"
+                                ).forEach { option ->
+                                    DropdownMenuItem(text = { Text(option.second) }, onClick = {
+                                        selectedCreateServerId = option.first
+                                        serverMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    Text("Room codes are assigned by the selected server. Private rooms won't appear in the public lobby.", color = VoiceMuted, fontSize = 10.sp)
                 }
             },
             confirmButton = {
@@ -1024,7 +1078,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     scope.launch {
                         loading = true
                         runCatching {
-                            val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode()
+                            val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode(selectedCreateServerId.takeIf { isPlayHubOwner && it != "auto" })
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
