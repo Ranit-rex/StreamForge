@@ -54,7 +54,7 @@ function reportAdminEvent(env, type, roomId = "", ctx = null) {
   const token = String(env.CASTDOO_ADMIN_CONTROL_TOKEN || "");
   if (!token) return;
   const serverId = String(env.SERVER_ID || "cf-party-4");
-  const api = String(env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/, "");
+  const api = String(env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\/+$/, "");
   const task = fetch(api + "/api/infra/events", {
     method: "POST",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
