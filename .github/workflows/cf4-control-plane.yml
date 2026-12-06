@@ -1,0 +1,52 @@
+name: CF4 control-plane checks
+on:
+  pull_request:
+    paths:
+      - "admin-api/server.js"
+      - "admin/index.html"
+      - "supabase/migrations/**"
+      - "cloudflare/castdoo-party-cf4/CONTROL_PLANE.md"
+      - ".github/workflows/cf4-control-plane.yml"
+  push:
+    branches: ["feature/**"]
+    paths:
+      - "admin-api/server.js"
+      - "admin/index.html"
+      - "supabase/migrations/**"
+      - "cloudflare/castdoo-party-cf4/CONTROL_PLANE.md"
+      - ".github/workflows/cf4-control-plane.yml"
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Admin API JavaScript syntax
+        run: node --input-type=module --check < admin-api/server.js
+      - name: Check Admin dashboard inline scripts
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('admin/index.html', 'utf8');
+          const scripts = [];
+          let cursor = 0;
+          while (cursor < html.length) {
+            const open = html.indexOf('<script', cursor);
+            if (open < 0) break;
+            const openEnd = html.indexOf('>', open);
+            if (openEnd < 0) break;
+            const close = html.indexOf('</script>', openEnd + 1);
+            if (close < 0) break;
+            scripts.push(html.slice(openEnd + 1, close));
+            cursor = close + 9;
+          }
+          if (!scripts.length) throw new Error('No inline dashboard script found');
+          for (const [index, script] of scripts.entries()) {
+            new Function(script);
+            process.stdout.write('Parsed dashboard script ' + (index + 1) + '\n');
+          }
+          NODE

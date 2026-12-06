@@ -61,7 +61,7 @@
  <div class="panel" style="margin-top:14px"><h2>Provider API connections</h2><div id="infraConnections" class="notice">Checking Render and Cloudflare tokens…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Server-by-server requests & health</h2><div id="infraServers" class="notice">Waiting for server samples…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Traffic routing</h2><p>Weights must total 100%. Pause blocks new rooms; existing rooms continue.</p>
-  <div class="row"><div class="field"><label>Render (%)</label><input id="infraRenderWeight" type="number" min="0" max="100" value="20"></div><div class="field"><label>Cloudflare account 1 (%)</label><input id="infraCf1Weight" type="number" min="0" max="100" value="30"></div><div class="field"><label>Cloudflare account 2 (%)</label><input id="infraCf2Weight" type="number" min="0" max="100" value="50"></div></div>
+  <div class="row"><div class="field"><label>Render (%)</label><input id="infraRenderWeight" type="number" min="0" max="100" value="20"></div><div class="field"><label>Cloudflare account 1 (%)</label><input id="infraCf1Weight" type="number" min="0" max="100" value="30"></div><div class="field"><label>Cloudflare account 2 (%)</label><input id="infraCf2Weight" type="number" min="0" max="100" value="50"></div><div class="field"><label>Cloudflare account 4 (%)</label><input id="infraCf4Weight" type="number" min="0" max="100" value="0"></div></div>
   <label class="check"><input id="infraPaused" type="checkbox"> Pause all new rooms</label><label class="check"><input id="infraAuto" type="checkbox"> Automatic balancing</label>
   <button class="primary" id="infraSaveRouting">Save routing</button><div id="infraRouteMsg" class="notice">Routing policy is loaded from Supabase.</div>
  </div>
@@ -113,7 +113,7 @@ async function loadInfra(){
   $("infraTraffic").textContent=fmtBytes(x.streamBytes5m);$("infraCpu").textContent=x.cpuPercent==null?"—":Number(x.cpuPercent).toFixed(1)+"%";$("infraRam").textContent=x.ramPercent==null?"—":Number(x.ramPercent).toFixed(1)+"%";
   $("infraStatus").textContent=(m.status||"Metrics loaded")+" · "+(m.sampleCount||0)+" telemetry batches · "+(m.historySampleCount||0)+" provider samples · refreshed "+new Date(m.generatedAt||Date.now()).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",second:"2-digit",hour12:true});
   const con=m.providerConnections||{};
-  $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2","cloudflare3"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":k==="cloudflare3"?"Cloudflare account 3":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
+  $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2","cloudflare3","cloudflare4"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":k==="cloudflare3"?"Cloudflare account 3":k==="cloudflare4"?"Cloudflare account 4":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
   const stats=new Map((m.serverMetrics||[]).map(v=>[v.id,v]));
   const servers=o.servers||[];
   const renderServer=s=>{
@@ -124,7 +124,7 @@ async function loadInfra(){
     const dailyLabel=(dailyLimit?"Today "+dailyReq+" / "+dailyLimit.toLocaleString("en-IN")+" API req":"Today "+dailyReq+" API req")+" · "+dailyErr+" errors"+(v.dailyRequestStatus&&v.dailyRequestStatus!=="live"?" · "+v.dailyRequestStatus:"");
     const cpu=Number(z.cpu_percent)>=0?Number(z.cpu_percent).toFixed(1)+"%":Number(z.cpu_time_p99_us)>=0?(Number(z.cpu_time_p99_us)/1000).toFixed(1)+" ms":"—";
     const ram=Number(z.memory_percent)>=0?Number(z.memory_percent).toFixed(1)+"%":"—";const disk=Number(z.disk_percent)>=0?Number(z.disk_percent).toFixed(1)+"%":"—";const net=fmtBytes(z.network_in_bytes)+" in / "+fmtBytes(z.network_out_bytes)+" out";
-    const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions"><button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
+    const controls=s.role==="admin-api"?"<small>Control-plane service · not in Party routing</small>":'<div class="actions">'+(s.role==="party-rooms"?'<button data-infra-enabled="'+esc(s.id)+'" data-value="'+(!s.enabled)+'">'+(s.enabled?"Disable":"Enable")+'</button>':"")+'<button data-infra-pause="'+esc(s.id)+'" data-value="'+(!s.paused)+'">'+(s.paused?"Resume":"Pause")+'</button><button data-infra-drain="'+esc(s.id)+'" data-value="'+(!s.drain)+'">'+(s.drain?"Cancel drain":"Drain")+'</button></div>';
     return '<div class="item"><div><b>'+esc(s.name||s.id)+'</b><small>'+esc(s.provider)+' · '+esc(s.role)+' · '+esc(s.health||"unknown")+' · '+esc(String(s.weight??0))+'% weight · '+(s.latencyMs==null?"—":s.latencyMs+" ms")+'</small><small>CPU '+cpu+' · RAM '+ram+' · Disk '+disk+' · Net '+net+' · Rooms '+(z.active_rooms==null?"—":n(z.active_rooms))+' · '+(s.paused?"paused":s.drain?"draining":s.enabled?"accepting new rooms":"disabled")+'</small>'+controls+'</div><div style="text-align:right"><b>'+req+' req</b><small>'+err+' errors</small><small>'+dailyLabel+'</small><div class="quota-mini"><i style="width:'+serverPct+'%"></i></div><small>p95 '+(Number(z.latency_p95_ms)>=0?z.latency_p95_ms+" ms":"—")+'</small><button data-infra-export="'+esc(s.id)+'">Export CSV</button></div></div>';
   };
   const providerGroup=(provider,label)=>{
@@ -136,7 +136,7 @@ async function loadInfra(){
   const select=$("infraServerFilter"),old=select.value;
   select.innerHTML='<option value="">All servers</option>'+servers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join("");
   select.value=servers.some(s=>s.id===old)?old:"";
-  const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
+  const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraCf4Weight").value=cfg.cloudflare_4_weight??0;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
   const archives=a.archives||[];$("infraArchives").innerHTML=archives.length?archives.map(v=>'<div class="item"><div><b>'+esc(v.archive_date)+'</b><small>'+n(v.metric_count)+' provider samples · '+n(v.telemetry_count)+' app batches</small></div><button data-infra-date="'+esc(v.archive_date)+'">Image</button></div>').join(""):'No daily archives yet. Current-day export reads from live telemetry tables.';
  }catch(e){$("infraStatus").textContent=e.message;$("infraServers").textContent="Could not load server metrics."}
 }
@@ -193,20 +193,20 @@ $("infraReportDownload").onclick=()=>{if(!infraReportUrl)return;const a=document
 $("infraDownloadToday").onclick=()=>downloadInfraImageReport("",$("infraServerFilter").value);
 $("infraServers").onclick=async e=>{
  const id=e.target.dataset.infraExport;if(id){downloadInfraImageReport("",id);return}
- const pauseId=e.target.dataset.infraPause,drainId=e.target.dataset.infraDrain;
- if(!pauseId&&!drainId)return;
- const target=pauseId||drainId,key=pauseId?"paused":"drain",value=e.target.dataset.value==="true";
- const action=key==="paused"?(value?"pause new room admission":"resume new room admission"):(value?"start safe drain":"cancel drain");
+ const enabledId=e.target.dataset.infraEnabled,pauseId=e.target.dataset.infraPause,drainId=e.target.dataset.infraDrain;
+ if(!enabledId&&!pauseId&&!drainId)return;
+ const target=enabledId||pauseId||drainId,key=enabledId?"enabled":pauseId?"paused":"drain",value=e.target.dataset.value==="true";
+ const action=key==="enabled"?(value?"enable server for new rooms":"disable server for new rooms"):key==="paused"?(value?"pause new room admission":"resume new room admission"):(value?"start safe drain":"cancel drain");
  if(!confirm("Confirm: "+action+" for "+target+"? Existing rooms are not force-closed."))return;
  try{await call("/api/admin/infrastructure/servers/"+encodeURIComponent(target),{method:"PATCH",body:JSON.stringify({[key]:value})});$("infraStatus").textContent="Server setting saved. Press Refresh to load updated stats."}
  catch(err){$("infraStatus").textContent=err.message}
 };
 $("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfraImageReport(day,$("infraServerFilter").value)};
 $("infraSaveRouting").onclick=async()=>{
- const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value);
- if(![r,a,b].every(Number.isFinite)||Math.abs(r+a+b-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
+ const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value),d=Number($("infraCf4Weight").value);
+ if(![r,a,b,d].every(Number.isFinite)||Math.abs(r+a+b+d-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
  $("infraSaveRouting").disabled=true;
- try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=(d.note||"Routing saved.")+" Press Refresh to update the displayed snapshot."}
+ try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,cloudflare_4_weight:d,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=(d.note||"Routing saved.")+" Press Refresh to update the displayed snapshot."}
  catch(e){$("infraRouteMsg").textContent=e.message}finally{$("infraSaveRouting").disabled=false}
 };
 
