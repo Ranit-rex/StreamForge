@@ -4,13 +4,13 @@ export const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
 export const validRoomCode = (env, value) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
-  return /^\\d+$/.test(prefix) && suffixLength > 0 &&
+  return /^\d+$/.test(prefix) && suffixLength > 0 &&
     new RegExp("^" + prefix + "\\d{" + suffixLength + "}$").test(String(value || ""));
 };
 export const generateRoomCode = (env, random = Math.random) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
-  if (!/^\\d+$/.test(prefix) || suffixLength < 1) throw new Error("ROOM_PREFIX must be numeric and leave room for a suffix");
+  if (!/^\d+$/.test(prefix) || suffixLength < 1) throw new Error("ROOM_PREFIX must be numeric and leave room for a suffix");
   const sample = Math.max(0, Math.min(0.999999999999, Number(random()) || 0));
   return prefix + String(Math.floor(sample * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
 };
