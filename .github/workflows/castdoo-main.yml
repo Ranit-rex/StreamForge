@@ -94,5 +94,6 @@ jobs:
         with:
           name: CastDoo-Stable-build-${{ env.BUILD_NUMBER }}.apk
           path: android/build/outputs/apk/debug/CastDoo-Stable-build-${{ env.BUILD_NUMBER }}.apk
+          archive: false
           if-no-files-found: error
           retention-days: 14
