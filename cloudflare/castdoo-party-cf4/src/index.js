@@ -4,13 +4,13 @@ export const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
 export const validRoomCode = (env, value) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
-  if (suffixLength < 1 || !/^\\d+$/.test(prefix)) return false;
-  return new RegExp("^" + prefix + "\\d{" + suffixLength + "}$").test(String(value || ""));
+  return /^\\d+$/.test(prefix) && suffixLength > 0 &&
+    new RegExp("^" + prefix + "\\d{" + suffixLength + "}$").test(String(value || ""));
 };
 export const generateRoomCode = (env, random = Math.random) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
-  if (suffixLength < 1 || !/^\\d+$/.test(prefix)) throw new Error("ROOM_PREFIX must be numeric and leave room for a suffix");
+  if (!/^\\d+$/.test(prefix) || suffixLength < 1) throw new Error("ROOM_PREFIX must be numeric and leave room for a suffix");
   const sample = Math.max(0, Math.min(0.999999999999, Number(random()) || 0));
   return prefix + String(Math.floor(sample * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
 };
@@ -22,6 +22,33 @@ const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
 const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute", "screen-share"]);
+
+const PARTY_CONTROL_URL = "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control";
+
+async function readPartyControl(env) {
+  const endpoint = String(env.PARTY_CONTROL_URL || PARTY_CONTROL_URL);
+  const response = await fetch(endpoint, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error("Party routing control unavailable");
+  const control = await response.json();
+  if (!control?.ok || !control.config || !Array.isArray(control.servers)) {
+    throw new Error("Party routing control is invalid");
+  }
+  return control;
+}
+
+async function canCreateRoom(env) {
+  const control = await readPartyControl(env);
+  if (control.config.creation_paused) return { allowed: false, status: 423, reason: "Party room creation is paused by the administrator." };
+  const serverId = String(env.SERVER_ID || "");
+  const server = control.servers.find(item => item.id === serverId);
+  if (!server || !server.enabled || server.paused || server.drain || Number(server.weight) <= 0) {
+    return { allowed: false, status: 503, reason: "This Party server is not accepting new rooms." };
+  }
+  return { allowed: true, server, control };
+}
 
 const json = (status, value) => new Response(JSON.stringify(value), {
   status,
@@ -47,15 +74,13 @@ export class PartyRoom {
       CREATE TABLE IF NOT EXISTS members (
         member_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, joined_at INTEGER NOT NULL,
         muted INTEGER NOT NULL DEFAULT 0, screen_sharing INTEGER NOT NULL DEFAULT 0,
-        voice_token TEXT NOT NULL, disconnected_at INTEGER, profile_id TEXT NOT NULL DEFAULT ''
+        voice_token TEXT NOT NULL, disconnected_at INTEGER
       );
       CREATE TABLE IF NOT EXISTS chat (
         id INTEGER PRIMARY KEY AUTOINCREMENT, member_id TEXT NOT NULL,
         display_name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL
       );
     `);
-    const memberColumns = this.sql.exec("PRAGMA table_info(members)").toArray().map(row => row.name);
-    if (!memberColumns.includes("profile_id")) this.sql.exec("ALTER TABLE members ADD COLUMN profile_id TEXT NOT NULL DEFAULT ''");
   }
 
   room() { return this.sql.exec("SELECT * FROM room LIMIT 1").toArray()[0] || null; }
@@ -71,7 +96,6 @@ export class PartyRoom {
       screenOwner: room.screen_owner || null,
       members: members.map(m => ({
         memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at,
-        profileId: m.profile_id || "",
         muted: Boolean(m.muted), screenSharing: Boolean(m.screen_sharing),
         role: m.member_id === room.host_member_id ? "host" : "member"
       }))
@@ -97,7 +121,6 @@ export class PartyRoom {
       const body = await request.json();
       const roomId = String(body.roomId || "");
       const memberId = String(body.memberId || "").slice(0, 64);
-      const profileId = String(body.profileId || "").slice(0, 80);
       if (!validRoomCode(this.env, roomId) || !memberId) return json(400, { error: "A valid room code for this server and member ID are required." });
       const now = Date.now();
       const token = crypto.randomUUID() + crypto.randomUUID();
@@ -107,8 +130,8 @@ export class PartyRoom {
         body.visibility === "private" ? "private" : "public", now, now, memberId
       );
       this.sql.exec(
-        "INSERT INTO members (member_id,display_name,joined_at,voice_token,profile_id) VALUES (?,?,?,?,?)",
-        memberId, String(body.displayName || "Host").trim().slice(0, 24) || "Host", now, token, profileId
+        "INSERT INTO members (member_id,display_name,joined_at,voice_token) VALUES (?,?,?,?)",
+        memberId, String(body.displayName || "Host").trim().slice(0, 24) || "Host", now, token
       );
       await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
       await this.syncDirectory();
@@ -119,23 +142,44 @@ export class PartyRoom {
       const room = this.room();
       if (!room) return json(404, { error: "Room not found. Check the Room ID." });
       const memberId = String(body.memberId || "").slice(0, 64);
-      const profileId = String(body.profileId || "").slice(0, 80);
       if (!memberId) return json(400, { error: "Member ID is required." });
+      const displayName = String(body.displayName || "Guest").trim().slice(0, 24) || "Guest";
       let member = this.members().find(m => m.member_id === memberId);
       if (!member && room.locked) return json(423, { error: "This Party room is locked by its host." });
       if (!member && this.members().length >= MAX_MEMBERS) return json(409, { error: "This room is full." });
       if (!member) {
         const token = crypto.randomUUID() + crypto.randomUUID();
-        this.sql.exec("INSERT INTO members (member_id,display_name,joined_at,voice_token,profile_id) VALUES (?,?,?,?,?)",
-          memberId, String(body.displayName || "Guest").trim().slice(0, 24) || "Guest", Date.now(), token, profileId);
+        this.sql.exec("INSERT INTO members (member_id,display_name,joined_at,voice_token) VALUES (?,?,?,?)",
+          memberId, displayName, Date.now(), token);
+        this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
+        await this.syncDirectory();
+      } else if (member.disconnected_at != null || member.display_name !== displayName) {
+        this.sql.exec("UPDATE members SET disconnected_at=NULL,display_name=? WHERE member_id=?", displayName, memberId);
+        this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
+        await this.syncDirectory();
       } else {
-        this.sql.exec("UPDATE members SET disconnected_at=NULL,display_name=?,profile_id=CASE WHEN ?<>'' THEN ? ELSE profile_id END WHERE member_id=?",
-          String(body.displayName || member.display_name).trim().slice(0, 24), profileId, profileId, memberId);
+        // Idempotent duplicate join: preserve the token and avoid a directory subrequest.
+        // Touch room expiry at most once per minute during repeated join retries.
+        const now = Date.now();
+        if (now - Number(room.updated_at || 0) > 60000) {
+          this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", now, room.room_id);
+        }
       }
-      this.sql.exec("UPDATE room SET updated_at=? WHERE room_id=?", Date.now(), room.room_id);
-      await this.syncDirectory();
       member = this.members().find(m => m.member_id === memberId);
       return json(200, { room: this.publicRoom(), you: { memberId, voiceToken: member.voice_token } });
+    }
+    if (request.method === "POST" && url.pathname === "/admin-stop") {
+      const room=this.room(); if(!room)return json(404,{error:"Room is not active on this server."});
+      for(const ws of this.ctx.getWebSockets()){try{ws.close(1000,"Party stopped by CastDoo administrator");}catch{}}
+      return json(200,{ok:true,roomId:room.room_id,action:"stop",stopped:true,roomPreserved:true});
+    }
+    if (request.method === "POST" && url.pathname === "/admin-delete") {
+      const room=this.room(); if(!room)return json(404,{error:"Room is not active on this server."});
+      for(const ws of this.ctx.getWebSockets()){try{ws.close(1000,"Party deleted by CastDoo administrator");}catch{}}
+      this.sql.exec("DELETE FROM members");this.sql.exec("DELETE FROM chat");this.sql.exec("DELETE FROM room");
+      const directory=roomDirectory(this.env,room.room_id);
+      await directory.fetch("https://directory.internal/delete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({roomId:room.room_id})});
+      return json(200,{ok:true,roomId:room.room_id,action:"delete",deleted:true});
     }
     if (request.method === "POST" && url.pathname === "/leave") {
       const body = await request.json();
@@ -337,6 +381,20 @@ export class PartyDirectory {
       const rows = this.sql.exec("SELECT room_id,name,visibility,member_count,host_member_id,locked,updated_at FROM rooms WHERE visibility='public' AND updated_at>? ORDER BY updated_at DESC LIMIT 100", Date.now() - ROOM_TTL_MS).toArray();
       return Response.json({ rooms: rows.map(r => ({ roomId: r.room_id, name: r.name, visibility: r.visibility, memberCount: r.member_count, maxMembers: MAX_MEMBERS, hostMemberId: r.host_member_id, locked: Boolean(r.locked), members: [] })) });
     }
+    if (request.method === "GET" && url.pathname === "/admin-list") {
+      const rows=this.sql.exec("SELECT room_id,name,visibility,member_count,host_member_id,locked,updated_at FROM rooms WHERE updated_at>? ORDER BY updated_at DESC LIMIT 100",Date.now()-ROOM_TTL_MS).toArray();
+      return Response.json({rooms:rows.map(r=>({roomId:r.room_id,name:r.name,visibility:r.visibility,memberCount:r.member_count,maxMembers:MAX_MEMBERS,hostMemberId:r.host_member_id,locked:Boolean(r.locked),updatedAt:r.updated_at,members:[]}))});
+    }
+    if (request.method === "GET" && url.pathname === "/stats") {
+      const row = this.sql.exec("SELECT COUNT(*) AS room_count, COALESCE(SUM(member_count),0) AS connected_members, COALESCE(SUM(CASE WHEN visibility='public' THEN 1 ELSE 0 END),0) AS public_rooms, COALESCE(SUM(CASE WHEN visibility<>'public' THEN 1 ELSE 0 END),0) AS private_rooms FROM rooms WHERE updated_at>?", Date.now() - ROOM_TTL_MS).toArray()[0] || {};
+      return Response.json({
+        activeRooms:Number(row.room_count)||0,
+        roomCount:Number(row.room_count)||0,
+        connectedMembers:Number(row.connected_members)||0,
+        publicRooms:Number(row.public_rooms)||0,
+        privateRooms:Number(row.private_rooms)||0
+      });
+    }
     if (request.method === "POST" && url.pathname === "/put") {
       const r = await request.json();
       this.sql.exec("INSERT OR REPLACE INTO rooms (room_id,name,visibility,member_count,host_member_id,locked,updated_at) VALUES (?,?,?,?,?,?,?)",
@@ -366,6 +424,20 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const send = (status, data) => new Response(JSON.stringify(data), { status, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
     const directory = roomDirectory(env, String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT));
+    const adminAuthorized=()=>{const expected=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");const supplied=String(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");if(!expected||expected.length!==supplied.length)return false;let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^supplied.charCodeAt(i);return diff===0;};
+    if(request.method==="GET"&&url.pathname==="/api/voice/admin/rooms"){
+      if(!adminAuthorized())return send(401,{error:"Admin control authorization required."});
+      const indexResponse=await directory.fetch("https://directory.internal/admin-list");const index=await indexResponse.json().catch(()=>({rooms:[]}));
+      const rooms=await Promise.all((index.rooms||[]).map(async item=>{try{const response=await env.ROOMS.get(env.ROOMS.idFromName(String(item.roomId))).fetch("https://room.internal/info");if(!response.ok)return null;const data=await response.json();return data.room||null;}catch{return null;}}));
+      return send(200,{rooms:rooms.filter(Boolean)});
+    }
+    const adminRoomMatch=url.pathname.match(/^\/api\/voice\/admin\/rooms\/([0-9]{6})\/(stop|delete)$/);
+    if(request.method==="POST"&&adminRoomMatch){
+      if(!adminAuthorized())return send(401,{error:"Admin control authorization required."});
+      const roomId=adminRoomMatch[1],action=adminRoomMatch[2];if(!validRoomCode(env,roomId))return send(404,{error:"Room not found on this Party server."});
+      const response=await env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/admin-"+action,{method:"POST"});
+      const data=await response.json().catch(()=>({}));return send(response.status,data);
+    }
     if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-cf4", provider: "cloudflare", serverId: String(env.SERVER_ID || "cloudflare-party"), roomCodePrefix: String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT), maxMembers: MAX_MEMBERS });
     if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: String(env.SERVER_ID || "cloudflare-party"), provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
     if (url.pathname === "/api/voice/ice-servers") {
@@ -380,8 +452,18 @@ export default {
     if (request.method === "GET" && (url.pathname === "/api/voice/rooms" || url.pathname === "/api/voice/monitor/rooms")) {
       return directory.fetch("https://directory.internal/list");
     }
+    if (request.method === "GET" && url.pathname === "/api/voice/monitor/stats") {
+      return directory.fetch("https://directory.internal/stats");
+    }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
+      let admission;
+      try {
+        admission = await canCreateRoom(env);
+      } catch {
+        return send(503, { error: "Party room creation is temporarily unavailable while routing policy is checked." });
+      }
+      if (!admission.allowed) return send(admission.status, { error: admission.reason });
       const roomId = String(body.roomId || generateRoomCode(env));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
