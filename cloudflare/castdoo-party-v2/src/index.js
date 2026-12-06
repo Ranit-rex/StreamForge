@@ -338,7 +338,9 @@ export class PartyDirectory {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace("-", "\\\\-");");
+    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
+    const prefixDigits = prefix.endsWith("-") ? 4 : 5;
+    const escapedPrefix = prefix.replace(/-/g, "\\-");
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,OPTIONS",
@@ -364,7 +366,8 @@ export default {
     }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
-      const randomPart = prefix.endsWith("-") ? String(Math.floor(Math.random() * 10000)).padStart(4, "0") : String(Math.floor(10000 + Math.random() * 90000));\n      const roomId = String(body.roomId || (prefix + randomPart));
+      const randomPart = prefix.endsWith("-") ? String(Math.floor(Math.random() * 10000)).padStart(4, "0") : String(Math.floor(10000 + Math.random() * 90000));
+      const roomId = String(body.roomId || (prefix + randomPart));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
@@ -394,12 +397,12 @@ export default {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
       });
     }
-    const roomPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + prefix + "\\d{5})(?:/chat)?$"));
+    const roomPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + prefixDigits + "})(?:/chat)?$"));
     if (roomPath && request.method === "GET" && !url.pathname.endsWith("/chat")) {
       return env.ROOMS.get(env.ROOMS.idFromName(roomPath[1])).fetch("https://room.internal/info");
     }
     const chatPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + prefix + "\\d{5})/chat$"));
-    if (chatPath && (request.method === "GET" || request.method === "POST")) {
+    const chatPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + prefixDigits + "})/chat$"));
       return env.ROOMS.get(env.ROOMS.idFromName(chatPath[1])).fetch(new Request("https://room.internal/chat", request));
     }
     if (url.pathname === "/api/voice/signaling" && request.headers.get("Upgrade") === "websocket") {
