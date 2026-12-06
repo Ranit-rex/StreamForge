@@ -750,7 +750,7 @@ async function handler(req,res) {
         return send(res,200,publicPartyControlCache);
       }
       const [configs, servers, metricRows] = await Promise.all([
-        supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,cloudflare_4_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
+        supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,cloudflare_3_weight,cloudflare_4_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
         supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc"),
         supabaseRest("castdoo_infra_metric_samples?select=server_id,cpu_percent,cpu_time_p50_us,cpu_time_p99_us,memory_used_bytes,memory_limit_bytes,memory_percent,disk_used_bytes,disk_capacity_bytes,disk_percent,requests,errors,latency_p95_ms,active_rooms,connected_members,captured_at,metadata&order=captured_at.desc&limit=500")
       ]);
@@ -782,6 +782,7 @@ async function handler(req,res) {
           render_weight:Number(config.render_weight)||0,
           cloudflare_1_weight:Number(config.cloudflare_1_weight)||0,
           cloudflare_2_weight:Number(config.cloudflare_2_weight)||0,
+          cloudflare_3_weight:Number(config.cloudflare_3_weight)||0,
           cloudflare_4_weight:Number(config.cloudflare_4_weight)||0,
           creation_paused:Boolean(config.creation_paused),
           auto_mode:Boolean(config.auto_mode),
@@ -1167,7 +1168,7 @@ async function handler(req,res) {
       }
       if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
         const input = await body(req);
-        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight),Number(input.cloudflare_4_weight)];
+        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight),Number(input.cloudflare_3_weight),Number(input.cloudflare_4_weight)];
         if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
         const currentConfigRows = await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode&id=eq.1");
         const currentConfig = currentConfigRows?.[0] || {};
@@ -1178,7 +1179,8 @@ async function handler(req,res) {
           {provider:"render",accountSlot:null,target:values[0]},
           {provider:"cloudflare",accountSlot:"cloudflare-account-1",target:values[1]},
           {provider:"cloudflare",accountSlot:"cloudflare-account-2",target:values[2]},
-          {provider:"cloudflare",accountSlot:"cloudflare-account-4",target:values[3]}
+          {provider:"cloudflare",accountSlot:"cloudflare-account-3",target:values[3]},
+          {provider:"cloudflare",accountSlot:"cloudflare-account-4",target:values[4]}
         ];
         for (const group of groups) {
           const members = partyRows.filter(row=>row.provider===group.provider && (!group.accountSlot || row.account_slot===group.accountSlot));
@@ -1198,9 +1200,9 @@ async function handler(req,res) {
         }
         const rows = await supabaseRest("castdoo_party_routing_config?on_conflict=id",{
           method:"POST",headers:{Prefer:"resolution=merge-duplicates,return=representation"},
-          body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],cloudflare_4_weight:values[3],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
+          body:JSON.stringify({id:1,render_weight:values[0],cloudflare_1_weight:values[1],cloudflare_2_weight:values[2],cloudflare_3_weight:values[3],cloudflare_4_weight:values[4],creation_paused:paused,auto_mode:autoMode,updated_by:"admin",updated_at:new Date().toISOString()})
         });
-        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],cloudflare4:values[3],creationPaused:paused,autoMode,allocationMode:"global-per-server"}})});
+        await supabaseRest("castdoo_infra_audit_logs",{method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({action:"party.routing_config.updated",target_id:"party-routing",details:{render:values[0],cloudflare1:values[1],cloudflare2:values[2],cloudflare3:values[3],cloudflare4:values[4],creationPaused:paused,autoMode,allocationMode:"global-per-server"}})});
         publicPartyControlCache = null;
         return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Global traffic shares updated. The Main APK now selects servers using these per-server percentages."});
       }
