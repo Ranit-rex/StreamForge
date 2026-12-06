@@ -18,6 +18,7 @@ object PartyServerCatalog {
     const val CLOUDFLARE_LEGACY = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
     const val CLOUDFLARE_ACCOUNT_1 = "https://castdoo-party-cf1.mranit66.workers.dev"
     const val CLOUDFLARE_ACCOUNT_2 = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
+    const val CLOUDFLARE_ACCOUNT_4 = "https://castdoo-party-cf4.castdoo-party-edge.workers.dev"
 
     const val RENDER_LEGACY = "https://streamforge-chat-api.onrender.com"
     const val RENDER_SIGNAL_A = "https://streamforge-signal-a.onrender.com"
@@ -39,8 +40,8 @@ object PartyServerCatalog {
         RENDER_SIGNAL_F
     )
 
-    // Legacy six-digit room-code compatibility. New server IDs must not depend on
-    // this one-digit map; the central room registry will replace it during migration.
+    // Six-digit room-code ownership map. Match multi-character prefixes before
+    // single-digit Render prefixes wherever room IDs are resolved.
     val roomPrefixByServerId: Map<String, String> = mapOf(
         "render-chat-api" to "1",
         "render-signal-a" to "2",
@@ -50,7 +51,8 @@ object PartyServerCatalog {
         "render-signal-e" to "6",
         "render-signal-f" to "7",
         "cf-party-1" to "8",
-        "cf-party-2" to "9"
+        "cf-party-2" to "9",
+        "cf-party-4" to "10"
     )
 
     /**
