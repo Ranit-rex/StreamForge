@@ -1,4 +1,5 @@
 name = "castdoo-party-sentinel"
+workers_dev = true
 main = "src/index.js"
 compatibility_date = "2026-11-29"
 compatibility_flags = ["nodejs_compat"]
