@@ -1560,17 +1560,11 @@ async function handler(req,res) {
           supabaseRest("castdoo_infra_servers?select=*&order=provider.asc,name.asc"),
           supabaseRest("castdoo_party_routing_config?select=*&id=eq.1")
         ]);
-        const health=await Promise.all((servers||[]).map(async server=>{
-          const started=Date.now();
-          try {
-            const healthPath=server.provider==="cloudflare"&&server.role==="voice-signaling"?"/api/voice/monitor/stats":(["party-signaling","chat-api"].includes(String(server.role||""))?"/api/voice/health":(server.health_path||"/health"));
-            const response=await fetch(server.endpoint.replace(/\/+$/,"")+healthPath,{signal:AbortSignal.timeout(4500),headers:{accept:"application/json"}});
-            return {...server,health:response.ok?"reachable":"unhealthy",httpStatus:response.status,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
-          } catch {
-            return {...server,health:"unreachable",httpStatus:0,latencyMs:Date.now()-started,checkedAt:new Date().toISOString()};
-          }
-        }));
-        return send(res,200,{servers:health,config:configs?.[0]||null,canManage:hasAdminPermission(req,"infra.manage"),metrics:{source:"active health probes",persisted:false},limitations:["CPU/RAM/storage metrics require provider API credentials and are not yet connected.","Party traffic weights are stored centrally but are not yet applied to live Workers."]});
+        // Never ping live Cloudflare/Render endpoints to render the admin overview.
+        // Reachability is intentionally not probed here: a dashboard refresh must not
+        // create billable Worker requests on otherwise-idle Party servers.
+        const health=(servers||[]).map(server=>({...server,health:"not-probed",httpStatus:null,latencyMs:null,checkedAt:null}));
+        return send(res,200,{servers:health,config:configs?.[0]||null,canManage:hasAdminPermission(req,"infra.manage"),metrics:{source:"provider APIs; no active server probes",persisted:false},limitations:["Server reachability is not actively probed to avoid generating Worker requests.","CPU/RAM/storage metrics require provider API credentials and are not yet connected.","Party traffic weights are stored centrally but are not yet applied to live Workers."]});
       }
       return send(res,404,{error:"Infrastructure endpoint not found."});
     } catch(error) {
