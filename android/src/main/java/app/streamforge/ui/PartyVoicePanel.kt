@@ -96,6 +96,20 @@ private suspend fun voiceServerCandidates(preferred: String): List<String> =
     (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_VOICE_API_CF2, CLOUDFLARE_VOICE_API_CF4) + RENDER_VOICE_POOL)
         .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
 
+private fun partyServerPrefix(server: JSONObject): String {
+    val metadata = server.optJSONObject("metadata") ?: JSONObject()
+    val endpoint = server.optString("endpoint").trim().trimEnd('/')
+    val renderIndex = RENDER_VOICE_POOL.indexOf(endpoint)
+    return metadata.optString("roomPrefix").ifBlank {
+        when (server.optString("id")) {
+            "cf-party-1" -> "8"
+            "cf-party-2" -> "9"
+            "cf-party-4" -> "10"
+            else -> if (renderIndex >= 0) (renderIndex + 1).toString() else ""
+        }
+    }
+}
+
 private suspend fun voiceRequestAcross(
     preferred: String,
     path: String,
@@ -265,13 +279,26 @@ fun PartyVoicePanel() {
     suspend fun findRoomOwner(roomId: String): String {
         val known = rooms.firstOrNull { it.id == roomId }?.serverUrl.orEmpty()
         if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
+        val controlServers = runCatching {
+            voiceRequest(PARTY_CONTROL_API, "/api/public/party/control").optJSONArray("servers")
+        }.getOrNull()
+        var centrallyRoutedEndpoint = ""
+        if (controlServers != null) for (i in 0 until controlServers.length()) {
+            val server = controlServers.optJSONObject(i) ?: continue
+            if (partyServerPrefix(server) == roomId.take(2).takeIf { roomId.startsWith("10") }?.ifBlank { roomId.take(1) } ?: roomId.take(1)) {
+                centrallyRoutedEndpoint = server.optString("endpoint").trim().trimEnd('/')
+                if (centrallyRoutedEndpoint.startsWith("https://")) break
+            }
+        }
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
-        val routedEndpoint = when {
-            roomId.startsWith("10") -> CLOUDFLARE_VOICE_API_CF4
-            firstDigit == 9 -> CLOUDFLARE_VOICE_API_CF2
-            firstDigit == 8 -> CLOUDFLARE_VOICE_API
-            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
-            else -> ""
+        val routedEndpoint = centrallyRoutedEndpoint.ifBlank {
+            when {
+                roomId.startsWith("10") -> CLOUDFLARE_VOICE_API_CF4
+                firstDigit == 9 -> CLOUDFLARE_VOICE_API_CF2
+                firstDigit == 8 -> CLOUDFLARE_VOICE_API
+                firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
+                else -> ""
+            }
         }
         if (routedEndpoint.isNotBlank() &&
             runCatching { voiceRequest(routedEndpoint, "/api/voice/rooms/$roomId") }.isSuccess
@@ -295,17 +322,7 @@ fun PartyVoicePanel() {
             val endpoint = server.optString("endpoint").trim().trimEnd('/')
             val weight = server.optDouble("weight", 0.0)
             if (!endpoint.startsWith("https://") || weight <= 0.0) continue
-            val serverId = server.optString("id")
-            val metadata = server.optJSONObject("metadata") ?: JSONObject()
-            val renderIndex = RENDER_VOICE_POOL.indexOf(endpoint)
-            val prefix = metadata.optString("roomPrefix").ifBlank {
-                when (serverId) {
-                    "cf-party-1" -> "8"
-                    "cf-party-2" -> "9"
-                    "cf-party-4" -> "10"
-                    else -> if (renderIndex >= 0) (renderIndex + 1).toString() else ""
-                }
-            }
+            val prefix = partyServerPrefix(server)
             if (prefix.isNotBlank() && prefix.length < 6) candidates += Triple(endpoint, prefix, weight)
         }
         val totalWeight = candidates.sumOf { it.third }
@@ -338,7 +355,20 @@ fun PartyVoicePanel() {
         // Poll each Cloudflare directory once. CF1 continues to aggregate public
         // Render rooms; CF2 and CF4 expose their own independent room directories.
         val result = runCatching {
-            val directoryEndpoints = listOf(CLOUDFLARE_VOICE_API, CLOUDFLARE_VOICE_API_CF2, CLOUDFLARE_VOICE_API_CF4)
+            val controlServers = runCatching {
+                voiceRequest(PARTY_CONTROL_API, "/api/public/party/control").optJSONArray("servers")
+            }.getOrNull()
+            val registeredCloudflareEndpoints = mutableListOf<String>()
+            if (controlServers != null) for (i in 0 until controlServers.length()) {
+                val server = controlServers.optJSONObject(i) ?: continue
+                if (server.optString("provider") != "cloudflare" ||
+                    server.optString("role") != "party-rooms" ||
+                    !server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")
+                ) continue
+                val endpoint = server.optString("endpoint").trim().trimEnd('/')
+                if (endpoint.startsWith("https://")) registeredCloudflareEndpoints += endpoint
+            }
+            val directoryEndpoints = (listOf(CLOUDFLARE_VOICE_API, CLOUDFLARE_VOICE_API_CF2, CLOUDFLARE_VOICE_API_CF4) + registeredCloudflareEndpoints).distinct()
             val parsedRooms = mutableListOf<VoiceRoom>()
             var successfulDirectories = 0
             for (directoryEndpoint in directoryEndpoints) {
