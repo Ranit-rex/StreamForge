@@ -279,13 +279,14 @@ fun PartyVoicePanel() {
     suspend fun findRoomOwner(roomId: String): String {
         val known = rooms.firstOrNull { it.id == roomId }?.serverUrl.orEmpty()
         if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
+        val requestedPrefix = if (roomId.startsWith("10")) "10" else roomId.take(1)
         val controlServers = runCatching {
             voiceRequest(PARTY_CONTROL_API, "/api/public/party/control").optJSONArray("servers")
         }.getOrNull()
         var centrallyRoutedEndpoint = ""
         if (controlServers != null) for (i in 0 until controlServers.length()) {
             val server = controlServers.optJSONObject(i) ?: continue
-            if (partyServerPrefix(server) == roomId.take(2).takeIf { roomId.startsWith("10") }?.ifBlank { roomId.take(1) } ?: roomId.take(1)) {
+            if (partyServerPrefix(server) == requestedPrefix) {
                 centrallyRoutedEndpoint = server.optString("endpoint").trim().trimEnd('/')
                 if (centrallyRoutedEndpoint.startsWith("https://")) break
             }
