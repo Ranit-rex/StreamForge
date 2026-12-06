@@ -61,7 +61,7 @@
  <div class="panel" style="margin-top:14px"><h2>Provider API connections</h2><div id="infraConnections" class="notice">Checking Render and Cloudflare tokens…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Server-by-server requests & health</h2><div id="infraServers" class="notice">Waiting for server samples…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Traffic routing</h2><p>Weights must total 100%. Pause blocks new rooms; existing rooms continue.</p>
-  <div class="row"><div class="field"><label>Render (%)</label><input id="infraRenderWeight" type="number" min="0" max="100" value="20"></div><div class="field"><label>Cloudflare account 1 (%)</label><input id="infraCf1Weight" type="number" min="0" max="100" value="30"></div><div class="field"><label>Cloudflare account 2 (%)</label><input id="infraCf2Weight" type="number" min="0" max="100" value="50"></div><div class="field"><label>Cloudflare account 4 (%)</label><input id="infraCf4Weight" type="number" min="0" max="100" value="0"></div></div>
+  <div class="row"><div class="field"><label>Render (%)</label><input id="infraRenderWeight" type="number" min="0" max="100" value="20"></div><div class="field"><label>Cloudflare account 1 (%)</label><input id="infraCf1Weight" type="number" min="0" max="100" value="30"></div><div class="field"><label>Cloudflare account 2 (%)</label><input id="infraCf2Weight" type="number" min="0" max="100" value="50"></div><div class="field"><label>Cloudflare account 3 (%)</label><input id="infraCf3Weight" type="number" min="0" max="100" value="0"></div><div class="field"><label>Cloudflare account 4 (%)</label><input id="infraCf4Weight" type="number" min="0" max="100" value="0"></div></div>
   <label class="check"><input id="infraPaused" type="checkbox"> Pause all new rooms</label><label class="check"><input id="infraAuto" type="checkbox"> Automatic balancing</label>
   <button class="primary" id="infraSaveRouting">Save routing</button><div id="infraRouteMsg" class="notice">Routing policy is loaded from Supabase.</div>
  </div>
@@ -136,7 +136,7 @@ async function loadInfra(){
   const select=$("infraServerFilter"),old=select.value;
   select.innerHTML='<option value="">All servers</option>'+servers.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name||s.id)+'</option>').join("");
   select.value=servers.some(s=>s.id===old)?old:"";
-  const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraCf4Weight").value=cfg.cloudflare_4_weight??0;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
+  const cfg=o.config||{};$("infraRenderWeight").value=cfg.render_weight??20;$("infraCf1Weight").value=cfg.cloudflare_1_weight??30;$("infraCf2Weight").value=cfg.cloudflare_2_weight??50;$("infraCf3Weight").value=cfg.cloudflare_3_weight??0;$("infraCf4Weight").value=cfg.cloudflare_4_weight??0;$("infraPaused").checked=!!cfg.creation_paused;$("infraAuto").checked=!!cfg.auto_mode;
   const archives=a.archives||[];$("infraArchives").innerHTML=archives.length?archives.map(v=>'<div class="item"><div><b>'+esc(v.archive_date)+'</b><small>'+n(v.metric_count)+' provider samples · '+n(v.telemetry_count)+' app batches</small></div><button data-infra-date="'+esc(v.archive_date)+'">Image</button></div>').join(""):'No daily archives yet. Current-day export reads from live telemetry tables.';
  }catch(e){$("infraStatus").textContent=e.message;$("infraServers").textContent="Could not load server metrics."}
 }
@@ -203,10 +203,10 @@ $("infraServers").onclick=async e=>{
 };
 $("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfraImageReport(day,$("infraServerFilter").value)};
 $("infraSaveRouting").onclick=async()=>{
- const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value),c=Number($("infraCf4Weight").value);
- if(![r,a,b,c].every(Number.isFinite)||Math.abs(r+a+b+c-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
+ const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value),c=Number($("infraCf3Weight").value),d=Number($("infraCf4Weight").value);
+ if(![r,a,b,c,d].every(Number.isFinite)||Math.abs(r+a+b+c+d-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
  $("infraSaveRouting").disabled=true;
- try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,cloudflare_4_weight:c,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=(d.note||"Routing saved.")+" Press Refresh to update the displayed snapshot."}
+ try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,cloudflare_3_weight:c,cloudflare_4_weight:d,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=(d.note||"Routing saved.")+" Press Refresh to update the displayed snapshot."}
  catch(e){$("infraRouteMsg").textContent=e.message}finally{$("infraSaveRouting").disabled=false}
 };
 
