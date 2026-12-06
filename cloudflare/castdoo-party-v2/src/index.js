@@ -1,5 +1,5 @@
 const ROOM_PREFIX_DEFAULT = "9";
-const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));
+const validRoomCode = (env, value) => { const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT); const digits = prefix.endsWith("-") ? 4 : 5; const escaped = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));"); return new RegExp("^" + escaped + "\\d{" + digits + "}$").test(String(value || "")); };
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
@@ -11,7 +11,7 @@ const json = (status, value) => new Response(JSON.stringify(value), {
 });
 
 function roomDirectory(env, roomId) {
-  return env.DIRECTORY.get(env.DIRECTORY.idFromName(String(roomId || "").startsWith("9") ? "rooms-9" : "rooms-global"));
+  const id = String(roomId || "");\n  const bucket = id.startsWith("10-") ? "rooms-10" : (id.startsWith("9") ? "rooms-9" : "rooms-global");\n  return env.DIRECTORY.get(env.DIRECTORY.idFromName(bucket));
 }
 
 export class PartyRoom {
@@ -338,7 +338,7 @@ export class PartyDirectory {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
+    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);");
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,OPTIONS",
@@ -364,7 +364,7 @@ export default {
     }
     if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
       const body = await request.json();
-      const roomId = String(body.roomId || (prefix + String(Math.floor(10000 + Math.random() * 90000))));
+      const randomPart = prefix.endsWith("-") ? String(Math.floor(Math.random() * 10000)).padStart(4, "0") : String(Math.floor(10000 + Math.random() * 90000));\n      const roomId = String(body.roomId || (prefix + randomPart));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
