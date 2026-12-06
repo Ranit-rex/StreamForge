@@ -1,4 +1,4 @@
-name: CastDoo Main APK + AAB
+name: CastDoo Main AAB
 on:
   workflow_dispatch:
     inputs:
@@ -89,12 +89,12 @@ jobs:
           echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
-      - name: Build upload-key signed Main APK and AAB
+      - name: Build upload-key signed Main AAB
         env:
           STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
         run: |
-          gradle --no-daemon --stacktrace :android:assembleRelease :android:bundleRelease \
+          gradle --no-daemon --stacktrace :android:bundleRelease \
             -PstreamforgeBuildNumber="$VERSION_CODE" \
             -PstreamforgeVersionName="$VERSION_NAME" \
             -PstreamforgeAppTrack="$RELEASE_TRACK" \
@@ -103,20 +103,6 @@ jobs:
             -PplayStoreStorePassword="$STORE_PASSWORD" \
             -PplayStoreKeyAlias="$KEY_ALIAS" \
             -PplayStoreKeyPassword="$CASTDOO_SIGNING_KEY_PASSWORD"
-      - name: Verify and name Main APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          OUT="android/build/outputs/apk/release"
-          APK="$(find "$OUT" -type f -name '*.apk' | head -n 1)"
-          test -n "$APK"
-          TARGET="$OUT/CastDoo-$RELEASE_TRACK-v$VERSION_NAME-$VERSION_CODE.apk"
-          cp "$APK" "$TARGET"
-          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$TARGET" | grep -F "package: name='com.castdoo.app'"
-          "$AAPT" dump badging "$TARGET" | grep -F "versionCode='$VERSION_CODE'"
-          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --print-certs "$TARGET"
       - name: Verify and name Main AAB
         shell: bash
         run: |
@@ -138,12 +124,3 @@ jobs:
           if-no-files-found: error
           archive: false
           retention-days: 14
-      - name: Upload Main APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: CastDoo-${{ env.RELEASE_TRACK }}-APK-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
-          path: android/build/outputs/apk/release/CastDoo-${{ env.RELEASE_TRACK }}-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}.apk
-          if-no-files-found: error
-          archive: false
-          retention-days: 14
-# Manual build trigger support retained.
