@@ -71,7 +71,7 @@ jobs:
           test -n "$APK"
           mv "$APK" "$OUT/CastDoo-Stable-build-${BUILD_NUMBER}.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$OUT/CastDoo-Stable-build-${BUILD_NUMBER}.apk" | grep -F "package: name='com.castdoo.app'"
+          "$AAPT" dump badging "$OUT/CastDoo-Stable-build-${BUILD_NUMBER}.apk" | grep -F "package: name='app.streamforge.mobile'"
       - name: Save signing key
         if: steps.signing-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
