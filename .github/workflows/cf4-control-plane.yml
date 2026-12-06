@@ -32,10 +32,21 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const html = fs.readFileSync('admin/index.html', 'utf8');
-          const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)];
+          const scripts = [];
+          let cursor = 0;
+          while (cursor < html.length) {
+            const open = html.indexOf('<script', cursor);
+            if (open < 0) break;
+            const openEnd = html.indexOf('>', open);
+            if (openEnd < 0) break;
+            const close = html.indexOf('</script>', openEnd + 1);
+            if (close < 0) break;
+            scripts.push(html.slice(openEnd + 1, close));
+            cursor = close + 9;
+          }
           if (!scripts.length) throw new Error('No inline dashboard script found');
-          for (const [index, match] of scripts.entries()) {
-            new Function(match[1]);
-            process.stdout.write('Parsed dashboard script ' + (index + 1) + '\\n');
+          for (const [index, script] of scripts.entries()) {
+            new Function(script);
+            process.stdout.write('Parsed dashboard script ' + (index + 1) + '\n');
           }
           NODE
