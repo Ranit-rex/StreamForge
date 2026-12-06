@@ -107,7 +107,7 @@ const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.e
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
   if (firebase?.uid) return { id: firebase.uid, provider: "firebase" };
-  const bearer = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
   try {
     const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
@@ -134,9 +134,68 @@ async function insertInfraTelemetry(row) {
   });
   if (!response.ok) throw Object.assign(new Error("Infrastructure telemetry could not be stored."), { status: 502 });
 }
+
+const MCP_PROTOCOL_VERSION = "2025-03-26";
+const MCP_SERVER_INFO = { name: "castdoo-public-connection", version: "0.1.0" };
+function mcpResult(id, result) { return { jsonrpc: "2.0", id, result }; }
+function mcpError(id, code, message) { return { jsonrpc: "2.0", id, error: { code, message } }; }
+async function handleMcp(req, res) {
+  if (req.method === "GET") return send(res, 405, { error: "Use Streamable HTTP POST for MCP requests." });
+  if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
+  let message;
+  try { message = await body(req); } catch { return send(res, 400, { error: "Invalid JSON-RPC request" }); }
+  const id = message?.id ?? null;
+  if (message?.jsonrpc !== "2.0" || typeof message.method !== "string") {
+    return send(res, 400, mcpError(id, -32600, "Invalid JSON-RPC request"));
+  }
+  if (message.method === "notifications/initialized" || message.method.startsWith("notifications/")) {
+    res.writeHead(202, { "cache-control": "no-store", "access-control-allow-origin": "*" });
+    return res.end();
+  }
+  if (message.method === "initialize") {
+    return send(res, 200, mcpResult(id, {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: MCP_SERVER_INFO,
+      instructions: "CastDoo account tools require a user-scoped Firebase or Supabase access token. Only tools listed by this server are available."
+    }));
+  }
+  if (message.method === "ping") return send(res, 200, mcpResult(id, {}));
+  if (message.method === "tools/list") {
+    return send(res, 200, mcpResult(id, { tools: [
+      {
+        name: "castdoo.get_my_identity",
+        description: "Return the authenticated CastDoo account identity for the user who authorized this connection.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false }
+      },
+      {
+        name: "castdoo.get_connection_status",
+        description: "Check which CastDoo identity provider authenticated this connection.",
+        inputSchema: { type: "object", properties: {}, additionalProperties: false }
+      }
+    ] }));
+  }
+  if (message.method === "tools/call") {
+    const identity = await verifiedAppIdentity(req);
+    if (!identity) return send(res, 401, mcpError(id, -32001, "User authorization required. Connect with a Firebase or Supabase access token."));
+    const name = String(message.params?.name || "");
+    if (!["castdoo.get_my_identity", "castdoo.get_connection_status"].includes(name)) {
+      return send(res, 200, mcpResult(id, { isError: true, content: [{ type: "text", text: "Unknown CastDoo tool." }] }));
+    }
+    const data = { authenticated: true, provider: identity.provider, userId: identity.id };
+    return send(res, 200, mcpResult(id, {
+      content: [{ type: "text", text: JSON.stringify(data) }],
+      structuredContent: data,
+      isError: false
+    }));
+  }
+  return send(res, 200, mcpError(id, -32601, "Method not found"));
+}
+
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
+  if (url.pathname === "/mcp" || url.pathname === "/mcp/") return handleMcp(req, res);
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
