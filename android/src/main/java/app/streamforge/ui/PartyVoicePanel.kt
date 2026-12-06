@@ -462,7 +462,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         val ownerEndpoint = item.optString("endpoint")
                             .trim().trimEnd('/')
                             .ifBlank { inferredOwner }
-                        val validRoomId = (id.length == 6 && id.firstOrNull() in '1'..'9') || (id.startsWith("10-") && id.length == 7 && id.drop(3).all { it.isDigit() })
+                        val validRoomId = (id.length == 6 && id.firstOrNull()?.let { it in '1'..'9' } == true) || (id.startsWith("10-") && id.length == 7 && id.drop(3).all { it.isDigit() })
                         if (validRoomId && ownerEndpoint.startsWith("https://")) {
                             parsedRooms.add(VoiceRoom(
                                 id,
