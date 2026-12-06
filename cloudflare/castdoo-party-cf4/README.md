@@ -27,10 +27,10 @@ The inspected live CF2 script/settings did **not** contain a `CloudflareDailyReq
 Do not commit secret values. Configure these only in the relevant service secret/environment settings:
 
 - CF4 Worker secret: `CASTDOO_ADMIN_CONTROL_TOKEN` (use a dedicated CF4 value; never paste it into Git)
-- Admin API environment: `CLOUDFLARE_API_TOKEN_ACCOUNT_4`
-- Admin API environment: `CLOUDFLARE_ACCOUNT_ID_4`
+- Admin API environment: `CLOUDFLARE_API_TOKEN_4` (a dedicated token for the CF4 account slot)
+- Admin API environment: `CLOUDFLARE_ACCOUNT_ID_4` (the account that owns the CF4 Worker; if CF4 is created in the same Cloudflare account as CF2, use that same account ID)
 
-The Worker reads the public routing policy from `https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control`. The Admin API code in this release branch now exposes that read-only policy response without requiring the admin dashboard key. It returns only public server-routing fields, not account credentials.
+The Worker reads the public routing policy from `https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control`. That read-only endpoint already exists in the current Admin API control plane. The separate control-plane change adds CF4's `cloudflare-account-4` slot, its routing-weight group and Admin enable/disable controls; it does not change the APK source branch.
 
 ## Staging steps — no production deployment performed
 
