@@ -1,8 +1,5 @@
 const ROOM_PREFIX_DEFAULT = "9";
-const roomPrefixFor = env => String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
-const roomSuffixLengthFor = env => Math.max(1, 6 - roomPrefixFor(env).length);
-const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const validRoomCode = (env, value) => new RegExp("^" + escapeRegExp(roomPrefixFor(env)) + "\\d{" + roomSuffixLengthFor(env) + "}$").test(String(value || ""));
+const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
@@ -448,9 +445,7 @@ export class CloudflareDailyRequestLimit {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const prefix = roomPrefixFor(env);
-    const suffixLength = roomSuffixLengthFor(env);
-    const escapedPrefix = escapeRegExp(prefix);
+    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
@@ -511,8 +506,7 @@ export default {
         return send(503, { error: "Party room creation is temporarily unavailable while routing policy is checked." });
       }
       if (!admission.allowed) return send(admission.status, { error: admission.reason });
-      const suffix = String(Math.floor(Math.random() * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
-      const roomId = String(body.roomId || (prefix + suffix));
+      const roomId = String(body.roomId || (prefix + String(Math.floor(10000 + Math.random() * 90000))));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
@@ -542,11 +536,11 @@ export default {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
       });
     }
-    const roomPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + suffixLength + "})(?:/chat)?$"));
+    const roomPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + prefix + "\\d{5})(?:/chat)?$"));
     if (roomPath && request.method === "GET" && !url.pathname.endsWith("/chat")) {
       return env.ROOMS.get(env.ROOMS.idFromName(roomPath[1])).fetch("https://room.internal/info");
     }
-    const chatPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + suffixLength + "})/chat$"));
+    const chatPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + prefix + "\\d{5})/chat$"));
     if (chatPath && (request.method === "GET" || request.method === "POST")) {
       return env.ROOMS.get(env.ROOMS.idFromName(chatPath[1])).fetch(new Request("https://room.internal/chat", request));
     }
