@@ -1,7 +1,7 @@
 const ROOM_PREFIX_DEFAULT = "9";
 const roomPrefixFor = env => String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
 const roomSuffixLengthFor = env => Math.max(1, 6 - roomPrefixFor(env).length);
-const escapeRegExp = value => value.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const validRoomCode = (env, value) => new RegExp("^" + escapeRegExp(roomPrefixFor(env)) + "\\d{" + roomSuffixLengthFor(env) + "}$").test(String(value || ""));
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
