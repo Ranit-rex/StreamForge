@@ -271,6 +271,8 @@ fun StreamForgeApp(
                             }
                         })
                         11 -> CastDooAccountPanel(section = accountSection, onSectionChange = { accountSection = it })
+                        12 -> LiveStartTestPanel(onBack = { selectedTab = 0 })
+                        13 -> LiveWatchTestPanel(onBack = { selectedTab = 0 })
                         4 -> {
                         SettingsPanel(
                             uiThemeMode = uiThemeMode,
@@ -540,6 +542,10 @@ fun StreamForgeApp(
                                 QuickTile("▤", "Recordings", "", Modifier.weight(1f)) { selectedTab = 3 }
                                 QuickTile("⚙", "Settings", "", Modifier.weight(1f)) { selectedTab = 4 }
                             }
+                            LiveTestHomeCard(
+                                onStartLive = { selectedTab = 12 },
+                                onWatchLive = { selectedTab = 13 }
+                            )
 
                         }
                     }
@@ -738,6 +744,123 @@ fun StudioPreviewSurface(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun LiveTestHomeCard(onStartLive: () -> Unit, onWatchLive: () -> Unit) {
+    Surface(
+        color = Panel,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().border(1.dp, Color(0x554F7CFF), RoundedCornerShape(18.dp))
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(color = Color(0xFF33202A), shape = RoundedCornerShape(10.dp)) {
+                    Text("●", Modifier.padding(horizontal = 12.dp, vertical = 10.dp), color = LiveRed, fontSize = 18.sp, fontWeight = FontWeight.Black)
+                }
+                Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("CASTDOO LIVE", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = .7.sp)
+                    Text("Start a live session or watch a shared stream", color = Muted, fontSize = 10.sp)
+                }
+                Surface(color = Color(0xFF24334C), shape = RoundedCornerShape(50)) {
+                    Text("TEST", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = Color(0xFFB8C8FF), fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onStartLive,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("●  START LIVE", fontSize = 11.sp, fontWeight = FontWeight.Black) }
+                OutlinedButton(
+                    onClick = onWatchLive,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = AppText)
+                ) { Text("▶  WATCH LIVE", fontSize = 11.sp, fontWeight = FontWeight.Black) }
+            }
+            Text("Test layout · App and browser viewing will be enabled when the live media service is connected.", color = Muted, fontSize = 9.sp)
+        }
+    }
+}
+
+@Composable
+private fun LiveStartTestPanel(onBack: () -> Unit) {
+    var streamTitle by remember { mutableStateOf("My CastDoo Live") }
+    var notice by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("← BACK TO STUDIO", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        SectionHeading("CASTDOO LIVE · TEST", "Start a live stream")
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiveDot()
+                    Text("  LIVE SESSION SETUP", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.weight(1f))
+                    Text("TEST MODE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                }
+                OutlinedTextField(
+                    value = streamTitle,
+                    onValueChange = { streamTitle = it.take(70) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Stream title") },
+                    singleLine = true
+                )
+                Surface(color = PanelRaised, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("VIEWER ACCESS", color = AppText, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                        Text("A shareable CastDoo watch link will be generated for each live session.", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                Button(
+                    onClick = { notice = "The live setup screen is ready, but the live media server is not connected yet. No stream has been started." },
+                    enabled = streamTitle.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White)
+                ) { Text("START TEST LIVE", fontWeight = FontWeight.Black) }
+                if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC27A), fontSize = 10.sp)
+            }
+        }
+        Text("Your existing Studio streaming and recording controls are unchanged.", color = Muted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun LiveWatchTestPanel(onBack: () -> Unit) {
+    var streamCode by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) { Text("← BACK TO STUDIO", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+        SectionHeading("CASTDOO LIVE · TEST", "Watch a live stream")
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(color = Color.Black, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("▶", color = Accent, fontSize = 30.sp)
+                            Text("LIVE PLAYER PREVIEW", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = streamCode,
+                    onValueChange = { streamCode = it.take(16).uppercase() },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Live code or stream link") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = { notice = "The viewer layout is ready. A live playback service and an active stream are required before video can play." },
+                    enabled = streamCode.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) { Text("OPEN TEST STREAM", fontWeight = FontWeight.Black) }
+                if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC27A), fontSize = 10.sp)
+            }
+        }
+        Text("Browser watch links and in-app playback will use the same live session.", color = Muted, fontSize = 10.sp)
     }
 }
 
