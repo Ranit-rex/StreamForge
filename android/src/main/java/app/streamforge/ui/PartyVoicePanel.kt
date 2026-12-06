@@ -433,7 +433,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         try {
             val pollStartedAt = System.currentTimeMillis()
             // Each Cloudflare deployment publishes its own lobby index independently.
-            // Read the three indexes once; trust their member snapshots and verify
+            // Read each Party index once; trust its member snapshot and verify
             // a room only through the single join POST when a user selects it.
             val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_SENTINEL_API, CLOUDFLARE_VOICE_API)
             val result = runCatching {
@@ -501,6 +501,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             val provider = when {
                 rooms.any { it.serverUrl == CLOUDFLARE_CF1_API } -> "cloudflare_cf1"
                 rooms.any { it.serverUrl == CLOUDFLARE_CF2_API } -> "cloudflare_cf2"
+                rooms.any { it.serverUrl == CLOUDFLARE_SENTINEL_API } -> "cloudflare_sentinel"
                 else -> "render_or_aggregate"
             }
             InfraTelemetry.recordLobbyPoll(result.isSuccess, System.currentTimeMillis() - pollStartedAt)
