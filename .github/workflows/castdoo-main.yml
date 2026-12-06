@@ -1,4 +1,4 @@
-name: CastDoo Main APK
+name: CastDoo Main APK + AAB
 on:
   workflow_dispatch:
     inputs:
@@ -89,12 +89,12 @@ jobs:
           echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
-      - name: Build upload-key signed Main APK
+      - name: Build upload-key signed Main APK and AAB
         env:
           STORE_PASSWORD: ${{ secrets.CASTDOO_PLAY_UPLOAD_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.CASTDOO_PLAY_UPLOAD_KEY_ALIAS }}
         run: |
-          gradle --no-daemon --stacktrace :android:assembleRelease \
+          gradle --no-daemon --stacktrace :android:assembleRelease :android:bundleRelease \
             -PstreamforgeBuildNumber="$VERSION_CODE" \
             -PstreamforgeVersionName="$VERSION_NAME" \
             -PstreamforgeAppTrack="$RELEASE_TRACK" \
@@ -117,6 +117,27 @@ jobs:
           "$AAPT" dump badging "$TARGET" | grep -F "versionCode='$VERSION_CODE'"
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$APKSIGNER" verify --print-certs "$TARGET"
+      - name: Verify and name Main AAB
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="android/build/outputs/bundle/release"
+          AAB="$(find "$OUT" -maxdepth 1 -type f -name '*.aab' | head -n 1)"
+          test -n "$AAB"
+          TARGET="$OUT/CastDoo-$RELEASE_TRACK-v$VERSION_NAME-$VERSION_CODE.aab"
+          cp "$AAB" "$TARGET"
+          unzip -t "$TARGET" >/dev/null
+          unzip -l "$TARGET" | grep -F "base/manifest/AndroidManifest.xml"
+          jarsigner -verify "$TARGET" >/dev/null
+          echo "Verified signed Android App Bundle: $TARGET"
+      - name: Upload Main AAB
+        uses: actions/upload-artifact@v7
+        with:
+          name: CastDoo-${{ env.RELEASE_TRACK }}-AAB-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}
+          path: android/build/outputs/bundle/release/CastDoo-${{ env.RELEASE_TRACK }}-v${{ env.VERSION_NAME }}-${{ env.VERSION_CODE }}.aab
+          if-no-files-found: error
+          archive: false
+          retention-days: 14
       - name: Upload Main APK
         uses: actions/upload-artifact@v7
         with:
