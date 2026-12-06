@@ -332,7 +332,8 @@ async function collectProviderMetrics(servers) {
       render: RENDER_API_KEY ? "connected" : "missing RENDER_API_KEY",
       cloudflare1: CLOUDFLARE_API_TOKEN_1 ? "connected" : "missing CLOUDFLARE_API_TOKEN_1",
       cloudflare2: CLOUDFLARE_API_TOKEN_2 ? "connected" : "missing CLOUDFLARE_API_TOKEN_2",
-      cloudflare3: CLOUDFLARE_API_TOKEN_3 ? "connected" : "missing CLOUDFLARE_API_TOKEN_3"
+      cloudflare3: CLOUDFLARE_API_TOKEN_3 ? "connected" : "missing CLOUDFLARE_API_TOKEN_3",
+      cloudflare4: !CLOUDFLARE_API_TOKEN_4 ? "missing CLOUDFLARE_API_TOKEN_4" : !CLOUDFLARE_ACCOUNT_IDS["cloudflare-account-4"] ? "missing CLOUDFLARE_ACCOUNT_ID_4" : "connected"
     };
 
     if (RENDER_API_KEY && renderServers.length) {
