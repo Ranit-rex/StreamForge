@@ -1173,10 +1173,15 @@ async function handler(req,res) {
       }
       if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
         const input = await body(req);
-        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight),Number(input.cloudflare_4_weight)];
-        if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
-        const currentConfigRows = await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode&id=eq.1");
+        const currentConfigRows = await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode,cloudflare_4_weight&id=eq.1");
         const currentConfig = currentConfigRows?.[0] || {};
+        const values = [
+          Number(input.render_weight),
+          Number(input.cloudflare_1_weight),
+          Number(input.cloudflare_2_weight),
+          Number(input.cloudflare_4_weight ?? currentConfig.cloudflare_4_weight ?? 0)
+        ];
+        if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
         const paused = typeof input.creation_paused === "boolean" ? input.creation_paused : Boolean(currentConfig.creation_paused);
         const autoMode = typeof input.auto_mode === "boolean" ? input.auto_mode : Boolean(currentConfig.auto_mode);
         const partyRows = (await supabaseRest("castdoo_infra_servers?select=id,provider,account_slot,role,weight&role=eq.party-rooms")) || [];
