@@ -1,9 +1,6 @@
 -- Register the independent CF4 Party Worker in the existing infrastructure control plane.
 -- Apply this migration manually after reviewing the CF4 rollout plan.
 
-ALTER TABLE public.castdoo_party_routing_config
-  ADD COLUMN IF NOT EXISTS cloudflare_4_weight numeric NOT NULL DEFAULT 0;
-
 INSERT INTO public.castdoo_infra_servers (
   id, name, provider, account_slot, role, endpoint,
   weight, enabled, paused, drain, metadata
@@ -19,7 +16,7 @@ VALUES (
   false,
   false,
   false,
-  '{"roomPrefix":"10"}'::jsonb
+  '{"roomPrefix":"10","worker":"castdoo-party-cf4"}'::jsonb
 )
 ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
