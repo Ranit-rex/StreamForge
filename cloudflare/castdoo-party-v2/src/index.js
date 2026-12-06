@@ -1,5 +1,5 @@
 const ROOM_PREFIX_DEFAULT = "9";
-const validRoomCode = (env, value) => { const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT); const digits = prefix.endsWith("-") ? 4 : 5; const escaped = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));"); return new RegExp("^" + escaped + "\\d{" + digits + "}$").test(String(value || "")); };
+const validRoomCode = (env, value) => { const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT); const digits = prefix.endsWith("-") ? 4 : 5; const escaped = prefix.replace("-", "\\-"); return new RegExp("^" + escaped + "\\d{" + digits + "}$").test(String(value || "")); };
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
@@ -338,7 +338,7 @@ export class PartyDirectory {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT).slice(0, 1);");
+    const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\const prefix = String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);\n    const prefixDigits = prefix.endsWith("-") ? 4 : 5;\n    const escapedPrefix = prefix.replace("-", "\\\\-");");
     const cors = {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,OPTIONS",
