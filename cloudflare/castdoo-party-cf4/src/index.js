@@ -1,8 +1,7 @@
 const ROOM_PREFIX_DEFAULT = "9";
 const roomPrefixFor = env => String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
 const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
-const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\const ROOM_PREFIX_DEFAULT = "9";
-const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));");
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const validRoomCode = (env, value) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
