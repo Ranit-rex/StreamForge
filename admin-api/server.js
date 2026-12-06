@@ -79,12 +79,20 @@ const RENDER_API_KEY = (process.env.RENDER_API_KEY || "").trim();
 const CLOUDFLARE_API_TOKEN_1 = (process.env.CLOUDFLARE_API_TOKEN_1 || "").trim();
 const CLOUDFLARE_API_TOKEN_2 = (process.env.CLOUDFLARE_API_TOKEN_2 || "").trim();
 const CLOUDFLARE_API_TOKEN_3 = (process.env.CLOUDFLARE_API_TOKEN_3 || "").trim();
+const CLOUDFLARE_API_TOKEN_4 = (process.env.CLOUDFLARE_API_TOKEN_4 || "").trim();
+const CLOUDFLARE_ACCOUNT_ID_4 = (process.env.CLOUDFLARE_ACCOUNT_ID_4 || "").trim();
 const CLOUDFLARE_ACCOUNT_IDS = {
   "cloudflare-account-1": "fe793a2f83a4e897558b6d5b025d646b",
   "cloudflare-account-2": "d12c9617e118ee79bda2c9d3dc6936df",
-  "cloudflare-account-3": "abccb1ad04b3f18db45739c44a693d61"
+  "cloudflare-account-3": "abccb1ad04b3f18db45739c44a693d61",
+  "cloudflare-account-4": CLOUDFLARE_ACCOUNT_ID_4
 };
-const cloudflareTokenFor = slot => ({"cloudflare-account-1":CLOUDFLARE_API_TOKEN_1,"cloudflare-account-2":CLOUDFLARE_API_TOKEN_2,"cloudflare-account-3":CLOUDFLARE_API_TOKEN_3})[slot] || "";
+const cloudflareTokenFor = slot => ({
+  "cloudflare-account-1": CLOUDFLARE_API_TOKEN_1,
+  "cloudflare-account-2": CLOUDFLARE_API_TOKEN_2,
+  "cloudflare-account-3": CLOUDFLARE_API_TOKEN_3,
+  "cloudflare-account-4": CLOUDFLARE_API_TOKEN_4
+})[slot] || "";
 let infraMetricCollectionAt = 0;
 let infraMetricCollectionPromise = null;
 let cloudflareDailyUsageCache = { dayStart: "", expiresAt: 0, values: new Map() };
@@ -330,7 +338,8 @@ async function collectProviderMetrics(servers) {
       render: RENDER_API_KEY ? "connected" : "missing RENDER_API_KEY",
       cloudflare1: CLOUDFLARE_API_TOKEN_1 ? "connected" : "missing CLOUDFLARE_API_TOKEN_1",
       cloudflare2: CLOUDFLARE_API_TOKEN_2 ? "connected" : "missing CLOUDFLARE_API_TOKEN_2",
-      cloudflare3: CLOUDFLARE_API_TOKEN_3 ? "connected" : "missing CLOUDFLARE_API_TOKEN_3"
+      cloudflare3: CLOUDFLARE_API_TOKEN_3 ? "connected" : "missing CLOUDFLARE_API_TOKEN_3",
+      cloudflare4: CLOUDFLARE_API_TOKEN_4 && CLOUDFLARE_ACCOUNT_ID_4 ? "connected" : "missing CLOUDFLARE_API_TOKEN_4 or CLOUDFLARE_ACCOUNT_ID_4"
     };
 
     if (RENDER_API_KEY && renderServers.length) {
@@ -747,7 +756,7 @@ async function handler(req,res) {
         return send(res,200,publicPartyControlCache);
       }
       const [configs, servers, metricRows] = await Promise.all([
-        supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
+        supabaseRest("castdoo_party_routing_config?select=render_weight,cloudflare_1_weight,cloudflare_2_weight,cloudflare_4_weight,creation_paused,auto_mode,updated_at&id=eq.1"),
         supabaseRest("castdoo_infra_servers?select=id,name,provider,account_slot,role,endpoint,enabled,paused,drain,weight,metadata&order=provider.asc,name.asc"),
         supabaseRest("castdoo_infra_metric_samples?select=server_id,cpu_percent,cpu_time_p50_us,cpu_time_p99_us,memory_used_bytes,memory_limit_bytes,memory_percent,disk_used_bytes,disk_capacity_bytes,disk_percent,requests,errors,latency_p95_ms,active_rooms,connected_members,captured_at,metadata&order=captured_at.desc&limit=500")
       ]);
@@ -779,6 +788,7 @@ async function handler(req,res) {
           render_weight:Number(config.render_weight)||0,
           cloudflare_1_weight:Number(config.cloudflare_1_weight)||0,
           cloudflare_2_weight:Number(config.cloudflare_2_weight)||0,
+          cloudflare_4_weight:Number(config.cloudflare_4_weight)||0,
           creation_paused:Boolean(config.creation_paused),
           auto_mode:Boolean(config.auto_mode),
           updated_at:config.updated_at
@@ -1159,11 +1169,11 @@ async function handler(req,res) {
       }
       if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/config") {
         const rows = await supabaseRest("castdoo_party_routing_config?select=*&id=eq.1");
-        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Live room-admission policy is enforced by all Render Party nodes and both Cloudflare Party Workers."});
+        return send(res,200,{config:rows?.[0] || null,appliedToPartyWorkers:true,note:"Live room-admission policy is enforced by all registered Render and Cloudflare Party Workers."});
       }
       if (req.method === "PUT" && url.pathname === "/api/admin/infrastructure/config") {
         const input = await body(req);
-        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight)];
+        const values = [Number(input.render_weight),Number(input.cloudflare_1_weight),Number(input.cloudflare_2_weight),Number(input.cloudflare_4_weight)];
         if (values.some(v=>!Number.isFinite(v)||v<0||v>100) || Math.abs(values.reduce((a,b)=>a+b,0)-100)>0.001) return send(res,400,{error:"Traffic weights must be valid percentages that total exactly 100."});
         const currentConfigRows = await supabaseRest("castdoo_party_routing_config?select=creation_paused,auto_mode&id=eq.1");
         const currentConfig = currentConfigRows?.[0] || {};
@@ -1173,7 +1183,8 @@ async function handler(req,res) {
         const groups = [
           {provider:"render",accountSlot:null,target:values[0]},
           {provider:"cloudflare",accountSlot:"cloudflare-account-1",target:values[1]},
-          {provider:"cloudflare",accountSlot:"cloudflare-account-2",target:values[2]}
+          {provider:"cloudflare",accountSlot:"cloudflare-account-2",target:values[2]},
+          {provider:"cloudflare",accountSlot:"cloudflare-account-4",target:values[3]}
         ];
         for (const group of groups) {
           const members = partyRows.filter(row=>row.provider===group.provider && (!group.accountSlot || row.account_slot===group.accountSlot));
