@@ -307,24 +307,12 @@ async function cloudflareR2Metrics(accountSlot) {
   };
 }
 
-async function readServerHealth(server) {
-  const isCloudflare = server.provider === "cloudflare";
-  const isParty = ["party-signaling", "chat-api"].includes(String(server.role || ""));
-  const path = isCloudflare ? "/api/voice/monitor/stats" : (isParty ? "/api/voice/health" : (server.health_path || "/health"));
-  try {
-    const response = await fetch(String(server.endpoint).replace(/\/+$/, "") + path, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(5000)
-    });
-    if (!response.ok) return {};
-    const data = await response.json().catch(() => ({}));
-    const rooms = data.roomCount ?? data.activeRooms ?? data.activeRoomCount;
-    const members = data.connectedMembers ?? data.connectedUsers;
-    return {
-      active_rooms: rooms === undefined || rooms === null ? null : Math.max(0,Number(rooms)||0),
-      connected_members: members === undefined || members === null ? null : Math.max(0,Number(members)||0)
-    };
-  } catch { return {}; }
+// Do not probe user-facing server health endpoints from the admin metrics collector.
+// Those probes are real inbound requests and inflate provider request usage while nobody
+// is using CastDoo. CPU, memory, request and error metrics are read out-of-band from
+// Render/Cloudflare provider APIs. Room/member presence must be event-driven instead.
+async function readServerHealth(_server) {
+  return {};
 }
 
 async function collectProviderMetrics(servers) {
