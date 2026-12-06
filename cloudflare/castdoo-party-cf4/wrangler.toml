@@ -2,6 +2,7 @@ name = "castdoo-party-cf4"
 main = "src/index.js"
 compatibility_date = "2026-11-29"
 compatibility_flags = ["nodejs_compat"]
+workers_dev = true
 
 [vars]
 SERVER_ID = "cf-party-4"
