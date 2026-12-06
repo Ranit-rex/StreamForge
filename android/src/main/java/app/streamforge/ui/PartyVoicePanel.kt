@@ -90,12 +90,13 @@ import com.google.firebase.auth.FirebaseAuth
 private const val CLOUDFLARE_VOICE_API = PartyServerCatalog.CLOUDFLARE_LEGACY
 private const val CLOUDFLARE_CF1_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_1
 private const val CLOUDFLARE_CF2_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_2
+private const val CLOUDFLARE_CF4_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_4
 private const val VOICE_API = PartyServerCatalog.RENDER_LEGACY
 private const val PARTY_CONTROL_API = PartyServerCatalog.CONTROL_PLANE
 private val RENDER_VOICE_POOL = PartyServerCatalog.RENDER_POOL
 private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
 private suspend fun voiceServerCandidates(preferred: String): List<String> =
-    (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API) + RENDER_VOICE_POOL)
+    (listOf(preferred, CLOUDFLARE_VOICE_API, CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_CF4_API) + RENDER_VOICE_POOL)
         .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
 
 private suspend fun voiceRequestAcross(
@@ -349,6 +350,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         if (known.startsWith("https://")) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         return when {
+            roomId.startsWith("10") -> CLOUDFLARE_CF4_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             firstDigit == 8 -> CLOUDFLARE_CF1_API
             firstDigit == 9 -> CLOUDFLARE_CF2_API
@@ -389,7 +391,11 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         val selected = PartyServerCatalog.selectWeighted(
             eligible.map { PartyServerCandidate(it.first, it.second, it.third) }
         )
-        return selected.endpoint to (selected.roomPrefix + (10000..99999).random().toString())
+        val suffixLength = 6 - selected.roomPrefix.length
+        require(suffixLength in 1..5) { "Party room prefix must leave room for a six-digit code." }
+        val suffixRange = Math.pow(10.0, suffixLength.toDouble()).toInt()
+        val suffix = (0 until suffixRange).random().toString().padStart(suffixLength, '0')
+        return selected.endpoint to (selected.roomPrefix + suffix)
     }
 
     suspend fun refreshRooms() {
@@ -398,9 +404,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         try {
             val pollStartedAt = System.currentTimeMillis()
             // Each Cloudflare deployment publishes its own lobby index independently.
-            // Read the three indexes once; trust their member snapshots and verify
+            // Read each Cloudflare index once; trust its member snapshot and verify
             // a room only through the single join POST when a user selects it.
-            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API)
+            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_CF4_API, CLOUDFLARE_VOICE_API)
             val result = runCatching {
                 val indexes = coroutineScope {
                     indexEndpoints.map { endpoint ->
@@ -431,10 +437,12 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         }
                         val id = item.optString("roomId")
                         val firstDigit = id.firstOrNull()?.digitToIntOrNull()
-                        val inferredOwner = when (firstDigit) {
-                            8 -> CLOUDFLARE_CF1_API
-                            9 -> CLOUDFLARE_CF2_API
-                            else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
+                        val inferredOwner = when {
+                            id.startsWith("10") -> CLOUDFLARE_CF4_API
+                            firstDigit == 8 -> CLOUDFLARE_CF1_API
+                            firstDigit == 9 -> CLOUDFLARE_CF2_API
+                            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
+                            else -> indexEndpoint
                         }
                         val ownerEndpoint = item.optString("endpoint")
                             .trim().trimEnd('/')
@@ -462,6 +470,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 error = "Public rooms are temporarily unavailable. Retrying automatically…"
             }
             val provider = when {
+                rooms.any { it.serverUrl == CLOUDFLARE_CF4_API } -> "cloudflare_cf4"
                 rooms.any { it.serverUrl == CLOUDFLARE_CF1_API } -> "cloudflare_cf1"
                 rooms.any { it.serverUrl == CLOUDFLARE_CF2_API } -> "cloudflare_cf2"
                 else -> "render_or_aggregate"

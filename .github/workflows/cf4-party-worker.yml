@@ -1,0 +1,29 @@
+name: CF4 Party Worker checks
+on:
+  pull_request:
+    paths:
+      - "cloudflare/castdoo-party-cf4/**"
+      - ".github/workflows/cf4-party-worker.yml"
+  push:
+    branches: ["feature/**"]
+    paths:
+      - "cloudflare/castdoo-party-cf4/**"
+      - ".github/workflows/cf4-party-worker.yml"
+permissions:
+  contents: read
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check Worker syntax
+        run: node --check cloudflare/castdoo-party-cf4/src/index.js
+      - name: Test room codes and directory partition
+        working-directory: cloudflare/castdoo-party-cf4
+        run: node --test tests/*.test.js
+      - name: Validate Wrangler bundle without deploying
+        working-directory: cloudflare/castdoo-party-cf4
+        run: npx --yes wrangler@4 deploy --dry-run --config wrangler.toml
