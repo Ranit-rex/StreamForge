@@ -69,11 +69,11 @@
  <div id="infraReportPreview" class="panel hidden" style="margin-top:14px"><h2>Report preview</h2><img id="infraReportImage" alt="CastDoo infrastructure report preview" style="display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)"><button class="primary" id="infraReportDownload" style="margin-top:12px">Download PNG report</button></div>
 </section></section></main>
 <script>
-const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null,infraReportUrl="",infraReportDate="",infraReportServer="";
+const $=id=>document.getElementById(id);let API="",KEY="",infraReportUrl="",infraReportDate="",infraReportServer="";
 async function call(path,options={}){const r=await fetch(API+path,{...options,headers:{"content-type":"application/json","x-admin-key":KEY,...options.headers}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Request failed");return data}
 function showLogin(msg){$("login").classList.remove("hidden");$("app").classList.add("hidden");$("logout").classList.add("hidden");$("loginmsg").textContent=msg||"Your key stays in this browser session only."}
-async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");if(infraTimer)clearInterval(infraTimer);infraTimer=setInterval(()=>{if(!$("infra").classList.contains("hidden"))loadInfra()},15000)}catch(e){$("loginmsg").textContent=e.message}}
-async function refresh(){const [h,o,a,c,s]=await Promise.all([fetch(API+"/health").then(r=>r.json()),call("/api/overview"),call("/api/announcements"),call("/api/config"),call("/api/analytics/summary")]);$("dbstatus").textContent=h.databaseConfigured?"Database connected":"Database not configured";$("countU").textContent=s.totalUsers??0;$("countA").textContent=o.announcements;$("countE").textContent=o.events24h;$("countV").textContent=c.versionName;renderAnnouncements(a);fillConfig(c);loadRelease();loadPushStatus();loadInfra();$("systeminfo").textContent="API online · MongoDB "+(h.databaseConfigured?"configured":"not configured")+" · Users: "+(s.totalUsers??0)+" ("+(s.totalUsersSource||"unknown")+") · Analytics events: "+o.events24h+" in the last 24 hours."}
+async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");$("infraStatus").textContent="Stats paused. Press Refresh to fetch one snapshot."}catch(e){$("loginmsg").textContent=e.message}}
+async function refresh(){const [h,o,a,c,s]=await Promise.all([fetch(API+"/health").then(r=>r.json()),call("/api/overview"),call("/api/announcements"),call("/api/config"),call("/api/analytics/summary")]);$("dbstatus").textContent=h.databaseConfigured?"Database connected":"Database not configured";$("countU").textContent=s.totalUsers??0;$("countA").textContent=o.announcements;$("countE").textContent=o.events24h;$("countV").textContent=c.versionName;renderAnnouncements(a);fillConfig(c);loadRelease();loadPushStatus();$("systeminfo").textContent="API online · MongoDB "+(h.databaseConfigured?"configured":"not configured")+" · Users: "+(s.totalUsers??0)+" ("+(s.totalUsersSource||"unknown")+") · Analytics events: "+o.events24h+" in the last 24 hours."}
 function renderAnnouncements(items){$("annlist").innerHTML=items.length?items.map(x=>'<div class="item"><div><b>'+esc(x.title)+'</b><small>'+esc(x.message)+' · '+esc(x.audience)+' · '+(x.active?"Active":"Draft")+'</small></div><div class="actions"><button data-del="'+x._id+'" class="danger">Delete</button></div></div>').join(""):'<div class="notice">No announcements yet.</div>'}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function fillConfig(c){$("versionName").value=c.versionName||"1.0.0";$("versionCode").value=c.versionCode||1;$("minimumVersionCode").value=c.minimumVersionCode||1;$("forceUpdate").checked=!!c.forceUpdate;$("maintenanceMode").checked=!!c.maintenanceMode;$("maintenanceMessage").value=c.maintenanceMessage||"";$("featureAnnouncements").checked=c.features?.announcements!==false}
@@ -83,7 +83,7 @@ async function loadRelease(){const track=$("releaseTrack").value;$("releaseMsg")
 
 async function loadPushStatus(){try{const p=await call("/api/push/status");$("fcmStatus").textContent=p.configured?"Ready":"Setup needed";$("deviceCount").textContent=p.registeredDevices??0;}catch(e){$("fcmStatus").textContent="Unavailable";$("deviceCount").textContent="—";}}
 $("sendPush").onclick=async()=>{const title=$("pushTitle").value.trim(),message=$("pushMessage").value.trim();if(!title||!message){$("pushMsg").textContent="Enter both title and message.";return;}if(!confirm("Send this push notification to all registered devices?"))return;$("sendPush").disabled=true;$("pushMsg").textContent="Sending…";try{const r=await call("/api/push/send",{method:"POST",body:JSON.stringify({title,message})});$("pushMsg").textContent=r.configured?("Sent to "+r.sent+" device(s). Failed: "+r.failed+"."):"Firebase is not configured yet. Add the Firebase service account in Render.";await loadPushStatus();}catch(e){$("pushMsg").textContent=e.message;}finally{$("sendPush").disabled=false;}};
-$("connect").onclick=connect;$("key").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("logout").onclick=()=>{if(infraTimer)clearInterval(infraTimer);infraTimer=null;KEY="";API="";$("key").value="";showLogin("Locked. Enter your admin key to reconnect.")};
+$("connect").onclick=connect;$("key").addEventListener("keydown",e=>{if(e.key==="Enter")connect()});$("logout").onclick=()=>{KEY="";API="";$("key").value="";showLogin("Locked. Enter your admin key to reconnect.")};
 document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));["ann","push","version","about","infra"].forEach(id=>$(id).classList.toggle("hidden",id!==b.dataset.tab))});
 $("publish").onclick=async()=>{try{await call("/api/announcements",{method:"POST",body:JSON.stringify({title:$("title").value,message:$("message").value,audience:$("audience").value,active:$("active").value==="true"})});$("title").value="";$("message").value="";$("annmsg").textContent="Announcement saved in MongoDB. Main-app integration is still required for delivery.";await refresh()}catch(e){$("annmsg").textContent=e.message}};
 $("annlist").onclick=async e=>{const id=e.target.dataset.del;if(id&&confirm("Delete this announcement?")){try{await call("/api/announcements/"+id,{method:"DELETE"});await refresh()}catch(err){alert(err.message)}}};
@@ -188,7 +188,7 @@ async function downloadInfraImageReport(date="",serverId=""){
   $("infraStatus").textContent="PNG report ready · "+rows.length+" telemetry rows included"+(rows.length?"":" · no data rows were available for this selection")+".";
  }catch(e){$("infraStatus").textContent="Image report failed: "+e.message;}
 }
-$("infraRefresh").onclick=loadInfra;$("infraRange").onchange=loadInfra;
+$("infraRefresh").onclick=loadInfra;$("infraRange").onchange=()=>{$("infraStatus").textContent="Range changed. Press Refresh to load this range."};
 $("infraReportDownload").onclick=()=>{if(!infraReportUrl)return;const a=document.createElement("a");a.href=infraReportUrl;a.download="castdoo-infrastructure-"+infraReportDate+"-"+infraReportServer+".png";document.body.appendChild(a);a.click();a.remove();};
 $("infraDownloadToday").onclick=()=>downloadInfraImageReport("",$("infraServerFilter").value);
 $("infraServers").onclick=async e=>{
@@ -198,7 +198,7 @@ $("infraServers").onclick=async e=>{
  const target=pauseId||drainId,key=pauseId?"paused":"drain",value=e.target.dataset.value==="true";
  const action=key==="paused"?(value?"pause new room admission":"resume new room admission"):(value?"start safe drain":"cancel drain");
  if(!confirm("Confirm: "+action+" for "+target+"? Existing rooms are not force-closed."))return;
- try{await call("/api/admin/infrastructure/servers/"+encodeURIComponent(target),{method:"PATCH",body:JSON.stringify({[key]:value})});await loadInfra()}
+ try{await call("/api/admin/infrastructure/servers/"+encodeURIComponent(target),{method:"PATCH",body:JSON.stringify({[key]:value})});$("infraStatus").textContent="Server setting saved. Press Refresh to load updated stats."}
  catch(err){$("infraStatus").textContent=err.message}
 };
 $("infraArchives").onclick=e=>{const day=e.target.dataset.infraDate;if(day)downloadInfraImageReport(day,$("infraServerFilter").value)};
@@ -206,7 +206,7 @@ $("infraSaveRouting").onclick=async()=>{
  const r=Number($("infraRenderWeight").value),a=Number($("infraCf1Weight").value),b=Number($("infraCf2Weight").value);
  if(![r,a,b].every(Number.isFinite)||Math.abs(r+a+b-100)>.001){$("infraRouteMsg").textContent="Provider weights must total exactly 100%.";return}
  $("infraSaveRouting").disabled=true;
- try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=d.note||"Routing saved.";await loadInfra()}
+ try{const d=await call("/api/admin/infrastructure/config",{method:"PUT",body:JSON.stringify({render_weight:r,cloudflare_1_weight:a,cloudflare_2_weight:b,creation_paused:$("infraPaused").checked,auto_mode:$("infraAuto").checked})});$("infraRouteMsg").textContent=(d.note||"Routing saved.")+" Press Refresh to update the displayed snapshot."}
  catch(e){$("infraRouteMsg").textContent=e.message}finally{$("infraSaveRouting").disabled=false}
 };
 
