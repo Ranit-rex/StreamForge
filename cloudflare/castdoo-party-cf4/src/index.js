@@ -1,7 +1,8 @@
 const ROOM_PREFIX_DEFAULT = "9";
 const roomPrefixFor = env => String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
 const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
-const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\const ROOM_PREFIX_DEFAULT = "9";
+const validRoomCode = (env, value) => new RegExp("^" + String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT) + "\\d{5}$").test(String(value || ""));");
 const validRoomCode = (env, value) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
@@ -49,6 +50,20 @@ function roomDirectory(env, roomId) {
   const isLocalRoom = String(roomId || "").startsWith(prefix);
   return env.DIRECTORY.get(env.DIRECTORY.idFromName(isLocalRoom ? "rooms-" + prefix : "rooms-global"));
 }
+
+function reportAdminEvent(env, type, roomId = "", ctx = null) {
+  const token = String(env.CASTDOO_ADMIN_CONTROL_TOKEN || "");
+  if (!token) return;
+  const serverId = String(env.SERVER_ID || "cf-party-4");
+  const api = String(env.CASTDOO_ADMIN_API_URL || "https://streamforge-admin-api-y6ie.onrender.com").replace(/\\/+$/, "");
+  const task = fetch(api + "/api/infra/events", {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ type, roomId, serverId, provider: "cloudflare" })
+  }).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(task);
+}
+
 
 export class PartyRoom {
   constructor(ctx, env) {
@@ -126,6 +141,8 @@ export class PartyRoom {
       );
       await this.ctx.storage.setAlarm(now + ROOM_TTL_MS);
       await this.syncDirectory();
+      reportAdminEvent(this.env, "party.room_created", roomId, this.ctx);
+      reportAdminEvent(this.env, "party.member_joined", roomId, this.ctx);
       return json(201, { room: this.publicRoom(), you: { memberId, voiceToken: token } });
     }
     if (request.method === "POST" && url.pathname === "/join") {
@@ -157,6 +174,7 @@ export class PartyRoom {
         }
       }
       member = this.members().find(m => m.member_id === memberId);
+      reportAdminEvent(this.env, "party.member_joined", room.room_id, this.ctx);
       return json(200, { room: this.publicRoom(), you: { memberId, voiceToken: member.voice_token } });
     }
     if (request.method === "POST" && url.pathname === "/admin-stop") {
@@ -221,6 +239,7 @@ export class PartyRoom {
       this.sql.exec("DELETE FROM chat WHERE id NOT IN (SELECT id FROM chat ORDER BY id DESC LIMIT 60)");
       const item = { memberId: member.member_id, displayName: member.display_name, message, createdAt };
       this.broadcast({ type: "chat-message", ...item });
+      reportAdminEvent(this.env, "chat.message", this.room()?.room_id || "", this.ctx);
       return json(201, { message: item });
     }
     const rows = this.sql.exec("SELECT member_id,display_name,body,created_at FROM chat ORDER BY id DESC LIMIT 60").toArray().reverse();
@@ -254,6 +273,7 @@ export class PartyRoom {
       return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: Boolean(m?.screen_sharing) };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
+    reportAdminEvent(this.env, "call.started", room.room_id, this.ctx);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -290,6 +310,7 @@ export class PartyRoom {
     const target = this.ctx.getWebSockets().find(peer => peer.deserializeAttachment()?.memberId === targetId);
     if (!target || targetId === actor.memberId) return;
     const payload = data.type === "ice" ? { candidate: data.candidate } : { description: data.description };
+    if (data.type === "offer" || data.type === "answer") reportAdminEvent(this.env, "call.signal", this.room()?.room_id || "", this.ctx);
     try { target.send(JSON.stringify({ type: data.type, from: actor.memberId, ...payload })); } catch {}
   }
 
@@ -299,6 +320,7 @@ export class PartyRoom {
     const replacement = this.ctx.getWebSockets().some(peer => peer !== ws && peer.deserializeAttachment()?.memberId === actor.memberId);
     if (replacement) return;
     this.sql.exec("UPDATE members SET disconnected_at=? WHERE member_id=?", Date.now(), actor.memberId);
+    reportAdminEvent(this.env, "call.ended", this.room()?.room_id || "", this.ctx);
     this.broadcast({ type: "peer-left", memberId: actor.memberId }, actor.memberId);
     this.ctx.storage.setAlarm(Date.now() + RECONNECT_GRACE_MS);
   }
@@ -307,6 +329,7 @@ export class PartyRoom {
   async removeMember(memberId) {
     if (!memberId) return;
     const room = this.room();
+    if (room) reportAdminEvent(this.env, "party.member_left", room.room_id, this.ctx);
     this.sql.exec("DELETE FROM members WHERE member_id=?", memberId);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws.deserializeAttachment()?.memberId === memberId) { try { ws.close(1000, "Member left"); } catch {} }
@@ -403,7 +426,6 @@ export class PartyDirectory {
 }
 
 
-
 /** Independent application-level UTC-day request cap for this Worker. */
 export class CloudflareDailyRequestLimit {
   constructor(ctx) {
@@ -427,6 +449,7 @@ export class CloudflareDailyRequestLimit {
     return json(result.allowed ? 200 : 429, result);
   }
 }
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -442,7 +465,7 @@ export default {
     };
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const send = (status, data) => new Response(JSON.stringify(data), { status, headers: { ...cors, "content-type": "application/json; charset=utf-8" } });
-    // Application-level cap: independent of Cloudflare platform plan limits.
+    // Application-level cap, separate from Cloudflare plan quotas.
     try {
       const limiter = env.USAGE_LIMIT.get(env.USAGE_LIMIT.idFromName("cf4-daily-requests"));
       const usageResponse = await limiter.fetch("https://usage.internal/consume", { method: "POST" });
@@ -450,9 +473,6 @@ export default {
       if (!usageResponse.ok || !usage.allowed) return send(429, { error: "This Party server has reached its 100,000-request daily application cap.", code: "SERVER_DAILY_LIMIT_REACHED", usage });
     } catch {
       return send(503, { error: "Request quota protection is temporarily unavailable. Please retry.", code: "QUOTA_GUARD_UNAVAILABLE" });
-    }
-    if (request.method === "GET" && url.pathname === "/api/voice/health") {
-      return send(200, { ok: true, service: "castdoo-party-cf4", provider: "cloudflare", serverId: String(env.SERVER_ID || "cf-party-4"), roomCodePrefix: prefix, maxMembers: MAX_MEMBERS });
     }
     const directory = roomDirectory(env, String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT));
     const adminAuthorized=()=>{const expected=String(env.CASTDOO_ADMIN_CONTROL_TOKEN||"");const supplied=String(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");if(!expected||expected.length!==supplied.length)return false;let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^supplied.charCodeAt(i);return diff===0;};
@@ -464,7 +484,83 @@ export default {
     }
     const adminRoomMatch=url.pathname.match(/^\/api\/voice\/admin\/rooms\/([0-9]{6})\/(stop|delete)$/);
     if(request.method==="POST"&&adminRoomMatch){
-      if(!adminAuthorized())return send(401,{error:"Admin control authorization required.
-
---- TRUNCATED ---
-Response was ~7,362 tokens (limit: 6,000). Use more specific queries to reduce response size.
+      if(!adminAuthorized())return send(401,{error:"Admin control authorization required."});
+      const roomId=adminRoomMatch[1],action=adminRoomMatch[2];if(!validRoomCode(env,roomId))return send(404,{error:"Room not found on this Party server."});
+      const response=await env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/admin-"+action,{method:"POST"});
+      const data=await response.json().catch(()=>({}));return send(response.status,data);
+    }
+    if (url.pathname === "/api/voice/health") return send(200, { ok: true, service: "castdoo-party-cf4", provider: "cloudflare", serverId: String(env.SERVER_ID || "cf-party-4"), roomCodePrefix: prefix, maxMembers: MAX_MEMBERS });
+    if (url.pathname === "/api/voice/servers") return send(200, { ok: true, servers: [{ id: String(env.SERVER_ID || "cloudflare-party"), provider: "cloudflare", endpoint: url.origin, enabled: true, weight: 1 }] });
+    if (url.pathname === "/api/voice/ice-servers") {
+      try {
+        const configured = env.ICE_SERVERS_JSON ? JSON.parse(env.ICE_SERVERS_JSON) : null;
+        if (configured && Array.isArray(configured.iceServers) && configured.iceServers.length) {
+          return send(200, { ...configured, relayConfigured: true });
+        }
+      } catch {}
+      return send(200, { iceServers: [{ urls: ["stun:stun.l.google.com:19302"] }], relayConfigured: false });
+    }
+    if (request.method === "GET" && (url.pathname === "/api/voice/rooms" || url.pathname === "/api/voice/monitor/rooms")) {
+      return directory.fetch("https://directory.internal/list");
+    }
+    if (request.method === "GET" && url.pathname === "/api/voice/monitor/stats") {
+      return directory.fetch("https://directory.internal/stats");
+    }
+    if (url.pathname === "/api/voice/rooms" && request.method === "POST") {
+      const body = await request.json();
+      let admission;
+      try {
+        admission = await canCreateRoom(env);
+      } catch {
+        return send(503, { error: "Party room creation is temporarily unavailable while routing policy is checked." });
+      }
+      if (!admission.allowed) return send(admission.status, { error: admission.reason });
+      const suffix = String(Math.floor(Math.random() * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
+      const roomId = String(body.roomId || (prefix + suffix));
+      if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
+      const response = await stub.fetch("https://room.internal/create", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, roomId })
+      });
+      return new Response(await response.text(), { status: response.status, headers: { ...cors, "content-type": "application/json" } });
+    }
+    if (url.pathname === "/api/voice/rooms/join" && request.method === "POST") {
+      const body = await request.json();
+      const roomId = String(body.roomId || "");
+      if (!validRoomCode(env, roomId)) return send(404, { error: "Room not found on this Party server." });
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
+      return stub.fetch("https://room.internal/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    }
+    if (url.pathname === "/api/voice/rooms/leave" && request.method === "POST") {
+      const body = await request.json();
+      const roomId = String(body.roomId || "");
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
+      const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
+      return stub.fetch("https://room.internal/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    }
+    if (url.pathname === "/api/voice/rooms/control" && request.method === "POST") {
+      const body = await request.json();
+      const roomId = String(body.roomId || "");
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
+      return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/control", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+      });
+    }
+    const roomPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + suffixLength + "})(?:/chat)?$"));
+    if (roomPath && request.method === "GET" && !url.pathname.endsWith("/chat")) {
+      return env.ROOMS.get(env.ROOMS.idFromName(roomPath[1])).fetch("https://room.internal/info");
+    }
+    const chatPath = url.pathname.match(new RegExp("^/api/voice/rooms/(" + escapedPrefix + "\\d{" + suffixLength + "})/chat$"));
+    if (chatPath && (request.method === "GET" || request.method === "POST")) {
+      return env.ROOMS.get(env.ROOMS.idFromName(chatPath[1])).fetch(new Request("https://room.internal/chat", request));
+    }
+    if (url.pathname === "/api/voice/signaling" && request.headers.get("Upgrade") === "websocket") {
+      const roomId = url.searchParams.get("roomId") || "";
+      if (!validRoomCode(env, roomId)) return new Response("Invalid Party room code.", { status: 400 });
+      const target = new URL("https://room.internal/signaling");
+      target.search = url.search;
+      return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch(new Request(target, request));
+    }
+    return send(404, { error: "Not found." });
+  }
+};
