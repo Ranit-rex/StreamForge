@@ -1,11 +1,25 @@
 const ROOM_PREFIX_DEFAULT = "9";
 const roomPrefixFor = env => String(env.ROOM_PREFIX || ROOM_PREFIX_DEFAULT);
-const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
+export const roomSuffixLengthFor = env => 6 - roomPrefixFor(env).length;
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const validRoomCode = (env, value) => {
+export const validRoomCode = (env, value) => {
   const prefix = roomPrefixFor(env);
   const suffixLength = roomSuffixLengthFor(env);
   return suffixLength > 0 && new RegExp("^" + escapeRegExp(prefix) + "\\d{" + suffixLength + "}$").test(String(value || ""));
+};
+
+export const generateRoomCode = (env, random = Math.random) => {
+  const prefix = roomPrefixFor(env);
+  const suffixLength = roomSuffixLengthFor(env);
+  if (suffixLength < 1) throw new Error("ROOM_PREFIX must leave at least one digit in the six-digit room code");
+  const sample = Math.max(0, Math.min(0.999999999999, Number(random()) || 0));
+  const suffix = String(Math.floor(sample * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
+  return prefix + suffix;
+};
+
+export const roomDirectoryNameFor = (env, roomId) => {
+  const prefix = roomPrefixFor(env);
+  return String(roomId || "").startsWith(prefix) ? "rooms-" + prefix : "rooms-global";
 };
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
@@ -45,9 +59,7 @@ const json = (status, value) => new Response(JSON.stringify(value), {
 });
 
 function roomDirectory(env, roomId) {
-  const prefix = roomPrefixFor(env);
-  const isLocalRoom = String(roomId || "").startsWith(prefix);
-  return env.DIRECTORY.get(env.DIRECTORY.idFromName(isLocalRoom ? "rooms-" + prefix : "rooms-global"));
+  return env.DIRECTORY.get(env.DIRECTORY.idFromName(roomDirectoryNameFor(env, roomId)));
 }
 
 function reportAdminEvent(env, type, roomId = "", ctx = null) {
@@ -514,8 +526,7 @@ export default {
         return send(503, { error: "Party room creation is temporarily unavailable while routing policy is checked." });
       }
       if (!admission.allowed) return send(admission.status, { error: admission.reason });
-      const suffix = String(Math.floor(Math.random() * Math.pow(10, suffixLength))).padStart(suffixLength, "0");
-      const roomId = String(body.roomId || (prefix + suffix));
+      const roomId = String(body.roomId || generateRoomCode(env));
       if (!validRoomCode(env, roomId)) return send(400, { error: "This Party server only creates room codes with its configured prefix." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       const response = await stub.fetch("https://room.internal/create", {
