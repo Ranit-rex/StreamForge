@@ -1,0 +1,24 @@
+name: Deploy CastDoo Sentinel Party Worker
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/sentinel-party-server-10-prefix]
+    paths:
+      - "cloudflare/castdoo-party-v2/**"
+      - ".github/workflows/castdoo-sentinel-worker.yml"
+permissions:
+  contents: read
+concurrency:
+  group: castdoo-sentinel-worker
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Sentinel Worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "908def0cdf95695b38acb0ef6c6765d7"
+          command: deploy --config cloudflare/castdoo-party-v2/wrangler.sentinel.toml
