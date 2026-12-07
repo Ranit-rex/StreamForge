@@ -36,6 +36,10 @@ export const enqueueDirectMessage = mutation({
     if (!args.recipientIdentityKey || args.recipientIdentityKey === sender.identityKey) {
       throw new Error("INVALID_RECIPIENT");
     }
+    const recipient = await ctx.db.query("identities")
+      .withIndex("by_identity_key", q => q.eq("identityKey", args.recipientIdentityKey))
+      .unique();
+    if (!recipient) throw new Error("RECIPIENT_NOT_REGISTERED");
     if (!args.ciphertext || args.ciphertext.length > MAX_CIPHERTEXT_CHARS) {
       throw new Error("INVALID_CIPHERTEXT_SIZE");
     }
@@ -51,8 +55,6 @@ export const enqueueDirectMessage = mutation({
       expiresAt: now + DM_TTL_MS,
       clientMessageId: args.clientMessageId,
     });
-    // Schedule physical deletion at the exact 24-hour expiry, with the hourly
-    // sweep retained as a safety net for scheduler retries or missed jobs.
     await ctx.scheduler.runAt(now + DM_TTL_MS, internal.retention.expireDirectMessage, { messageId });
     return messageId;
   },
@@ -71,7 +73,6 @@ export const pendingDirectMessages = query({
   handler: async (ctx, args) => {
     const recipient = await requireIdentity(ctx);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 50), 1), 100);
-    const now = Date.now();
     const rows = await ctx.db
       .query("dmQueue")
       .withIndex("by_recipient_expiry", q => q.eq("recipientIdentityKey", recipient.identityKey).gt("expiresAt", args.nowMs))
