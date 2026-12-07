@@ -31,9 +31,20 @@ Still required before rollout:
 - Confirm Supabase JWT signing algorithm and exact token claims using a test account from each auth provider.
 - Implement client-side E2EE, key verification/rotation, encrypted local history, and multi-device key handling.
 - Integrate the actual Firebase/Supabase login session token sources; do not introduce a new login system.
-- Add trusted friend/group authorization (current group creation accepts member identity keys from its authenticated creator; this is a staging-only primitive).
+- Add trusted friend/group authorization (current group creation accepts member identity keys from its authenticated creator; this is a staging-only primitive and must not be exposed to production users).
 - Add rate limiting, abuse controls, idempotency, pagination cursors, delivery receipts, push notifications, and reconnect handling.
 - Add encrypted attachment upload with ownership checks. Group-message writes currently do not accept attachment IDs until that secure flow exists.
-- Run CI typecheck and anonymous development deployment smoke test.
+- Add end-to-end tests for both identity providers, retention, group authorization, and client flows.
+
+## CI validation
+
+Latest run for commit `ee522e8c4614cfcfe596b5f1a38462fa05721766` passed:
+- dependency installation
+- anonymous Convex development deployment and generated types
+- TypeScript typecheck
+
+[GitHub Actions run 47771531346](https://github.com/Ranit-rex/StreamForge/actions/runs/47771531346)
+
+This validates the scaffold only. It does not provision the user's Messaging Server 1 deployment, verify real Firebase/Supabase tokens, or prove the mobile client works.
 
 Do not route production traffic or modify the APK workflow, Firebase Auth, Supabase Auth, Party services, or existing Cloudflare workers until all gates pass.
