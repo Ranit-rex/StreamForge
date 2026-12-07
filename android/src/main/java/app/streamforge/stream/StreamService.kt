@@ -55,6 +55,7 @@ import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -223,14 +224,15 @@ class StreamService : Service(), ConnectChecker {
             overlayTimerLabel?.text = String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60)
             overlayBubbleTimer?.text = String.format(Locale.US, "%02d:%02d", (elapsed % 3600) / 60, elapsed % 60)
             overlayStatsLabel?.text = "${streamResolution.value}  •  ${bitrateKbps.value} kbps  •  ${streamFps.value} FPS"
-            overlayModeLabel?.text = if (streaming.value && recording.value) "LIVE  +  RECORDING" else if (recording.value) "LOCAL RECORDING" else "LIVE STREAM"
-            overlayConnectionLabel?.text = when { streaming.value -> "●  CONNECTED  ·  ${networkHealth.value}"; recording.value -> "●  LOCAL CAPTURE  ·  READY"; else -> "●  SESSION ENDING" }
-            overlayBubbleMode?.text = if (recording.value) "● REC" else "● LIVE"
-            overlayPauseLabel?.text = if (recordingPaused.value) "RESUME" else "PAUSE"
-            overlayMicLabel?.text = if (microphoneMuted.value) "MIC OFF · TAP TO UNMUTE" else "MIC ON · TAP TO MUTE"
-        overlayMicMuteAction?.text = if (microphoneMuted.value) "MIC OFF · TAP TO UNMUTE" else "MIC ON · TAP TO MUTE"
+            overlayModeLabel?.text = if (streaming.value && recording.value) "Live + recording" else if (recording.value) "Local recording" else "Live stream"
+            overlayConnectionLabel?.text = when { streaming.value -> "Connected · ${networkHealth.value}"; recording.value -> "Local capture · ready"; else -> "Session ending" }
+            overlayBubbleMode?.text = if (recording.value) "● Rec" else "● Live"
+            overlayPauseLabel?.text = if (recordingPaused.value) "▶  Resume" else "Ⅱ  Pause"
+            overlayMicLabel?.text = if (microphoneMuted.value) "Mic off · tap to unmute" else "Mic on · tap to mute"
+        overlayMicMuteAction?.text = if (microphoneMuted.value) "Mic off · tap to unmute" else "Mic on · tap to mute"
             val recentChat = YouTubeLiveChat.messages.value.takeLast(4).joinToString("\n")
             overlayChatText?.text = if (recentChat.isBlank()) YouTubeLiveChat.connectionState.value else recentChat
+            overlayPartyRefresh?.invoke()
             overlayHandler.postDelayed(this, 1000L)
         }
     }
@@ -1364,6 +1366,8 @@ class StreamService : Service(), ConnectChecker {
 
     private var overlayPanel: LinearLayout? = null
     private var overlayPartyNameLabel: TextView? = null
+    private var overlayPartyRefresh: (() -> Unit)? = null
+    private val overlayScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     private var overlayConnectionLabel: TextView? = null
     private var overlayMicMuteAction: TextView? = null
     @Volatile private var privacyModeEnabled = false
@@ -1381,12 +1385,12 @@ class StreamService : Service(), ConnectChecker {
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         val density = resources.displayMetrics.density
         fun dp(value: Int) = (value * density).toInt()
-        fun glass(color: Int, radius: Int, stroke: Int = 0x997CA9F8.toInt()) = GradientDrawable().apply {
+        fun glass(color: Int, radius: Int, stroke: Int = 0x40FFFFFF.toInt()) = GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
             if (stroke != 0) setStroke(dp(1), stroke)
         }
-        fun label(value: String, size: Float, color: Int = 0xFF29364B.toInt(), bold: Boolean = false) =
+        fun label(value: String, size: Float, color: Int = 0xFFF1F3FA.toInt(), bold: Boolean = false) =
             TextView(this).apply {
                 text = value
                 textSize = size
@@ -1396,14 +1400,13 @@ class StreamService : Service(), ConnectChecker {
                 setPadding(dp(5), dp(4), dp(5), dp(4))
                 includeFontPadding = false
             }
-        fun heading(value: String) = label(value, 10f, 0xFF68758A.toInt(), true).apply {
+        fun heading(value: String) = label(value, 10f, 0xFFA9AEC0.toInt(), true).apply {
             gravity = Gravity.START
-            letterSpacing = 0.08f
             setPadding(dp(2), dp(11), dp(2), dp(7))
         }
-        fun action(value: String, tint: Int = 0xBFEAF1FF.toInt(), onClick: () -> Unit) =
-            label(value, 11f, 0xFF29364B.toInt(), true).apply {
-                background = glass(tint, 13, 0x997CA9F8.toInt())
+        fun action(value: String, tint: Int = 0xFF3A3D4C.toInt(), onClick: () -> Unit) =
+            label(value, 11f, 0xFFF1F3FA.toInt(), true).apply {
+                background = glass(tint, 13, 0x40FFFFFF.toInt())
                 minHeight = dp(44)
                 elevation = dp(5).toFloat()
                 isClickable = true
@@ -1412,7 +1415,7 @@ class StreamService : Service(), ConnectChecker {
                 setOnClickListener {
                     performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                     val idleBackground = background
-                    background = glass(0xD9F6E6F0.toInt(), 13, 0xFF6F9DEB.toInt())
+                    background = glass(0xFF4D5268.toInt(), 13, 0xFF7DB2FF.toInt())
                     animate().scaleX(0.96f).scaleY(0.96f).setDuration(75).withEndAction {
                         animate().scaleX(1f).scaleY(1f).setDuration(100).start()
                         postDelayed({ background = idleBackground }, 180)
@@ -1433,26 +1436,26 @@ class StreamService : Service(), ConnectChecker {
         }
         fun glassCard(): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glass(0xBFFFFFFF.toInt(), 16, 0x667CA9F8.toInt())
+            background = glass(0xFF2D2F3B.toInt(), 16, 0x26FFFFFF.toInt())
             elevation = dp(4).toFloat()
             setPadding(dp(11), dp(10), dp(11), dp(10))
         }
 
-        val accent = 0xFFDA78AE.toInt()
-        val cyan = 0xFF6F9DEB.toInt()
-        val liveColor = if (recording.value) accent else 0xFFDB72A7.toInt()
+        val accent = 0xFFF28AB4.toInt()
+        val cyan = 0xFF7DB2FF.toInt()
+        val liveColor = if (recording.value) accent else 0xFFF28AB4.toInt()
 
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = glass(0xEDF8FAFF.toInt(), 23, if (recording.value) 0xCCDA78AE.toInt() else 0xCC6F9DEB.toInt())
+            background = glass(0xF2262831.toInt(), 23, if (recording.value) 0xCCF28AB4.toInt() else 0xCC7DB2FF.toInt())
             elevation = dp(18).toFloat()
             setPadding(dp(5), dp(7), dp(5), dp(7))
         }
-        val bubbleMode = label(if (recording.value) "● REC" else "● LIVE", 9f, liveColor, true)
+        val bubbleMode = label(if (recording.value) "● Rec" else "● Live", 9f, liveColor, true)
         overlayBubbleMode = bubbleMode
         bubble.addView(bubbleMode)
-        val bubbleTimer = label("00:00", 12f, 0xFF29364B.toInt(), true)
+        val bubbleTimer = label("00:00", 12f, 0xFFF1F3FA.toInt(), true)
         overlayBubbleTimer = bubbleTimer
         bubble.addView(bubbleTimer)
         val bubbleParams = WindowManager.LayoutParams(
@@ -1465,7 +1468,7 @@ class StreamService : Service(), ConnectChecker {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(9), dp(9), dp(9), dp(9))
-            background = glass(0xE8F8FAFF.toInt(), 25, 0xAA7CA9F8.toInt())
+            background = glass(0xF21F2128.toInt(), 25, 0x40FFFFFF.toInt())
             elevation = dp(26).toFloat()
             visibility = View.GONE
         }
@@ -1474,7 +1477,7 @@ class StreamService : Service(), ConnectChecker {
         val sidebar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            background = glass(0xB8EAF1FF.toInt(), 19, 0x667CA9F8.toInt())
+            background = glass(0xFF282A34.toInt(), 19, 0x26FFFFFF.toInt())
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
         panel.addView(sidebar, LinearLayout.LayoutParams(dp(78), LinearLayout.LayoutParams.MATCH_PARENT).apply {
@@ -1483,7 +1486,7 @@ class StreamService : Service(), ConnectChecker {
 
         val main = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glass(0xAFFFFFFF.toInt(), 19, 0x557CA9F8.toInt())
+            background = glass(0xFF2A2C37.toInt(), 19, 0x22FFFFFF.toInt())
             setPadding(dp(10), dp(9), dp(10), dp(8))
         }
         panel.addView(main, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
@@ -1493,33 +1496,32 @@ class StreamService : Service(), ConnectChecker {
             gravity = Gravity.CENTER_VERTICAL
         }
         val headerBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        headerBlock.addView(label("CASTDOO  ·  SPATIAL STUDIO", 9f, cyan, true).apply {
-            gravity = Gravity.START; letterSpacing = 0.08f
+        headerBlock.addView(label("CastDoo console", 9f, cyan, true).apply {
+            gravity = Gravity.START
         })
         val mode = label(
             if (streaming.value && recording.value) "Live + recording"
             else if (recording.value) "Local recording" else "Live session",
-            16f, 0xFF29364B.toInt(), true
+            16f, 0xFFF1F3FA.toInt(), true
         ).apply { gravity = Gravity.START; setPadding(dp(1), dp(4), 0, 0) }
         overlayModeLabel = mode
         headerBlock.addView(mode)
         header.addView(headerBlock, LinearLayout.LayoutParams(0, dp(44), 1f))
-        val sessionBadge = label(if (streaming.value) "● LIVE" else "● REC", 9f, if (streaming.value) 0xFF6F9DEB.toInt() else accent, true).apply {
-            background = glass(0xBFE7EFFF.toInt(), 12, 0xAADD83B5.toInt())
+        val sessionBadge = label(if (streaming.value) "● Live" else "● Rec", 9f, if (streaming.value) 0xFF7DB2FF.toInt() else accent, true).apply {
+            background = glass(0xFF343746.toInt(), 12, 0x66F28AB4.toInt())
             setPadding(dp(9), dp(7), dp(9), dp(7))
             maxLines = 1
         }
         header.addView(sessionBadge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(7) })
-        val close = label("×", 23f, 0xFF40516A.toInt(), true).apply {
-            background = glass(0xBFEAF1FF.toInt(), 13, 0x997CA9F8.toInt())
+        val close = label("×", 23f, 0xFFD5D9E6.toInt(), true).apply {
+            background = glass(0xFF3A3D4C.toInt(), 13, 0x40FFFFFF.toInt())
             setOnClickListener { panel.visibility = View.GONE }
         }
         header.addView(close, LinearLayout.LayoutParams(dp(36), dp(36)))
         main.addView(header)
-        val connectionLine = label(if (streaming.value) "●  CONNECTED  ·  ${networkHealth.value}" else "●  LOCAL CAPTURE  ·  READY", 9f, 0xFF68758A.toInt(), true).apply {
+        val connectionLine = label(if (streaming.value) "Connected · ${networkHealth.value}" else "Local capture · ready", 9f, 0xFFA9AEC0.toInt(), true).apply {
             gravity = Gravity.START
-            letterSpacing = 0.035f
-            background = glass(0xA9E8F1FF.toInt(), 10, 0x557CA9F8.toInt())
+            background = glass(0xFF343746.toInt(), 10, 0x22FFFFFF.toInt())
             setPadding(dp(9), dp(6), dp(9), dp(6))
         }
         overlayConnectionLabel = connectionLine
@@ -1560,21 +1562,21 @@ class StreamService : Service(), ConnectChecker {
             }
             navButtons.forEach { (key, button) ->
                 button.background = glass(
-                    if (key == name) 0xBFE5EDFF.toInt() else 0x88F1F4F8.toInt(),
+                    if (key == name) 0xFF4B5575.toInt() else 0xFF2F313D.toInt(),
                     13,
-                    if (key == name) 0xFF86AFFF.toInt() else 0x557CA9F8.toInt()
+                    if (key == name) 0xFF7DB2FF.toInt() else 0x22FFFFFF.toInt()
                 )
-                button.setTextColor(if (key == name) cyan else 0xFF68758A.toInt())
+                button.setTextColor(if (key == name) cyan else 0xFFA9AEC0.toInt())
                 button.elevation = if (key == name) dp(7).toFloat() else 0f
             }
         }
 
         sidebar.addView(label("CD", 17f, cyan, true).apply {
-            background = glass(0xBFE6EAF4.toInt(), 14, 0x99DA8DBB.toInt())
+            background = glass(0xFF3A3D4C.toInt(), 14, 0x66F28AB4.toInt())
         }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(12) })
         pageNames.forEachIndexed { index, name ->
-            val nav = label("${pageIcons[index]}\n$name", 9f, 0xFF68758A.toInt(), true).apply {
-                background = glass(0x88F1F4F8.toInt(), 13, 0)
+            val nav = label("${pageIcons[index]}\n$name", 9f, 0xFFA9AEC0.toInt(), true).apply {
+                background = glass(0xFF2F313D.toInt(), 13, 0)
                 minHeight = dp(53)
                 isClickable = true
                 isFocusable = true
@@ -1589,16 +1591,16 @@ class StreamService : Service(), ConnectChecker {
             ).apply { bottomMargin = dp(5) })
         }
         sidebar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
-        sidebar.addView(label("●", 12f, if (recording.value) accent else 0xFFDB72A7.toInt(), true))
+        sidebar.addView(label("●", 12f, if (recording.value) accent else 0xFFF28AB4.toInt(), true))
 
         val statusPage = addPage("Status")
-        val timer = label("00:00:00", 29f, 0xFF29364B.toInt(), true).apply {
+        val timer = label("00:00:00", 29f, 0xFFF1F3FA.toInt(), true).apply {
             gravity = Gravity.START
             setPadding(dp(2), dp(3), 0, dp(1))
         }
         overlayTimerLabel = timer
         statusPage.addView(timer)
-        statusPage.addView(label("SESSION DURATION", 9f, 0xFF68758A.toInt(), true).apply { gravity = Gravity.START })
+        statusPage.addView(label("Session time", 9f, 0xFFA9AEC0.toInt(), true).apply { gravity = Gravity.START })
         val metricRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1607,39 +1609,39 @@ class StreamService : Service(), ConnectChecker {
         fun metric(caption: String, value: String, tint: Int): LinearLayout {
             val card = glassCard().apply { gravity = Gravity.CENTER }
             card.addView(label(value, 16f, tint, true))
-            card.addView(label(caption, 9f, 0xFF68758A.toInt()))
+            card.addView(label(caption, 9f, 0xFFA9AEC0.toInt()))
             return card
         }
         val refreshRate = runCatching {
             @Suppress("DEPRECATION")
             (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.refreshRate.toInt().coerceAtLeast(1)
         }.getOrDefault(0)
-        metricRow.addView(metric("FPS", "${streamFps.value}", cyan), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
-        metricRow.addView(metric("OUTPUT", streamResolution.value.substringBefore(" "), 0xFF29364B.toInt()), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
-        metricRow.addView(metric("DISPLAY", if (refreshRate > 0) "${refreshRate}Hz" else "—", accent), LinearLayout.LayoutParams(0, dp(48), 1f))
+        metricRow.addView(metric("Frame rate", "${streamFps.value}", cyan), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) })
+        metricRow.addView(metric("Output", streamResolution.value.substringBefore(" "), 0xFFF1F3FA.toInt()), LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+        metricRow.addView(metric("Display", if (refreshRate > 0) "${refreshRate}Hz" else "—", accent), LinearLayout.LayoutParams(0, dp(48), 1f))
         statusPage.addView(metricRow)
 
-        val stats = label("", 10f, 0xFF34445A.toInt()).apply {
-            background = glass(0xBFEAF1FF.toInt(), 13, 0x667CA9F8.toInt())
+        val stats = label("", 10f, 0xFFD5D9E6.toInt()).apply {
+            background = glass(0xFF3A3D4C.toInt(), 13, 0x26FFFFFF.toInt())
             setPadding(dp(7), dp(5), dp(7), dp(5))
             gravity = Gravity.START
         }
         overlayStatsLabel = stats
         statusPage.addView(stats)
-        val chatFeed = label("Chat is not configured yet. Connect a supported live chat source in Studio settings.", 10f, 0xFF34445A.toInt()).apply {
+        val chatFeed = label("Chat is not configured yet. Connect a supported live chat source in Studio settings.", 10f, 0xFFD5D9E6.toInt()).apply {
             gravity = Gravity.START
             maxLines = 5
             visibility = View.VISIBLE
-            background = glass(0xBFEFF4FA.toInt(), 13, 0x667CA9F8.toInt())
+            background = glass(0xFF343746.toInt(), 13, 0x26FFFFFF.toInt())
             setPadding(dp(9), dp(9), dp(9), dp(9))
         }
         overlayChatText = chatFeed
         val chatVisual = glassCard().apply {
             orientation = LinearLayout.VERTICAL
-            addView(label("LIVE CHAT", 9f, cyan, true).apply { gravity = Gravity.START })
-            addView(label("▂ ▅ ▃ ▆ ▄ ▇ ▃ ▅", 17f, 0xFF6F9DEB.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(3)) })
+            addView(label("Live chat", 9f, cyan, true).apply { gravity = Gravity.START })
+            addView(label("▂ ▅ ▃ ▆ ▄ ▇ ▃ ▅", 17f, 0xFF7DB2FF.toInt(), true).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, dp(3)) })
             addView(chatFeed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            addView(action("Configure chat source", 0xBFE8F0FF.toInt()) {
+            addView(action("Configure chat source", 0xFF3A3D4C.toInt()) {
                 this@StreamService.startActivity(Intent(this@StreamService, app.streamforge.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }.apply { setPadding(dp(4), dp(5), dp(4), dp(5)) })
         }
@@ -1649,11 +1651,11 @@ class StreamService : Service(), ConnectChecker {
                 ?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 ?.takeIf { it in 0..100 }?.let { "$it%" } ?: "—"
         }.getOrDefault("—")
-        statusPage.addView(label("NETWORK  ·  ${networkHealth.value}\nBATTERY  ·  $batteryPct", 10f, 0xFF65758A.toInt()).apply {
+        statusPage.addView(label("Network  ${networkHealth.value}\nBattery  $batteryPct", 10f, 0xFFA9AEC0.toInt()).apply {
             gravity = Gravity.START; setPadding(dp(3), dp(9), 0, dp(3))
         })
         statusPage.addView(heading("Quick controls"))
-        val pause = action(if (recordingPaused.value) "▶  Resume" else "Ⅱ  Pause", 0xBFE8F0FF.toInt()) {
+        val pause = action(if (recordingPaused.value) "▶  Resume" else "Ⅱ  Pause", 0xFF3A3D4C.toInt()) {
             if (recording.value) toggleRecordingPause()
         }.apply { visibility = if (recording.value) View.VISIBLE else View.GONE }
         overlayPauseLabel = pause
@@ -1669,17 +1671,17 @@ class StreamService : Service(), ConnectChecker {
                 status.value = "Scene ${next + 1} applied"
             } else status.value = "No scenes saved yet"
         }
-        val micMuteAction = action(if (microphoneMuted.value) "Unmute microphone" else "Mute microphone", 0xBFE8F0FF.toInt()) {
+        val micMuteAction = action(if (microphoneMuted.value) "Unmute microphone" else "Mute microphone", 0xFF3A3D4C.toInt()) {
             toggleMicrophone()
         }
         overlayMicMuteAction = micMuteAction
         val micSettings = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = glass(0xBFEFF4FA.toInt(), 13, 0x667CA9F8.toInt())
+            background = glass(0xFF343746.toInt(), 13, 0x26FFFFFF.toInt())
             setPadding(dp(10), dp(8), dp(10), dp(8))
             visibility = View.GONE
         }
-        micSettings.addView(label("Microphone level", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START })
+        micSettings.addView(label("Microphone level", 10f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START })
         val micGainSlider = android.widget.SeekBar(this).apply {
             max = 200
             progress = (microphoneGain.value * 100).toInt().coerceIn(0, 200)
@@ -1699,74 +1701,191 @@ class StreamService : Service(), ConnectChecker {
             panel.requestLayout()
             fitPagesWithoutScrolling()
         }
-        val micToggle = action(if (microphoneMuted.value) "MIC OFF · TAP TO UNMUTE" else "MIC ON · TAP TO MUTE", 0xBFE8F0FF.toInt()) { toggleMicrophone() }
+        val micToggle = action(if (microphoneMuted.value) "Mic off · tap to unmute" else "Mic on · tap to mute", 0xFF3A3D4C.toInt()) { toggleMicrophone() }
         overlayMicMuteAction = micToggle
         overlayMicLabel = micToggle
         statusPage.addView(row(sceneQuick, micToggle).apply { setPadding(0, dp(7), 0, 0) })
         statusPage.addView(micQuick, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(6) })
         statusPage.addView(micSettings, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(7) })
-        val privacy = action(if (privacyModeEnabled) "Privacy: Be right back" else "Privacy mode", 0xBFE8DDF0.toInt()) {
+        val privacy = action(if (privacyModeEnabled) "Privacy: Be right back" else "Privacy mode", 0xFF433B54.toInt()) {
             privacyModeEnabled = !privacyModeEnabled
             applyScene(activeSceneIndex)
             status.value = if (privacyModeEnabled) "Privacy mode · Be right back is on stream" else "Privacy mode ended"
             android.widget.Toast.makeText(this, status.value, android.widget.Toast.LENGTH_SHORT).show()
             overlayRoot?.let { updateOverlayLabels(it) }
         }
-        val stop = action(if (recording.value) "Stop recording" else "End live", 0xBFFFF0F2.toInt()) {
+        val stop = action(if (recording.value) "Stop recording" else "End live", 0xFF5C3042.toInt()) {
             if (recording.value) stopRecording() else stopStream("Stream stopped")
         }
         statusPage.addView(row(privacy, stop).apply { setPadding(0, dp(7), 0, 0) })
 
-        val partyPage = addPage("Party")
-        partyPage.addView(heading("Your party"))
-        val partyCard = glassCard()
         val user = FirebaseAuth.getInstance().currentUser
-        val fallbackName = user?.displayName?.takeIf { it.isNotBlank() }
-            ?: "CastDoo member"
-        val partyName = label(fallbackName, 17f, 0xFF29364B.toInt(), true).apply { gravity = Gravity.START }
-        overlayPartyNameLabel = partyName
-        partyCard.addView(partyName)
-        partyCard.addView(label("CastDoo account", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START })
-        partyPage.addView(partyCard)
-        val partyPrefs = getSharedPreferences("streamforge_party", 0)
-        val savedPartyId = partyPrefs.getString("room_id", "").orEmpty()
-        val savedPartyName = partyPrefs.getString("room_name", "").orEmpty()
-        partyPage.addView(heading("Current party"))
-        partyPage.addView(glassCard().apply {
-            addView(label(if (savedPartyId.isBlank()) "You are not in a party" else savedPartyName.ifBlank { "Gaming Party" }, 14f, 0xFF29364B.toInt(), true).apply { gravity = Gravity.START })
-            addView(label(if (savedPartyId.isBlank()) "Create a party or join one from the Party section." else "Party code  ·  $savedPartyId", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
-        })
-        partyPage.addView(row(
-            action("Create / manage party", 0xBFE8F0FF.toInt()) {
-                getSharedPreferences("streamforge_studio", 0).edit().putBoolean("open_party_tab", true).apply()
-                val launch = Intent(this, app.streamforge.MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra("castdoo_open_party", true)
+        val fallbackName = user?.displayName?.takeIf { it.isNotBlank() } ?: "CastDoo member"
+        overlayPartyNameLabel = label(fallbackName, 12f, 0xFFF1F3FA.toInt())
+        val partyPage = addPage("Party")
+        val partyHost = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        partyPage.addView(partyHost)
+        var codeInput = ""
+        var joinMessage = ""
+        var joining = false
+        var lastPartySignature = ""
+        lateinit var renderParty: () -> Unit
+        fun pill(text: String, fill: Int, textColor: Int, stroke: Int = 0, onClick: (() -> Unit)? = null) = label(text, 11f, textColor, true).apply {
+            background = glass(fill, 13, stroke)
+            minHeight = dp(40)
+            if (onClick != null) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    runCatching { onClick() }.onFailure { status.value = "Action failed: ${it.message ?: "please try again"}" }
                 }
-                startActivity(launch)
-            },
-            action("Copy party code") {
-                if (savedPartyId.isNotBlank()) {
-                    val clipboard = getSystemService(android.content.ClipboardManager::class.java)
-                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo party code", savedPartyId))
-                    status.value = "Party code copied"
-                } else status.value = "Create or join a party first"
             }
-        ))
-        partyPage.addView(heading("Voice and chat"))
-        partyPage.addView(row(
-            action(if (microphoneMuted.value) "Mic off" else "Mic on", 0xBFE8F0FF.toInt()) { toggleMicrophone() },
-            action("Open chat preview") {
-                showPage("Status")
-                chatFeed.visibility = View.VISIBLE
-                chatFeed.text = YouTubeLiveChat.messages.value.takeLast(4).joinToString("\n").ifBlank { YouTubeLiveChat.connectionState.value }
+        }
+        fun partyRow(vararg views: View, height: Int = 42): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            views.forEachIndexed { index, view ->
+                addView(view, LinearLayout.LayoutParams(0, dp(height), 1f).apply { if (index < views.lastIndex) marginEnd = dp(6) })
             }
-        ))
-        partyPage.addView(heading("Session presence"))
-        partyPage.addView(glassCard().apply {
-            addView(label(if (streaming.value) "You are live" else "Local recording session", 13f, cyan, true).apply { gravity = Gravity.START })
-            addView(label("Your Firebase sign-in name is shown above. Party identity follows your CastDoo account.", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
-        })
+        }
+        renderParty = {
+            partyHost.removeAllViews()
+            val voice = PartyVoiceService.state.value
+            val inParty = PartyVoiceService.active.value
+            val prefsParty = getSharedPreferences("streamforge_party", 0)
+            val roomId = prefsParty.getString("room_id", "").orEmpty()
+            val roomLabel = prefsParty.getString("room_name", "").orEmpty().ifBlank { "Party" }
+            if (inParty) {
+                partyHost.addView(glassCard().apply {
+                    addView(label(roomLabel, 16f, 0xFFF1F3FA.toInt(), true).apply { gravity = Gravity.START })
+                    addView(label(
+                        "Code $roomId  ·  ${voice.participants.size.coerceAtLeast(1)} in the room  ·  ${if (voice.mediaConnected) "Voice connected" else voice.status}",
+                        10f, 0xFFA9AEC0.toInt()
+                    ).apply { gravity = Gravity.START; setPadding(0, dp(4), 0, 0) })
+                })
+                partyHost.addView(heading("In the room"))
+                val people = voice.participants.take(6)
+                if (people.isEmpty()) {
+                    partyHost.addView(label("Waiting for others to join", 11f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START })
+                } else {
+                    people.chunked(2).forEach { pair ->
+                        val chips = pair.map { person ->
+                            val talking = person.id in voice.speaking
+                            pill(
+                                (if (person.muted) "🔇 " else if (talking) "● " else "") + person.name.take(14),
+                                if (talking) 0xFF4A3A52.toInt() else 0xFF343746.toInt(),
+                                if (talking) 0xFFF28AB4.toInt() else 0xFFE4E7F2.toInt(),
+                                if (talking) 0xFFF28AB4.toInt() else 0
+                            )
+                        }
+                        val rowViews = ArrayList<View>(chips)
+                        if (rowViews.size == 1) rowViews.add(View(this))
+                        partyHost.addView(
+                            partyRow(*rowViews.toTypedArray(), height = 36),
+                            LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
+                        )
+                    }
+                    if (voice.participants.size > 6) partyHost.addView(label("+${voice.participants.size - 6} more", 10f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START })
+                }
+                partyHost.addView(heading("Controls"))
+                partyHost.addView(partyRow(
+                    pill(if (voice.micEnabled) "Mic on" else "Mic off", if (voice.micEnabled) 0xFF2F4A6E.toInt() else 0xFF5C3042.toInt(), 0xFFF1F3FA.toInt()) {
+                        PartyVoiceService.setMicEnabled(this, !voice.micEnabled)
+                    },
+                    pill(if (voice.speakerEnabled) "Speaker on" else "Speaker off", if (voice.speakerEnabled) 0xFF2F4A6E.toInt() else 0xFF5C3042.toInt(), 0xFFF1F3FA.toInt()) {
+                        PartyVoiceService.setSpeakerEnabled(this, !voice.speakerEnabled)
+                    }
+                ))
+                partyHost.addView(partyRow(
+                    pill("Copy code", 0xFF3A3D4C.toInt(), 0xFFF1F3FA.toInt()) {
+                        getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo party code", roomId))
+                        status.value = "Party code copied"
+                    },
+                    pill("Leave party", 0xFF5C3042.toInt(), 0xFFFFD9E4.toInt()) {
+                        PartyVoiceService.leave(this)
+                        prefsParty.edit().remove("room_id").remove("voice_token").remove("room_name").apply()
+                        joinMessage = "You left the party"
+                        codeInput = ""
+                    }
+                ).apply { setPadding(0, dp(6), 0, 0) })
+            } else {
+                val account = overlayPartyNameLabel?.text?.toString().orEmpty().ifBlank { "CastDoo member" }
+                partyHost.addView(label("Join as $account", 11f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START; setPadding(dp(2), dp(2), 0, dp(6)) })
+                partyHost.addView(
+                    label(codeInput.ifEmpty { "Enter party code" }, if (codeInput.isEmpty()) 14f else 24f,
+                        if (codeInput.isEmpty()) 0xFFA9AEC0.toInt() else 0xFFF1F3FA.toInt(), true).apply {
+                        background = glass(0xFF2D2F3B.toInt(), 14, if (codeInput.length >= 6) 0xCCF28AB4.toInt() else 0x26FFFFFF)
+                    },
+                    LinearLayout.LayoutParams(-1, dp(52))
+                )
+                val keys = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("-", "0", "⌫"))
+                keys.forEach { keyRow ->
+                    partyHost.addView(
+                        partyRow(*keyRow.map { key ->
+                            pill(key, 0xFF343746.toInt(), 0xFFF1F3FA.toInt()) {
+                                codeInput = if (key == "⌫") codeInput.dropLast(1) else if (codeInput.length < 8) codeInput + key else codeInput
+                                joinMessage = ""
+                                renderParty()
+                            }.apply { textSize = 16f }
+                        }.toTypedArray(), height = 38),
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) }
+                    )
+                }
+                val canJoin = codeInput.length >= 6 && !joining
+                partyHost.addView(
+                    pill(if (joining) "Joining…" else "Join party", if (canJoin) 0xFFF28AB4.toInt() else 0xFF3A3D4C.toInt(), if (canJoin) 0xFF23242C.toInt() else 0xFF8A8FA3.toInt()) {
+                        if (!canJoin) return@pill
+                        joining = true
+                        joinMessage = ""
+                        renderParty()
+                        overlayScope.launch {
+                            val failure = app.streamforge.ui.quickJoinPartyFromOverlay(this@StreamService, codeInput)
+                            joining = false
+                            if (failure == null) { joinMessage = ""; codeInput = "" } else joinMessage = failure
+                            renderParty()
+                        }
+                    },
+                    LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) }
+                )
+                if (roomId.isNotBlank()) {
+                    partyHost.addView(
+                        pill("Rejoin $roomLabel", 0xFF2F4A6E.toInt(), 0xFFF1F3FA.toInt()) {
+                            if (joining) return@pill
+                            joining = true
+                            renderParty()
+                            overlayScope.launch {
+                                val failure = app.streamforge.ui.quickJoinPartyFromOverlay(this@StreamService, roomId)
+                                joining = false
+                                joinMessage = failure.orEmpty()
+                                renderParty()
+                            }
+                        },
+                        LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) }
+                    )
+                }
+                if (joinMessage.isNotBlank()) {
+                    partyHost.addView(label(joinMessage, 10f, 0xFFF28AB4.toInt()).apply { gravity = Gravity.START; setPadding(dp(2), dp(6), 0, 0) })
+                }
+                partyHost.addView(pill("Create a party in the app", 0x00000000, 0xFF7DB2FF.toInt()) {
+                    getSharedPreferences("streamforge_studio", 0).edit().putBoolean("open_party_tab", true).apply()
+                    startActivity(Intent(this, app.streamforge.MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        putExtra("castdoo_open_party", true)
+                    })
+                }, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(2) })
+            }
+            fitPagesWithoutScrolling()
+        }
+        overlayPartyRefresh = refresh@{
+            if (activePage != "Party") return@refresh
+            val voice = PartyVoiceService.state.value
+            val inParty = PartyVoiceService.active.value
+            val signature = "$inParty|${voice.participants.joinToString { it.id + it.muted }}|${if (inParty) voice.speaking.toString() else ""}|${voice.micEnabled}|${voice.speakerEnabled}|${voice.mediaConnected}|${voice.status}"
+            if (signature != lastPartySignature) { lastPartySignature = signature; renderParty() }
+        }
+        renderParty()
 
         val scenePage = addPage("Scene")
         scenePage.addView(heading("Switch your live scene"))
@@ -1775,8 +1894,8 @@ class StreamService : Service(), ConnectChecker {
         val sceneCount = sceneArray?.length() ?: 0
         if (sceneCount == 0) {
             scenePage.addView(glassCard().apply {
-                addView(label("No saved scenes yet", 13f, 0xFF29364B.toInt(), true).apply { gravity = Gravity.START })
-                addView(label("Create scenes in Studio and they will appear here.", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START })
+                addView(label("No saved scenes yet", 13f, 0xFFF1F3FA.toInt(), true).apply { gravity = Gravity.START })
+                addView(label("Create scenes in Studio and they will appear here.", 10f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START })
             })
         } else {
             for (i in 0 until sceneCount) {
@@ -1784,7 +1903,7 @@ class StreamService : Service(), ConnectChecker {
                 val sceneName = sceneObject?.optString("name")?.takeIf { it.isNotBlank() } ?: "Scene ${i + 1}"
                 scenePage.addView(action(
                     "${if (i == activeSceneIndex) "●  " else ""}$sceneName",
-                    if (i == activeSceneIndex) 0xBFE5EDFF.toInt() else 0xBFEFF4FA.toInt()
+                    if (i == activeSceneIndex) 0xFF4B5575.toInt() else 0xFF343746.toInt()
                 ) {
                     activeSceneIndex = i
                     scenePrefs.edit().putInt("active_scene", i).apply()
@@ -1798,16 +1917,16 @@ class StreamService : Service(), ConnectChecker {
         val settingsPage = addPage("Settings")
         settingsPage.addView(heading("Capture settings"))
         settingsPage.addView(glassCard().apply {
-            addView(label("Output  ·  ${streamResolution.value}", 12f, 0xFF29364B.toInt(), true).apply { gravity = Gravity.START })
-            addView(label("Frame rate  ·  ${streamFps.value} FPS", 11f, 0xFF65758A.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
-            addView(label("Bitrate  ·  ${bitrateKbps.value} kbps", 11f, 0xFF65758A.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
+            addView(label("Output  ·  ${streamResolution.value}", 12f, 0xFFF1F3FA.toInt(), true).apply { gravity = Gravity.START })
+            addView(label("Frame rate  ·  ${streamFps.value} FPS", 11f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
+            addView(label("Bitrate  ·  ${bitrateKbps.value} kbps", 11f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
         })
         settingsPage.addView(heading("Audio"))
-        settingsPage.addView(action(if (microphoneMuted.value) "Enable microphone" else "Mute microphone", 0xBFE8F0FF.toInt()) { toggleMicrophone() })
+        settingsPage.addView(action(if (microphoneMuted.value) "Enable microphone" else "Mute microphone", 0xFF3A3D4C.toInt()) { toggleMicrophone() })
         settingsPage.addView(heading("Overlay"))
         settingsPage.addView(glassCard().apply {
-            addView(label("Liquid glass · spatial controls", 12f, cyan, true).apply { gravity = Gravity.START })
-            addView(label("Drag the floating CastDoo capsule anywhere. Tap it to open this panel.", 10f, 0xFF65758A.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
+            addView(label("Floating console", 12f, cyan, true).apply { gravity = Gravity.START })
+            addView(label("Drag the floating CastDoo capsule anywhere. Tap it to open this panel.", 10f, 0xFFA9AEC0.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
         })
 
         val morePage = addPage("More")
@@ -1820,10 +1939,10 @@ class StreamService : Service(), ConnectChecker {
             }
         ))
         morePage.addView(heading("Session actions"))
-        morePage.addView(action(if (recording.value) "Stop recording and save" else "End live session", 0xBFFFF0F2.toInt()) {
+        morePage.addView(action(if (recording.value) "Stop recording and save" else "End live session", 0xFF5C3042.toInt()) {
             if (recording.value) stopRecording() else stopStream("Stream stopped")
         })
-        morePage.addView(action("Hide controls", 0xBFEFF4FA.toInt()) { panel.visibility = View.GONE })
+        morePage.addView(action("Hide controls", 0xFF343746.toInt()) { panel.visibility = View.GONE })
 
         fitPagesWithoutScrolling = {
             pageHost.post {
@@ -2029,11 +2148,11 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun updateOverlayLabels(root: LinearLayout) {
-        overlayMicLabel?.text = if (microphoneMuted.value) "MIC OFF" else "MIC ON"
-        overlayMicMuteAction?.text = if (microphoneMuted.value) "MIC OFF · TAP TO UNMUTE" else "MIC ON · TAP TO MUTE"
+        overlayMicLabel?.text = if (microphoneMuted.value) "Mic off" else "Mic on"
+        overlayMicMuteAction?.text = if (microphoneMuted.value) "Mic off · tap to unmute" else "Mic on · tap to mute"
         overlayStatsLabel?.text = "${streamResolution.value}  •  ${bitrateKbps.value} kbps  •  ${streamFps.value} FPS"
-        overlayModeLabel?.text = if (streaming.value && recording.value) "LIVE  +  RECORDING" else if (recording.value) "LOCAL RECORDING" else "LIVE STREAM"
-        overlayPauseLabel?.text = if (recordingPaused.value) "RESUME" else "PAUSE"
+        overlayModeLabel?.text = if (streaming.value && recording.value) "Live + recording" else if (recording.value) "Local recording" else "Live stream"
+        overlayPauseLabel?.text = if (recordingPaused.value) "▶  Resume" else "Ⅱ  Pause"
     }
 
     private fun hideFloatingControls() {
@@ -2055,6 +2174,7 @@ class StreamService : Service(), ConnectChecker {
         overlayBubbleTimer = null
         overlayBubbleMode = null
         overlayPartyNameLabel = null
+        overlayPartyRefresh = null
         overlayConnectionLabel = null
         overlayMicMuteAction = null
         privacyModeEnabled = false

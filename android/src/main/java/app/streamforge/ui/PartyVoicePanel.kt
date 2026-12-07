@@ -1303,3 +1303,57 @@ private fun PartyScreenVideo(
         onDispose { target?.release() }
     }
 }
+
+/**
+ * Joins a party from the floating console, so the app does not have to be opened.
+ * Returns an error message for the console to show, or null when the join started.
+ */
+internal suspend fun quickJoinPartyFromOverlay(context: Context, rawCode: String): String? {
+    val code = rawCode.trim()
+    if (code.length < 6) return "Enter the full party code"
+    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        return "Allow the microphone for CastDoo once in the app, then join from here"
+    }
+    return runCatching {
+        val prefs = context.getSharedPreferences("streamforge_party", 0)
+        val firebaseUser = FirebaseAuth.getInstance().currentUser
+        val activeProvider = context.getSharedPreferences("castdoo_auth_state", 0).getString("active_provider", "").orEmpty()
+        val stored = readCastDooSupabaseProfile(context)
+        val useSupabase = activeProvider == "supabase" || (activeProvider.isBlank() && firebaseUser == null && stored != null)
+        val profile = if (useSupabase) stored else null
+        val accountKey = when {
+            useSupabase -> "supabase_" + (profile?.optString("public_id")?.takeIf { it.isNotBlank() }
+                ?: profile?.optString("publicId")?.takeIf { it.isNotBlank() }
+                ?: profile?.optString("username")?.takeIf { it.isNotBlank() } ?: "account")
+            firebaseUser != null -> "google_" + firebaseUser.uid
+            else -> "guest"
+        }
+        val memberId = prefs.getString("member_id_$accountKey", null)
+            ?: UUID.randomUUID().toString().also { prefs.edit().putString("member_id_$accountKey", it).apply() }
+        val displayName = when {
+            useSupabase -> profile?.optString("username")?.takeIf { it.isNotBlank() }
+                ?: profile?.optString("display_name")?.takeIf { it.isNotBlank() } ?: "CastDoo User"
+            firebaseUser != null -> firebaseUser.displayName?.trim()?.takeIf { it.isNotBlank() } ?: "Google User"
+            else -> prefs.getString("display_name_$accountKey", null)?.takeIf { it.isNotBlank() } ?: "Guest"
+        }
+        val profileId = CastDooChatBridge.myProfileId.ifBlank {
+            context.getSharedPreferences("castdoo_chat_identity", Context.MODE_PRIVATE).getString("profile_id", "").orEmpty()
+        }
+        val firstDigit = code.firstOrNull()?.digitToIntOrNull()
+        val ownerEndpoint = when {
+            code.startsWith("10-") -> CLOUDFLARE_SENTINEL_API
+            firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
+            firstDigit == 8 -> CLOUDFLARE_CF1_API
+            firstDigit == 9 -> CLOUDFLARE_CF2_API
+            else -> throw IllegalStateException("Party code is invalid")
+        }
+        val body = JSONObject().put("roomId", code).put("memberId", memberId)
+            .put("displayName", displayName.ifBlank { "Guest" }).put("profileId", profileId)
+        val room = parseVoiceRoom(voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body))
+        if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing")
+        prefs.edit().putString("display_name", displayName).putString("room_id", code).putString("room_name", room.name)
+            .putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
+        PartyVoiceService.join(context, ownerEndpoint, room.id.ifBlank { code }, memberId, room.voiceToken, displayName, room.name)
+        CastDooTestingAnalytics.track(context, "party_join_overlay")
+    }.fold(onSuccess = { null }, onFailure = { it.message ?: "Could not join the party" })
+}

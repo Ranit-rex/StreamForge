@@ -125,7 +125,8 @@ internal fun CastDooHomePage(
         Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 CastDooWordmark(fontSize = 28.sp, animated = true, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
-                Text("Hi, $name", color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
+                val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+                Text("${if (hour < 5) "Late night" else if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"}, $name", color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
             }
             HomeIconButton(Icons.Outlined.Notifications, "Notifications", 0) { onNavigate(12) }
             HomeIconButton(Icons.Outlined.ChatBubbleOutline, "Chats", unreadChats) { onNavigate(14) }
@@ -499,5 +500,15 @@ private fun HomeNextStream(modifier: Modifier) {
             Text(plan.ifBlank { "Tap to plan one" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Outlined.Edit, contentDescription = "Edit plan", tint = CastDooPalette.Muted, modifier = Modifier.size(20.dp))
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Ranked grind", "Chill and chat", "Viewer games", "Q and A", "Giveaway night", "Learn something new").forEach { idea ->
+            Text(
+                idea, color = CastDooPalette.Text, fontSize = 12.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(CastDooPalette.LightSurface)
+                    .castDooPress(cue = CastDooCue.Select) { plan = idea; prefs.edit().putString("next_stream", idea).apply() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            )
+        }
     }
 }
