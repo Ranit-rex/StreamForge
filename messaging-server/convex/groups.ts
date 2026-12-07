@@ -1,4 +1,5 @@
 import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 
@@ -85,6 +86,8 @@ export const purgeGroupMessages = internalMutation({
       await ctx.db.delete(message._id);
       deletedMessages++;
     }
-    return { deletedMessages, deletedAttachments, hasMore: batch.length === 500 };
+    const hasMore = batch.length === 500;
+    if (hasMore) await ctx.scheduler.runAfter(0, internal.groups.purgeGroupMessages, {});
+    return { deletedMessages, deletedAttachments, hasMore };
   },
 });
