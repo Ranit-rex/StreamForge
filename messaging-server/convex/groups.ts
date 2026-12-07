@@ -7,6 +7,7 @@ const MAX_CIPHERTEXT_CHARS = 64_000;
 
 export const createGroup = mutation({
   args: { groupKey: v.string(), memberIdentityKeys: v.array(v.string()) },
+  returns: v.id("groups"),
   handler: async (ctx, args) => {
     const creator = await requireIdentity(ctx);
     if (!args.groupKey || args.groupKey.length > 128) throw new Error("INVALID_GROUP_KEY");
@@ -30,8 +31,8 @@ export const sendGroupMessage = mutation({
     groupId: v.id("groups"),
     ciphertext: v.string(),
     clientMessageId: v.string(),
-    attachmentStorageIds: v.optional(v.array(v.id("_storage"))),
   },
+  returns: v.id("groupMessages"),
   handler: async (ctx, args) => {
     const sender = await requireIdentity(ctx);
     const membership = await ctx.db
@@ -46,7 +47,7 @@ export const sendGroupMessage = mutation({
       groupId: args.groupId,
       senderIdentityKey: sender.identityKey,
       ciphertext: args.ciphertext,
-      attachmentStorageIds: args.attachmentStorageIds ?? [],
+      attachmentStorageIds: [],
       createdAt: Date.now(),
       clientMessageId: args.clientMessageId,
     });
@@ -55,6 +56,16 @@ export const sendGroupMessage = mutation({
 
 export const groupMessages = query({
   args: { groupId: v.id("groups"), limit: v.optional(v.number()) },
+  returns: v.array(v.object({
+    _id: v.id("groupMessages"),
+    _creationTime: v.number(),
+    groupId: v.id("groups"),
+    senderIdentityKey: v.string(),
+    ciphertext: v.string(),
+    attachmentStorageIds: v.array(v.id("_storage")),
+    createdAt: v.number(),
+    clientMessageId: v.string(),
+  })),
   handler: async (ctx, args) => {
     const viewer = await requireIdentity(ctx);
     const membership = await ctx.db
@@ -71,9 +82,10 @@ export const groupMessages = query({
   },
 });
 
-// Called by the monthly UTC cron. Purges ciphertext and associated encrypted files.
+// Called by the monthly UTC cron. Purges ciphertext and encrypted files.
 export const purgeGroupMessages = internalMutation({
   args: {},
+  returns: v.object({ deletedMessages: v.number(), deletedAttachments: v.number(), hasMore: v.boolean() }),
   handler: async (ctx) => {
     let deletedMessages = 0;
     let deletedAttachments = 0;
