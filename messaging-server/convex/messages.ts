@@ -1,0 +1,69 @@
+import { mutation, query } from "./_generated/server";
+import { v } from "convex/values";
+import { requireIdentity } from "./lib/identity";
+
+const MAX_CIPHERTEXT_CHARS = 32_000;
+const DM_TTL_MS = 24 * 60 * 60 * 1000;
+
+export const enqueueDirectMessage = mutation({
+  args: {
+    recipientIdentityKey: v.string(),
+    ciphertext: v.string(),
+    clientMessageId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const sender = await requireIdentity(ctx);
+    if (!args.recipientIdentityKey || args.recipientIdentityKey === sender.identityKey) {
+      throw new Error("INVALID_RECIPIENT");
+    }
+    if (!args.ciphertext || args.ciphertext.length > MAX_CIPHERTEXT_CHARS) {
+      throw new Error("INVALID_CIPHERTEXT_SIZE");
+    }
+    if (!args.clientMessageId || args.clientMessageId.length > 128) {
+      throw new Error("INVALID_CLIENT_MESSAGE_ID");
+    }
+    const now = Date.now();
+    return await ctx.db.insert("dmQueue", {
+      senderIdentityKey: sender.identityKey,
+      recipientIdentityKey: args.recipientIdentityKey,
+      ciphertext: args.ciphertext,
+      createdAt: now,
+      expiresAt: now + DM_TTL_MS,
+      clientMessageId: args.clientMessageId,
+    });
+  },
+});
+
+export const pendingDirectMessages = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const recipient = await requireIdentity(ctx);
+    const limit = Math.min(Math.max(Math.floor(args.limit ?? 50), 1), 100);
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("dmQueue")
+      .withIndex("by_recipient_expiry", q => q.eq("recipientIdentityKey", recipient.identityKey).gt("expiresAt", now))
+      .order("asc")
+      .take(limit);
+    return rows.map(({ _id, senderIdentityKey, ciphertext, createdAt, expiresAt, clientMessageId }) => ({
+      id: _id,
+      senderIdentityKey,
+      ciphertext,
+      createdAt,
+      expiresAt,
+      clientMessageId,
+    }));
+  },
+});
+
+export const acknowledgeDirectMessage = mutation({
+  args: { messageId: v.id("dmQueue") },
+  handler: async (ctx, args) => {
+    const recipient = await requireIdentity(ctx);
+    const message = await ctx.db.get(args.messageId);
+    if (!message) return { deleted: true };
+    if (message.recipientIdentityKey !== recipient.identityKey) throw new Error("FORBIDDEN");
+    await ctx.db.delete(args.messageId);
+    return { deleted: true };
+  },
+});
