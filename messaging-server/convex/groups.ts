@@ -1,0 +1,90 @@
+import { internalMutation, mutation, query } from "./_generated/server";
+import { v } from "convex/values";
+import { requireIdentity } from "./lib/identity";
+
+const MAX_CIPHERTEXT_CHARS = 64_000;
+
+export const createGroup = mutation({
+  args: { groupKey: v.string(), memberIdentityKeys: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const creator = await requireIdentity(ctx);
+    if (!args.groupKey || args.groupKey.length > 128) throw new Error("INVALID_GROUP_KEY");
+    const members = [...new Set([creator.identityKey, ...args.memberIdentityKeys])];
+    if (members.length > 256) throw new Error("GROUP_TOO_LARGE");
+    const now = Date.now();
+    const groupId = await ctx.db.insert("groups", {
+      groupKey: args.groupKey,
+      createdBy: creator.identityKey,
+      createdAt: now,
+    });
+    for (const identityKey of members) {
+      await ctx.db.insert("groupMembers", { groupId, identityKey, joinedAt: now });
+    }
+    return groupId;
+  },
+});
+
+export const sendGroupMessage = mutation({
+  args: {
+    groupId: v.id("groups"),
+    ciphertext: v.string(),
+    clientMessageId: v.string(),
+    attachmentStorageIds: v.optional(v.array(v.id("_storage"))),
+  },
+  handler: async (ctx, args) => {
+    const sender = await requireIdentity(ctx);
+    const membership = await ctx.db
+      .query("groupMembers")
+      .withIndex("by_group_and_identity", q => q.eq("groupId", args.groupId).eq("identityKey", sender.identityKey))
+      .first();
+    if (!membership) throw new Error("FORBIDDEN");
+    if (!args.ciphertext || args.ciphertext.length > MAX_CIPHERTEXT_CHARS) {
+      throw new Error("INVALID_CIPHERTEXT_SIZE");
+    }
+    return await ctx.db.insert("groupMessages", {
+      groupId: args.groupId,
+      senderIdentityKey: sender.identityKey,
+      ciphertext: args.ciphertext,
+      attachmentStorageIds: args.attachmentStorageIds ?? [],
+      createdAt: Date.now(),
+      clientMessageId: args.clientMessageId,
+    });
+  },
+});
+
+export const groupMessages = query({
+  args: { groupId: v.id("groups"), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const viewer = await requireIdentity(ctx);
+    const membership = await ctx.db
+      .query("groupMembers")
+      .withIndex("by_group_and_identity", q => q.eq("groupId", args.groupId).eq("identityKey", viewer.identityKey))
+      .first();
+    if (!membership) throw new Error("FORBIDDEN");
+    const limit = Math.min(Math.max(Math.floor(args.limit ?? 50), 1), 100);
+    return await ctx.db
+      .query("groupMessages")
+      .withIndex("by_group_and_created", q => q.eq("groupId", args.groupId))
+      .order("desc")
+      .take(limit);
+  },
+});
+
+// Called by the monthly UTC cron. Purges ciphertext and associated encrypted files.
+export const purgeGroupMessages = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let deletedMessages = 0;
+    let deletedAttachments = 0;
+    const batch = await ctx.db.query("groupMessages").take(500);
+    for (const message of batch) {
+      for (const storageId of message.attachmentStorageIds) {
+        await ctx.storage.delete(storageId);
+        deletedAttachments++;
+      }
+      await ctx.db.delete(message._id);
+      deletedMessages++;
+    }
+    return { deletedMessages, deletedAttachments, hasMore: batch.length === 500 };
+  },
+});
