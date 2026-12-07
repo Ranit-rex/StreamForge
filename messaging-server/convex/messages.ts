@@ -11,6 +11,7 @@ export const enqueueDirectMessage = mutation({
     ciphertext: v.string(),
     clientMessageId: v.string(),
   },
+  returns: v.id("dmQueue"),
   handler: async (ctx, args) => {
     const sender = await requireIdentity(ctx);
     if (!args.recipientIdentityKey || args.recipientIdentityKey === sender.identityKey) {
@@ -36,6 +37,14 @@ export const enqueueDirectMessage = mutation({
 
 export const pendingDirectMessages = query({
   args: { limit: v.optional(v.number()) },
+  returns: v.array(v.object({
+    id: v.id("dmQueue"),
+    senderIdentityKey: v.string(),
+    ciphertext: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+    clientMessageId: v.string(),
+  })),
   handler: async (ctx, args) => {
     const recipient = await requireIdentity(ctx);
     const limit = Math.min(Math.max(Math.floor(args.limit ?? 50), 1), 100);
@@ -58,6 +67,7 @@ export const pendingDirectMessages = query({
 
 export const acknowledgeDirectMessage = mutation({
   args: { messageId: v.id("dmQueue") },
+  returns: v.object({ deleted: v.boolean() }),
   handler: async (ctx, args) => {
     const recipient = await requireIdentity(ctx);
     const message = await ctx.db.get(args.messageId);
