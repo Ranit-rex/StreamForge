@@ -6,6 +6,24 @@ import { requireIdentity } from "./lib/identity";
 const MAX_CIPHERTEXT_CHARS = 32_000;
 const DM_TTL_MS = 24 * 60 * 60 * 1000;
 
+export const registerIdentity = mutation({
+  args: {},
+  returns: v.id("identities"),
+  handler: async (ctx) => {
+    const identity = await requireIdentity(ctx);
+    const existing = await ctx.db.query("identities")
+      .withIndex("by_identity_key", q => q.eq("identityKey", identity.identityKey))
+      .unique();
+    if (existing) return existing._id;
+    return await ctx.db.insert("identities", {
+      identityKey: identity.identityKey,
+      issuer: identity.issuer,
+      subject: identity.subject,
+      createdAt: Date.now(),
+    });
+  },
+});
+
 export const enqueueDirectMessage = mutation({
   args: {
     recipientIdentityKey: v.string(),
@@ -41,7 +59,7 @@ export const enqueueDirectMessage = mutation({
 });
 
 export const pendingDirectMessages = query({
-  args: { limit: v.optional(v.number()) },
+  args: { nowMs: v.number(), limit: v.optional(v.number()) },
   returns: v.array(v.object({
     id: v.id("dmQueue"),
     senderIdentityKey: v.string(),
@@ -56,7 +74,7 @@ export const pendingDirectMessages = query({
     const now = Date.now();
     const rows = await ctx.db
       .query("dmQueue")
-      .withIndex("by_recipient_expiry", q => q.eq("recipientIdentityKey", recipient.identityKey).gt("expiresAt", now))
+      .withIndex("by_recipient_expiry", q => q.eq("recipientIdentityKey", recipient.identityKey).gt("expiresAt", args.nowMs))
       .order("asc")
       .take(limit);
     return rows.map(({ _id, senderIdentityKey, ciphertext, createdAt, expiresAt, clientMessageId }) => ({
