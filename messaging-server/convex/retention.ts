@@ -1,8 +1,10 @@
 import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { v } from "convex/values";
 
 export const purgeExpiredDirectMessages = internalMutation({
   args: {},
+  returns: v.object({ deleted: v.number(), hasMore: v.boolean() }),
   handler: async (ctx) => {
     const now = Date.now();
     const batch = await ctx.db
