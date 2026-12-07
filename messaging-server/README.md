@@ -1,22 +1,39 @@
 # CastDoo Messaging Server 1 (staging scaffold)
 
-This isolated Convex app implements the first server-side messaging primitives. It is separate from Party voice/rooms/screen share and does not replace Firebase Auth or Supabase Auth.
+Isolated Convex backend for CastDoo direct messages and group messages. It is separate from Party voice/rooms/screen share, the YouTube Live Chat proxy, and the existing Firebase/Supabase auth services.
+
+## Existing identity providers
+
+The repository's CastDoo admin service pins Firebase Admin to project ID `castdoo` and rejects a different service-account project ID. The existing Supabase CastDoo project reference is `gpqvxqtqqsqfheecermk`.
+
+`convex/auth.config.ts` is configured to accept:
+- Firebase ID tokens: issuer `https://securetoken.google.com/castdoo`, audience `castdoo`, Google's public RS256 signing keys.
+- Supabase Auth access tokens: issuer `https://gpqvxqtqqsqfheecermk.supabase.co/auth/v1`, audience `authenticated`, project JWKS, ES256.
+
+**Auth verification gate:** Supabase's active JWT signing key/algorithm and the actual `iss`/`aud` claims must be confirmed against a real, non-production test session before any deployment is enabled. If the existing Supabase project is still issuing HS256 or a different audience/issuer, do not change its auth settings to make this pass. Stop and revise the integration plan; Convex custom JWT accepts only RS256 or ES256. Firebase and Supabase must each pass independent verification. No service-account JSON, private signing key, Supabase secret, or user token belongs in this repository.
+
+Both provider identities are namespaced using the verified issuer and immutable subject. Email is not used for identity matching or automatic account linking.
 
 ## Data and retention
 
 - DMs: ciphertext-only delivery queue, recipient-scoped reads, recipient acknowledgement deletes, maximum 24-hour expiry.
-- Groups: ciphertext-only persistence, membership-gated reads/writes, encrypted attachment storage references.
+- Groups: ciphertext-only persistence, membership-gated reads/writes.
 - Group purge: scheduled for 00:00 UTC on the first day of each month.
-- No email-based identity matching and no server-side private keys.
+- Expired DM cleanup: hourly; bounded batches self-schedule until the queue is cleared.
+- Group purge: bounded batches self-schedule until all messages and stored attachment objects are deleted.
+- No server-side private keys or plaintext.
 
-## Authentication gate
+## Staging status and known gaps
 
-The functions require a verified Convex user identity and derive a namespaced key from JWT issuer + immutable subject. The actual Convex JWT provider configuration is intentionally not included until the CastDoo Firebase issuer/project configuration and the existing Supabase Auth issuer/JWKS are verified against official provider settings. Do not enable production traffic until both providers pass independent token verification tests.
+This is not production-ready and has not been deployed. Current repo inspection found the Android Friends panel authenticates to the legacy friends API using a Google OAuth access token; that is not an acceptable messaging identity. Do not reuse it as a Firebase or Supabase ID token. The existing Android module also has no Firebase Auth or Supabase Auth SDK dependency visible in its Gradle configuration, so native token acquisition and client transport must be integrated only after the real in-app auth handoff is identified.
 
-## Important staging limitations
+Still required before rollout:
+- Confirm Supabase JWT signing algorithm and exact token claims using a test account from each auth provider.
+- Implement client-side E2EE, key verification/rotation, encrypted local history, and multi-device key handling.
+- Integrate the actual Firebase/Supabase login session token sources; do not introduce a new login system.
+- Add trusted friend/group authorization (current group creation accepts member identity keys from its authenticated creator; this is a staging-only primitive).
+- Add rate limiting, abuse controls, idempotency, pagination cursors, delivery receipts, push notifications, and reconnect handling.
+- Add encrypted attachment upload with ownership checks. Group-message writes currently do not accept attachment IDs until that secure flow exists.
+- Run CI typecheck and anonymous development deployment smoke test.
 
-- This is a scaffold, not a production-ready service.
-- The scheduled purges are bounded to 500 records per invocation; production deployment must add continuation scheduling until all eligible records are removed.
-- Group creation currently expects trusted client-supplied member identity keys; production must replace this with server-verified friend/group authorization.
-- Client-side E2EE, key rotation, attachment encryption before upload, abuse/rate controls, pagination cursors, idempotency, push notifications, and full integration tests are not yet implemented.
-- Do not store plaintext, private keys, or message content in logs.
+Do not route production traffic or modify the APK workflow, Firebase Auth, Supabase Auth, Party services, or existing Cloudflare workers until all gates pass.
