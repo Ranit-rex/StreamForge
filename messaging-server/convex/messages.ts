@@ -1,4 +1,5 @@
 import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { v } from "convex/values";
 import { requireIdentity } from "./lib/identity";
 
@@ -24,7 +25,7 @@ export const enqueueDirectMessage = mutation({
       throw new Error("INVALID_CLIENT_MESSAGE_ID");
     }
     const now = Date.now();
-    return await ctx.db.insert("dmQueue", {
+    const messageId = await ctx.db.insert("dmQueue", {
       senderIdentityKey: sender.identityKey,
       recipientIdentityKey: args.recipientIdentityKey,
       ciphertext: args.ciphertext,
@@ -32,6 +33,10 @@ export const enqueueDirectMessage = mutation({
       expiresAt: now + DM_TTL_MS,
       clientMessageId: args.clientMessageId,
     });
+    // Schedule physical deletion at the exact 24-hour expiry, with the hourly
+    // sweep retained as a safety net for scheduler retries or missed jobs.
+    await ctx.scheduler.runAt(now + DM_TTL_MS, internal.retention.expireDirectMessage, { messageId });
+    return messageId;
   },
 });
 
