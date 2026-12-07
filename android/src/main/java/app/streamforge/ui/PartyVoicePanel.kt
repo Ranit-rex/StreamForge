@@ -1304,18 +1304,10 @@ private fun PartyScreenVideo(
     }
 }
 
-/**
- * Joins a party from the floating console, so the app does not have to be opened.
- * Returns an error message for the console to show, or null when the join started.
- */
-internal suspend fun quickJoinPartyFromOverlay(context: Context, rawCode: String): String? {
-    val code = rawCode.trim()
-    if (code.length < 6) return "Enter the full party code"
-    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-        return "Allow the microphone for CastDoo once in the app, then join from here"
-    }
-    return runCatching {
-        val prefs = context.getSharedPreferences("streamforge_party", 0)
+
+/** Member id, display name and profile id of the signed-in account, shared by the overlay join and create. */
+private fun overlayPartyIdentity(context: Context): Triple<String, String, String> {
+    val prefs = context.getSharedPreferences("streamforge_party", 0)
         val firebaseUser = FirebaseAuth.getInstance().currentUser
         val activeProvider = context.getSharedPreferences("castdoo_auth_state", 0).getString("active_provider", "").orEmpty()
         val stored = readCastDooSupabaseProfile(context)
@@ -1339,6 +1331,113 @@ internal suspend fun quickJoinPartyFromOverlay(context: Context, rawCode: String
         val profileId = CastDooChatBridge.myProfileId.ifBlank {
             context.getSharedPreferences("castdoo_chat_identity", Context.MODE_PRIVATE).getString("profile_id", "").orEmpty()
         }
+    return Triple(memberId, displayName, profileId)
+}
+
+/** Creates a party from the floating console and joins it as the host. Returns an error message or null. */
+internal suspend fun quickCreatePartyFromOverlay(context: Context, roomName: String, visibility: String): String? {
+    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        return "Allow the microphone for CastDoo once in the app, then create from here"
+    }
+    return runCatching {
+        val prefs = context.getSharedPreferences("streamforge_party", 0)
+        val (memberId, displayName, profileId) = overlayPartyIdentity(context)
+        val (ownerEndpoint, roomCode) = overlayVoiceServerAndRoomCode(null)
+        val payload = JSONObject().put("roomId", roomCode).put("name", roomName.ifBlank { "Party" }).put("visibility", visibility)
+            .put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", profileId)
+        val room = parseVoiceRoom(voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)).copy(serverUrl = ownerEndpoint)
+        if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
+        if (ownerEndpoint in RENDER_VOICE_POOL && room.visibility == "public") {
+            val renderIndex = RENDER_VOICE_POOL.indexOf(ownerEndpoint)
+            val renderName = when (renderIndex) { 0 -> "Legacy"; in 1..6 -> "Signal " + ('A' + renderIndex - 1); else -> "Render node" }
+            runCatching {
+                voiceRequest(CLOUDFLARE_VOICE_API, "/api/voice/rooms/register-external", "POST", JSONObject()
+                    .put("roomId", room.id).put("name", room.name).put("visibility", room.visibility).put("memberCount", room.count)
+                    .put("server", renderName).put("endpoint", ownerEndpoint).put("createdAt", System.currentTimeMillis()))
+            }
+        }
+        prefs.edit().putString("display_name", displayName).putString("room_id", room.id).putString("room_name", room.name)
+            .putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
+        PartyVoiceService.join(context, ownerEndpoint, room.id, memberId, room.voiceToken, displayName, room.name)
+        CastDooTestingAnalytics.track(context, "party_host_overlay")
+    }.fold(onSuccess = { null }, onFailure = { it.message ?: "Room creation failed" })
+}
+
+private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = null): Pair<String, String> {
+    // Always read the live control-plane policy. Never fall back to a hardcoded
+    // distribution: a failed control read must not bypass an administrator pause.
+    val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
+    if (!control.optBoolean("ok")) {
+        throw IllegalStateException("Party server policy is temporarily unavailable. Please retry.")
+    }
+    val config = control.optJSONObject("config") ?: JSONObject()
+    if (config.optBoolean("creation_paused")) {
+        throw IllegalStateException("Party room creation is paused by the administrator.")
+    }
+    val prefixByServerId = mapOf(
+        "render-chat-api" to "1",
+        "render-signal-a" to "2",
+        "render-signal-b" to "3",
+        "render-signal-c" to "4",
+        "render-signal-d" to "5",
+        "render-signal-e" to "6",
+        "render-signal-f" to "7",
+        "cf-party-1" to "8",
+        "cf-party-2" to "9",
+        "cf-party-sentinel" to "10-"
+    )
+    val servers = control.optJSONArray("servers") ?: JSONArray()
+    val eligible = mutableListOf<Triple<String, String, Double>>()
+    for (index in 0 until servers.length()) {
+        val server = servers.optJSONObject(index) ?: continue
+        val id = server.optString("id")
+        val prefix = prefixByServerId[id] ?: continue
+        val role = server.optString("role")
+        if (role !in setOf("chat-api", "party-signaling", "party-rooms")) continue
+        if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
+        val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
+        val endpoint = server.optString("endpoint").trim().trimEnd('/')
+        if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
+        eligible.add(Triple(endpoint, prefix, weight))
+    }
+    if (preferredServerId != null) {
+        val manual = eligible.firstOrNull { candidate ->
+            (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
+                .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
+        } ?: throw IllegalStateException("The selected Party server is unavailable.")
+        val digits = if (manual.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+        return manual.first to (manual.second + digits)
+    }
+    val totalWeight = eligible.sumOf { it.third }
+    if (totalWeight <= 0.0) {
+        throw IllegalStateException("No Party servers are currently accepting new rooms.")
+    }
+    val ticket = kotlin.random.Random.nextDouble(0.0, totalWeight)
+    var cumulative = 0.0
+    val selected = eligible.firstOrNull { candidate ->
+        cumulative += candidate.third
+        ticket < cumulative
+    } ?: eligible.last()
+    val randomDigits = if (selected.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+    return selected.first to (selected.second + randomDigits)
+}
+
+/**
+ * Joins a party from the floating console, so the app does not have to be opened.
+ * Returns an error message for the console to show, or null when the join started.
+ */
+internal suspend fun quickJoinPartyFromOverlay(context: Context, rawCode: String): String? {
+    val code = rawCode.trim()
+    if (code.length < 6) return "Enter the full party code"
+    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        return "Allow the microphone for CastDoo once in the app, then join from here"
+    }
+    return runCatching {
+        val prefs = context.getSharedPreferences("streamforge_party", 0)
+        val identity = overlayPartyIdentity(context)
+        val memberId = identity.first
+        val displayName = identity.second
+        val profileId = identity.third
         val firstDigit = code.firstOrNull()?.digitToIntOrNull()
         val ownerEndpoint = when {
             code.startsWith("10-") -> CLOUDFLARE_SENTINEL_API
