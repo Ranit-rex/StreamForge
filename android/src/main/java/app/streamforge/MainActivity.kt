@@ -176,11 +176,12 @@ class MainActivity : ComponentActivity() {
             val notificationPrefs = getSharedPreferences("castdoo_notifications", MODE_PRIVATE)
             if (!notificationPrefs.getBoolean("permission_prompted", false)) {
                 notificationPrefs.edit().putBoolean("permission_prompted", true).apply()
-                window.decorView.post { runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) } }
+                window.decorView.postDelayed({ runCatching { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) } }, 4000L)
             }
         }
         CastDooReleaseChannel.initialize(this)
-        EditorAssetDownloads.schedule(this)
+        // Non-essential work waits until the splash is over so the app starts gradually.
+        window.decorView.postDelayed({ runCatching { EditorAssetDownloads.schedule(this) } }, 3500L)
         // Android 15 enforces edge-to-edge for targetSdk 35. Compose applies system-bar
         // insets to the content so the app header never sits underneath the status bar.
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -198,6 +199,7 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         setContent {
+          app.streamforge.ui.CastDooSplashGate {
             CastDooAuthGate {
               CastDooReleaseGate {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -278,6 +280,7 @@ class MainActivity : ComponentActivity() {
                 }
               }
             }
+          }
         }
         handleNotificationAction(intent)
     }

@@ -118,7 +118,9 @@ internal fun CastDooHomePage(
         }
     }
     val t = rememberInfiniteTransition(label = "deck")
-    val level by t.animateFloat(.25f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "level")
+    val animatedLevel by t.animateFloat(.25f, 1f, infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "level")
+    // Weak phones get a steady meter instead of the moving one.
+    val level = if (remember { CastDooPerformance.animationsEnabled(context) }) animatedLevel else .7f
     val active = isStreaming || isRecording
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
