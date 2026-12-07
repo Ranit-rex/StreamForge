@@ -1109,7 +1109,6 @@ class StreamService : Service(), ConnectChecker {
                 applyScene(activeSceneIndex)
                 startPreviewIfAvailable()
                 Handler(Looper.getMainLooper()).post { showFloatingControls() }
-                nudgeScreenFrames()
             }
             .onFailure { error ->
                 recording.value = false
@@ -1121,26 +1120,6 @@ class StreamService : Service(), ConnectChecker {
                     stopSelf()
                 }
             }
-    }
-
-    /**
-     * A VirtualDisplay only delivers a frame when the screen changes. On a still screen the
-     * encoder can get no frame for a while and the file starts (or stays) black. Resizing the
-     * display by two pixels and back forces the compositor to push a fresh frame.
-     */
-    private fun nudgeScreenFrames() {
-        val handler = Handler(Looper.getMainLooper())
-        listOf(250L, 1200L, 3000L).forEach { delayMs ->
-            handler.postDelayed({
-                if (!recording.value || recordingPaused.value) return@postDelayed
-                val source = activeScreenSource ?: return@postDelayed
-                val w = activeStreamWidth
-                val h = activeStreamHeight
-                if (w <= 0 || h <= 0) return@postDelayed
-                runCatching { source.resize(w + 2, h) }
-                handler.postDelayed({ runCatching { source.resize(w, h) } }, 120L)
-            }, delayMs)
-        }
     }
 
     private fun toggleRecordingPause() {
@@ -1477,7 +1456,7 @@ class StreamService : Service(), ConnectChecker {
         // Liquid-glass console: translucent layered surfaces, soft elevation and a compact spatial sidebar.
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(9), dp(9), dp(9), dp(9))
+            setPadding(dp(7), dp(7), dp(7), dp(7))
             background = glass(0xF2E6E9F0.toInt(), 25, 0x80AEB8CC.toInt())
             elevation = dp(26).toFloat()
             visibility = View.GONE
@@ -1490,7 +1469,7 @@ class StreamService : Service(), ConnectChecker {
             background = glass(0xFFDDE1EA.toInt(), 19, 0x55AEB8CC.toInt())
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
-        panel.addView(sidebar, LinearLayout.LayoutParams(dp(78), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+        panel.addView(sidebar, LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.MATCH_PARENT).apply {
             marginEnd = dp(9)
         })
 
@@ -1587,7 +1566,7 @@ class StreamService : Service(), ConnectChecker {
         sidebar.addView(label("CD", 17f, 0xFFFFFFFF.toInt(), true).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFD6598F.toInt(), 0xFF3D7BE8.toInt())).apply { cornerRadius = dp(15).toFloat() }
             elevation = dp(3).toFloat()
-        }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { bottomMargin = dp(10) })
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { bottomMargin = dp(8) })
         pageNames.forEachIndexed { index, name ->
             val nav = label("${pageIcons[index]}\n$name", 9.5f, 0xFF666D82.toInt(), true).apply {
                 text = overlayTileText(pageIcons[index], name)
@@ -1621,7 +1600,7 @@ class StreamService : Service(), ConnectChecker {
                 text = overlayTileText(glyph, caption)
                 setTextColor(ink)
                 textSize = 11f
-                minHeight = dp(54)
+                minHeight = dp(44)
             }
 
         // Session card: timer first, everything else supports it
@@ -1635,7 +1614,7 @@ class StreamService : Service(), ConnectChecker {
             setPadding(dp(12), dp(9), dp(12), dp(9))
         }
         val timerColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val timer = label("00:00:00", 30f, 0xFF22252F.toInt(), true).apply { gravity = Gravity.START; setPadding(0, 0, 0, dp(2)) }
+        val timer = label("00:00:00", 26f, 0xFF22252F.toInt(), true).apply { gravity = Gravity.START; setPadding(0, 0, 0, dp(2)) }
         overlayTimerLabel = timer
         timerColumn.addView(timer)
         val stats = label("", 10f, 0xFF3B4152.toInt()).apply { gravity = Gravity.START; setPadding(0, 0, 0, 0) }
@@ -1971,10 +1950,15 @@ class StreamService : Service(), ConnectChecker {
                     val naturalHeight = page.measuredHeight.coerceAtLeast(1)
                     val fitScale = minOf(1f, availableHeight.toFloat() / naturalHeight.toFloat())
                     // Smaller content is stretched to the panel height so weighted tiles fill it.
-                    page.layoutParams = android.widget.FrameLayout.LayoutParams(
-                        android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                        if (fitScale < 1f) naturalHeight else availableHeight
-                    )
+                    val targetHeight = if (fitScale < 1f) naturalHeight else availableHeight
+                    // Touching layoutParams on every pass re-measures the panel in a loop and
+                    // starves the main thread, which made the buttons feel dead. Only change it
+                    // when the height really differs.
+                    if (page.layoutParams.height != targetHeight) {
+                        page.layoutParams = android.widget.FrameLayout.LayoutParams(
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT, targetHeight
+                        )
+                    }
                     page.pivotX = 0f
                     page.pivotY = 0f
                     page.scaleX = fitScale
@@ -1982,7 +1966,9 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
         }
-        pageHost.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitPagesWithoutScrolling() }
+        pageHost.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) fitPagesWithoutScrolling()
+        }
 
         pageNames.forEach { name ->
             val nav = navButtons[name]
@@ -2011,11 +1997,11 @@ class StreamService : Service(), ConnectChecker {
         fun currentPanelWidth(): Int = if (isLandscape) {
             (screenWidthDp * 0.70f).toInt().coerceAtMost(screenWidthDp - 24).coerceAtLeast(240)
         } else {
-            (screenWidthDp - 20).coerceIn(320, 540)
+            (screenWidthDp - 28).coerceIn(300, 500)
         }
         var panelWidth = currentPanelWidth()
         // Preserve the existing fixed height; landscape changes width only.
-        val panelHeight = 520
+        val panelHeight = 450
         val panelParams = WindowManager.LayoutParams(
             dp(panelWidth), dp(panelHeight),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -2133,8 +2119,9 @@ class StreamService : Service(), ConnectChecker {
         })
 
         runCatching {
-            manager.addView(bubble, bubbleParams)
+            // Panel first, launcher second: the round icon always stays on top of the panel.
             manager.addView(panel, panelParams)
+            manager.addView(bubble, bubbleParams)
             overlayRoot = bubble
             panel.visibility = View.GONE
             overlayHandler.removeCallbacks(overlayTicker)
