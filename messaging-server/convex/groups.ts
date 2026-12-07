@@ -14,6 +14,23 @@ export const createGroup = mutation({
     const members = [...new Set([creator.identityKey, ...args.memberIdentityKeys])];
     if (members.length > 256) throw new Error("GROUP_TOO_LARGE");
     const now = Date.now();
+    const creatorRecord = await ctx.db.query("identities")
+      .withIndex("by_identity_key", q => q.eq("identityKey", creator.identityKey))
+      .unique();
+    if (!creatorRecord) {
+      await ctx.db.insert("identities", {
+        identityKey: creator.identityKey,
+        issuer: creator.issuer,
+        subject: creator.subject,
+        createdAt: now,
+      });
+    }
+    for (const identityKey of members) {
+      const registered = await ctx.db.query("identities")
+        .withIndex("by_identity_key", q => q.eq("identityKey", identityKey))
+        .unique();
+      if (!registered && identityKey !== creator.identityKey) throw new Error("GROUP_MEMBER_NOT_REGISTERED");
+    }
     const groupId = await ctx.db.insert("groups", {
       groupKey: args.groupKey,
       createdBy: creator.identityKey,
@@ -43,6 +60,7 @@ export const sendGroupMessage = mutation({
     if (!args.ciphertext || args.ciphertext.length > MAX_CIPHERTEXT_CHARS) {
       throw new Error("INVALID_CIPHERTEXT_SIZE");
     }
+    if (!args.clientMessageId || args.clientMessageId.length > 128) throw new Error("INVALID_CLIENT_MESSAGE_ID");
     return await ctx.db.insert("groupMessages", {
       groupId: args.groupId,
       senderIdentityKey: sender.identityKey,
@@ -82,14 +100,16 @@ export const groupMessages = query({
   },
 });
 
-// Called by the monthly UTC cron. Purges ciphertext and encrypted files.
 export const purgeGroupMessages = internalMutation({
   args: {},
   returns: v.object({ deletedMessages: v.number(), deletedAttachments: v.number(), hasMore: v.boolean() }),
   handler: async (ctx) => {
     let deletedMessages = 0;
     let deletedAttachments = 0;
-    const batch = await ctx.db.query("groupMessages")\n      .withIndex("by_created")\n      .order("asc")\n      .take(500);
+    const batch = await ctx.db.query("groupMessages")
+      .withIndex("by_created")
+      .order("asc")
+      .take(500);
     for (const message of batch) {
       for (const storageId of message.attachmentStorageIds) {
         await ctx.storage.delete(storageId);
