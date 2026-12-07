@@ -89,7 +89,7 @@ export const purgeGroupMessages = internalMutation({
   handler: async (ctx) => {
     let deletedMessages = 0;
     let deletedAttachments = 0;
-    const batch = await ctx.db.query("groupMessages").take(500);
+    const batch = await ctx.db.query("groupMessages")\n      .withIndex("by_created")\n      .order("asc")\n      .take(500);
     for (const message of batch) {
       for (const storageId of message.attachmentStorageIds) {
         await ctx.storage.delete(storageId);
