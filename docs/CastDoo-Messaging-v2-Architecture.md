@@ -3,7 +3,7 @@
 ## Scope
 This service is for CastDoo direct messages and group messages only. Party voice, party rooms, screen sharing, and the existing YouTube live-chat proxy are out of scope.
 
-The current CastDoo authentication systems remain the identity source for this phase. Do not create or connect a Supabase project for messaging in this phase. A future messaging Supabase project, if selected, must be a separate project/account and must not reuse or modify the existing CastDoo auth project.
+**Identity is provided by both existing CastDoo authentication systems: Firebase Auth and Supabase Auth.** Messaging must accept either provider's verified identity token and map it to one canonical CastDoo messaging identity using the provider plus immutable provider subject (`firebase:<uid>` or `supabase:<auth-user-id>`). Never merge accounts by email alone, assume provider UIDs match, or create a new password/login system. If the same human has linked Firebase and Supabase identities, account linking must be an explicit verified flow. Do not replace, reconfigure, or modify either existing auth system. Do not create or connect a Supabase project for messaging in this phase.
 
 ## Selected hosting provider — Messaging Server 1
 - Selected provider: Convex (Free plan initially), subject to successful account signup without a credit card and confirmation that the project can remain within the free quotas.
@@ -12,7 +12,7 @@ The current CastDoo authentication systems remain the identity source for this p
 - Current published Free-plan limits to validate at provisioning time: 1 million function calls/month, 0.5 GB database storage, 1 GB database I/O/month, and 1 GB data egress/month. Limits and pricing can change; monitor usage and stop/alert before paid overages. Do not represent these quotas as a guaranteed message count.
 - Cardless signup has not yet been verified. Do not enter payment details, enable paid billing, or deploy production data until the user confirms the account can be created on the Free plan without a card.
 - Convex deployment, authentication integration, domain setup, and client SDK integration have not yet been completed.
-- Validate the existing CastDoo identity token integration (Firebase/Supabase-issued tokens as applicable) against Convex's supported auth configuration before implementation. Never replace or modify existing authentication as part of this work.
+- Validate both existing CastDoo identity token issuers (Firebase Auth and Supabase Auth) against Convex's supported JWT auth configuration before enabling messaging. Both providers must work independently; neither is optional. Never replace or modify existing authentication as part of this work.
 
 ## Message policies
 
@@ -60,7 +60,7 @@ The current CastDoo authentication systems remain the identity source for this p
 - DMs are E2EE; server cannot decrypt content.
 - DM queue retention never exceeds 24 hours; no permanent DM database.
 - Group message content is ciphertext at rest and is fully purged monthly, including attachments.
-- Current auth project/account is unchanged; no messaging Supabase project is created in this phase.
+- Both Firebase Auth and Supabase Auth users can authenticate to messaging; provider subjects are namespaced and mapped safely; current auth projects/accounts are unchanged; no messaging Supabase project is created in this phase.
 - Convex Free-plan signup is verified without a credit card before provisioning.
 - Convex quotas are monitored and no paid billing/overages are enabled without user approval.
 - Party server 4 is not repurposed until messaging cutover is proven.
