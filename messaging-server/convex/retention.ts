@@ -2,6 +2,17 @@ import { internalMutation } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
 
+export const expireDirectMessage = internalMutation({
+  args: { messageId: v.id("dmQueue") },
+  returns: v.object({ deleted: v.boolean() }),
+  handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.messageId);
+    if (!message || message.expiresAt > Date.now()) return { deleted: false };
+    await ctx.db.delete(args.messageId);
+    return { deleted: true };
+  },
+});
+
 export const purgeExpiredDirectMessages = internalMutation({
   args: {},
   returns: v.object({ deleted: v.number(), hasMore: v.boolean() }),
