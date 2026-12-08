@@ -204,6 +204,7 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
             StreamForgeApp(
                 onStartStream = { endpoint, width, height, fps, bitrate, captureMode ->
+                    CastDooTelemetry.track(this@MainActivity, "feature_used", feature = "go_live", sessionId = testingAnalyticsSessionId)
                     pendingRecordingOnly = false
                     pendingStudioPreview = false
                     pendingEndpoint = endpoint
@@ -262,6 +263,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
+                    CastDooTelemetry.track(this@MainActivity, "feature_used", feature = "recording", sessionId = testingAnalyticsSessionId)
                     if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
                         startRecordingWithCountdown {
                             sendServiceAction(StreamService.ACTION_START_RECORDING)
