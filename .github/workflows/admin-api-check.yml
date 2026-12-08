@@ -21,4 +21,6 @@ jobs:
         with:
           node-version: "22"
       - name: Validate Admin API JavaScript syntax
-        run: node --check admin-api/server.js
+        run: |
+          node --check admin-api/server.js
+          node --check admin-api/party-s4.js
