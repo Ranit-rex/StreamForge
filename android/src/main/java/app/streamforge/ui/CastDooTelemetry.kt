@@ -60,7 +60,7 @@ internal object CastDooTelemetry {
             val next = JSONArray()
             val first = (current.length() - (MAX_PENDING - 1)).coerceAtLeast(0)
             for (index in first until current.length()) {
-                current.optJSONObject(index)?.let(next::put)
+                current.optJSONObject(index)?.let { next.put(it) }
             }
             next.put(event)
             prefs.edit().putString(EVENTS_KEY, next.toString()).apply()
@@ -209,7 +209,7 @@ internal object CastDooTelemetry {
         }.getOrDefault(JSONArray())
         JSONArray().apply {
             for (index in 0 until minOf(stored.length(), BATCH_SIZE)) {
-                stored.optJSONObject(index)?.let(::put)
+                stored.optJSONObject(index)?.let { put(it) }
             }
         }
     }
