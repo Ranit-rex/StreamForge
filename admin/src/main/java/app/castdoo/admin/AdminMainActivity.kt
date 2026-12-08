@@ -607,58 +607,357 @@ private fun AdminBrandMark() {
 @Composable
 private fun AdminAnalytics(token: String) {
     var summary by remember { mutableStateOf(JSONObject()) }
+    var trends by remember { mutableStateOf(JSONObject()) }
     var status by remember { mutableStateOf("Loading analytics…") }
-    var selected by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(token) {
+    var range by remember { mutableStateOf("7d") }
+    var platform by remember { mutableStateOf("all") }
+    var provider by remember { mutableStateOf("all") }
+    var releaseTrack by remember { mutableStateOf("all") }
+    var appVersion by remember { mutableStateOf("all") }
+    var screen by remember { mutableStateOf("all") }
+    var feature by remember { mutableStateOf("all") }
+    var metric by remember { mutableStateOf("activeUsers") }
+    var selectedIndex by remember(range, platform, provider, releaseTrack, appVersion, screen, feature, metric) { mutableIntStateOf(-1) }
+
+    val metricOptions = listOf(
+        "newUsers" to "First-seen users",
+        "activeUsers" to "Daily active users",
+        "sessions" to "Opt-in sessions",
+        "activeMinutes" to "Foreground minutes",
+        "screenViews" to "Screen views",
+        "featureUses" to "Feature uses",
+        "streamStarts" to "Stream starts",
+        "streamMinutes" to "Streaming minutes",
+        "recordingStarts" to "Recording starts",
+        "recordingMinutes" to "Recording minutes",
+        "partyJoins" to "Party joins",
+        "partyHosts" to "Party hosts",
+        "chatMessages" to "Chat messages",
+        "apiErrors" to "API errors",
+        "appErrors" to "Reported app errors"
+    )
+
+    LaunchedEffect(token, range, platform, provider, releaseTrack, appVersion, screen, feature) {
         while (true) {
             adminRequest(token, "GET", "/api/analytics/summary", JSONObject()) { ok, data ->
+                if (ok) summary = data
+            }
+            val filters = listOf(
+                "range" to range, "platform" to platform, "provider" to provider,
+                "releaseTrack" to releaseTrack, "appVersion" to appVersion,
+                "screen" to screen, "feature" to feature
+            )
+            val query = filters.joinToString("&") {
+                it.first + "=" + java.net.URLEncoder.encode(it.second, "UTF-8")
+            }
+            adminRequest(token, "GET", "/api/analytics/trends?" + query, JSONObject()) { ok, data ->
                 if (ok) {
-                    summary = data
-                    status = "Live refresh · " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    trends = data
+                    status = "Live · " + data.optInt("days", 7) + " days · " +
+                        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
                 } else status = data.optString("error", "Analytics unavailable")
             }
-            delay(30_000)
+            delay(60_000)
         }
     }
-    val hourly = summary.optJSONArray("hourlyEvents")
-    val values = (0 until (hourly?.length() ?: 0)).map { hourly!!.optJSONObject(it)?.optInt("events", 0)?.toFloat() ?: 0f }
+
+    val totals = trends.optJSONObject("totals") ?: JSONObject()
+    val series = trends.optJSONArray("series") ?: org.json.JSONArray()
+    val dimensions = trends.optJSONObject("dimensions") ?: JSONObject()
+    fun dimension(name: String, fallback: List<String> = emptyList()): List<Pair<String, String>> {
+        val values = dimensions.optJSONArray(name)
+        val result = (0 until (values?.length() ?: 0)).mapNotNull { values?.optString(it)?.takeIf { value -> value.isNotBlank() } }
+        return (result.ifEmpty { fallback }).distinct().map { it to it }
+    }
+    val selectedMetricLabel = metricOptions.firstOrNull { it.first == metric }?.second ?: "Daily active users"
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Analytics overview", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status + " · " + summary.optString("totalUsersSource", "waiting for data"), color = Color(0xFFA1A1AA), fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Product analytics", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFFA1A1AA), fontSize = 11.sp)
+            }
+            Text("15 metrics", color = Color(0xFF7865C9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+
+        Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("DATE RANGE", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("7d" to "7 days", "30d" to "30 days", "90d" to "90 days").forEach { (key, label) ->
+                        FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
+                    }
+                }
+                Text("FILTER DIMENSIONS", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnalyticsFilterDropdown("Platform", platform, dimension("platforms", listOf("android"))) { platform = it }
+                    AnalyticsFilterDropdown("Provider", provider, dimension("providers", listOf("firebase", "supabase"))) { provider = it }
+                    AnalyticsFilterDropdown("Track", releaseTrack, dimension("releaseTracks")) { releaseTrack = it }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AnalyticsFilterDropdown("Version", appVersion, dimension("appVersions")) { appVersion = it }
+                    AnalyticsFilterDropdown("Screen", screen, dimension("screens")) { screen = it }
+                    AnalyticsFilterDropdown("Feature", feature, dimension("features")) { feature = it }
+                }
+                Text("Hundreds of filter combinations across 15 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 11.sp, lineHeight = 16.sp)
+            }
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Registered users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Active 24h", summary.optInt("activeUsers24h", 0).toString(), Modifier.weight(1f))
+            MetricTile("First-seen users", totals.optInt("firstSeenUsers").toString(), Modifier.weight(1f))
+            MetricTile("Active users", totals.optInt("activeUsers").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Push users", summary.optInt("registeredUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
+            MetricTile("Retention", if (totals.isNull("retentionPercent")) "—" else totals.optString("retentionPercent") + "%", Modifier.weight(1f))
+            MetricTile("Opt-in sessions", totals.optInt("optInSessions").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Observed accounts", summary.optInt("observedUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Open reports", summary.optInt("reportsOpen", 0).toString(), Modifier.weight(1f))
+            MetricTile("Foreground min", totals.optInt("activeMinutes").toString(), Modifier.weight(1f))
+            MetricTile("Avg session min", if (totals.isNull("averageSessionMinutes")) "—" else totals.optString("averageSessionMinutes"), Modifier.weight(1f))
         }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("APP ACTIVITY · 24 HOURS", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(if (selected in values.indices) "Selected hour: ${hourly?.optJSONObject(selected)?.optString("hour", "—")} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFFA1A1AA), fontSize = 11.sp)
-                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected) { selected = it }
-                else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Stream min", totals.optInt("streamMinutes").toString(), Modifier.weight(1f))
+            MetricTile("Recording min", totals.optInt("recordingMinutes").toString(), Modifier.weight(1f))
+        }
+
+        TrendGraphCard("New users · first observed", series, "newUsers", selectedIndex) { selectedIndex = it }
+        TrendGraphCard("Daily active users", series, "activeUsers", selectedIndex) { selectedIndex = it }
+
+        Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("USAGE GRAPH", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                AnalyticsFilterDropdown("Metric", metric, metricOptions) { metric = it }
+                TrendGraphCard(selectedMetricLabel, series, metric, selectedIndex) { selectedIndex = it }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Stream starts", totals.optInt("streamStarts").toString(), Modifier.weight(1f))
+            MetricTile("Recording starts", totals.optInt("recordingStarts").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Party joins", totals.optInt("partyJoins").toString(), Modifier.weight(1f))
+            MetricTile("Party hosts", totals.optInt("partyHosts").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Screen views", totals.optInt("screenViews").toString(), Modifier.weight(1f))
+            MetricTile("Feature uses", totals.optInt("featureUses").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Chat actions", totals.optInt("chatMessages").toString(), Modifier.weight(1f))
+            MetricTile("API errors", totals.optInt("apiErrors").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Registered users", summary.optInt("totalUsers").toString(), Modifier.weight(1f))
+            MetricTile("Active 24h", summary.optInt("activeUsers24h").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Push sent 24h", summary.optInt("pushSent24h").toString(), Modifier.weight(1f))
+            MetricTile("Push failed 24h", summary.optInt("pushFailed24h").toString(), Modifier.weight(1f))
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AnalyticsBreakdown("TOP SCREENS", trends.optJSONArray("topScreens"), "screen")
+            AnalyticsBreakdown("TOP FEATURES", trends.optJSONArray("topFeatures"), "feature")
+        }
+        AnalyticsBreakdown("EVENT TYPES", trends.optJSONArray("eventTypes"), "type")
+        AdminCard(
+            "Data definitions",
+            "First-seen users are accounts first observed by CastDoo telemetry, not verified signup dates. Active users use authenticated session pings. Detailed feature, screen and duration metrics include only users who explicitly enabled optional analytics in Settings."
+        )
+    }
+}
+
+@Composable
+private fun AnalyticsFilterDropdown(
+    label: String,
+    selected: String,
+    options: List<Pair<String, String>>,
+    onSelected: (String) -> Unit
+) {
+    var expanded by remember(label, selected, options) { mutableStateOf(false) }
+    val display = options.firstOrNull { it.first == selected }?.second ?: if (selected == "all") "All" else selected
+    Box {
+        FilterChip(selected = selected != "all", onClick = { expanded = true }, label = { Text(label + ": " + display) })
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("All") }, onClick = { onSelected("all"); expanded = false })
+            options.filter { it.first != "all" }.forEach { option ->
+                DropdownMenuItem(text = { Text(option.second) }, onClick = { onSelected(option.first); expanded = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrendGraphCard(
+    title: String,
+    rows: org.json.JSONArray,
+    key: String,
+    selected: Int,
+    onSelect: (Int) -> Unit
+) {
+    val values = (0 until rows.length()).map { rows.optJSONObject(it)?.optDouble(key, 0.0)?.toFloat() ?: 0f }
+    val safeIndex = if (selected in values.indices) selected else values.lastIndex
+    val selectedRow = rows.optJSONObject(safeIndex)
+    val selectedDate = selectedRow?.optString("date", "—") ?: "No data yet"
+    val selectedValue = selectedRow?.optDouble(key, 0.0) ?: 0.0
+    Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(selectedDate + " · " + selectedValue.toInt().toString(), color = Color(0xFFA1A1AA), fontSize = 11.sp)
+            if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, onSelect)
+            else Text("Waiting for telemetry. Signed-in sessions will populate account metrics; detailed usage needs opt-in.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            if (values.size > 1) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(rows.optJSONObject(0)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                    Text(rows.optJSONObject(rows.length() - 1)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsBreakdown(title: String, rows: org.json.JSONArray?, key: String) {
+    Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f, fill = false)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (rows == null || rows.length() == 0) {
+                Text("No events yet", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+            } else {
+                for (index in 0 until minOf(rows.length(), 8)) {
+                    val row = rows.optJSONObject(index) ?: continue
+                    val name = row.optString(key, "unknown")
+                    val count = row.optInt("count", 0)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, color = Color(0xFFA1A1AA), fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text(count.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminInfrastructure(token: String) {
+    var data by remember { mutableStateOf(JSONObject()) }
+    var status by remember { mutableStateOf("Loading provider metrics…") }
+    var range by remember { mutableStateOf("24h") }
+    LaunchedEffect(token, range) {
+        while (true) {
+            adminRequest(token, "GET", "/api/admin/infrastructure/metrics?range=" + range, JSONObject()) { ok, result ->
+                if (ok) {
+                    data = result
+                    status = result.optString("status", "Provider metrics loaded") + " · " +
+                        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                } else status = result.optString("error", "Infrastructure metrics unavailable")
+            }
+            delay(60_000)
+        }
+    }
+    val metrics = data.optJSONObject("metrics") ?: JSONObject()
+    val servers = data.optJSONArray("serverMetrics")
+    val rows = (0 until (servers?.length() ?: 0)).mapNotNull { servers?.optJSONObject(it) }
+    val renderCount = rows.count { it.optString("provider") == "render" }
+    val cloudflareCount = rows.count { it.optString("provider") == "cloudflare" }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Infrastructure", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFFA1A1AA), fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("1h", "24h", "7d", "30d").forEach { value ->
+                FilterChip(selected = range == value, onClick = { range = value }, label = { Text(value) })
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Push sent 24h", summary.optInt("pushSent24h", 0).toString(), Modifier.weight(1f))
-            MetricTile("Push failed 24h", summary.optInt("pushFailed24h", 0).toString(), Modifier.weight(1f))
+            MetricTile("Render servers", renderCount.toString(), Modifier.weight(1f))
+            MetricTile("Cloudflare workers", cloudflareCount.toString(), Modifier.weight(1f))
         }
-        AdminCard("Tracked events", "App sessions, device registrations, push campaigns, support reports and admin actions are counted from server-side records.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("CPU average", metricText(metrics, "cpuPercent", "%"), Modifier.weight(1f))
+            MetricTile("RAM peak", metricText(metrics, "ramPercent", "%"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Storage peak", metricText(metrics, "storagePercent", "%"), Modifier.weight(1f))
+            MetricTile("Active rooms", metricText(metrics, "activeRooms"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Requests · 5m", metricText(metrics, "requests5m"), Modifier.weight(1f))
+            MetricTile("Errors · 5m", metricText(metrics, "errors5m"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("P95 latency", metricText(metrics, "latencyP95Ms", " ms"), Modifier.weight(1f))
+            MetricTile("Error rate", metricText(metrics, "errorRatePercent", "%"), Modifier.weight(1f))
+        }
+
+        Text("Server fleet · " + rows.size + " registered servers", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        rows.forEach { server ->
+            val latest = server.optJSONObject("latest")
+            val peaks = server.optJSONObject("peaks")
+            val series = server.optJSONArray("series") ?: org.json.JSONArray()
+            Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(server.optString("name", server.optString("id", "Server")), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(server.optString("provider", "unknown").uppercase() + " · " + server.optString("role", "service") + " · " + server.optString("account_slot", "default"), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                        }
+                        Text(server.optString("dailyRequestStatus", "telemetry pending"), color = if (server.optString("dailyRequestStatus") == "live") Color(0xFF28765D) else Color(0xFFA1A1AA), fontSize = 10.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile("CPU", metricText(latest, "cpu_percent", "%"), Modifier.weight(1f))
+                        MetricTile("Memory", metricText(latest, "memory_percent", "%"), Modifier.weight(1f))
+                        MetricTile("Disk", metricText(latest, "disk_percent", "%"), Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile("Requests/day", metricText(server, "dailyRequests"), Modifier.weight(1f))
+                        MetricTile("Errors/day", metricText(server, "dailyErrors"), Modifier.weight(1f))
+                        MetricTile("P95", metricText(latest, "latency_p95_ms", " ms"), Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MiniMetricChart("CPU history", series, "cpu_percent", Modifier.weight(1f))
+                        MiniMetricChart("Memory history", series, "memory_percent", Modifier.weight(1f))
+                    }
+                    if (latest == null || series.length() == 0) {
+                        Text("No provider sample recorded for this range yet. Metrics will appear when the provider reports them.", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        if (rows.isEmpty()) AdminCard("Waiting for provider telemetry", "The server registry is available, but no provider metric samples have been returned for this range yet.")
+    }
+}
+
+private fun metricText(source: JSONObject?, key: String, suffix: String = ""): String {
+    if (source == null || source.isNull(key)) return "—"
+    val value = source.optDouble(key, Double.NaN)
+    if (!value.isFinite() || value < 0.0) return "—"
+    val display = if (value >= 1000.0 && suffix.isEmpty()) java.text.NumberFormat.getIntegerInstance().format(value.toLong())
+        else if (value % 1.0 == 0.0) value.toLong().toString()
+        else String.format(java.util.Locale.US, "%.1f", value)
+    return display + suffix
+}
+
+@Composable
+private fun MiniMetricChart(title: String, rows: org.json.JSONArray, key: String, modifier: Modifier = Modifier) {
+    val values = (0 until rows.length()).mapNotNull { index ->
+        val value = rows.optJSONObject(index)?.optDouble(key, Double.NaN) ?: Double.NaN
+        if (value.isFinite() && value >= 0.0) value.toFloat() else null
+    }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        if (values.isNotEmpty()) InteractiveActivityGraph(values, -1) {}
+        else Text("No samples", color = Color(0xFFA1A1AA), fontSize = 10.sp)
     }
 }
 
 @Composable
 private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(14.dp)) {
-        Column(Modifier.fillMaxWidth().padding(13.dp)) {
+    Surface(modifier, color = Color(0xFF1F1F1F), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, color = Color(0xFFA1A1AA), fontSize = 11.sp)
-            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -667,7 +966,7 @@ private fun MetricTile(label: String, value: String, modifier: Modifier = Modifi
 private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelect: (Int) -> Unit) {
     val maxValue = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
     Canvas(
-        Modifier.fillMaxWidth().height(176.dp).pointerInput(values) {
+        Modifier.fillMaxWidth().height(156.dp).pointerInput(values) {
             detectTapGestures { point ->
                 if (values.isNotEmpty() && size.width > 0) {
                     onSelect((point.x / size.width * values.size).toInt().coerceIn(values.indices))
@@ -689,10 +988,10 @@ private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelec
                 bottom - (bottom - top) * (value / maxValue).coerceIn(0f, 1f)
             )
         }
-        for (index in 1 until points.size) drawLine(Color(0xFF7865C9), points[index - 1], points[index], 4f)
+        for (index in 1 until points.size) drawLine(Color(0xFF7865C9), points[index - 1], points[index], 3f)
         if (selected in points.indices) {
-            drawLine(Color(0xFF28765D), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
-            drawCircle(Color(0xFF28765D), 7f, points[selected])
+            drawLine(Color(0xFF7865C9), Offset(points[selected].x, top), Offset(points[selected].x, bottom), 2f)
+            drawCircle(Color(0xFF7865C9), 6f, points[selected])
         } else if (points.isNotEmpty()) {
             drawCircle(Color(0xFF7865C9), 5f, points.last())
         }
