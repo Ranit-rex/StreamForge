@@ -1398,7 +1398,7 @@ private fun SettingsPanel(
     }
     val analyticsContext = androidx.compose.ui.platform.LocalContext.current
     val analyticsPrefs = remember(analyticsContext) { analyticsContext.getSharedPreferences("castdoo_testing_analytics", android.content.Context.MODE_PRIVATE) }
-    var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false)) }
+    var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false) && analyticsPrefs.getInt("consent_version", 0) >= 2) }
     SectionHeading("PRIVACY", "Optional usage analytics")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
