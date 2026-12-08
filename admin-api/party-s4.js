@@ -78,7 +78,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
   }
 
   async function loadRoom(roomId) {
-    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) return null;
+    if (!new RegExp("^" + ROOM_PREFIX + "[0-9]{4}$").test(roomId)) return null;
     const snapshot = await roomRef(roomId).get();
     if (!snapshot.exists) return null;
     const room = snapshot.data();
