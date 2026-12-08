@@ -17,7 +17,8 @@ object CastDooTestingAnalytics {
     fun track(context: Context, type: String, durationSeconds: Int = 0) {
         val app = context.applicationContext
         if (!app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE)
-                .getBoolean("consent", false)) return
+                .getBoolean("consent", false) ||
+                app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE).getInt("consent_version", 0) < 2) return
 
         val sessionId = (context as? MainActivity)?.currentAnalyticsSessionId().orEmpty()
         CastDooTelemetry.track(app, type, durationSeconds, sessionId = sessionId)
@@ -59,6 +60,7 @@ object CastDooTestingAnalytics {
                     .put("occurredAt", java.time.Instant.now().toString())
                 val payload = JSONObject()
                     .put("appVersion", BuildConfig.VERSION_NAME)
+                    .put("consentVersion", 2)
                     .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
                     .put("username", username)
                     .put("sessionId", sessionId)
