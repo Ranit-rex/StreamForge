@@ -358,6 +358,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         return when {
             roomId.startsWith("10") -> CLOUDFLARE_SENTINEL_API
+            roomId.startsWith("11") -> PARTY_CONTROL_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             firstDigit == 8 -> CLOUDFLARE_CF1_API
             firstDigit == 9 -> CLOUDFLARE_CF2_API
@@ -386,11 +387,12 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             "render-signal-f" to "7",
             "cf-party-1" to "8",
             "cf-party-2" to "9",
-            "cf-party-sentinel" to "10"
+            "cf-party-sentinel" to "10",
+            "firebase-party-s4" to "11"
         )
         val servers = control.optJSONArray("servers") ?: JSONArray()
         val eligible = mutableListOf<Triple<String, String, Double>>()
-        val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel")
+        val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel", "firebase-party-s4")
         for (index in 0 until servers.length()) {
             val server = servers.optJSONObject(index) ?: continue
             val id = server.optString("id")
@@ -411,7 +413,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
                     .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
             } ?: throw IllegalStateException("The selected Party server is unavailable.")
-            val digits = if (manual.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+            val digits = if (manual.second == "10" || manual.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
             return manual.first to (manual.second + digits)
         }
         val totalWeight = eligible.sumOf { it.third }
@@ -424,7 +426,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             cumulative += candidate.third
             ticket < cumulative
         } ?: eligible.last()
-        val randomDigits = if (selected.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+        val randomDigits = if (selected.second == "10" || selected.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
         return selected.first to (selected.second + randomDigits)
     }
 
@@ -1035,6 +1037,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     "cf-party-1" -> "Cloudflare 1 (8)"
                                     "cf-party-2" -> "Cloudflare 2 (9)"
                                     "cf-party-sentinel" -> "Sentinel (10####)"
+                                    "firebase-party-s4" -> "Firebase S4 (11####)"
                                     else -> "Automatic routing"
                                 }
                                 Text(selectedLabel)
@@ -1051,7 +1054,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     "render-signal-f" to "Render 7",
                                     "cf-party-1" to "Cloudflare 1 (8)",
                                     "cf-party-2" to "Cloudflare 2 (9)",
-                                    "cf-party-sentinel" to "Sentinel (10####)"
+                                    "cf-party-sentinel" to "Sentinel (10####)",
+                                    "firebase-party-s4" to "Firebase S4 (11####)"
                                 ).forEach { option ->
                                     DropdownMenuItem(text = { Text(option.second) }, onClick = {
                                         selectedCreateServerId = option.first
@@ -1375,11 +1379,12 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
         "render-signal-f" to "7",
         "cf-party-1" to "8",
         "cf-party-2" to "9",
-        "cf-party-sentinel" to "10"
+        "cf-party-sentinel" to "10",
+            "firebase-party-s4" to "11"
     )
     val servers = control.optJSONArray("servers") ?: JSONArray()
     val eligible = mutableListOf<Triple<String, String, Double>>()
-    val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel")
+    val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel", "firebase-party-s4")
     for (index in 0 until servers.length()) {
         val server = servers.optJSONObject(index) ?: continue
         val id = server.optString("id")
@@ -1400,7 +1405,7 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
             (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
                 .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
         } ?: throw IllegalStateException("The selected Party server is unavailable.")
-        val digits = if (manual.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+        val digits = if (manual.second == "10" || manual.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
         return manual.first to (manual.second + digits)
     }
     val totalWeight = eligible.sumOf { it.third }
@@ -1413,7 +1418,7 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
         cumulative += candidate.third
         ticket < cumulative
     } ?: eligible.last()
-    val randomDigits = if (selected.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+    val randomDigits = if (selected.second == "10" || selected.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
     return selected.first to (selected.second + randomDigits)
 }
 
