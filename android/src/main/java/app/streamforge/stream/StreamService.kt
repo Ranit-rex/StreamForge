@@ -603,18 +603,47 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
+    /**
+     * Fixed CastDoo brand mark. It is not a scene layer or user preference,
+     * and is composited last into the shared live/recording video output.
+     */
+    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
+        val textSize = (width * .024f).coerceIn(16f, 30f)
+        val margin = (width * .024f).coerceIn(12f, 42f)
+        val label = "CastDoo"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.argb(158, 255, 255, 255)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            this.textSize = textSize
+            setShadowLayer(2.5f, 0f, 1f, AndroidColor.argb(105, 0, 0, 0))
+        }
+        val textWidth = textPaint.measureText(label)
+        val baseline = height - margin - textPaint.descent()
+        val left = width - margin - textWidth - textSize * .42f
+        canvas.drawText(label, left, baseline, textPaint)
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.argb(190, 91, 190, 255)
+        }
+        canvas.drawCircle(
+            left + textWidth + textSize * .22f,
+            baseline - textSize * .34f,
+            textSize * .075f,
+            accentPaint
+        )
+    }
+
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
         val scenes = runCatching { org.json.JSONArray(raw) }.getOrNull()
         if (scenes == null || scenes.length() == 0) {
+            val scale = minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))
+            val width = (activeStreamWidth * scale).toInt().coerceAtLeast(320)
+            val height = (activeStreamHeight * scale).toInt().coerceAtLeast(180)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
             if (privacyModeEnabled) {
-                val scale = minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))
-                val width = (activeStreamWidth * scale).toInt().coerceAtLeast(320)
-                val height = (activeStreamHeight * scale).toInt().coerceAtLeast(180)
-                val slate = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(slate)
                 canvas.drawColor(AndroidColor.rgb(8, 13, 22))
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = AndroidColor.WHITE
@@ -623,8 +652,9 @@ class StreamService : Service(), ConnectChecker {
                     textSize = (width * .065f).coerceIn(34f, 88f)
                 }
                 canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
-                filter.setSceneOverlayBitmap(slate)
-            } else filter.setSceneOverlayBitmap(null)
+            }
+            drawCastDooWatermark(canvas, width, height)
+            filter.setSceneOverlayBitmap(bitmap)
             return
         }
         val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
@@ -986,6 +1016,8 @@ class StreamService : Service(), ConnectChecker {
             }
             canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
         }
+        // Draw the fixed brand mark after every user-controlled layer.
+        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
