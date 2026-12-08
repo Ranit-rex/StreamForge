@@ -27,6 +27,38 @@ function readServiceAccount() {
 }
 const SERVICE_ACCOUNT = readServiceAccount();
 if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVICE_ACCOUNT), projectId: "castdoo" });
+
+// Firebase S4 is a Party-only Firebase project. It is deliberately isolated
+// from the primary CastDoo login/FCM Firebase Admin app.
+const PARTY_S4_PROJECT_ID = "castdoo-riderog-s4";
+const PARTY_S4_DATABASE_URL = "https://castdoo-riderog-s4-default-rtdb.asia-southeast1.firebasedatabase.app/";
+const PARTY_S4_SERVICE_ACCOUNT = (() => {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.project_id !== PARTY_S4_PROJECT_ID) {
+      console.error("party_s4_firebase_project_mismatch");
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    console.error("party_s4_firebase_credentials_invalid_json", error.message);
+    return null;
+  }
+})();
+let partyS4AdminApp = null;
+function getPartyS4AdminApp() {
+  if (!PARTY_S4_SERVICE_ACCOUNT) return null;
+  if (partyS4AdminApp) return partyS4AdminApp;
+  partyS4AdminApp = getApps().find(app => app.name === "castdoo-party-s4")
+    || initializeApp({
+      credential: cert(PARTY_S4_SERVICE_ACCOUNT),
+      projectId: PARTY_S4_PROJECT_ID,
+      databaseURL: PARTY_S4_DATABASE_URL
+    }, "castdoo-party-s4");
+  return partyS4AdminApp;
+}
 const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
 const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
@@ -138,7 +170,7 @@ async function insertInfraTelemetry(row) {
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
-  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
+  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
     const track = publicReleaseMatch[1];
@@ -377,6 +409,32 @@ async function handler(req,res) {
       const result = await d.collection("admin_devices").updateOne({tokenHash,revokedAt:null},{$set:{revokedAt:new Date()}});
       return send(res,result.modifiedCount ? 200 : 404,{revoked:Boolean(result.modifiedCount)});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device unpair failed"}); }
+  }
+
+  // Exchange an already-authenticated CastDoo session for a short-lived
+  // Firebase custom token scoped to the Party-only S4 project.
+  if (req.method === "POST" && url.pathname === "/api/party/s4/token") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed-in CastDoo session is required." });
+      const app = getPartyS4AdminApp();
+      if (!app) return send(res, 503, { error: "Party S4 credentials are not configured on the server." });
+      const uid = String(identity.id).trim();
+      if (!uid || uid.length > 128) return send(res, 400, { error: "The authenticated CastDoo identity is invalid." });
+      const token = await getAuth(app).createCustomToken(uid, {
+        castdooPartyAccess: true,
+        castdooIdentityProvider: identity.provider
+      });
+      return send(res, 200, {
+        token,
+        projectId: PARTY_S4_PROJECT_ID,
+        databaseUrl: PARTY_S4_DATABASE_URL,
+        expiresInSeconds: 3600
+      });
+    } catch (error) {
+      console.error("party_s4_token_exchange_failed", error.message);
+      return send(res, error.status || 500, { error: error.status ? error.message : "Could not authorize Party S4 access." });
+    }
   }
 
   // Public Party control plane: one client request returns the routing policy or
