@@ -1,6 +1,7 @@
 package app.streamforge.ui
 
 import app.streamforge.stream.StreamService
+import app.streamforge.stream.CastDooBrandmarkRenderer
 import app.streamforge.camera.local.CameraLayerPreview
 
 import android.graphics.Bitmap
@@ -56,6 +57,12 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import kotlin.math.abs
@@ -68,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // Scene model, persistence and editing operations live in SceneLogic.kt (pure Kotlin, unit-tested).
+private const val CASTDOO_BRAND_LAYER_ID = Long.MIN_VALUE
+
 private fun sceneDefaults() = defaultScenes()
 private fun encodeSceneList(items: List<SceneModel>): String = encodeScenes(items)
 private fun decodeSceneList(raw: String): List<SceneModel> = decodeScenes(raw).scenes
@@ -592,6 +601,16 @@ fun SceneCompositionPreview(
         BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f)).background(Color.Black)) {
             val previewWidth = maxWidth
             val previewHeight = maxHeight
+            val brandmarkTransition = rememberInfiniteTransition(label = "CastDoo brandmark")
+            val brandmarkSweep by brandmarkTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "CastDoo colour swipe"
+            )
             Canvas(Modifier.matchParentSize()) {
         drawRect(CastDooPalette.Ink)
         drawIntoCanvas { canvas ->
@@ -729,6 +748,15 @@ fun SceneCompositionPreview(
                             .offset(x = previewWidth * item.x, y = previewHeight * item.y)
                             .size(width = previewWidth * item.width, height = previewHeight * item.height)
                             .graphicsLayer(rotationZ = item.rotation, alpha = item.opacity.coerceIn(0f, 1f))
+                    )
+                }
+            }
+            // Draw last in the preview stack so it stays above cameras, websites,
+            // hardware video surfaces and every user-created scene layer.
+            Canvas(Modifier.matchParentSize()) {
+                drawIntoCanvas { canvas ->
+                    CastDooBrandmarkRenderer.draw(
+                        canvas.nativeCanvas, size.width, size.height, brandmarkSweep
                     )
                 }
             }
@@ -1516,14 +1544,38 @@ fun SceneStudio(
                         TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 11.sp) }
                         TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 11.sp) }
                     }
-                    if (scene.layers.isEmpty()) {
-                        Text("No layers yet", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    } else {
+                    {
                         val displayedLayers = scene.layers.asReversed()
                         LazyColumn(
                             modifier = Modifier.weight(1f, fill = false),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            item(key = "castdoo-permanent-brandmark") {
+                                Surface(
+                                    color = if (selected == CASTDOO_BRAND_LAYER_ID) CastDooPalette.DangerSurface else CastDooPalette.Surface,
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { selected = CASTDOO_BRAND_LAYER_ID }
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("✦", color = Color(0xFF398BFF), fontSize = 16.sp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text("CastDoo branding", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
+                                            Text("Always visible · Animated", color = CastDooPalette.Success, fontSize = 10.sp, maxLines = 1)
+                                        }
+                                        Text("🔒", fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                            if (displayedLayers.isEmpty()) {
+                                item(key = "castdoo-empty-custom-layers") {
+                                    Text("No custom layers yet", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                }
+                            }
                             items(displayedLayers, key = { it.id }) { item ->
                                 var reorderDrag by remember(item.id) { mutableFloatStateOf(0f) }
                                 Surface(
@@ -1590,7 +1642,15 @@ fun SceneStudio(
                 verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 Text("Layer settings", color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 1, softWrap = false, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                if (layer == null) {
+                if (selected == CASTDOO_BRAND_LAYER_ID) {
+                    Text("CastDoo branding", color = CastDooPalette.Accent, fontSize = 11.sp, maxLines = 1)
+                    Text(
+                        "Permanent brand layer. It stays above every scene layer and appears in Studio preview, live output and recordings.",
+                        color = CastDooPalette.Muted, fontSize = 11.sp
+                    )
+                    Text("Locked by CastDoo · Cannot hide, move, edit or delete", color = CastDooPalette.Success, fontSize = 10.sp)
+                    Text("Colour swipe animation is always on.", color = CastDooPalette.Muted, fontSize = 10.sp)
+                } else if (layer == null) {
                     Text("Select a layer to edit its main controls.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 } else {
                     Text(layer.name, color = CastDooPalette.Accent, fontSize = 11.sp, maxLines = 1)
