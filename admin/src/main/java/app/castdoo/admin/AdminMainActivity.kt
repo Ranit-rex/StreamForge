@@ -843,7 +843,7 @@ private fun AdminAnalytics(token: String) {
                     (0 until minOf(eventTypes.length(), 12)).forEach { index ->
                         val item = eventTypes.optJSONObject(index) ?: JSONObject()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(item.optString("type", "unknown"), color = Color(0xFFDCE6F2), fontSize = 12.sp)
+                            Text(item.optString("type", "unknown"), color = Color(0xFF53566A), fontSize = 12.sp)
                             Text(item.optInt("count", 0).toString(), color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
