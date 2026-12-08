@@ -404,24 +404,21 @@ class MainActivity : ComponentActivity() {
             if (testingAnalyticsIdentityKey.isNotBlank()) {
                 resetTestingAnalyticsSessionForIdentityChange()
                 testingAnalyticsIdentityKey = ""
+                CastDooTelemetry.clear(this)
             }
             return
         }
         if (testingAnalyticsIdentityKey != identityKey) {
             resetTestingAnalyticsSessionForIdentityChange()
+            CastDooTelemetry.clear(this)
             testingAnalyticsIdentityKey = identityKey
             android.util.Log.i("CastDooTestingAnalytics", "Analytics identity detected: " + identityKey.substringBefore(":"))
         }
+        // Minimal operational session pings are separate from optional feature analytics.
+        CastDooTelemetry.pingSession(this)
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
-        // Beta testing telemetry is enabled by default for this beta distribution.
-        // Users can disable it from the app's testing analytics consent control.
-        if (!prefs.contains("consent")) {
-            prefs.edit()
-                .putBoolean("consent", true)
-                .putLong("consented_at", System.currentTimeMillis())
-                .apply()
-        }
-        if (prefs.getBoolean("consent", true)) beginTestingAnalyticsSession()
+        // Detailed product analytics is opt-in; new installs remain off until the user enables it.
+        if (prefs.getBoolean("consent", false)) beginTestingAnalyticsSession()
     }
 
     private fun beginTestingAnalyticsSession() {
@@ -452,9 +449,12 @@ class MainActivity : ComponentActivity() {
             beginTestingAnalyticsSession()
         } else {
             finishTestingAnalyticsSession()
+            CastDooTelemetry.clear(this)
             prefs.edit().putBoolean("consent", false).apply()
         }
     }
+
+    fun currentAnalyticsSessionId(): String = testingAnalyticsSessionId
 
     private fun finishTestingAnalyticsSession() {
         if (!testingAnalyticsSessionActive) return
@@ -469,6 +469,7 @@ class MainActivity : ComponentActivity() {
 
     private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
         if (!getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
+        CastDooTelemetry.track(this, type, durationSeconds, sessionId = testingAnalyticsSessionId)
         val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
         if (provider == "supabase") {
