@@ -512,7 +512,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         runCatching {
             val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" }).put("profileId", socialProfileId)
             val ownerEndpoint = findRoomOwner(id)
-            val s4Token = if (roomId.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
+            val s4Token = if (id.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
             val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
             val room = parseVoiceRoom(joinJson)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
