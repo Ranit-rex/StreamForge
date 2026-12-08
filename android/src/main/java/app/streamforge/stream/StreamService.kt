@@ -192,6 +192,7 @@ class StreamService : Service(), ConnectChecker {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).registerDisplayListener(displayListener, overlayHandler) }
         createNotificationChannel()
         val activityManager = getSystemService(ActivityManager::class.java)
         val memoryInfo = ActivityManager.MemoryInfo()
@@ -503,6 +504,64 @@ class StreamService : Service(), ConnectChecker {
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
+    /** Width / height of the active display, or 0 when unknown. */
+    private fun deviceAspect(): Float {
+        val bounds = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching { getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds }.getOrNull()
+                ?.let { it.width() to it.height() }
+        } else null
+        val (w, h) = bounds ?: resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        return if (w > 0 && h > 0) w.toFloat() / h else 0f
+    }
+
+    /** Preserve the phone display's aspect ratio inside its scene layer. */
+    private fun fitScreenRect(filter: ColorGradingFilterRender, x: Float, y: Float, w: Float, h: Float) {
+        val aspect = deviceAspect()
+        val outW = activeStreamWidth.coerceAtLeast(1).toFloat()
+        val outH = activeStreamHeight.coerceAtLeast(1).toFloat()
+        if (aspect <= 0f || w <= 0f || h <= 0f) {
+            filter.setBackdrop(false)
+            filter.setScreenRect(x, y, w, h)
+            return
+        }
+        val boxAspect = (w * outW) / (h * outH)
+        if (kotlin.math.abs(boxAspect - aspect) / aspect < 0.04f) {
+            filter.setBackdrop(false)
+            filter.setScreenRect(x, y, w, h)
+            return
+        }
+        var fw = w
+        var fh = h
+        if (boxAspect > aspect) fw = w * (aspect / boxAspect) else fh = h * (boxAspect / aspect)
+        filter.setBackdrop(true)
+        filter.setScreenRect(x + (w - fw) / 2f, y + (h - fh) / 2f, fw, fh)
+    }
+
+    /** Follow display rotation while streaming, recording, or previewing. */
+    private fun followDeviceOrientation() {
+        if (!(streaming.value || recording.value || studioPreviewReady.value)) return
+        val aspect = deviceAspect()
+        if (aspect > 0f) {
+            val longEdge = maxOf(activeStreamWidth, activeStreamHeight).coerceAtLeast(320)
+            var w = if (aspect >= 1f) longEdge else (longEdge * aspect).toInt()
+            var h = if (aspect >= 1f) (longEdge / aspect).toInt() else longEdge
+            w = (w and 1.inv()).coerceAtLeast(2)
+            h = (h and 1.inv()).coerceAtLeast(2)
+            runCatching { activeScreenSource?.resize(w, h) }
+        }
+        runCatching { applyScene(activeSceneIndex) }
+    }
+
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            overlayHandler.removeCallbacks(orientationFollow)
+            overlayHandler.postDelayed(orientationFollow, 350L)
+        }
+    }
+    private val orientationFollow = Runnable { followDeviceOrientation() }
+
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
@@ -523,10 +582,11 @@ class StreamService : Service(), ConnectChecker {
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
         if (scene == null) {
-            filter.setScreenRect(0f, 0f, 1f, 1f)
+            fitScreenRect(filter, 0f, 0f, 1f, 1f)
             filter.setScreenTransform(0f, 0f, 0f, 1f, 1f)
         } else if (screenLayer != null && !hasBackground) {
-            filter.setScreenRect(
+            fitScreenRect(
+                filter,
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
                 screenLayer.optDouble("width", 1.0).toFloat(),
@@ -1493,6 +1553,10 @@ class StreamService : Service(), ConnectChecker {
     override fun onAuthSuccess() { status.value = "Destination authenticated" }
 
     override fun onDestroy() {
+        runCatching {
+            overlayHandler.removeCallbacks(orientationFollow)
+            getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener) }
         }
