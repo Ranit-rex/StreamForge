@@ -2246,6 +2246,7 @@ async function handler(req,res) {
         definitions:{
           firstSeenUsers:"Accounts first observed by authenticated app telemetry, not necessarily their signup date.",
           activeUsers:"Distinct signed-in accounts with an app session ping during the selected period.",
+          retentionPercent:"Share of active users with sessions on two or more distinct days in the selected range; this is a repeat-active ratio, not a cohort retention rate.",
           optInSessions:"Detailed sessions from users who enabled optional usage analytics.",
           activeMinutes:"Foreground minutes reported by users who enabled optional usage analytics.",
           streamMinutes:"Reported streaming duration from stream-end events; only available when the client reports both start and end.",
