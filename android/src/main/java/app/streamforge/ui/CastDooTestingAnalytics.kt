@@ -6,7 +6,6 @@ import android.os.SystemClock
 import android.util.Log
 import app.streamforge.BuildConfig
 import app.streamforge.MainActivity
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,38 +15,46 @@ import java.net.URL
 object CastDooTestingAnalytics {
     fun track(context: Context, type: String, durationSeconds: Int = 0) {
         val app = context.applicationContext
-        if (!app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE)
-                .getBoolean("consent", false) ||
-                app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE).getInt("consent_version", 0) < 2) return
+        val prefs = app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("consent", false) || prefs.getInt("consent_version", 0) < 2) return
 
         val sessionId = (context as? MainActivity)?.currentAnalyticsSessionId().orEmpty()
         CastDooTelemetry.track(app, type, durationSeconds, sessionId = sessionId)
 
         val provider = app.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
-        val tokenAndProfile = try {
-            if (provider == "supabase") {
-                val token = getCastDooSupabaseAccessToken(app) ?: return
-                val profile = readCastDooSupabaseProfile(app)
-                val username = profile?.optString("username").orEmpty()
-                    .ifBlank { profile?.optString("display_name").orEmpty() }
-                    .ifBlank { profile?.optString("email")?.substringBefore("@").orEmpty() }
-                    .ifBlank { "CastDoo User" }
-                Triple(token, "supabase", username)
-            } else {
-                val user = FirebaseAuth.getInstance().currentUser ?: return
-                val token = Tasks.await(user.getIdToken(false)).token ?: return
-                val username = user.displayName ?: user.email?.substringBefore("@") ?: "CastDoo User"
-                Triple(token, "google", username)
-            }
-        } catch (error: Exception) {
-            Log.w("CastDooTestingAnalytics", "Could not authenticate event", error)
+        if (provider == "supabase") {
+            val token = getCastDooSupabaseAccessToken(app) ?: return
+            val profile = readCastDooSupabaseProfile(app)
+            val username = profile?.optString("username").orEmpty()
+                .ifBlank { profile?.optString("display_name").orEmpty() }
+                .ifBlank { profile?.optString("email")?.substringBefore("@").orEmpty() }
+                .ifBlank { "CastDoo User" }
+            post(app, token, "supabase", username, sessionId, type, durationSeconds)
             return
         }
 
-        val idToken = tokenAndProfile.first
-        val authProvider = tokenAndProfile.second
-        val username = tokenAndProfile.third
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        val username = user.displayName ?: user.email?.substringBefore("@") ?: "CastDoo User"
+        user.getIdToken(false)
+            .addOnSuccessListener { result ->
+                val token = result.token ?: return@addOnSuccessListener
+                post(app, token, "google", username, sessionId, type, durationSeconds)
+            }
+            .addOnFailureListener { error ->
+                Log.w("CastDooTestingAnalytics", "Could not authenticate event", error)
+            }
+    }
+
+    private fun post(
+        context: Context,
+        idToken: String,
+        authProvider: String,
+        username: String,
+        sessionId: String,
+        type: String,
+        durationSeconds: Int
+    ) {
         Thread {
             var connection: HttpURLConnection? = null
             val requestUrl = "https://castdoo-testing-analytics.mranit66.workers.dev/v1/events"
@@ -80,8 +87,10 @@ object CastDooTestingAnalytics {
             } catch (error: Exception) {
                 Log.w("CastDooTestingAnalytics", "Event upload failed", error)
             } finally {
-                ApiUsageMonitor.record("Testing analytics", "POST", requestUrl, statusCode,
-                    SystemClock.elapsedRealtime() - startedAt)
+                ApiUsageMonitor.record(
+                    "Testing analytics", "POST", requestUrl, statusCode,
+                    SystemClock.elapsedRealtime() - startedAt
+                )
                 connection?.disconnect()
             }
         }.start()
