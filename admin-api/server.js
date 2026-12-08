@@ -926,7 +926,7 @@ async function handler(req,res) {
         }
         const results = await Promise.all(eligible.map(async server => {
           try {
-            const response = await fetch(String(server.endpoint || "").replace(/\\/+$/, "") + "/api/voice/admin/rooms", {
+            const response = await fetch(String(server.endpoint || "").replace(/\/+$/, "") + "/api/voice/admin/rooms", {
               headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
               signal: AbortSignal.timeout(8000)
             });
@@ -977,7 +977,7 @@ async function handler(req,res) {
         });
         const server = rows?.[0];
         if (!server) return send(res, 404, { error: "Party server not found." });
-        const response = await fetch(String(server.endpoint || "").replace(/\\/+$/, "") +
+        const response = await fetch(String(server.endpoint || "").replace(/\/+$/, "") +
           "/api/voice/admin/rooms/" + encodeURIComponent(roomId) + "/" + action, {
             method: "POST",
             headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
