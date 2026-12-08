@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
         }
         if (testingAnalyticsIdentityKey != identityKey) {
             resetTestingAnalyticsSessionForIdentityChange()
-            CastDooTelemetry.clear(this)
+            CastDooTelemetry.clear(this, resetSessionPing = true)
             testingAnalyticsIdentityKey = identityKey
             android.util.Log.i("CastDooTestingAnalytics", "Analytics identity detected: " + identityKey.substringBefore(":"))
         }
