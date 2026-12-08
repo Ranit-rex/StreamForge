@@ -147,7 +147,7 @@ private data class VoiceRoom(
     val hostMemberId: String = ""
 )
 
-private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null, authorizationToken: String? = null): JSONObject = withContext(Dispatchers.IO) {
     val requestUrl = baseUrl.trim().trimEnd('/') + path
     val startedAt = android.os.SystemClock.elapsedRealtime()
     var statusCode = -1
@@ -157,6 +157,7 @@ private suspend fun voiceRequest(baseUrl: String, path: String, method: String =
         connection.connectTimeout = 10000
         connection.readTimeout = 75000
         connection.setRequestProperty("Accept", "application/json")
+        if (!authorizationToken.isNullOrBlank()) connection.setRequestProperty("Authorization", "Bearer $authorizationToken")
         if (payload != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -196,13 +197,14 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("streamforge_party", 0) }
     val firebaseUser = FirebaseAuth.getInstance().currentUser
-    val isPlayHubOwner = firebaseUser?.email.equals("mranit66@gmail.com", ignoreCase = true)
     val authStatePrefs = remember { context.getSharedPreferences("castdoo_auth_state", 0) }
     val activeProvider = authStatePrefs.getString("active_provider", "").orEmpty()
     val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
     val useSupabaseIdentity = activeProvider == "supabase" ||
         (activeProvider.isBlank() && firebaseUser == null && storedSupabaseProfile != null)
     val supabaseProfile = if (useSupabaseIdentity) storedSupabaseProfile else null
+    val isPlayHubOwner = firebaseUser?.email.equals("mranit66@gmail.com", ignoreCase = true) ||
+        supabaseProfile?.optString("email").equals("mranit66@gmail.com", ignoreCase = true)
     val supabaseUsername = supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
     val supabaseDisplayName = supabaseUsername
         ?: supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
@@ -399,7 +401,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             if (id !in cloudflarePartyIds) continue
             val prefix = prefixByServerId[id] ?: continue
             if (server.optString("role") != "party-rooms") continue
-            if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
+            if ((!server.optBoolean("enabled", true) && id != preferredServerId) || server.optBoolean("paused") || server.optBoolean("drain")) continue
             val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
             val endpoint = server.optString("endpoint").trim().trimEnd('/')
             if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
@@ -510,7 +512,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         runCatching {
             val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" }).put("profileId", socialProfileId)
             val ownerEndpoint = findRoomOwner(id)
-            val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body)
+            val s4Token = if (roomId.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
+            val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
             val room = parseVoiceRoom(joinJson)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
@@ -1076,7 +1079,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         runCatching {
                             val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode(selectedCreateServerId.takeIf { isPlayHubOwner && it != "auto" })
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
-                            val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
+                            val s4Token = if (roomCode.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
+                            val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload, s4Token)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
                             // Register public Render rooms in Cloudflare's lightweight directory.
