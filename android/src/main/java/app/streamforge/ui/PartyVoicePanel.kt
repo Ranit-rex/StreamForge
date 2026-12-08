@@ -390,17 +390,21 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         )
         val servers = control.optJSONArray("servers") ?: JSONArray()
         val eligible = mutableListOf<Triple<String, String, Double>>()
+        val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel")
         for (index in 0 until servers.length()) {
             val server = servers.optJSONObject(index) ?: continue
             val id = server.optString("id")
+            if (id !in cloudflarePartyIds) continue
             val prefix = prefixByServerId[id] ?: continue
-            val role = server.optString("role")
-            if (role !in setOf("chat-api", "party-signaling", "party-rooms")) continue
+            if (server.optString("role") != "party-rooms") continue
             if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
             val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
             val endpoint = server.optString("endpoint").trim().trimEnd('/')
             if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
             eligible.add(Triple(endpoint, prefix, weight))
+        }
+        if (preferredServerId == null && (eligible.size != 3 || kotlin.math.abs(eligible.sumOf { it.third } - 100.0) > 0.05)) {
+            throw IllegalStateException("Cloudflare Party routing must be configured as 30% / 35% / 35% before creating rooms.")
         }
         if (preferredServerId != null) {
             val manual = eligible.firstOrNull { candidate ->
@@ -1375,17 +1379,21 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
     )
     val servers = control.optJSONArray("servers") ?: JSONArray()
     val eligible = mutableListOf<Triple<String, String, Double>>()
+    val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel")
     for (index in 0 until servers.length()) {
         val server = servers.optJSONObject(index) ?: continue
         val id = server.optString("id")
+        if (id !in cloudflarePartyIds) continue
         val prefix = prefixByServerId[id] ?: continue
-        val role = server.optString("role")
-        if (role !in setOf("chat-api", "party-signaling", "party-rooms")) continue
+        if (server.optString("role") != "party-rooms") continue
         if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
         val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
         val endpoint = server.optString("endpoint").trim().trimEnd('/')
         if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
         eligible.add(Triple(endpoint, prefix, weight))
+    }
+    if (preferredServerId == null && (eligible.size != 3 || kotlin.math.abs(eligible.sumOf { it.third } - 100.0) > 0.05)) {
+        throw IllegalStateException("Cloudflare Party routing must be configured as 30% / 35% / 35% before creating rooms.")
     }
     if (preferredServerId != null) {
         val manual = eligible.firstOrNull { candidate ->
