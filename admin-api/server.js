@@ -33,7 +33,7 @@ function requiredAdminPermission(req, pathname) {
   if(pathname.startsWith("/api/admin/settings")) return view?"settings.view":"settings.manage";
   if(pathname.startsWith("/api/admin/ai-ops")||pathname.startsWith("/api/admin/ai")) return view?"ai_ops.view":"ai_ops.manage";
   if(pathname.startsWith("/api/admin/testing")) return view?"testing.view":"testing.manage";
-  if(pathname==="/api/analytics/summary") return "analytics.view";
+  if(pathname.startsWith("/api/analytics/")) return "analytics.view";
   if(pathname==="/api/admin/audit") return "audit.view";
   return view?"dashboard.view":"admin.manage";
 }
@@ -114,6 +114,10 @@ async function database() {
       db.collection("notifications").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
+      db.collection("app_telemetry_events").createIndex({ eventId: 1 }, { unique: true }),
+      db.collection("app_telemetry_events").createIndex({ createdAt: 1 }, { expireAfterSeconds: 7776000 }),
+      db.collection("app_telemetry_events").createIndex({ uid: 1, occurredAt: -1 }),
+      db.collection("app_telemetry_events").createIndex({ type: 1, occurredAt: -1 }),
       db.collection("castdoo_profiles").createIndex({ uid: 1 }, { unique: true }),
       db.collection("castdoo_profiles").createIndex({ email: 1 }, { unique: true }),
       db.collection("castdoo_friend_requests").createIndex({ requestId: 1 }, { unique: true }),
@@ -132,7 +136,7 @@ async function database() {
   return connecting;
 }
 function send(res, status, data) {
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type,authorization,x-admin-key", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" });
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type,authorization,x-admin-key,x-castdoo-auth-provider", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" });
   res.end(JSON.stringify(data));
 }
 async function body(req) {
@@ -854,23 +858,75 @@ async function handler(req,res) {
 
   if (req.method === "POST" && url.pathname === "/api/usage/session") {
     try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "CastDoo Firebase Admin credentials are not configured on the server."});
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res,401,{error:"Sign in required"});
       const input = await body(req);
       const d = await database();
       const now = new Date();
-      const previous = await d.collection("app_users").findOne({uid:identity.uid},{projection:{lastSeenAt:1}});
+      const uid = identity.id;
+      const platform = String(input.platform || "android").slice(0,24);
+      const appVersion = String(input.appVersion || "").slice(0,40) || null;
+      const previous = await d.collection("app_users").findOne({uid},{projection:{lastSeenAt:1}});
       await d.collection("app_users").updateOne(
-        {uid:identity.uid},
-        {$set:{uid:identity.uid,platform:String(input.platform || "android").slice(0,24),device:String(input.device || "").slice(0,100),lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
+        {uid},
+        {$set:{uid,platform,authProvider:identity.provider,lastSeenAt:now,...(appVersion?{appVersion}:{})},$setOnInsert:{firstSeenAt:now}},
         {upsert:true}
       );
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid:identity.uid,platform:String(input.platform || "android").slice(0,24),createdAt:now});
+        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,authProvider:identity.provider,createdAt:now});
       }
-      return send(res,200,{tracked:true,source:"authenticated_app_session"});
+      return send(res,200,{tracked:true,source:"authenticated_app_session",provider:identity.provider});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/usage/events") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res,401,{error:"Sign in required"});
+      const input = await body(req);
+      if (input.consent !== true) return send(res,403,{error:"Optional usage analytics consent is required"});
+      const events = Array.isArray(input.events) ? input.events.slice(0,30) : [];
+      if (!events.length) return send(res,400,{error:"At least one telemetry event is required"});
+      const allowedTypes = new Set([
+        "app_session","active_time","screen_view","feature_used","stream_start","stream_end",
+        "recording_start","recording_end","party_join","party_host","chat_message","app_error","api_error"
+      ]);
+      const now = new Date();
+      const minTime = now.getTime() - 30 * 86400000;
+      const maxTime = now.getTime() + 5 * 60000;
+      const clean = new Map();
+      for (const event of events) {
+        if (!event || typeof event !== "object" || Array.isArray(event)) continue;
+        const eventId = String(event.eventId || "").slice(0,64);
+        const type = String(event.type || "");
+        const occurredAt = new Date(event.occurredAt || now);
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) continue;
+        if (!allowedTypes.has(type) || !Number.isFinite(occurredAt.getTime()) || occurredAt.getTime() < minTime || occurredAt.getTime() > maxTime) continue;
+        const durationSeconds = Number.isSafeInteger(Number(event.durationSeconds)) ? Math.max(0,Math.min(3600,Number(event.durationSeconds))) : 0;
+        const screen = /^[a-z0-9_-]{1,48}$/i.test(String(event.screen || "")) ? String(event.screen) : null;
+        const feature = /^[a-z0-9_-]{1,64}$/i.test(String(event.feature || "")) ? String(event.feature) : null;
+        const statusCode = Number.isInteger(Number(event.statusCode)) && Number(event.statusCode) >= 100 && Number(event.statusCode) <= 599 ? Number(event.statusCode) : null;
+        const latencyMs = Number.isInteger(Number(event.latencyMs)) && Number(event.latencyMs) >= 0 && Number(event.latencyMs) <= 600000 ? Number(event.latencyMs) : null;
+        clean.set(eventId,{
+          eventId,uid:identity.id,authProvider:identity.provider,type,occurredAt,createdAt:now,
+          durationSeconds,screen,feature,statusCode,latencyMs,
+          platform:String(input.platform || "android").slice(0,24),
+          appVersion:String(input.appVersion || "").slice(0,40) || null,
+          releaseTrack:String(event.releaseTrack || input.releaseTrack || "").slice(0,24) || null
+        });
+      }
+      if (!clean.size) return send(res,400,{error:"No valid telemetry events were supplied"});
+      const d = await database();
+      const operations = [...clean.values()].map(doc=>({
+        updateOne:{filter:{eventId:doc.eventId},update:{$setOnInsert:doc},upsert:true}
+      }));
+      const result = await d.collection("app_telemetry_events").bulkWrite(operations,{ordered:false});
+      return send(res,202,{accepted:true,received:events.length,inserted:Number(result.upsertedCount||0)});
+    } catch(error) {
+      if (error?.code === 11000 || error?.writeErrors?.every(item=>item.code===11000)) return send(res,202,{accepted:true,duplicateEvents:true});
+      return send(res,error.status||500,{error:error.status?error.message:"Telemetry ingestion failed"});
+    }
   }
 
   if (req.method === "POST" && url.pathname === "/api/devices/fcm/register") {
@@ -2012,6 +2068,126 @@ async function handler(req,res) {
         registeredDevices:canonicalDevices.length,registeredUsers:canonicalDevices.length,
         pushSent24h:pushSent[0]?.total||0,pushFailed24h:pushFailed[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/analytics/trends") {
+      const requested = String(url.searchParams.get("range") || "7d");
+      const days = requested === "30d" ? 30 : requested === "90d" ? 90 : 7;
+      const now = new Date();
+      const todayStart = istDayStart(now);
+      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
+      const [newUserRows, activeRows, eventRows, eventTypes, topScreens, topFeatures, returningRows] = await Promise.all([
+        d.collection("app_users").aggregate([
+          { $match: { firstSeenAt: { $gte: start, $lt: now } } },
+          { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" } } },
+          { $group: { _id: dayKey("createdAt"), users: { $addToSet: "$uid" } } },
+          { $project: { _id: 1, count: { $size: "$users" } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("app_telemetry_events").aggregate([
+          { $match: { occurredAt: { $gte: start, $lt: now } } },
+          { $group: { _id: { day: dayKey("occurredAt"), type: "$type" }, count: { $sum: 1 }, seconds: { $sum: { $ifNull: ["$durationSeconds", 0] } } } },
+          { $sort: { "_id.day": 1 } }
+        ]).toArray(),
+        d.collection("app_telemetry_events").aggregate([
+          { $match: { occurredAt: { $gte: start, $lt: now } } },
+          { $group: { _id: "$type", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 20 }
+        ]).toArray(),
+        d.collection("app_telemetry_events").aggregate([
+          { $match: { type: "screen_view", occurredAt: { $gte: start, $lt: now }, screen: { $type: "string" } } },
+          { $group: { _id: "$screen", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 15 }
+        ]).toArray(),
+        d.collection("app_telemetry_events").aggregate([
+          { $match: { type: "feature_used", occurredAt: { $gte: start, $lt: now }, feature: { $type: "string" } } },
+          { $group: { _id: "$feature", count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 15 }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" } } },
+          { $group: { _id: "$uid", days: { $addToSet: dayKey("createdAt") } } },
+          { $match: { $expr: { $gte: [{ $size: "$days" }, 2] } } },
+          { $count: "count" }
+        ]).toArray()
+      ]);
+      const activeUids = await d.collection("admin_events").distinct("uid", {
+        type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" }
+      });
+      const byDay = rows => new Map(rows.map(row => [String(row._id), Number(row.count || 0)]));
+      const newUsers = byDay(newUserRows), activeUsers = byDay(activeRows);
+      const eventByDay = new Map();
+      for (const row of eventRows) {
+        const day = String(row._id.day), type = String(row._id.type);
+        if (!eventByDay.has(day)) eventByDay.set(day, {});
+        eventByDay.get(day)[type] = { count: Number(row.count || 0), seconds: Number(row.seconds || 0) };
+      }
+      const label = date => new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+      }).format(date);
+      const series = Array.from({ length: days }, (_, index) => {
+        const date = new Date(start.getTime() + index * 86400000);
+        const key = label(date);
+        const dayEvents = eventByDay.get(key) || {};
+        const count = type => Number(dayEvents[type]?.count || 0);
+        const seconds = type => Number(dayEvents[type]?.seconds || 0);
+        return {
+          date: key,
+          newUsers: Number(newUsers.get(key) || 0),
+          activeUsers: Number(activeUsers.get(key) || 0),
+          sessions: count("app_session"),
+          activeMinutes: Math.round(seconds("active_time") / 60),
+          screenViews: count("screen_view"),
+          featureUses: count("feature_used"),
+          streamStarts: count("stream_start"),
+          streamMinutes: Math.round(seconds("stream_end") / 60),
+          recordingStarts: count("recording_start"),
+          recordingMinutes: Math.round(seconds("recording_end") / 60),
+          partyJoins: count("party_join"),
+          partyHosts: count("party_host"),
+          chatMessages: count("chat_message"),
+          appErrors: count("app_error"),
+          apiErrors: count("api_error")
+        };
+      });
+      const total = key => series.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+      const activeCount = activeUids.length;
+      const returningUsers = Number(returningRows[0]?.count || 0);
+      const trackedSessions = total("sessions");
+      const activeMinutes = total("activeMinutes");
+      return send(res,200,{
+        range: requested, days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
+        totals: {
+          firstSeenUsers: total("newUsers"), activeUsers: activeCount,
+          returningUsers, retentionPercent: activeCount ? Number((returningUsers / activeCount * 100).toFixed(1)) : null,
+          optInSessions: trackedSessions, activeMinutes,
+          averageSessionMinutes: trackedSessions ? Number((activeMinutes / trackedSessions).toFixed(1)) : null,
+          screenViews: total("screenViews"), featureUses: total("featureUses"),
+          streamStarts: total("streamStarts"), streamMinutes: total("streamMinutes"),
+          recordingStarts: total("recordingStarts"), recordingMinutes: total("recordingMinutes"),
+          partyJoins: total("partyJoins"), partyHosts: total("partyHosts"),
+          chatMessages: total("chatMessages"), appErrors: total("appErrors"), apiErrors: total("apiErrors")
+        },
+        series,
+        eventTypes: eventTypes.map(row => ({ type: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        topScreens: topScreens.map(row => ({ screen: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        topFeatures: topFeatures.map(row => ({ feature: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        definitions: {
+          firstSeenUsers: "Accounts first observed by authenticated app telemetry, not necessarily their signup date.",
+          activeUsers: "Distinct signed-in accounts with an app session ping during the selected period.",
+          optInSessions: "Detailed sessions from users who enabled optional usage analytics.",
+          activeMinutes: "Foreground minutes reported by users who enabled optional usage analytics.",
+          streamMinutes: "Reported streaming duration from stream-end events; only available when the client reports both start and end.",
+          apiErrors: "Failed app API calls reported by optional client diagnostics."
+        }
       });
     }
     if (req.method === "GET" && url.pathname === "/api/overview") {
