@@ -2136,7 +2136,7 @@ async function handler(req,res) {
       const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
       const [
         newUserRows,activeRows,eventRows,eventTypes,topScreens,topFeatures,returningRows,
-        platformOptions,providerOptions,releaseTrackOptions,appVersionOptions,screenOptions,featureOptions,supportReportRows
+        platformOptions,providerOptions,releaseTrackOptions,appVersionOptions,screenOptions,featureOptions,supportReportRows,pushRows
       ] = await Promise.all([
         d.collection("app_users").aggregate([
           { $match: userFilter },
@@ -2188,11 +2188,17 @@ async function handler(req,res) {
           { $match: { createdAt: { $gte: start, $lt: now } } },
           { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("notification_campaigns").aggregate([
+          { $match: { createdAt: { $gte: start, $lt: now } } },
+          { $group: { _id: dayKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
+          { $sort: { _id: 1 } }
         ]).toArray()
       ]);
       const activeUids = await d.collection("admin_events").distinct("uid",sessionFilter);
       const byDay = rows => new Map(rows.map(row => [String(row._id),Number(row.count||0)]));
       const newUsers = byDay(newUserRows),activeUsers = byDay(activeRows),supportReports = byDay(supportReportRows);
+      const pushByDay = new Map(pushRows.map(row => [String(row._id), { sent: Number(row.sent || 0), failed: Number(row.failed || 0) }]));
       const eventByDay = new Map();
       for (const row of eventRows) {
         const day=String(row._id.day),type=String(row._id.type);
@@ -2232,7 +2238,7 @@ async function handler(req,res) {
           streamStarts:total("streamStarts"),streamMinutes:total("streamMinutes"),
           recordingStarts:total("recordingStarts"),recordingMinutes:total("recordingMinutes"),
           partyJoins:total("partyJoins"),partyHosts:total("partyHosts"),
-          chatMessages:total("chatMessages"),supportReports:total("supportReports"),appErrors:total("appErrors"),apiErrors:total("apiErrors")
+          chatMessages:total("chatMessages"),supportReports:total("supportReports"),pushSent:total("pushSent"),pushFailed:total("pushFailed"),appErrors:total("appErrors"),apiErrors:total("apiErrors")
         },
         series,
         eventTypes:eventTypes.map(row=>({type:String(row._id||"unknown"),count:Number(row.count||0)})),
@@ -2251,7 +2257,7 @@ async function handler(req,res) {
           activeMinutes:"Foreground minutes reported by users who enabled optional usage analytics.",
           streamMinutes:"Reported streaming duration from stream-end events; only available when the client reports both start and end.",
           apiErrors:"Failed app API calls reported by optional client diagnostics.",
-          supportReports:"Support reports submitted during the selected period; this count is independent of optional feature analytics.",
+          supportReports:"Support reports submitted during the selected period; this count is independent of optional feature analytics.",\n          pushSent:"Notification deliveries recorded as sent during the selected period.",\n          pushFailed:"Notification deliveries recorded as failed during the selected period.",
           filters:"Platform, auth provider, release track and app version filter account and event metrics; screen and feature filters apply to detailed usage events."
         }
       });
