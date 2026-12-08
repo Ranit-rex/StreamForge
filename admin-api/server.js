@@ -33,7 +33,7 @@ function requiredAdminPermission(req, pathname) {
   if(pathname.startsWith("/api/admin/settings")) return view?"settings.view":"settings.manage";
   if(pathname.startsWith("/api/admin/ai-ops")||pathname.startsWith("/api/admin/ai")) return view?"ai_ops.view":"ai_ops.manage";
   if(pathname.startsWith("/api/admin/testing")) return view?"testing.view":"testing.manage";
-  if(pathname==="/api/analytics/summary") return "analytics.view";
+  if(pathname.startsWith("/api/analytics/")) return "analytics.view";
   if(pathname==="/api/admin/audit") return "audit.view";
   return view?"dashboard.view":"admin.manage";
 }
@@ -1685,7 +1685,7 @@ async function handler(req,res) {
             signal:AbortSignal.timeout(8000)
           });
           const data=await response.json().catch(()=>({}));
-          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:response.status===404?"Admin room control is not deployed on this server":"Server returned HTTP "+response.status,rooms:[]};
+          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Admin room control is not deployed on this server":response.status===401?"HTTP 401: control token missing or mismatched on this server":"Server returned HTTP "+response.status,rooms:[]};
           return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,rooms:Array.isArray(data.rooms)?data.rooms:[]};
         }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
       }));
@@ -2012,6 +2012,87 @@ async function handler(req,res) {
         registeredDevices:canonicalDevices.length,registeredUsers:canonicalDevices.length,
         pushSent24h:pushSent[0]?.total||0,pushFailed24h:pushFailed[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/analytics/trends") {
+      const requested = String(url.searchParams.get("range") || "7d");
+      const days = requested === "30d" ? 30 : requested === "90d" ? 90 : 7;
+      const end = new Date();
+      const todayStart = istDayStart(end);
+      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
+      const [newUserRows, eventRows, activeRows, eventTypeRows, reportRows, pushRows] = await Promise.all([
+        d.collection("app_users").aggregate([
+          { $match: { firstSeenAt: { $gte: start, $lte: end } } },
+          { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: end } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: end }, uid: { $type: "string" } } },
+          { $group: { _id: { day: dayKey("createdAt"), uid: "$uid" } } },
+          { $group: { _id: "$_id.day", count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: end } } },
+          { $group: { _id: { $ifNull: ["$type", "unknown"] }, count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 25 }
+        ]).toArray(),
+        d.collection("support_reports").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: end } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("notification_campaigns").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: end } } },
+          { $group: { _id: dayKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
+          { $sort: { _id: 1 } }
+        ]).toArray()
+      ]);
+      const byDay = rows => new Map(rows.map(row => [String(row._id), row]));
+      const newUsers = byDay(newUserRows), events = byDay(eventRows), active = byDay(activeRows);
+      const reports = byDay(reportRows), pushes = byDay(pushRows);
+      const dayLabel = date => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+      const series = Array.from({ length: days }, (_, index) => {
+        const date = new Date(start.getTime() + index * 86400000);
+        const key = dayLabel(date);
+        return {
+          date: key,
+          newUsers: Number(newUsers.get(key)?.count || 0),
+          activeUsers: Number(active.get(key)?.count || 0),
+          appEvents: Number(events.get(key)?.count || 0),
+          supportReports: Number(reports.get(key)?.count || 0),
+          pushSent: Number(pushes.get(key)?.sent || 0),
+          pushFailed: Number(pushes.get(key)?.failed || 0)
+        };
+      });
+      const total = key => series.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+      const uniqueActiveUsers = await d.collection("admin_events").distinct("uid", { createdAt: { $gte: start, $lte: end }, uid: { $type: "string" } });
+      return send(res, 200, {
+        range: requested, days, timezone: "Asia/Kolkata", generatedAt: end.toISOString(),
+        totals: {
+          firstSeenUsers: total("newUsers"),
+          activeUsers: uniqueActiveUsers.length,
+          appEvents: total("appEvents"),
+          supportReports: total("supportReports"),
+          pushSent: total("pushSent"),
+          pushFailed: total("pushFailed")
+        },
+        series,
+        eventTypes: eventTypeRows.map(row => ({ type: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        definitions: {
+          firstSeenUsers: "Accounts first observed by CastDoo app telemetry during the selected period.",
+          activeUsers: "Distinct user IDs with at least one recorded app event during the selected period.",
+          appEvents: "Recorded admin_events rows. This is event volume, not a measured session duration.",
+          supportReports: "Support reports created during the selected period.",
+          pushSent: "Notification campaign deliveries recorded as sent during the selected period."
+        }
       });
     }
     if (req.method === "GET" && url.pathname === "/api/overview") {
