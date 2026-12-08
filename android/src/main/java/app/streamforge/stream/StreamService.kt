@@ -1,6 +1,7 @@
 package app.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
+import app.streamforge.stream.CastDooBrandmarkRenderer
 
 import android.app.ActivityManager
 import android.app.Notification
@@ -603,33 +604,10 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
-    /**
-     * Fixed CastDoo brand mark. It is not a scene layer or user preference,
-     * and is composited last into the shared live/recording video output.
-     */
+    /** Draw the fixed brand mark above all user scene layers. */
     private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
-        val textSize = (width * .024f).coerceIn(16f, 30f)
-        val margin = (width * .024f).coerceIn(12f, 42f)
-        val label = "CastDoo"
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.argb(158, 255, 255, 255)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            this.textSize = textSize
-            setShadowLayer(2.5f, 0f, 1f, AndroidColor.argb(105, 0, 0, 0))
-        }
-        val textWidth = textPaint.measureText(label)
-        val baseline = height - margin - textPaint.descent()
-        val left = width - margin - textWidth - textSize * .42f
-        canvas.drawText(label, left, baseline, textPaint)
-        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = AndroidColor.argb(190, 91, 190, 255)
-        }
-        canvas.drawCircle(
-            left + textWidth + textSize * .22f,
-            baseline - textSize * .34f,
-            textSize * .075f,
-            accentPaint
-        )
+        val phase = (SystemClock.uptimeMillis() % 2400L) / 2400f
+        CastDooBrandmarkRenderer.draw(canvas, width.toFloat(), height.toFloat(), phase)
     }
 
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
@@ -655,6 +633,10 @@ class StreamService : Service(), ConnectChecker {
             }
             drawCastDooWatermark(canvas, width, height)
             filter.setSceneOverlayBitmap(bitmap)
+            gifFrameHandler.removeCallbacks(gifFrameRunnable)
+            if (streaming.value || recording.value || studioPreviewReady.value) {
+                gifFrameHandler.postDelayed(gifFrameRunnable, 100L)
+            }
             return
         }
         val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
@@ -1036,8 +1018,14 @@ class StreamService : Service(), ConnectChecker {
         // Match GL redraw cadence to the source frame rate, up to 60 FPS.
         stream?.getGlInterface()?.setForceRender(true, if (hasVideo) requestedVideoFps else 5)
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
-        if (hasAnimatedLayer && (streaming.value || recording.value || studioPreviewReady.value)) {
-            val frameInterval = if (hasVideo) (1000L / requestedVideoFps).coerceAtLeast(16L) else 200L
+        if (streaming.value || recording.value || studioPreviewReady.value) {
+            // Keep the logo's colour swipe alive in a static scene too. Animated
+            // video/GIF scenes retain their source cadence; otherwise refresh at 10 FPS.
+            val frameInterval = when {
+                hasVideo -> (1000L / requestedVideoFps).coerceAtLeast(16L)
+                hasAnimatedLayer -> 200L
+                else -> 100L
+            }
             gifFrameHandler.postDelayed(gifFrameRunnable, frameInterval)
         }
     }
