@@ -142,7 +142,7 @@ const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.e
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
   if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
-  const bearer = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
   try {
     const response = await fetch(SUPABASE_URL + "/auth/v1/user", {
