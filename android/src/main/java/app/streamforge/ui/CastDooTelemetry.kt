@@ -89,6 +89,11 @@ internal object CastDooTelemetry {
         Thread({
             try {
                 while (true) {
+                    val consentPrefs = app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE)
+                    if (!consentPrefs.getBoolean("consent", false) || consentPrefs.getInt("consent_version", 0) < 2) {
+                        clear(app)
+                        break
+                    }
                     val batch = pendingBatch(app)
                     if (batch.length() == 0) break
                     val auth = accessToken(app) ?: break
