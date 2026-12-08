@@ -138,7 +138,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     }
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
-    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
+    if (!new RegExp("^" + ROOM_PREFIX + "[0-9]{4}$").test(roomId)) {
       return { status: 400, body: { error: "Room code must use the S4 11-prefix." } };
     }
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
@@ -186,7 +186,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
-    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
+    if (!new RegExp("^" + ROOM_PREFIX + "[0-9]{4}$").test(roomId)) {
       return { status: 404, body: { error: "Room not found. Check the Room ID." } };
     }
     const ref = roomRef(roomId);
