@@ -513,6 +513,7 @@ class MainActivity : ComponentActivity() {
                 val payload = JSONObject()
                     .put("sessionId", testingAnalyticsSessionId)
                     .put("appVersion", BuildConfig.VERSION_NAME)
+                    .put("consentVersion", 2)
                     .put("deviceModel", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
                     .put("username", username)
                     .put("email", email)
