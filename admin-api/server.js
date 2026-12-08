@@ -172,8 +172,10 @@ async function database() {
   return connecting;
 }
 function send(res, status, data) {
+  if (res.headersSent || res.writableEnded || res.destroyed) return false;
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type,authorization,x-admin-key,x-castdoo-auth-provider", "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS" });
   res.end(JSON.stringify(data));
+  return true;
 }
 async function body(req) {
   let raw = "";
@@ -2406,8 +2408,11 @@ async function handler(req,res) {
     }
     return send(res,404,{error:"Route not found"});
   } catch(error) {
-    console.error("admin_api_error");
-    return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
+    console.error("admin_api_error", error?.stack || error?.message || String(error));
+    if (!res.headersSent && !res.writableEnded && !res.destroyed) {
+      return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
+    }
+    return false;
   }
 }
 async function syncPartyWorkerAdminSecrets() {
@@ -2442,7 +2447,10 @@ async function syncPartyWorkerAdminSecrets() {
     }
   }
 }
-const server = http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"})));
+const server = http.createServer((req,res)=>handler(req,res).catch(e=>{
+  console.error("admin_api_unhandled_request_error", e?.stack || e?.message || String(e));
+  if (!res.headersSent && !res.writableEnded && !res.destroyed) send(res,500,{error:"Internal server error"});
+}));
 partyS4Transport?.attach(server);
 server.listen(PORT,"0.0.0.0",()=>{ console.log("StreamForge Admin API listening on",PORT); syncPartyWorkerAdminSecrets().catch(()=>console.error("party_worker_admin_secret_sync_failed","startup")); });
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
