@@ -508,21 +508,24 @@ class StreamService : Service(), ConnectChecker {
         val prefs = getSharedPreferences("streamforge_studio", 0)
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
         val scenes = runCatching { org.json.JSONArray(raw) }.getOrNull()
-        if (scenes == null || scenes.length() == 0) {
-            filter.setSceneOverlayBitmap(null)
-            return
-        }
-        val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
-        activeSceneIndex = safeIndex
-        val scene = scenes.optJSONObject(safeIndex) ?: return
-        val layers = scene.optJSONArray("layers") ?: org.json.JSONArray()
+        val scene = if (scenes != null && scenes.length() > 0) {
+            val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
+            activeSceneIndex = safeIndex
+            scenes.optJSONObject(safeIndex)
+        } else null
+        // The watermark is a system-owned output layer, not a user scene item.
+        // Empty scenes still get a composed overlay so the watermark is never skipped.
+        val layers = scene?.optJSONArray("layers") ?: org.json.JSONArray()
         val screenLayer = (0 until layers.length())
             .mapNotNull { layers.optJSONObject(it) }
             .firstOrNull { it.optString("kind") == "screen" && it.optBoolean("visible", true) }
         val hasBackground = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
-        if (screenLayer != null && !hasBackground) {
+        if (scene == null) {
+            filter.setScreenRect(0f, 0f, 1f, 1f)
+            filter.setScreenTransform(0f, 0f, 0f, 1f, 1f)
+        } else if (screenLayer != null && !hasBackground) {
             filter.setScreenRect(
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
@@ -534,7 +537,7 @@ class StreamService : Service(), ConnectChecker {
         } else {
             filter.setScreenRect(0f, 0f, 1f, 1f)
         }
-        if (screenLayer != null && !hasBackground) {
+        if (scene != null && screenLayer != null && !hasBackground) {
             filter.setScreenTransform(
                 screenLayer.optDouble("rotation", 0.0).toFloat(),
                 screenLayer.optDouble("cropLeft", 0.0).toFloat(),
@@ -542,7 +545,7 @@ class StreamService : Service(), ConnectChecker {
                 screenLayer.optDouble("cropRight", 1.0).toFloat(),
                 screenLayer.optDouble("cropBottom", 1.0).toFloat()
             )
-        } else filter.setScreenTransform(0f, 0f, 0f, 1f, 1f)
+        } else if (scene != null) filter.setScreenTransform(0f, 0f, 0f, 1f, 1f)
         // Overlay textures are composited separately from the gameplay texture.
         // Keep overlay composition at up to Full HD for crisp 1080p output without
         // allocating a full 4K ARGB bitmap on every compositor refresh.
@@ -845,6 +848,9 @@ class StreamService : Service(), ConnectChecker {
             }
             canvas.restore()
         }
+        // Draw this last: it stays above every editable scene layer and is
+        // baked into the encoded video texture for both RTMP live and MP4 output.
+        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
@@ -867,6 +873,31 @@ class StreamService : Service(), ConnectChecker {
             val frameInterval = if (hasVideo) (1000L / requestedVideoFps).coerceAtLeast(16L) else 200L
             gifFrameHandler.postDelayed(gifFrameRunnable, frameInterval)
         }
+    }
+
+    /**
+     * Brand watermark is intentionally not represented in scene JSON or user settings.
+     * It is a low-contrast text mark, composited after all user layers and encoded
+     * into every live stream and local recording.
+     */
+    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
+        val textSize = (width * 0.024f).coerceIn(16f, 30f)
+        val margin = (width * 0.024f).coerceIn(12f, 42f)
+        val label = "CastDoo"
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.argb(158, 255, 255, 255)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            this.textSize = textSize
+            setShadowLayer(2.5f, 0f, 1f, AndroidColor.argb(105, 0, 0, 0))
+        }
+        val textWidth = textPaint.measureText(label)
+        val baseline = height - margin - textPaint.descent()
+        val left = width - margin - textWidth - textSize * 0.42f
+        canvas.drawText(label, left, baseline, textPaint)
+        val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.argb(190, 91, 190, 255)
+        }
+        canvas.drawCircle(left + textWidth + textSize * 0.22f, baseline - textSize * 0.34f, textSize * 0.075f, accentPaint)
     }
 
     private fun updateColorTuning(brightness: Float, contrast: Float, saturation: Float, sharpness: Float) {
