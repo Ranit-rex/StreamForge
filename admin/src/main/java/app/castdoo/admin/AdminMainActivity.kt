@@ -757,8 +757,8 @@ private fun AdminAnalytics(token: String) {
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AnalyticsBreakdown("TOP SCREENS", trends.optJSONArray("topScreens"), "screen")
-            AnalyticsBreakdown("TOP FEATURES", trends.optJSONArray("topFeatures"), "feature")
+            AnalyticsBreakdown("TOP SCREENS", trends.optJSONArray("topScreens"), "screen", Modifier.weight(1f))
+            AnalyticsBreakdown("TOP FEATURES", trends.optJSONArray("topFeatures"), "feature", Modifier.weight(1f))
         }
         AnalyticsBreakdown("EVENT TYPES", trends.optJSONArray("eventTypes"), "type")
         AdminCard(
@@ -818,8 +818,8 @@ private fun TrendGraphCard(
 }
 
 @Composable
-private fun AnalyticsBreakdown(title: String, rows: org.json.JSONArray?, key: String) {
-    Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f, fill = false)) {
+private fun AnalyticsBreakdown(title: String, rows: org.json.JSONArray?, key: String, modifier: Modifier = Modifier) {
+    Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             if (rows == null || rows.length() == 0) {
@@ -894,7 +894,6 @@ private fun AdminInfrastructure(token: String) {
         Text("Server fleet · " + rows.size + " registered servers", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         rows.forEach { server ->
             val latest = server.optJSONObject("latest")
-            val peaks = server.optJSONObject("peaks")
             val series = server.optJSONArray("series") ?: org.json.JSONArray()
             Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
