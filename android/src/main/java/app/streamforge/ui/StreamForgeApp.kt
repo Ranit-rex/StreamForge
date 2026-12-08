@@ -1399,12 +1399,12 @@ private fun SettingsPanel(
     val analyticsContext = androidx.compose.ui.platform.LocalContext.current
     val analyticsPrefs = remember(analyticsContext) { analyticsContext.getSharedPreferences("castdoo_testing_analytics", android.content.Context.MODE_PRIVATE) }
     var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false)) }
-    SectionHeading("BETA TESTING", "Optional usage analytics")
+    SectionHeading("PRIVACY", "Optional usage analytics")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Share beta testing activity", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("When enabled, your account email, app foreground time, sessions and feature-use counts are shared with the CastDoo testing admin. You can turn this off at any time.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+                Text("Share product usage analytics", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("When enabled, CastDoo records screen and feature names, foreground time, streaming and recording durations, and API error counts. The testing admin can also see your account email and device model. Chat contents, stream keys and captured media are not collected. Off by default on new installs; you can turn it off anytime.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
             }
             Switch(checked = testingAnalyticsEnabled, onCheckedChange = { enabled ->
                 testingAnalyticsEnabled = enabled
