@@ -1544,8 +1544,7 @@ fun SceneStudio(
                         TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Assets", fontSize = 11.sp) }
                         TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("+ Add", fontSize = 11.sp) }
                     }
-                    {
-                        val displayedLayers = scene.layers.asReversed()
+                    val displayedLayers = scene.layers.asReversed()
                         LazyColumn(
                             modifier = Modifier.weight(1f, fill = false),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1630,7 +1629,6 @@ fun SceneStudio(
                                 }
                             }
                         }
-                    }
                 }
             }
             Surface(
