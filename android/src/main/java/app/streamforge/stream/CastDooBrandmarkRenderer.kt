@@ -10,7 +10,7 @@ import android.graphics.Typeface
 
 /**
  * Shared CastDoo wordmark used by Studio preview and the encoded scene compositor.
- * Mirrors the app logo's dark/blue wordmark and pink underline, adapted for video contrast.
+ * Static text wordmark in CastDoo brand colours, with a compact product descriptor.
  */
 object CastDooBrandmarkRenderer {
     fun draw(canvas: Canvas, width: Float, height: Float, phase: Float) {
@@ -29,11 +29,19 @@ object CastDooBrandmarkRenderer {
         val dooWidth = castPaint.measureText("Doo")
         val totalWidth = castWidth + dooWidth
         val left = (width - margin - totalWidth).coerceAtLeast(margin)
-        val baseline = height - margin - castPaint.descent()
+        val taglineSize = (textSize * .205f).coerceIn(6f, 14f)
+        val taglinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(224, 233, 248)
+            this.textSize = taglineSize
+            this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setShadowLayer(taglineSize * .16f, 0f, 1f, 0xA0000000.toInt())
+        }
+        val tagline = "Streaming software and community app"
+        val baseline = height - margin - taglineSize * 1.55f - castPaint.descent()
 
         canvas.drawText("Cast", left, baseline, castPaint)
 
-        val sweep = phase.coerceIn(0f, 1f)
+        val sweep = 0.5f // Fixed brand colours; no animation.
         val shaderMatrix = Matrix().apply {
             setTranslate((sweep * 2f - 1f) * totalWidth, 0f)
         }
@@ -68,7 +76,7 @@ object CastDooBrandmarkRenderer {
             )
             setShadowLayer(textSize * .04f, 0f, 1f, 0x90000000.toInt())
         }
-        val underlineShift = (sweep - .5f) * totalWidth * .12f
+        val underlineShift = 0f
         canvas.drawLine(
             left + underlineShift,
             underlineY,
@@ -76,5 +84,6 @@ object CastDooBrandmarkRenderer {
             underlineY,
             underlinePaint
         )
+        canvas.drawText(tagline, left, underlineY + taglineSize * 1.45f, taglinePaint)
     }
 }
