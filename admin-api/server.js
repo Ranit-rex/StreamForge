@@ -885,7 +885,7 @@ async function handler(req,res) {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res,401,{error:"Sign in required"});
       const input = await body(req);
-      if (input.consent !== true) return send(res,403,{error:"Optional usage analytics consent is required"});
+      if (input.consent !== true || Number(input.consentVersion) !== 2) return send(res,403,{error:"Current optional usage analytics consent is required"});
       const events = Array.isArray(input.events) ? input.events.slice(0,30) : [];
       if (!events.length) return send(res,400,{error:"At least one telemetry event is required"});
       const allowedTypes = new Set([
