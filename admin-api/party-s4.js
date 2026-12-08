@@ -129,6 +129,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     const result = await ref.transaction(current => {
       if (!current || !/^11\d{4}$/.test(roomId)) { failure = { status: 404, error: "Room not found. Check the Room ID." }; return; }
       if (Date.now() - Number(current.createdAt || 0) > ROOM_TTL_MS) { failure = { status: 404, error: "This Party room has expired." }; return; }
+      if (current.paused) { failure = { status: 423, error: "This Party room is paused by its administrator." }; return; }
       current.members ||= {};
       const existing = current.members[memberId];
       if (!existing && Object.keys(current.members).length >= MAX_MEMBERS) { failure = { status: 409, error: "This room is full." }; return; }
@@ -172,7 +173,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
           continue;
         }
         const item = publicRoom(roomId, room);
-        if (path.endsWith("/monitor/rooms") || item.visibility === "public") rows.push(item);
+        if (item.visibility === "public") rows.push(item);
       }
       return json(res, 200, { rooms: rows, serverId: "firebase-party-s4" });
     }
@@ -336,6 +337,19 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       disconnectTimers.set(key, disconnectTimer);
     });
   });
+
+  const cleanupTimer = setInterval(async () => {
+    try {
+      const snapshot = await rooms.once("value");
+      const all = snapshot.val() || {};
+      const cutoff = Date.now() - ROOM_TTL_MS;
+      await Promise.all(Object.entries(all).filter(([, room]) => Number(room.createdAt || 0) < cutoff)
+        .map(([roomId]) => roomRef(roomId).remove()));
+    } catch (error) {
+      console.error("party_s4_room_cleanup_failed", error.message);
+    }
+  }, 5 * 60 * 1000);
+  cleanupTimer.unref?.();
 
   return {
     handle,
