@@ -53,6 +53,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class MainActivity : ComponentActivity() {
+    @Volatile private var adminSessionRequestInFlight = false
     private val testingAnalyticsHandler = Handler(Looper.getMainLooper())
     private var testingAnalyticsHeartbeat: Runnable? = null
     private var testingAnalyticsLastHeartbeatElapsed = 0L
@@ -408,6 +409,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        sendAdminUsageSession(identityKey)
         if (testingAnalyticsIdentityKey != identityKey) {
             resetTestingAnalyticsSessionForIdentityChange()
             testingAnalyticsIdentityKey = identityKey
@@ -423,6 +425,62 @@ class MainActivity : ComponentActivity() {
                 .apply()
         }
         if (prefs.getBoolean("consent", true)) beginTestingAnalyticsSession()
+    }
+
+    private fun sendAdminUsageSession(identityKey: String) {
+        val prefs = getSharedPreferences("castdoo_admin_usage", MODE_PRIVATE)
+        val lastSent = prefs.getLong("last_sent_" + identityKey, 0L)
+        if (System.currentTimeMillis() - lastSent < 10 * 60 * 1000L || adminSessionRequestInFlight) return
+        val provider = identityKey.substringBefore(":")
+        if (provider == "supabase") {
+            val token = getCastDooSupabaseAccessToken(this) ?: return
+            postAdminUsageSession(token, provider, identityKey)
+            return
+        }
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        user.getIdToken(false).addOnSuccessListener { result ->
+            val token = result.token ?: return@addOnSuccessListener
+            postAdminUsageSession(token, "firebase", identityKey)
+        }.addOnFailureListener { error ->
+            android.util.Log.w("CastDooAdminUsage", "Could not refresh app analytics token", error)
+        }
+    }
+
+    private fun postAdminUsageSession(token: String, provider: String, identityKey: String) {
+        if (token.isBlank() || adminSessionRequestInFlight) return
+        adminSessionRequestInFlight = true
+        Thread {
+            var connection: HttpURLConnection? = null
+            var accepted = false
+            try {
+                val requestUrl = "https://streamforge-admin-api-y6ie.onrender.com/api/usage/session"
+                connection = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Authorization", "Bearer " + token)
+                    setRequestProperty("X-CastDoo-Auth-Provider", provider)
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                val payload = JSONObject()
+                    .put("platform", "android")
+                    .put("device", (Build.MANUFACTURER + " " + Build.MODEL).take(100))
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                accepted = connection.responseCode in 200..299
+            } catch (error: Exception) {
+                android.util.Log.w("CastDooAdminUsage", "App session analytics upload failed", error)
+            } finally {
+                connection?.disconnect()
+                Handler(Looper.getMainLooper()).post {
+                    if (accepted) {
+                        getSharedPreferences("castdoo_admin_usage", MODE_PRIVATE).edit()
+                            .putLong("last_sent_" + identityKey, System.currentTimeMillis()).apply()
+                    }
+                    adminSessionRequestInFlight = false
+                }
+            }
+        }.start()
     }
 
     private fun beginTestingAnalyticsSession() {

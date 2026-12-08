@@ -10,10 +10,9 @@ on:
         type: choice
         options: [stable, beta]
   push:
-    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/sentinel-party-server-10-prefix]
+    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/sentinel-party-server-10-prefix, feature/castdoo-admin-analytics-main-safe]
     paths:
       - "android/**"
-      - "admin/**"
       - "version.properties"
       - ".github/workflows/castdoo-main.yml"
 permissions:

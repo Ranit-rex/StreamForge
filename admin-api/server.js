@@ -29,6 +29,7 @@ const SERVICE_ACCOUNT = readServiceAccount();
 if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVICE_ACCOUNT), projectId: "castdoo" });
 const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -267,23 +268,40 @@ async function handler(req,res) {
   }
   if (req.method === "POST" && url.pathname === "/api/usage/session") {
     try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
       const input = await body(req);
       const d = await database();
       const now = new Date();
-      const previous = await d.collection("app_users").findOne({uid:identity.uid},{projection:{lastSeenAt:1}});
+      const previous = await d.collection("app_users").findOne({ uid: identity.id }, { projection: { lastSeenAt: 1 } });
       await d.collection("app_users").updateOne(
-        {uid:identity.uid},
-        {$set:{uid:identity.uid,platform:String(input.platform || "android").slice(0,24),lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
-        {upsert:true}
+        { uid: identity.id },
+        {
+          $set: {
+            uid: identity.id,
+            identityProvider: identity.provider,
+            platform: String(input.platform || "android").slice(0, 24),
+            device: String(input.device || "").slice(0, 100),
+            lastSeenAt: now
+          },
+          $setOnInsert: { firstSeenAt: now }
+        },
+        { upsert: true }
       );
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid:identity.uid,platform:String(input.platform || "android").slice(0,24),createdAt:now});
+        await d.collection("admin_events").insertOne({
+          type: "app.session",
+          uid: identity.id,
+          identityProvider: identity.provider,
+          platform: String(input.platform || "android").slice(0, 24),
+          createdAt: now
+        });
       }
-      return send(res,200,{tracked:true,source:"authenticated_app_session"});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
+      return send(res, 200, { tracked: true, source: "authenticated_app_session", identityProvider: identity.provider });
+    } catch (error) {
+      return send(res, error.status || 500, { error: error.status ? error.message : "App session tracking failed" });
+    }
   }
   if (req.method === "POST" && url.pathname === "/api/infra/telemetry") {
     try {
@@ -800,6 +818,190 @@ async function handler(req,res) {
         pushSent24h:pushSent24h[0]?.total||0,pushFailed24h:pushFailed24h[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
       });
+    }
+    if (req.method === "GET" && url.pathname === "/api/analytics/trends") {
+      const requested = String(url.searchParams.get("range") || "7d");
+      const days = requested === "30d" ? 30 : requested === "90d" ? 90 : 7;
+      const now = new Date();
+      const istNow = new Date(now.getTime() + 330 * 60 * 1000);
+      const todayStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - 330 * 60 * 1000);
+      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
+      const [newUserRows, eventRows, activeRows, eventTypeRows, reportRows, pushRows] = await Promise.all([
+        d.collection("app_users").aggregate([
+          { $match: { firstSeenAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now }, uid: { $type: "string" } } },
+          { $group: { _id: { day: dayKey("createdAt"), uid: "$uid" } } },
+          { $group: { _id: "$_id.day", count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: { $ifNull: ["$type", "unknown"] }, count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 20 }
+        ]).toArray(),
+        d.collection("support_reports").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("notification_campaigns").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
+          { $sort: { _id: 1 } }
+        ]).toArray()
+      ]);
+      const byDay = rows => new Map(rows.map(row => [String(row._id), row]));
+      const newUsers = byDay(newUserRows), events = byDay(eventRows), active = byDay(activeRows);
+      const reports = byDay(reportRows), pushes = byDay(pushRows);
+      const dayLabel = date => new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+      }).format(date);
+      const series = Array.from({ length: days }, (_, index) => {
+        const date = new Date(start.getTime() + index * 86400000);
+        const key = dayLabel(date);
+        return {
+          date: key,
+          newUsers: Number(newUsers.get(key)?.count || 0),
+          activeUsers: Number(active.get(key)?.count || 0),
+          appEvents: Number(events.get(key)?.count || 0),
+          supportReports: Number(reports.get(key)?.count || 0),
+          pushSent: Number(pushes.get(key)?.sent || 0),
+          pushFailed: Number(pushes.get(key)?.failed || 0)
+        };
+      });
+      const total = key => series.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+      const uniqueActiveUsers = await d.collection("admin_events").distinct("uid", {
+        createdAt: { $gte: start, $lte: now }, uid: { $type: "string" }
+      });
+      return send(res, 200, {
+        range: requested, days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
+        totals: {
+          firstSeenUsers: total("newUsers"),
+          activeUsers: uniqueActiveUsers.length,
+          appEvents: total("appEvents"),
+          supportReports: total("supportReports"),
+          pushSent: total("pushSent"),
+          pushFailed: total("pushFailed")
+        },
+        series,
+        eventTypes: eventTypeRows.map(row => ({ type: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        definitions: {
+          firstSeenUsers: "Accounts first observed by CastDoo app telemetry during the selected period.",
+          activeUsers: "Distinct user IDs with at least one recorded app event during the selected period.",
+          appEvents: "Recorded admin_events rows, not measured session duration.",
+          supportReports: "Support reports created during the selected period.",
+          pushSent: "Notification campaign deliveries recorded as sent during the selected period."
+        }
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/operations/rooms") {
+      try {
+        const servers = await infraSupabase("castdoo_infra_servers", {
+          select: "id,name,provider,role,endpoint,enabled,paused,drain",
+          order: "provider.asc,name.asc", limit: "100"
+        });
+        const eligible = (servers || []).filter(server =>
+          ["party-signaling", "chat-api", "party-rooms"].includes(String(server.role || ""))
+        );
+        if (!ADMIN_CONTROL_TOKEN) {
+          const unavailable = eligible.map(server => ({
+            serverId: server.id, serverName: server.name, provider: server.provider,
+            available: false, error: "Admin API control token is not configured.", rooms: []
+          }));
+          return send(res, 200, {
+            rooms: [], servers: unavailable, availableServers: 0,
+            unavailableServers: unavailable.length, canManage: false
+          });
+        }
+        const results = await Promise.all(eligible.map(async server => {
+          try {
+            const response = await fetch(String(server.endpoint || "").replace(/\\/+$/, "") + "/api/voice/admin/rooms", {
+              headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
+              signal: AbortSignal.timeout(8000)
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              return {
+                serverId: server.id, serverName: server.name, provider: server.provider,
+                available: false, status: response.status,
+                error: response.status === 404
+                  ? "Room control endpoint is not deployed on this server."
+                  : response.status === 401
+                    ? "HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or mismatched on this server."
+                    : "Server returned HTTP " + response.status,
+                rooms: []
+              };
+            }
+            return {
+              serverId: server.id, serverName: server.name, provider: server.provider,
+              available: true, rooms: Array.isArray(result.rooms) ? result.rooms : []
+            };
+          } catch (error) {
+            return {
+              serverId: server.id, serverName: server.name, provider: server.provider,
+              available: false, error: String(error.message || "Server unavailable").slice(0, 120), rooms: []
+            };
+          }
+        }));
+        const rooms = results.flatMap(server => server.rooms.map(room => ({
+          ...room, serverId: server.serverId, serverName: server.serverName, provider: server.provider
+        })));
+        return send(res, 200, {
+          rooms, servers: results,
+          availableServers: results.filter(server => server.available).length,
+          unavailableServers: results.filter(server => !server.available).length,
+          canManage: true
+        });
+      } catch (error) {
+        return send(res, error.status || 500, { error: error.status ? error.message : "Could not load Party room directories." });
+      }
+    }
+    const operationRoomMatch = url.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
+    if (req.method === "POST" && operationRoomMatch) {
+      try {
+        if (!ADMIN_CONTROL_TOKEN) return send(res, 503, { error: "Admin API control token is not configured." });
+        const [, serverId, roomId, action] = operationRoomMatch;
+        const rows = await infraSupabase("castdoo_infra_servers", {
+          id: "eq." + serverId, select: "id,name,provider,endpoint", limit: "1"
+        });
+        const server = rows?.[0];
+        if (!server) return send(res, 404, { error: "Party server not found." });
+        const response = await fetch(String(server.endpoint || "").replace(/\\/+$/, "") +
+          "/api/voice/admin/rooms/" + encodeURIComponent(roomId) + "/" + action, {
+            method: "POST",
+            headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
+            signal: AbortSignal.timeout(10000)
+          });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return send(res, response.status, {
+          error: result.error || (response.status === 401
+            ? "HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or mismatched on this server."
+            : "Room control action failed.")
+        });
+        const d = await database();
+        await d.collection("admin_audit_logs").insertOne({
+          action: "party_room." + action, serverId, roomId,
+          provider: server.provider, actor: "admin_device", createdAt: new Date()
+        });
+        await infraSupabase("castdoo_infra_audit_logs", {}, "POST", {
+          actor: "admin_device", action: "party_room." + action,
+          target_id: roomId, details: { serverId, provider: server.provider }
+        }).catch(() => {});
+        return send(res, 200, { ok: true, serverId, roomId, action, ...result });
+      } catch (error) {
+        return send(res, error.status || 500, { error: error.status ? error.message : "Room control action failed." });
+      }
     }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(100).toArray();
