@@ -57,12 +57,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import kotlin.math.abs
@@ -601,16 +595,6 @@ fun SceneCompositionPreview(
         BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(outputAspectRatio.coerceIn(0.45f, 2.4f)).background(Color.Black)) {
             val previewWidth = maxWidth
             val previewHeight = maxHeight
-            val brandmarkTransition = rememberInfiniteTransition(label = "CastDoo brandmark")
-            val brandmarkSweep by brandmarkTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "CastDoo colour swipe"
-            )
             Canvas(Modifier.matchParentSize()) {
         drawRect(CastDooPalette.Ink)
         drawIntoCanvas { canvas ->
@@ -756,7 +740,7 @@ fun SceneCompositionPreview(
             Canvas(Modifier.matchParentSize()) {
                 drawIntoCanvas { canvas ->
                     CastDooBrandmarkRenderer.draw(
-                        canvas.nativeCanvas, size.width, size.height, brandmarkSweep
+                        canvas.nativeCanvas, size.width, size.height, 0f
                     )
                 }
             }
@@ -1564,7 +1548,7 @@ fun SceneStudio(
                                         Text("✦", color = Color(0xFF398BFF), fontSize = 16.sp)
                                         Column(Modifier.weight(1f)) {
                                             Text("CastDoo branding", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
-                                            Text("Always visible · Animated", color = CastDooPalette.Success, fontSize = 10.sp, maxLines = 1)
+                                            Text("Always visible · Permanent", color = CastDooPalette.Success, fontSize = 10.sp, maxLines = 1)
                                         }
                                         Text("🔒", fontSize = 14.sp)
                                     }
@@ -1647,7 +1631,7 @@ fun SceneStudio(
                         color = CastDooPalette.Muted, fontSize = 11.sp
                     )
                     Text("Locked by CastDoo · Cannot hide, move, edit or delete", color = CastDooPalette.Success, fontSize = 10.sp)
-                    Text("Colour swipe animation is always on.", color = CastDooPalette.Muted, fontSize = 10.sp)
+                    Text("Static app wordmark with the CastDoo brand colours.", color = CastDooPalette.Muted, fontSize = 10.sp)
                 } else if (layer == null) {
                     Text("Select a layer to edit its main controls.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 } else {
