@@ -51,7 +51,7 @@ function publicRoom(roomId, room) {
  */
 export function createPartyS4Transport(db, adminControlToken = "") {
   const rooms = db.collection("partyRooms");
-  const signals = db.collection("partyRoomSignals");
+  const signalCollection = roomId => roomRef(roomId).collection("signals");
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   const sockets = new Map();
   const disconnectTimers = new Map();
@@ -60,7 +60,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
   const timerKey = (roomId, memberId) => roomId + ":" + memberId;
 
   async function deleteSignalDocs(roomId, memberId = "") {
-    let query = signals.where("roomId", "==", roomId);
+    let query = signalCollection(roomId);
     if (memberId) query = query.where("targetMemberId", "==", memberId);
     while (true) {
       const snapshot = await query.limit(400).get();
@@ -422,7 +422,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     }, memberId);
 
     const deliveredSignalIds = new Set();
-    const signalQuery = signals.where("roomId", "==", roomId).where("targetMemberId", "==", memberId);
+    const signalQuery = signalCollection(roomId).where("targetMemberId", "==", memberId);
     const unsubscribeSignals = signalQuery.onSnapshot(snapshot => {
       for (const doc of snapshot.docs) {
         if (deliveredSignalIds.has(doc.id)) continue;
@@ -448,7 +448,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
         const target = cleanMember(message.to);
         if (!target || !currentRoom.members[target]) return;
         const forwarded = { ...message, memberId };
-        await signals.add({ roomId, targetMemberId: target, payload: forwarded, createdAt: Date.now() });
+        await signalCollection(roomId).add({ targetMemberId: target, payload: forwarded, createdAt: Date.now() });
         return;
       }
       if (type === "mute" || type === "screen-share") {
