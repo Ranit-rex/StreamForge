@@ -407,7 +407,7 @@ private fun AdminRoot(
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
-                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "actions" to "Action Info", "operations" to "Operations", "roles" to "Roles")
+                    "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
                     else -> emptyList()
                 }
                 if (subItems.isNotEmpty()) {
@@ -436,6 +436,7 @@ private fun AdminRoot(
                     "infrastructure" -> AdminInfrastructure(token)
                     "actions" -> AdminActionInfo(token)
                     "operations" -> AdminOperations(token)
+                    "rooms" -> AdminRooms(token)
                     "roles" -> AdminRoles(token)
                     "testing" -> AdminTesting(savedPassword = savedTestingPassword, savePassword = saveTestingPassword, onBack = { section = "overview" })
                     else -> {
@@ -774,49 +775,151 @@ private fun AdminBrandMark() {
 @Composable
 private fun AdminAnalytics(token: String) {
     var summary by remember { mutableStateOf(JSONObject()) }
+    var trends by remember { mutableStateOf(JSONObject()) }
     var status by remember { mutableStateOf("Loading analytics…") }
-    var selected by remember { mutableIntStateOf(-1) }
-    LaunchedEffect(token) {
+    var range by remember { mutableStateOf("7d") }
+
+    LaunchedEffect(token, range) {
         while (true) {
             adminRequest(token, "GET", "/api/analytics/summary", JSONObject()) { ok, data ->
+                if (ok) summary = data else status = data.optString("error", "Analytics summary unavailable")
+            }
+            adminRequest(token, "GET", "/api/analytics/trends?range=" + range, JSONObject()) { ok, data ->
                 if (ok) {
-                    summary = data
-                    status = "Live refresh · " + java.text.SimpleDateFormat("h:mm:ss a", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
-                } else status = data.optString("error", "Analytics unavailable")
+                    trends = data
+                    val refreshed = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+                    }.format(java.util.Date())
+                    status = "IST · refreshed $refreshed"
+                } else status = data.optString("error", "Trend analytics unavailable")
             }
             delay(30_000)
         }
     }
-    val hourly = summary.optJSONArray("hourlyEvents")
-    val values = (0 until (hourly?.length() ?: 0)).map { hourly!!.optJSONObject(it)?.optInt("events", 0)?.toFloat() ?: 0f }
+
+    val totals = trends.optJSONObject("totals") ?: JSONObject()
+    val series = trends.optJSONArray("series")
+    fun values(key: String): List<Float> = (0 until (series?.length() ?: 0)).mapNotNull { index ->
+        series?.optJSONObject(index)?.let { it.optDouble(key, 0.0).toFloat() }
+    }
+    fun labels(): List<String> = (0 until (series?.length() ?: 0)).map { index ->
+        val item = series?.optJSONObject(index) ?: JSONObject()
+        item.optString("label", item.optString("date", item.optString("hour", "Point ${index + 1}")))
+    }
+    val pointLabels = labels()
+    val eventTypes = trends.optJSONArray("eventTypes")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Analytics overview", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(status + " · " + summary.optString("totalUsersSource", "waiting for data"), color = Color(0xFF53566A), fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Registered users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Active 24h", summary.optInt("activeUsers24h", 0).toString(), Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Analytics", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+            }
+            Text("AUTO REFRESH", color = Color(0xFF1F7157), fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Push users", summary.optInt("registeredUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Observed accounts", summary.optInt("observedUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Open reports", summary.optInt("reportsOpen", 0).toString(), Modifier.weight(1f))
-        }
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("APP ACTIVITY · 24 HOURS", color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(if (selected in values.indices) "Selected hour: ${formatIstTime(hourly?.optJSONObject(selected)?.optString("hour", "—").orEmpty())} · ${values[selected].toInt()} events" else "Touch the graph to inspect an hour", color = Color(0xFF53566A), fontSize = 11.sp)
-                if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, { selected = it }, (0 until values.size).map { index -> formatIstTime(hourly?.optJSONObject(index)?.optString("hour", "—").orEmpty()) }, " events")
-                else Text("Activity data will appear after signed-in devices report sessions.", color = Color(0xFF53566A), fontSize = 12.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("24h" to "Last 24 hours", "7d" to "7 days", "30d" to "30 days").forEach { (key, label) ->
+                FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Push sent 24h", summary.optInt("pushSent24h", 0).toString(), Modifier.weight(1f))
-            MetricTile("Push failed 24h", summary.optInt("pushFailed24h", 0).toString(), Modifier.weight(1f))
+            MetricTile("Total users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
+            MetricTile("Active users", totals.optInt("activeUsers", summary.optInt("activeUsers24h", 0)).toString(), Modifier.weight(1f))
         }
-        AdminCard("Tracked events", "App sessions, device registrations, push campaigns, support reports and admin actions are counted from server-side records.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("New users", totals.optInt("firstSeenUsers", 0).toString(), Modifier.weight(1f))
+            MetricTile("App events", totals.optInt("appEvents", 0).toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Support reports", totals.optInt("supportReports", summary.optInt("reports24h", 0)).toString(), Modifier.weight(1f))
+            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Push sent", totals.optInt("pushSent", summary.optInt("pushSent24h", 0)).toString(), Modifier.weight(1f))
+            MetricTile("Push failed", totals.optInt("pushFailed", summary.optInt("pushFailed24h", 0)).toString(), Modifier.weight(1f))
+        }
+        TrendCard("New users", "First observed accounts · Asia/Kolkata", values("newUsers"), pointLabels, "users", Color(0xFF246FE5))
+        TrendCard("Active users", "Distinct user IDs with recorded events", values("activeUsers"), pointLabels, "users", Color(0xFF1F7157))
+        TrendCard("App event volume", "Recorded sessions, Party events and activity", values("appEvents"), pointLabels, "events", Color(0xFFD96A9D))
+        TrendCard("Support reports", "Reports created in the selected period", values("supportReports"), pointLabels, "reports", Color(0xFF93551F))
+        TrendCard("Push sent", "Successful notification deliveries", values("pushSent"), pointLabels, "sent", Color(0xFF246FE5))
+        TrendCard("Push failed", "Failed notification deliveries", values("pushFailed"), pointLabels, "failed", Color(0xFFB0384A))
+        if (eventTypes != null && eventTypes.length() > 0) {
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("EVENT BREAKDOWN", color = Color(0xFF1E1F27), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    (0 until minOf(eventTypes.length(), 12)).forEach { index ->
+                        val item = eventTypes.optJSONObject(index) ?: JSONObject()
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(item.optString("type", "unknown"), color = Color(0xFF53566A), fontSize = 12.sp)
+                            Text(item.optInt("count", 0).toString(), color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+        AdminCard(
+            "How these numbers are counted",
+            "Total users is the registered Firebase account count when available. New users are accounts first observed by app telemetry in this range. Active users are distinct IDs with recorded events. App events are event records, not session duration."
+        )
+    }
+}
+
+@Composable
+private fun TrendCard(
+    title: String,
+    subtitle: String,
+    values: List<Float>,
+    labels: List<String>,
+    unit: String,
+    accent: Color
+) {
+    var selectedIndex by remember(values, labels) { mutableIntStateOf(-1) }
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Text(title, color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Color(0xFF53566A), fontSize = 10.sp)
+            if (values.isEmpty()) {
+                Text("Waiting for telemetry in this date range.", color = Color(0xFF53566A), fontSize = 12.sp, modifier = Modifier.padding(vertical = 18.dp))
+            } else {
+                InteractiveActivityGraph(
+                    values = values,
+                    selected = selectedIndex,
+                    onSelect = { selectedIndex = it },
+                    pointLabels = labels,
+                    valueSuffix = " $unit"
+                )
+                if (selectedIndex in values.indices) {
+                    Divider(color = Color(0xFFBDCEE3))
+                    Text(
+                        "DETAIL · ${labels.getOrNull(selectedIndex) ?: "Selected point"}",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${values[selectedIndex].toInt()} $unit",
+                        color = Color(0xFF1E1F27),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(labels.firstOrNull().orEmpty(), color = Color(0xFF53566A), fontSize = 9.sp)
+                    Text("Peak ${values.maxOrNull()?.toInt() ?: 0}", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(labels.lastOrNull().orEmpty(), color = Color(0xFF53566A), fontSize = 9.sp)
+                }
+            }
+        }
     }
 }
 
@@ -878,6 +981,152 @@ private fun InteractiveActivityGraph(
                 drawCircle(Color(0xFF246FE5), 5f, points.last())
             }
         }
+    }
+}
+
+@Composable
+private fun AdminRooms(token: String) {
+    var data by remember { mutableStateOf(JSONObject()) }
+    var status by remember { mutableStateOf("Loading live room directories…") }
+    var providerFilter by remember { mutableStateOf("all") }
+    var pendingAction by remember { mutableStateOf<JSONObject?>(null) }
+    var actionBusy by remember { mutableStateOf(false) }
+
+    fun loadRooms() {
+        adminRequest(token, "GET", "/api/admin/operations/rooms", JSONObject()) { ok, response ->
+            if (ok) {
+                data = response
+                status = response.optInt("availableServers").toString() + " servers connected · " +
+                    response.optInt("unavailableServers") + " unavailable · refreshed " +
+                    java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
+            } else {
+                status = response.optString("error", "Live room directory unavailable")
+                data = JSONObject()
+            }
+        }
+    }
+
+    LaunchedEffect(token) {
+        loadRooms()
+        while (true) {
+            delay(30_000)
+            loadRooms()
+        }
+    }
+
+    val servers = data.optJSONArray("servers")
+    val filtered = (0 until (servers?.length() ?: 0)).mapNotNull { servers?.optJSONObject(it) }
+        .filter { providerFilter == "all" || it.optString("provider").equals(providerFilter, true) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Live rooms", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+            }
+            TextButton(onClick = { loadRooms() }) { Text("Refresh") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("all" to "All", "render" to "Render", "cloudflare" to "Cloudflare").forEach { (key, label) ->
+                FilterChip(selected = providerFilter == key, onClick = { providerFilter = key }, label = { Text(label) })
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Active rooms", (data.optJSONArray("rooms")?.length() ?: 0).toString(), Modifier.weight(1f))
+            MetricTile("Connected", data.optInt("availableServers").toString(), Modifier.weight(1f))
+            MetricTile("Unavailable", data.optInt("unavailableServers").toString(), Modifier.weight(1f))
+        }
+        if (filtered.isEmpty()) {
+            AdminCard("No server snapshot", "The Admin API has not returned any registered Party servers yet. Check the server inventory and Admin API connection.")
+        }
+        filtered.forEach { server ->
+            val serverId = server.optString("serverId", "")
+            val serverName = server.optString("serverName", serverId)
+            val provider = server.optString("provider", "unknown")
+            val available = server.optBoolean("available")
+            val roomArray = server.optJSONArray("rooms")
+            Card(
+                Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)),
+                shape = RoundedCornerShape(16.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(serverName, color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(provider + " · " + serverId, color = Color(0xFF53566A), fontSize = 10.sp)
+                        }
+                        Text(if (available) "ONLINE" else "UNAVAILABLE", color = if (available) Color(0xFF1F7157) else Color(0xFF93551F), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (!available) {
+                        Text(server.optString("error", "Room control is unavailable on this server."), color = Color(0xFF93551F), fontSize = 11.sp)
+                    } else if (roomArray == null || roomArray.length() == 0) {
+                        Text("No active rooms on this server.", color = Color(0xFF53566A), fontSize = 12.sp)
+                    } else {
+                        (0 until roomArray.length()).forEach { index ->
+                            val room = roomArray.optJSONObject(index) ?: JSONObject()
+                            val roomId = room.optString("roomId").ifBlank { room.optString("id") }.ifBlank { room.optString("code") }
+                            Row(
+                                Modifier.fillMaxWidth().padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Room " + roomId.ifBlank { "unknown" }, color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        room.optString("status", "Active") + " · " +
+                                            room.optInt("memberCount", room.optInt("members", 0)) + " members",
+                                        color = Color(0xFF53566A), fontSize = 10.sp
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(
+                                        enabled = roomId.isNotBlank() && !actionBusy,
+                                        onClick = { pendingAction = JSONObject().put("serverId", serverId).put("roomId", roomId).put("action", "stop") }
+                                    ) { Text("Stop", color = Color(0xFF93551F)) }
+                                    TextButton(
+                                        enabled = roomId.isNotBlank() && !actionBusy,
+                                        onClick = { pendingAction = JSONObject().put("serverId", serverId).put("roomId", roomId).put("action", "delete") }
+                                    ) { Text("Delete", color = Color(0xFFB0384A)) }
+                                }
+                            }
+                            if (index < roomArray.length() - 1) Divider(color = Color(0xFFBDCEE3))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingAction?.let { action ->
+        val actionName = action.optString("action")
+        val roomId = action.optString("roomId")
+        val serverId = action.optString("serverId")
+        AlertDialog(
+            onDismissRequest = { if (!actionBusy) pendingAction = null },
+            title = { Text(if (actionName == "delete") "Delete room?" else "Stop room?") },
+            text = { Text("Confirm " + actionName + " for room " + roomId + " on " + serverId + ". This action is recorded in the admin audit log.") },
+            confirmButton = {
+                TextButton(enabled = !actionBusy, onClick = {
+                    actionBusy = true
+                    val path = "/api/admin/operations/rooms/" + android.net.Uri.encode(serverId) + "/" +
+                        android.net.Uri.encode(roomId) + "/" + actionName
+                    adminRequest(token, "POST", path, JSONObject()) { ok, result ->
+                        actionBusy = false
+                        if (ok) {
+                            status = "Room " + roomId + " " + actionName + " completed."
+                            pendingAction = null
+                            loadRooms()
+                        } else {
+                            status = result.optString("error", "Room action failed")
+                        }
+                    }
+                }) { Text(if (actionBusy) "Working…" else "Confirm") }
+            },
+            dismissButton = {
+                TextButton(enabled = !actionBusy, onClick = { pendingAction = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
