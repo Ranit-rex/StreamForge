@@ -838,6 +838,45 @@ async function handler(req,res) {
       return send(res,503,{ok:false,error:"Party routing control is temporarily unavailable"});
     }
   }
+
+  // One lobby request from the app. The API fans out once to each Party server,
+  // then returns a merged directory; voice/video media continues peer-to-peer.
+  if (req.method === "GET" && url.pathname === "/api/public/party/rooms") {
+    try {
+      const servers = await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&role=eq.party-rooms&order=provider.asc,name.asc");
+      const eligible = (servers || []).filter(server => String(server.endpoint || "").startsWith("https://"));
+      const snapshots = await Promise.all(eligible.map(async server => {
+        const endpoint = String(server.endpoint).replace(/\/+$/, "");
+        try {
+          const response = await fetch(endpoint + "/api/voice/monitor/rooms", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(7000)
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const payload = await response.json();
+          return {
+            serverId: String(server.id), available: true,
+            rooms: (Array.isArray(payload.rooms) ? payload.rooms : []).map(room => ({
+              ...room, endpoint, serverId: String(server.id),
+              provider: String(server.provider || ""), serverName: String(server.name || server.id)
+            }))
+          };
+        } catch (error) {
+          return { serverId: String(server.id), available: false, error: String(error.message || "Unavailable").slice(0, 100), rooms: [] };
+        }
+      }));
+      const rooms = snapshots.flatMap(snapshot => snapshot.rooms);
+      const availableServers = snapshots.filter(snapshot => snapshot.available).length;
+      return send(res, 200, {
+        ok: true, rooms, availableServers,
+        unavailableServers: snapshots.length - availableServers,
+        generatedAt: Date.now()
+      });
+    } catch (error) {
+      console.error("public_party_rooms_unavailable");
+      return send(res, 503, { ok: false, error: "Party lobby is temporarily unavailable." });
+    }
+  }
   if (url.pathname === "/api/friends" || url.pathname.startsWith("/api/friends/")) {
     try { return await friendRoutes(req, res, url); }
     catch (error) {
