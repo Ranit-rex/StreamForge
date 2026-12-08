@@ -1125,7 +1125,7 @@ private fun AdminLiveRooms(token: String) {
                         val error = server.optString("error", "Server unavailable")
                         Text(error, color = Color(0xFFB34E5A), fontSize = 12.sp)
                         if (server.optInt("status", 0) == 401 || error.contains("401")) {
-                            Text("Fix: set Worker CASTDOO_ADMIN_CONTROL_TOKEN to the exact same value as Render Admin API ADMIN_CONTROL_TOKEN.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
+                            Text("Fix: set CASTDOO_ADMIN_CONTROL_TOKEN on this Worker to exactly match CASTDOO_ADMIN_CONTROL_TOKEN on the Render Admin API.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
                         }
                     } else if (serverRooms == null || serverRooms.length() == 0) {
                         Text("No active rooms reported by this server.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
