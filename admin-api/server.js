@@ -1746,7 +1746,7 @@ async function handler(req,res) {
             signal:AbortSignal.timeout(8000)
           });
           const data=await response.json().catch(()=>({}));
-          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Admin room control is not deployed on this server":response.status===401?"HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or does not match on this Party server":"Server returned HTTP "+response.status,rooms:[]};
+          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Admin room control is not deployed on this server":response.status===401?"HTTP 401: Worker CASTDOO_ADMIN_CONTROL_TOKEN is missing or does not match Render Admin API ADMIN_CONTROL_TOKEN":"Server returned HTTP "+response.status,rooms:[]};
           return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,status:200,rooms:Array.isArray(data.rooms)?data.rooms:[]};
         }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
       }));
