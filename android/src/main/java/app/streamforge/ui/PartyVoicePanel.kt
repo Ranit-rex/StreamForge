@@ -74,9 +74,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -432,9 +429,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         refreshingRooms = true
         try {
             val pollStartedAt = System.currentTimeMillis()
-            // Each Cloudflare deployment publishes its own lobby index independently.
-            // Read each Party index once; trust its member snapshot and verify
-            // a room only through the single join POST when a user selects it.
+            // One lobby snapshot comes from the central API; joins go directly to the owning server.
             val result = runCatching {
                 // One lobby request to the control plane; it aggregates server indexes.
                 val aggregate = voiceRequest(PARTY_CONTROL_API, "/api/public/party/rooms")
