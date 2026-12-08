@@ -6,6 +6,7 @@ import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getMessaging } from "firebase-admin/messaging";
 import { getFirestore } from "firebase-admin/firestore";
+import { createPartyS4Transport } from "./party-s4.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const URI = (process.env.MONGODB_URI || "").trim();
@@ -69,6 +70,48 @@ const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
 const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
 const OWNER_ADMIN_EMAIL = "mranit66@gmail.com";
+// Firebase S4 is a Party-only Firebase project. It is deliberately isolated
+// from the primary CastDoo login/FCM Firebase Admin app.
+const PARTY_S4_PROJECT_ID = "castdoo-riderog-s4";
+const PARTY_S4_DATABASE_URL = "https://castdoo-riderog-s4-default-rtdb.asia-southeast1.firebasedatabase.app/";
+const PARTY_S4_SERVICE_ACCOUNT = (() => {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.project_id !== PARTY_S4_PROJECT_ID) {
+      console.error("party_s4_firebase_project_mismatch");
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    console.error("party_s4_firebase_credentials_invalid_json", error.message);
+    return null;
+  }
+})();
+let partyS4AdminApp = null;
+function getPartyS4AdminApp() {
+  if (!PARTY_S4_SERVICE_ACCOUNT) return null;
+  if (partyS4AdminApp) return partyS4AdminApp;
+  partyS4AdminApp = getApps().find(app => app.name === "castdoo-party-s4")
+    || initializeApp({
+      credential: cert(PARTY_S4_SERVICE_ACCOUNT),
+      projectId: PARTY_S4_PROJECT_ID,
+      databaseURL: PARTY_S4_DATABASE_URL
+    }, "castdoo-party-s4");
+  return partyS4AdminApp;
+}
+const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
+const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
+const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
+const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
+const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
+const unifiedPushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KEY);
+const fcmConfigured = () => Boolean(SERVICE_ACCOUNT);
+const pushConfigured = () => unifiedPushConfigured() || fcmConfigured();
+if (unifiedPushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT ? createPartyS4Transport(getPartyS4AdminApp(), ADMIN_CONTROL_TOKEN) : null;
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -543,7 +586,7 @@ async function verifiedAppIdentity(req) {
   if (SERVICE_ACCOUNT && getApps().length) {
     try {
       const firebase = await getAuth().verifyIdToken(token);
-      if (firebase?.uid) return { id: String(firebase.uid), provider: "firebase" };
+      if (firebase?.uid) return { id: String(firebase.uid), provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
     } catch {}
   }
 
@@ -746,7 +789,17 @@ async function authorized(req) {
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
-  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,fcmConfigured:Boolean(SERVICE_ACCOUNT),webPushConfigured:pushConfigured(),pushTransport:"FCM + Web Push"});
+  if (partyS4Transport) {
+    const s4ProtectedRoute =
+      (req.method === "POST" && ["/api/voice/rooms", "/api/voice/rooms/join", "/api/voice/rooms/leave"].includes(url.pathname)) ||
+      (req.method === "GET" && /^\/api\/voice\/rooms\/11\d{4}$/.test(url.pathname));
+    const s4Identity = s4ProtectedRoute ? await verifiedAppIdentity(req) : null;
+    if (s4ProtectedRoute && !s4Identity) {
+      return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
+    }
+    if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
+  }
+  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,fcmConfigured:Boolean(SERVICE_ACCOUNT),webPushConfigured:pushConfigured(),pushTransport:"FCM + Web Push"});
   if(req.method==="POST"&&url.pathname==="/api/admin/email-login"){
     try{
       const input=await body(req);
@@ -2399,5 +2452,7 @@ async function syncPartyWorkerAdminSecrets() {
     }
   }
 }
-http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"}))).listen(PORT,"0.0.0.0",()=>{ console.log("StreamForge Admin API listening on",PORT); syncPartyWorkerAdminSecrets().catch(()=>console.error("party_worker_admin_secret_sync_failed","startup")); });
+const server = http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"})));
+partyS4Transport?.attach(server);
+server.listen(PORT,"0.0.0.0",()=>{ console.log("StreamForge Admin API listening on",PORT); syncPartyWorkerAdminSecrets().catch(()=>console.error("party_worker_admin_secret_sync_failed","startup")); });
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
