@@ -17,7 +17,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,21 +59,21 @@ import kotlinx.coroutines.delay
 fun CastDooSplashGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val rich = remember { CastDooPerformance.animationsEnabled(context) }
-    val totalMs = if (rich) 2700L else 1500L
+    val totalMs = if (rich) 2600L else 1500L
     var contentReady by rememberSaveable { mutableStateOf(false) }
     var finished by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!finished) {
             // The sign-in screen is composed under the splash while the reveal plays.
-            delay((totalMs * .6f).toLong())
+            delay((totalMs * .55f).toLong())
             contentReady = true
-            delay(totalMs - (totalMs * .6f).toLong())
+            delay(totalMs - (totalMs * .55f).toLong())
             finished = true
         }
     }
     Box(Modifier.fillMaxSize()) {
         if (contentReady || finished) content()
-        AnimatedVisibility(visible = !finished, exit = fadeOut(tween(120))) {
+        AnimatedVisibility(visible = !finished, exit = fadeOut(tween(420))) {
             CastDooSplashScene(rich = rich, totalMs = totalMs)
         }
     }
@@ -80,7 +81,6 @@ fun CastDooSplashGate(content: @Composable () -> Unit) {
 
 private fun segment(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
 
-/** Ease with a small overshoot, so things pop past their size and settle like a bouncing logo. */
 private fun easeOutBack(x: Float): Float {
     val c1 = 1.70158f
     val c3 = c1 + 1f
@@ -89,74 +89,87 @@ private fun easeOutBack(x: Float): Float {
 }
 
 /**
- * Brand splash in one bold colour: the mark pops in, the letters of the name bounce in one by one,
- * then the colour opens from the centre like an iris and the sign-in screen is already there.
+ * The splash sits on the same drifting grey, blue and pink glow as the sign-in screen, so when it
+ * dissolves only the brand name leaves and the background keeps moving into login.
+ * The name wipes in from the left with a soft pop, a live dot starts blinking, and rings spread
+ * out from behind it like a broadcast signal.
  */
 @Composable
 private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
-    val timeline = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { timeline.animateTo(1f, tween(totalMs.toInt(), easing = LinearEasing)) }
-    val t = timeline.value
-    val waves = rememberInfiniteTransition(label = "splash-waves")
-    val wave by waves.animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart), label = "wave")
-    val markIn = easeOutBack(segment(t, 0f, .26f))
-    val tagIn = segment(t, .5f, .64f)
-    val reveal = segment(t, .70f, 1f)
-    val revealEased = reveal * reveal * (3f - 2f * reveal)
-    val letters = "CastDoo"
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(1f, tween(totalMs.toInt(), easing = LinearEasing)) }
+    val t = progress.value
+    val pulse = if (rich) rememberInfiniteTransition(label = "splash-pulse").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "dot"
+    ).value else 1f
 
-    Box(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawBehind {
-                drawRect(Brush.linearGradient(listOf(Color(0xFF1763C6), Color(0xFF6A56D6), Color(0xFFD96A9D)), Offset(0f, 0f), Offset(size.width, size.height)))
-                if (revealEased > 0f) {
-                    val maxRadius = kotlin.math.hypot(size.width, size.height)
-                    drawCircle(Color.Black, radius = revealEased * maxRadius, center = Offset(size.width / 2f, size.height * .45f), blendMode = BlendMode.Clear)
-                }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.graphicsLayer { alpha = 1f - segment(reveal, 0f, .55f); scaleX = 1f + reveal * .25f; scaleY = 1f + reveal * .25f }
-        ) {
-            Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+    CastDooBackdrop(base = CastDooPalette.LightBackground) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+            if (rich) {
                 Canvas(Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val base = 46.dp.toPx() * markIn.coerceAtLeast(0f)
-                    if (rich) for (i in 0 until 3) {
-                        val p = (wave + i / 3f) % 1f
-                        drawCircle(Color.White.copy(alpha = (1f - p) * .5f * segment(t, .12f, .3f)), radius = base + p * 70.dp.toPx(), center = center, style = Stroke(width = 2.dp.toPx()))
-                    } else drawCircle(Color.White.copy(alpha = .28f), radius = base + 16.dp.toPx(), center = center, style = Stroke(width = 2.dp.toPx()))
-                    drawCircle(Color.White, base, center)
-                    val k = markIn.coerceAtLeast(0f)
-                    val tri = Path().apply {
-                        moveTo(center.x - 10.dp.toPx() * k + 4.dp.toPx() * k, center.y - 17.dp.toPx() * k)
-                        lineTo(center.x + 18.dp.toPx() * k + 4.dp.toPx() * k, center.y)
-                        lineTo(center.x - 10.dp.toPx() * k + 4.dp.toPx() * k, center.y + 17.dp.toPx() * k)
-                        close()
+                    val c = Offset(size.width / 2f, size.height * .47f)
+                    for (i in 0 until 3) {
+                        val local = segment(t, .12f + i * .10f, .70f + i * .10f)
+                        if (local <= 0f || local >= 1f) continue
+                        drawCircle(
+                            color = (if (i == 1) CastDooPalette.AccentPink else CastDooPalette.Accent).copy(alpha = (1f - local) * .22f),
+                            radius = size.minDimension * (.18f + .55f * local),
+                            center = c,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
                     }
-                    drawPath(tri, Brush.linearGradient(listOf(Color(0xFF1763C6), Color(0xFFD96A9D)), Offset(center.x - 20f, center.y - 20f), Offset(center.x + 30f, center.y + 30f)))
                 }
             }
-            Row(horizontalArrangement = Arrangement.Center) {
-                letters.forEachIndexed { i, ch ->
-                    val p = easeOutBack(segment(t, .16f + i * .05f, .38f + i * .05f))
-                    Text(
-                        ch.toString(), color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.graphicsLayer {
-                            alpha = segment(t, .16f + i * .05f, .26f + i * .05f)
-                            translationY = (1f - p) * 46.dp.toPx()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val reveal = segment(t, .06f, .52f)
+                val pop = easeOutBack(segment(t, .06f, .60f))
+                Box(
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = .86f + .14f * pop
+                            scaleY = .86f + .14f * pop
+                            alpha = segment(t, .0f, .12f)
+                            compositingStrategy = CompositingStrategy.Offscreen
                         }
+                        .drawWithContent {
+                            // Wipe the name in from the left edge.
+                            val edge = size.width * reveal
+                            clipRect(left = 0f, top = -size.height, right = edge, bottom = size.height * 2f) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                ) {
+                    CastDooWordmark(fontSize = 56.sp, animated = rich)
+                }
+                Row(
+                    Modifier
+                        .padding(top = 26.dp)
+                        .graphicsLayer {
+                            val a = segment(t, .50f, .72f)
+                            alpha = a
+                            translationY = (1f - a) * 14.dp.toPx()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .size(9.dp)
+                            .graphicsLayer {
+                                val s = if (rich) .75f + .25f * (1f - kotlin.math.abs(pulse * 2f - 1f)) else 1f
+                                scaleX = s; scaleY = s
+                            }
+                            .background(CastDooPalette.AccentPink, androidx.compose.foundation.shape.CircleShape)
+                    )
+                    Text(
+                        "Stream, record, hang out",
+                        color = CastDooPalette.Ink.copy(alpha = .78f),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
             }
-            Text(
-                "Stream, record, hang out",
-                color = Color.White.copy(alpha = .92f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(top = 8.dp).graphicsLayer { alpha = tagIn; translationY = (1f - tagIn) * 12.dp.toPx() }
-            )
         }
     }
 }

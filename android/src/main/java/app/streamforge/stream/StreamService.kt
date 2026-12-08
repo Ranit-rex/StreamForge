@@ -250,6 +250,7 @@ class StreamService : Service(), ConnectChecker {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).registerDisplayListener(displayListener, overlayHandler) }
         createNotificationChannel()
         val activityManager = getSystemService(ActivityManager::class.java)
         val memoryInfo = ActivityManager.MemoryInfo()
@@ -603,6 +604,105 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
+    /** Width / height of what the phone is showing right now, or 0 when unknown. */
+    private fun deviceAspect(): Float {
+        val bounds = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching { getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds }.getOrNull()
+                ?.let { it.width() to it.height() }
+        } else null
+        val (w, h) = bounds ?: resources.displayMetrics.let { it.widthPixels to it.heightPixels }
+        return if (w > 0 && h > 0) w.toFloat() / h else 0f
+    }
+
+    /**
+     * Shows the phone screen at its true shape inside the scene's display area: no squashing when a
+     * game turns the phone sideways, and the empty strips are filled with a soft glow of the screen
+     * instead of flat black.
+     */
+    private fun fitScreenRect(filter: ColorGradingFilterRender, x: Float, y: Float, w: Float, h: Float) {
+        val aspect = deviceAspect()
+        val outW = activeStreamWidth.coerceAtLeast(1).toFloat()
+        val outH = activeStreamHeight.coerceAtLeast(1).toFloat()
+        if (aspect <= 0f || w <= 0f || h <= 0f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
+        val boxAspect = (w * outW) / (h * outH)
+        if (kotlin.math.abs(boxAspect - aspect) / aspect < 0.04f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
+        var fw = w
+        var fh = h
+        if (boxAspect > aspect) fw = w * (aspect / boxAspect) else fh = h * (boxAspect / aspect)
+        filter.setBackdrop(true)
+        filter.setScreenRect(x + (w - fw) / 2f, y + (h - fh) / 2f, fw, fh)
+    }
+
+    /** Resize the capture surface to the phone's current shape so rotated games are not letterboxed inside it. */
+    private fun followDeviceOrientation() {
+        if (!(streaming.value || recording.value || studioPreviewReady.value)) return
+        val aspect = deviceAspect()
+        if (aspect > 0f) {
+            val longEdge = maxOf(activeStreamWidth, activeStreamHeight).coerceAtLeast(320)
+            var w = if (aspect >= 1f) longEdge else (longEdge * aspect).toInt()
+            var h = if (aspect >= 1f) (longEdge / aspect).toInt() else longEdge
+            w = (w and 1.inv()).coerceAtLeast(2); h = (h and 1.inv()).coerceAtLeast(2)
+            runCatching { activeScreenSource?.resize(w, h) }
+        }
+        runCatching { applyScene(activeSceneIndex) }
+    }
+
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            overlayHandler.removeCallbacks(orientationFollow)
+            overlayHandler.postDelayed(orientationFollow, 350L)
+        }
+    }
+    private val orientationFollow = Runnable { followDeviceOrientation() }
+
+    /**
+     * Small brand mark in the corner of every frame, drawn like the app header: "Cast" in ink,
+     * "Doo" in the blue to lilac to pink gradient, bold italic, with the swoosh underneath.
+     * A light halo keeps it readable on dark and bright games alike.
+     */
+    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
+        val size = (width * 0.034f).coerceIn(22f, 52f)
+        val margin = (width * 0.022f).coerceIn(14f, 44f)
+        val face = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD_ITALIC)
+        fun paint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = face; textSize = size; letterSpacing = -0.04f; isFakeBoldText = true
+        }
+        val castPaint = paint()
+        val dooPaint = paint()
+        val castW = castPaint.measureText("Cast")
+        val dooW = dooPaint.measureText("Doo")
+        val total = castW + dooW
+        val left = width - margin - total
+        val baseline = margin + size
+        dooPaint.shader = LinearGradient(
+            left + castW, baseline - size, left + total, baseline,
+            intArrayOf(0xFF1763C6.toInt(), 0xFF246FE5.toInt(), 0xFFD96A9D.toInt()), null, Shader.TileMode.CLAMP
+        )
+        val halo = paint().apply { style = Paint.Style.STROKE; strokeWidth = size * 0.16f; color = AndroidColor.argb(170, 255, 255, 255); strokeJoin = Paint.Join.ROUND }
+        canvas.save()
+        canvas.drawText("Cast", left, baseline, halo)
+        canvas.drawText("Doo", left + castW, baseline, halo)
+        castPaint.color = AndroidColor.argb(235, 0x23, 0x24, 0x2C)
+        dooPaint.alpha = 240
+        canvas.drawText("Cast", left, baseline, castPaint)
+        canvas.drawText("Doo", left + castW, baseline, dooPaint)
+        val swoosh = android.graphics.Path().apply {
+            val y = baseline + size * 0.16f
+            moveTo(left + total * 0.02f, y)
+            quadTo(left + total * 0.5f, y + size * 0.16f, left + total * 0.98f, y - size * 0.07f)
+        }
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+            strokeWidth = size * 0.09f
+            shader = LinearGradient(left, 0f, left + total, 0f, intArrayOf(0xFF1763C6.toInt(), 0xFF246FE5.toInt(), 0xFFD96A9D.toInt()), null, Shader.TileMode.CLAMP)
+        }
+        canvas.drawPath(swoosh, Paint(line).apply { shader = null; color = AndroidColor.argb(150, 255, 255, 255); strokeWidth = size * 0.17f })
+        canvas.drawPath(swoosh, line)
+        canvas.restore()
+    }
+
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
@@ -624,7 +724,15 @@ class StreamService : Service(), ConnectChecker {
                 }
                 canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
                 filter.setSceneOverlayBitmap(slate)
-            } else filter.setSceneOverlayBitmap(null)
+            } else {
+                // No saved scenes: show the whole display, plus the brand mark.
+                val ow = (activeStreamWidth * minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))).toInt().coerceAtLeast(320)
+                val oh = (activeStreamHeight * minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))).toInt().coerceAtLeast(180)
+                val mark = Bitmap.createBitmap(ow, oh, Bitmap.Config.ARGB_8888)
+                drawCastDooWatermark(Canvas(mark), ow, oh)
+                filter.setSceneOverlayBitmap(mark)
+                fitScreenRect(filter, 0f, 0f, 1f, 1f)
+            }
             return
         }
         val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
@@ -638,7 +746,8 @@ class StreamService : Service(), ConnectChecker {
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
         if (screenLayer != null && !hasBackground) {
-            filter.setScreenRect(
+            fitScreenRect(
+                filter,
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
                 screenLayer.optDouble("width", 1.0).toFloat(),
@@ -986,6 +1095,7 @@ class StreamService : Service(), ConnectChecker {
             }
             canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
         }
+        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
@@ -2574,6 +2684,10 @@ class StreamService : Service(), ConnectChecker {
     override fun onAuthSuccess() { status.value = "Destination authenticated" }
 
     override fun onDestroy() {
+        runCatching {
+            overlayHandler.removeCallbacks(orientationFollow)
+            getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(displayListener)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener) }
         }
