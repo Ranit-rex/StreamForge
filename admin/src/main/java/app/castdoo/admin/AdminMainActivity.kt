@@ -636,8 +636,9 @@ private fun AdminAnalytics(token: String) {
         "partyHosts" to "Party hosts",
         "chatMessages" to "Chat messages",
         "supportReports" to "Support reports",
-        "apiErrors" to "API errors",
-        "appErrors" to "Reported app errors"
+        "pushSent" to "Push sent",
+        "pushFailed" to "Push failed",
+        "apiErrors" to "API errors"
     )
 
     LaunchedEffect(token, range, platform, provider, releaseTrack, appVersion, screen, feature) {
@@ -680,7 +681,7 @@ private fun AdminAnalytics(token: String) {
                 Text("Product analytics", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
-            Text("16 metrics", color = Color(0xFF7865C9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("17 metrics", color = Color(0xFF7865C9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
         Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -702,7 +703,7 @@ private fun AdminAnalytics(token: String) {
                     AnalyticsFilterDropdown("Screen", screen, dimension("screens")) { screen = it }
                     AnalyticsFilterDropdown("Feature", feature, dimension("features")) { feature = it }
                 }
-                Text("Built for hundreds of combinations as app versions, screens and features accumulate across 16 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
+                Text("Built for hundreds of combinations as app versions, screens and features accumulate across 17 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
 
@@ -752,7 +753,7 @@ private fun AdminAnalytics(token: String) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Support reports", totals.optInt("supportReports").toString(), Modifier.weight(1f))
-            MetricTile("App error events", totals.optInt("appErrors").toString(), Modifier.weight(1f))
+            MetricTile("Push sent", totals.optInt("pushSent").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Registered users", summary.optInt("totalUsers").toString(), Modifier.weight(1f))
