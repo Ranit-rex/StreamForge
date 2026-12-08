@@ -603,7 +603,7 @@ async function verifiedAppIdentity(req) {
     if (!response.ok) return null;
     const user = await response.json().catch(() => null);
     if (!user?.id) return null;
-    return { id: String(user.id), provider: "supabase" };
+    return { id: String(user.id), provider: "supabase", email: String(user.email || "").trim().toLowerCase() };
   } catch {
     return null;
   }
