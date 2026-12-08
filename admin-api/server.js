@@ -2307,5 +2307,37 @@ async function handler(req,res) {
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
-http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"}))).listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
+async function syncPartyWorkerAdminSecrets() {
+  if (!ADMIN_CONTROL_TOKEN) {
+    console.error("party_worker_admin_secret_sync_skipped", "admin_control_token_missing");
+    return;
+  }
+  const targets = [
+    { worker: "castdoo-party-cf1", accountId: CLOUDFLARE_ACCOUNT_IDS["cloudflare-account-1"], token: CLOUDFLARE_API_TOKEN_1 },
+    { worker: "castdoo-party-cf2", accountId: CLOUDFLARE_ACCOUNT_IDS["cloudflare-account-2"], token: CLOUDFLARE_API_TOKEN_2 }
+  ];
+  for (const target of targets) {
+    if (!target.accountId || !target.token) {
+      console.error("party_worker_admin_secret_sync_skipped", target.worker, "cloudflare_account_or_token_missing");
+      continue;
+    }
+    try {
+      const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + target.accountId + "/workers/scripts/" + target.worker + "/secrets", {
+        method: "PUT",
+        headers: { authorization: "Bearer " + target.token, "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ name: "CASTDOO_ADMIN_CONTROL_TOKEN", type: "secret_text", text: ADMIN_CONTROL_TOKEN }),
+        signal: AbortSignal.timeout(12000)
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || result.success !== true) {
+        console.error("party_worker_admin_secret_sync_failed", target.worker, "http_" + response.status);
+        continue;
+      }
+      console.log("party_worker_admin_secret_sync_ok", target.worker);
+    } catch (error) {
+      console.error("party_worker_admin_secret_sync_failed", target.worker, String(error?.name || "request_error"));
+    }
+  }
+}
+http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"}))).listen(PORT,"0.0.0.0",()=>{ console.log("StreamForge Admin API listening on",PORT); syncPartyWorkerAdminSecrets().catch(()=>console.error("party_worker_admin_secret_sync_failed","startup")); });
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
