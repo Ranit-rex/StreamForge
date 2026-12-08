@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { getDatabase } from "firebase-admin/database";
 
 const ROOM_PREFIX = "11";
 const ROOM_TTL_MS = 60 * 60 * 1000;
@@ -44,23 +43,47 @@ function publicRoom(roomId, room) {
   };
 }
 
-export function createPartyS4Transport(app, adminControlToken = "") {
-  const db = getDatabase(app);
-  const rooms = db.ref("partyRooms");
+/**
+ * Firebase S4 Party transport backed by Cloud Firestore.
+ * Firebase Authentication is not used or modified here. The backend verifies
+ * the existing CastDoo identity before calling these room operations. WebRTC
+ * remains peer-to-peer; Firestore stores room metadata and transient signalling.
+ */
+export function createPartyS4Transport(db, adminControlToken = "") {
+  const rooms = db.collection("partyRooms");
+  const signalCollection = roomId => roomRef(roomId).collection("signals");
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   const sockets = new Map();
   const disconnectTimers = new Map();
 
-  const roomRef = roomId => rooms.child(roomId);
+  const roomRef = roomId => rooms.doc(roomId);
   const timerKey = (roomId, memberId) => roomId + ":" + memberId;
 
+  async function deleteSignalDocs(roomId, memberId = "") {
+    let query = signalCollection(roomId);
+    if (memberId) query = query.where("targetMemberId", "==", memberId);
+    while (true) {
+      const snapshot = await query.limit(400).get();
+      if (snapshot.empty) break;
+      const batch = db.batch();
+      snapshot.docs.forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+      if (snapshot.size < 400) break;
+    }
+  }
+
+  async function deleteRoom(roomId) {
+    await deleteSignalDocs(roomId);
+    await roomRef(roomId).delete();
+  }
+
   async function loadRoom(roomId) {
-    if (!/^11\d{4}$/.test(roomId)) return null;
-    const snapshot = await roomRef(roomId).once("value");
-    const room = snapshot.val();
-    if (!room) return null;
+    if (!new RegExp("^" + ROOM_PREFIX + "[0-9]{4}$").test(roomId)) return null;
+    const snapshot = await roomRef(roomId).get();
+    if (!snapshot.exists) return null;
+    const room = snapshot.data();
     if (Date.now() - Number(room.createdAt || 0) > ROOM_TTL_MS) {
-      await roomRef(roomId).remove();
+      await deleteRoom(roomId);
       return null;
     }
     return room;
@@ -75,20 +98,35 @@ export function createPartyS4Transport(app, adminControlToken = "") {
   }
 
   async function removeMember(roomId, memberId) {
-    const room = await loadRoom(roomId);
-    if (!room || !room.members?.[memberId]) return;
-    await roomRef(roomId).child("members").child(memberId).remove();
-    await roomRef(roomId).child("presence").child(memberId).remove();
-    await roomRef(roomId).child("signals").child(memberId).remove();
-    const remaining = await roomRef(roomId).child("members").once("value");
-    const members = remaining.val() || {};
-    const ids = Object.keys(members);
-    if (!ids.length) {
-      await roomRef(roomId).remove();
+    const ref = roomRef(roomId);
+    let removed = false;
+    let roomAfter = null;
+    await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return;
+      const room = snapshot.data();
+      if (!room.members?.[memberId]) return;
+      const members = { ...(room.members || {}) };
+      const presence = { ...(room.presence || {}) };
+      delete members[memberId];
+      delete presence[memberId];
+      const ids = Object.keys(members);
+      removed = true;
+      if (!ids.length) {
+        transaction.delete(ref);
+        roomAfter = null;
+        return;
+      }
+      const hostMemberId = room.hostMemberId === memberId ? ids[0] : room.hostMemberId;
+      roomAfter = { ...room, members, presence, hostMemberId, updatedAt: Date.now() };
+      transaction.update(ref, { members, presence, hostMemberId, updatedAt: roomAfter.updatedAt });
+    });
+    await deleteSignalDocs(roomId, memberId).catch(error => console.error("party_s4_signal_cleanup_failed", error.message));
+    if (!removed) return;
+    if (!roomAfter) {
+      await deleteSignalDocs(roomId).catch(() => {});
+      broadcast(roomId, { type: "peer-left", memberId });
       return;
-    }
-    if (room.hostMemberId === memberId) {
-      await roomRef(roomId).update({ hostMemberId: ids[0], updatedAt: Date.now() });
     }
     broadcast(roomId, { type: "peer-left", memberId });
   }
@@ -100,16 +138,20 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     }
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
-    if (!/^11\d{4}$/.test(roomId)) return { status: 400, body: { error: "Room code must use the S4 11-prefix." } };
+    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
+      return { status: 400, body: { error: "Room code must use the S4 11-prefix." } };
+    }
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
     const now = Date.now();
     const voiceToken = crypto.randomBytes(24).toString("base64url");
     const room = {
+      roomId,
       name: String(input.name || "Party room").trim().slice(0, 32) || "Party room",
       visibility: input.visibility === "private" ? "private" : "public",
       hostMemberId: memberId,
       createdAt: now,
       updatedAt: now,
+      expiresAt: now + ROOM_TTL_MS,
       members: {
         [memberId]: {
           displayName: String(input.displayName || "Host").trim().slice(0, 24) || "Host",
@@ -118,10 +160,24 @@ export function createPartyS4Transport(app, adminControlToken = "") {
           joinedAt: now, muted: false, screenSharing: false, voiceToken
         }
       },
-      presence: {}, signals: {}
+      presence: {},
+      paused: false
     };
-    const result = await roomRef(roomId).transaction(current => current == null ? room : undefined, undefined, false);
-    if (!result.committed) return { status: 409, body: { error: "Room code collision. Please retry." } };
+    const ref = roomRef(roomId);
+    try {
+      await db.runTransaction(async transaction => {
+        const existing = await transaction.get(ref);
+        if (existing.exists) {
+          const error = new Error("Room code collision. Please retry.");
+          error.code = "ROOM_COLLISION";
+          throw error;
+        }
+        transaction.create(ref, room);
+      });
+    } catch (error) {
+      if (error.code === "ROOM_COLLISION") return { status: 409, body: { error: error.message } };
+      throw error;
+    }
     return { status: 201, body: { room: publicRoom(roomId, room), you: { memberId, voiceToken } } };
   }
 
@@ -130,60 +186,80 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
+    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
+      return { status: 404, body: { error: "Room not found. Check the Room ID." } };
+    }
     const ref = roomRef(roomId);
     let voiceToken = "";
     let failure = null;
-    const result = await ref.transaction(current => {
-      if (!current || !/^11\d{4}$/.test(roomId)) { failure = { status: 404, error: "Room not found. Check the Room ID." }; return; }
-      if (Date.now() - Number(current.createdAt || 0) > ROOM_TTL_MS) { failure = { status: 404, error: "This Party room has expired." }; return; }
-      if (current.paused) { failure = { status: 423, error: "This Party room is paused by its administrator." }; return; }
-      current.members ||= {};
-      const existing = current.members[memberId];
-      if (existing && existing.accountId && existing.accountId !== String(identity.id)) {
-        failure = { status: 403, error: "This room member ID belongs to another CastDoo account." }; return;
+    let joinedRoom = null;
+    await db.runTransaction(async transaction => {
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) { failure = { status: 404, error: "Room not found. Check the Room ID." }; return; }
+      const current = snapshot.data();
+      if (Date.now() - Number(current.createdAt || 0) > ROOM_TTL_MS) {
+        failure = { status: 404, error: "This Party room has expired." };
+        transaction.delete(ref);
+        return;
       }
-      if (!existing && Object.keys(current.members).length >= MAX_MEMBERS) { failure = { status: 409, error: "This room is full." }; return; }
+      if (current.paused) { failure = { status: 423, error: "This Party room is paused by its administrator." }; return; }
+      const members = { ...(current.members || {}) };
+      const existing = members[memberId];
+      if (existing && existing.accountId && existing.accountId !== String(identity.id)) {
+        failure = { status: 403, error: "This room member ID belongs to another CastDoo account." };
+        return;
+      }
+      if (!existing && Object.keys(members).length >= MAX_MEMBERS) {
+        failure = { status: 409, error: "This room is full." };
+        return;
+      }
       const now = Date.now();
       if (existing) {
         voiceToken = existing.voiceToken;
-        existing.displayName = String(input.displayName || "Guest").trim().slice(0, 24) || "Guest";
-        if (input.profileId) existing.profileId = String(input.profileId).slice(0, 80);
+        members[memberId] = {
+          ...existing,
+          displayName: String(input.displayName || "Guest").trim().slice(0, 24) || "Guest",
+          ...(input.profileId ? { profileId: String(input.profileId).slice(0, 80) } : {})
+        };
       } else {
         voiceToken = crypto.randomBytes(24).toString("base64url");
-        current.members[memberId] = {
+        members[memberId] = {
           displayName: String(input.displayName || "Guest").trim().slice(0, 24) || "Guest",
           profileId: String(input.profileId || "").slice(0, 80),
           accountId: String(identity.id),
           joinedAt: now, muted: false, screenSharing: false, voiceToken
         };
       }
-      current.updatedAt = now;
-      return current;
-    }, undefined, false);
-    if (failure) return { status: failure.status, body: { error: failure.error } };
-    if (!result.committed) return { status: 409, body: { error: "Could not join this Party room. Please retry." } };
-    const room = result.snapshot.val();
+      joinedRoom = { ...current, members, updatedAt: now };
+      transaction.update(ref, { members, updatedAt: now });
+    });
+    if (failure) {
+      if (failure.status === 404) await deleteSignalDocs(roomId).catch(() => {});
+      return { status: failure.status, body: { error: failure.error } };
+    }
+    if (!joinedRoom) return { status: 409, body: { error: "Could not join this Party room. Please retry." } };
     broadcast(roomId, {
       type: "peer-joined", memberId,
-      displayName: room.members[memberId].displayName,
-      muted: Boolean(room.members[memberId].muted),
-      screenSharing: Boolean(room.members[memberId].screenSharing)
+      displayName: joinedRoom.members[memberId].displayName,
+      muted: Boolean(joinedRoom.members[memberId].muted),
+      screenSharing: Boolean(joinedRoom.members[memberId].screenSharing)
     }, memberId);
-    return { status: 200, body: { room: publicRoom(roomId, room), you: { memberId, voiceToken } } };
+    return { status: 200, body: { room: publicRoom(roomId, joinedRoom), you: { memberId, voiceToken } } };
   }
 
   async function handle(req, res, url, readBody, identity = null) {
     const path = url.pathname;
     if (req.method === "GET" && (path === "/api/voice/rooms" || path === "/api/voice/monitor/rooms")) {
-      const snapshot = await rooms.once("value");
-      const all = snapshot.val() || {};
+      const snapshot = await rooms.get();
       const rows = [];
-      for (const [roomId, room] of Object.entries(all)) {
+      for (const doc of snapshot.docs) {
+        const room = doc.data();
+        if (!/^11\d{4}$/.test(doc.id)) continue;
         if (Date.now() - Number(room.createdAt || 0) > ROOM_TTL_MS) {
-          await roomRef(roomId).remove();
+          await deleteRoom(doc.id);
           continue;
         }
-        const item = publicRoom(roomId, room);
+        const item = publicRoom(doc.id, room);
         if (item.visibility === "public") rows.push(item);
       }
       return json(res, 200, { rooms: rows, serverId: "firebase-party-s4" });
@@ -213,8 +289,6 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       if (!member || (!ownsByAccount && !ownsByRoomToken)) {
         return json(res, 403, { error: "You cannot leave this Party room as that member." });
       }
-      // Explicit leave is not a transient disconnect: close the member's live
-      // signalling socket immediately, then remove all room-side state.
       const liveSocket = sockets.get(roomId)?.get(memberId);
       if (liveSocket && liveSocket.readyState === WebSocket.OPEN) {
         try { liveSocket.close(4002, "Member left the Party room"); } catch {}
@@ -241,7 +315,15 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       if (action === "kick") await removeMember(roomId, targetId);
       else if (action === "mute" || action === "unmute") {
         const muted = action === "mute";
-        await roomRef(roomId).child("members").child(targetId).update({ muted, updatedAt: Date.now() });
+        const ref = roomRef(roomId);
+        await db.runTransaction(async transaction => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists) return;
+          const current = snapshot.data();
+          if (!current.members?.[targetId]) return;
+          const members = { ...current.members, [targetId]: { ...current.members[targetId], muted } };
+          transaction.update(ref, { members, updatedAt: Date.now() });
+        });
         broadcast(roomId, { type: "mute", memberId: targetId, active: muted });
       } else return json(res, 400, { error: "Unknown host action." });
       const updated = await loadRoom(roomId);
@@ -254,9 +336,18 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     if (req.method === "GET" && path === "/api/voice/admin/rooms") {
       const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       if (!adminControlToken || supplied !== adminControlToken) return json(res, 401, { error: "Admin control token is invalid." });
-      const snapshot = await rooms.once("value");
-      const all = snapshot.val() || {};
-      return json(res, 200, { rooms: Object.entries(all).map(([id, room]) => publicRoom(id, room)) });
+      const snapshot = await rooms.get();
+      const all = [];
+      for (const doc of snapshot.docs) {
+        if (!/^11\d{4}$/.test(doc.id)) continue;
+        const room = doc.data();
+        if (Date.now() - Number(room.createdAt || 0) > ROOM_TTL_MS) {
+          await deleteRoom(doc.id);
+          continue;
+        }
+        all.push(publicRoom(doc.id, room));
+      }
+      return json(res, 200, { rooms: all });
     }
     const adminMatch = path.match(/^\/api\/voice\/admin\/rooms\/(11\d{4})\/(stop|delete)$/);
     if (req.method === "POST" && adminMatch) {
@@ -271,7 +362,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
         return json(res, 200, { ok: true, stopped: true, roomId });
       }
       for (const ws of sockets.get(roomId)?.values() || []) { try { ws.close(1000, "Party deleted by administrator"); } catch {} }
-      await roomRef(roomId).remove();
+      await deleteRoom(roomId);
       return json(res, 200, { ok: true, deleted: true, roomId });
     }
     return false;
@@ -310,7 +401,16 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     const pending = disconnectTimers.get(key);
     if (pending) clearTimeout(pending);
     disconnectTimers.delete(key);
-    await roomRef(roomId).child("presence").child(memberId).set({ connectedAt: Date.now() });
+
+    await db.runTransaction(async transaction => {
+      const ref = roomRef(roomId);
+      const snapshot = await transaction.get(ref);
+      if (!snapshot.exists) return;
+      const current = snapshot.data();
+      transaction.update(ref, {
+        ["presence." + memberId]: { connectedAt: Date.now() }
+      });
+    });
     const peerList = Object.entries(room.members || {}).filter(([id]) => id !== memberId).map(([id, item]) => ({
       memberId: id, displayName: String(item.displayName || "Guest"),
       muted: Boolean(item.muted), screenSharing: Boolean(item.screenSharing)
@@ -321,16 +421,21 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       muted: Boolean(member.muted), screenSharing: Boolean(member.screenSharing)
     }, memberId);
 
-    const signalRef = roomRef(roomId).child("signals").child(memberId);
-    const signalListener = snapshot => {
-      if (ws.readyState !== WebSocket.OPEN) return;
-      const payload = snapshot.val();
-      if (payload) {
-        try { ws.send(JSON.stringify(payload)); } catch {}
-        snapshot.ref.remove().catch(() => {});
+    const deliveredSignalIds = new Set();
+    const signalQuery = signalCollection(roomId).where("targetMemberId", "==", memberId);
+    const unsubscribeSignals = signalQuery.onSnapshot(snapshot => {
+      for (const doc of snapshot.docs) {
+        if (deliveredSignalIds.has(doc.id)) continue;
+        deliveredSignalIds.add(doc.id);
+        if (ws.readyState === WebSocket.OPEN) {
+          try { ws.send(JSON.stringify(doc.data().payload)); } catch {}
+        }
+        doc.ref.delete().catch(error => console.error("party_s4_signal_delete_failed", error.message));
       }
-    };
-    signalRef.on("child_added", signalListener);
+    }, error => {
+      console.error("party_s4_signal_listener_failed", error.message);
+      if (ws.readyState === WebSocket.OPEN) ws.close(1011, "Signalling storage unavailable");
+    });
 
     ws.on("message", async raw => {
       let message;
@@ -343,28 +448,48 @@ export function createPartyS4Transport(app, adminControlToken = "") {
         const target = cleanMember(message.to);
         if (!target || !currentRoom.members[target]) return;
         const forwarded = { ...message, memberId };
-        await roomRef(roomId).child("signals").child(target).push(forwarded);
+        await signalCollection(roomId).add({ targetMemberId: target, payload: forwarded, createdAt: Date.now() });
         return;
       }
-      if (type === "mute") {
-        await roomRef(roomId).child("members").child(memberId).update({ muted: Boolean(message.active) });
-      } else if (type === "screen-share") {
-        await roomRef(roomId).child("members").child(memberId).update({ screenSharing: Boolean(message.active) });
+      if (type === "mute" || type === "screen-share") {
+        const ref = roomRef(roomId);
+        await db.runTransaction(async transaction => {
+          const snapshot = await transaction.get(ref);
+          if (!snapshot.exists) return;
+          const current = snapshot.data();
+          if (!current.members?.[memberId]) return;
+          const members = {
+            ...current.members,
+            [memberId]: {
+              ...current.members[memberId],
+              ...(type === "mute" ? { muted: Boolean(message.active) } : { screenSharing: Boolean(message.active) })
+            }
+          };
+          transaction.update(ref, { members, updatedAt: Date.now() });
+        });
       }
       broadcast(roomId, { ...message, memberId }, memberId);
     });
 
     ws.on("close", async code => {
-      signalRef.off("child_added", signalListener);
-      if (sockets.get(roomId)?.get(memberId) === ws) sockets.get(roomId).delete(memberId);
+      unsubscribeSignals();
+      const isCurrentSocket = sockets.get(roomId)?.get(memberId) === ws;
+      if (!isCurrentSocket) return;
+      sockets.get(roomId).delete(memberId);
       if (sockets.get(roomId)?.size === 0) sockets.delete(roomId);
-      await roomRef(roomId).child("presence").child(memberId).remove().catch(() => {});
+      await db.runTransaction(async transaction => {
+        const ref = roomRef(roomId);
+        const snapshot = await transaction.get(ref);
+        if (!snapshot.exists) return;
+        const current = snapshot.data();
+        const presence = { ...(current.presence || {}) };
+        delete presence[memberId];
+        transaction.update(ref, { presence });
+      }).catch(error => console.error("party_s4_presence_cleanup_failed", error.message));
       broadcast(roomId, { type: "peer-left", memberId });
-      // A deliberate leave is already being removed by the HTTP leave handler;
-      // do not schedule the reconnect grace timer for it.
       if (code === 4002) return;
       const disconnectTimer = setTimeout(() => {
-        removeMember(roomId, memberId).catch(() => {});
+        removeMember(roomId, memberId).catch(error => console.error("party_s4_member_cleanup_failed", error.message));
         disconnectTimers.delete(key);
       }, RECONNECT_GRACE_MS);
       disconnectTimers.set(key, disconnectTimer);
@@ -373,11 +498,8 @@ export function createPartyS4Transport(app, adminControlToken = "") {
 
   const cleanupTimer = setInterval(async () => {
     try {
-      const snapshot = await rooms.once("value");
-      const all = snapshot.val() || {};
-      const cutoff = Date.now() - ROOM_TTL_MS;
-      await Promise.all(Object.entries(all).filter(([, room]) => Number(room.createdAt || 0) < cutoff)
-        .map(([roomId]) => roomRef(roomId).remove()));
+      const snapshot = await rooms.where("expiresAt", "<=", Date.now()).limit(100).get();
+      await Promise.all(snapshot.docs.map(doc => deleteRoom(doc.id)));
     } catch (error) {
       console.error("party_s4_room_cleanup_failed", error.message);
     }
@@ -390,7 +512,10 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       server.on("upgrade", (req, socket, head) => {
         upgrade(server, req, socket, head).then(handled => {
           if (!handled) socket.destroy();
-        }).catch(() => socket.destroy());
+        }).catch(error => {
+          console.error("party_s4_websocket_upgrade_failed", error.message);
+          socket.destroy();
+        });
       });
     }
   };
