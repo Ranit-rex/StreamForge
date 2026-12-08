@@ -93,7 +93,11 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     broadcast(roomId, { type: "peer-left", memberId });
   }
 
-  async function createRoom(input) {
+  async function createRoom(input, identity) {
+    if (!identity?.id) return { status: 401, body: { error: "A signed-in CastDoo account is required." } };
+    if (String(identity.email || "").toLowerCase() !== "mranit66@gmail.com") {
+      return { status: 403, body: { error: "Only the authorized CastDoo admin can create Firebase S4 test rooms." } };
+    }
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
     if (!/^11\d{4}$/.test(roomId)) return { status: 400, body: { error: "Room code must use the S4 11-prefix." } };
@@ -110,6 +114,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
         [memberId]: {
           displayName: String(input.displayName || "Host").trim().slice(0, 24) || "Host",
           profileId: String(input.profileId || "").slice(0, 80),
+          accountId: String(identity.id),
           joinedAt: now, muted: false, screenSharing: false, voiceToken
         }
       },
@@ -120,7 +125,8 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     return { status: 201, body: { room: publicRoom(roomId, room), you: { memberId, voiceToken } } };
   }
 
-  async function joinRoom(input) {
+  async function joinRoom(input, identity) {
+    if (!identity?.id) return { status: 401, body: { error: "A signed-in CastDoo account is required." } };
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
@@ -133,6 +139,9 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       if (current.paused) { failure = { status: 423, error: "This Party room is paused by its administrator." }; return; }
       current.members ||= {};
       const existing = current.members[memberId];
+      if (existing && existing.accountId && existing.accountId !== String(identity.id)) {
+        failure = { status: 403, error: "This room member ID belongs to another CastDoo account." }; return;
+      }
       if (!existing && Object.keys(current.members).length >= MAX_MEMBERS) { failure = { status: 409, error: "This room is full." }; return; }
       const now = Date.now();
       if (existing) {
@@ -144,6 +153,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
         current.members[memberId] = {
           displayName: String(input.displayName || "Guest").trim().slice(0, 24) || "Guest",
           profileId: String(input.profileId || "").slice(0, 80),
+          accountId: String(identity.id),
           joinedAt: now, muted: false, screenSharing: false, voiceToken
         };
       }
@@ -162,7 +172,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
     return { status: 200, body: { room: publicRoom(roomId, room), you: { memberId, voiceToken } } };
   }
 
-  async function handle(req, res, url, readBody) {
+  async function handle(req, res, url, readBody, identity = null) {
     const path = url.pathname;
     if (req.method === "GET" && (path === "/api/voice/rooms" || path === "/api/voice/monitor/rooms")) {
       const snapshot = await rooms.once("value");
@@ -184,16 +194,23 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       return room ? json(res, 200, { room: publicRoom(roomId, room) }) : json(res, 404, { error: "Room not found." });
     }
     if (req.method === "POST" && path === "/api/voice/rooms") {
-      const result = await createRoom(await readBody(req));
+      const result = await createRoom(await readBody(req), identity);
       return json(res, result.status, result.body);
     }
     if (req.method === "POST" && path === "/api/voice/rooms/join") {
-      const result = await joinRoom(await readBody(req));
+      const result = await joinRoom(await readBody(req), identity);
       return json(res, result.status, result.body);
     }
     if (req.method === "POST" && path === "/api/voice/rooms/leave") {
       const input = await readBody(req);
-      await removeMember(String(input.roomId || ""), cleanMember(input.memberId));
+      const roomId = String(input.roomId || "");
+      const memberId = cleanMember(input.memberId);
+      const room = await loadRoom(roomId);
+      const member = room?.members?.[memberId];
+      if (!identity?.id || !member || member.accountId !== String(identity.id)) {
+        return json(res, 403, { error: "You cannot leave this Party room as that member." });
+      }
+      await removeMember(roomId, memberId);
       return json(res, 200, { ok: true });
     }
     if (req.method === "POST" && path === "/api/voice/rooms/control") {
