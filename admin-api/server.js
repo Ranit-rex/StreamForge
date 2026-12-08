@@ -378,6 +378,83 @@ async function handler(req,res) {
       return send(res,result.modifiedCount ? 200 : 404,{revoked:Boolean(result.modifiedCount)});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device unpair failed"}); }
   }
+
+  // Public Party control plane: one client request returns the routing policy or
+  // a merged lobby snapshot. Media itself remains WebRTC peer-to-peer.
+  if (req.method === "GET" && ["/api/public/party/control", "/api/public/party/rooms"].includes(url.pathname)) {
+    try {
+      if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+        return send(res, 503, { ok: false, error: "Party control storage is not configured." });
+      }
+      const readPublicTable = async (table, query) => {
+        const response = await fetch(SUPABASE_URL + "/rest/v1/" + table + "?" + query, {
+          headers: {
+            apikey: SUPABASE_SERVICE_KEY,
+            ...(SUPABASE_SERVICE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_SERVICE_KEY }),
+            accept: "application/json"
+          },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) throw new Error("Party control storage returned HTTP " + response.status);
+        return response.json();
+      };
+      const [servers, configs] = await Promise.all([
+        readPublicTable("castdoo_infra_servers", "select=id,name,provider,role,endpoint,enabled,paused,drain,weight&order=provider.asc,id.asc&limit=100"),
+        readPublicTable("castdoo_party_routing_config", "select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode&id=eq.1&limit=1")
+      ]);
+      const partyServers = (servers || []).filter(server =>
+        ["party-signaling", "chat-api", "party-rooms"].includes(String(server.role || ""))
+      ).map(server => ({
+        id: String(server.id), name: String(server.name || server.id),
+        provider: String(server.provider || ""), role: String(server.role || ""),
+        endpoint: String(server.endpoint || "").replace(/\\/+$/, ""),
+        enabled: server.enabled !== false, paused: Boolean(server.paused),
+        drain: Boolean(server.drain), weight: Number(server.weight || 0)
+      }));
+      const stored = configs?.[0] || {};
+      const config = {
+        render_weight: Number(stored.render_weight ?? 20),
+        cloudflare_1_weight: Number(stored.cloudflare_1_weight ?? 30),
+        cloudflare_2_weight: Number(stored.cloudflare_2_weight ?? 50),
+        creation_paused: Boolean(stored.creation_paused),
+        auto_mode: Boolean(stored.auto_mode)
+      };
+      if (url.pathname === "/api/public/party/control") {
+        return send(res, 200, { ok: true, config, servers: partyServers });
+      }
+      const endpoints = [...new Map(partyServers
+        .filter(server => server.endpoint.startsWith("https://"))
+        .map(server => [server.endpoint, server])).values()];
+      const snapshots = await Promise.all(endpoints.map(async server => {
+        try {
+          const response = await fetch(server.endpoint + "/api/voice/monitor/rooms", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(7000)
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const payload = await response.json();
+          return {
+            serverId: server.id, available: true,
+            rooms: (Array.isArray(payload.rooms) ? payload.rooms : []).map(room => ({
+              ...room, endpoint: server.endpoint, serverId: server.id,
+              provider: server.provider, serverName: server.name
+            }))
+          };
+        } catch (error) {
+          return { serverId: server.id, available: false, error: String(error.message || "Unavailable").slice(0, 100), rooms: [] };
+        }
+      }));
+      const rooms = snapshots.flatMap(snapshot => snapshot.rooms);
+      const availableServers = snapshots.filter(snapshot => snapshot.available).length;
+      return send(res, 200, {
+        ok: true, rooms, availableServers,
+        unavailableServers: snapshots.length - availableServers,
+        generatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      return send(res, 503, { ok: false, error: String(error.message || "Party control request failed").slice(0, 180) });
+    }
+  }
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
