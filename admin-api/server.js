@@ -468,7 +468,7 @@ async function handler(req,res) {
       ).map(server => ({
         id: String(server.id), name: String(server.name || server.id),
         provider: String(server.provider || ""), role: String(server.role || ""),
-        endpoint: String(server.endpoint || "").replace(/\\/+$/, ""),
+        endpoint: String(server.endpoint || "").replace(/\/+$/, ""),
         enabled: server.enabled !== false, paused: Boolean(server.paused),
         drain: Boolean(server.drain), weight: Number(server.weight || 0)
       }));
