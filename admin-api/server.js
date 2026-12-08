@@ -678,28 +678,33 @@ async function handler(req,res) {
       });
     }
     if (req.method === "GET" && url.pathname === "/api/analytics/trends") {
-      const requested = String(url.searchParams.get("range") || "7d");
-      const days = requested === "30d" ? 30 : requested === "90d" ? 90 : 7;
+      const requestedRaw = String(url.searchParams.get("range") || "7d");
+      const requested = ["24h", "7d", "30d"].includes(requestedRaw) ? requestedRaw : "7d";
+      const hourly = requested === "24h";
+      const days = requested === "30d" ? 30 : 7;
       const now = new Date();
       const istNow = new Date(now.getTime() + 330 * 60 * 1000);
       const todayStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - 330 * 60 * 1000);
-      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
-      const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
+      const start = hourly
+        ? new Date(now.getTime() - 24 * 60 * 60 * 1000)
+        : new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const bucketFormat = hourly ? "%Y-%m-%dT%H:00:00" : "%Y-%m-%d";
+      const bucketKey = field => ({ $dateToString: { format: bucketFormat, date: "$" + field, timezone: "Asia/Kolkata" } });
       const [newUserRows, eventRows, activeRows, eventTypeRows, reportRows, pushRows] = await Promise.all([
         d.collection("app_users").aggregate([
           { $match: { firstSeenAt: { $gte: start, $lte: now } } },
-          { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
+          { $group: { _id: bucketKey("firstSeenAt"), count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("admin_events").aggregate([
           { $match: { createdAt: { $gte: start, $lte: now } } },
-          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $group: { _id: bucketKey("createdAt"), count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("admin_events").aggregate([
           { $match: { createdAt: { $gte: start, $lte: now }, uid: { $type: "string" } } },
-          { $group: { _id: { day: dayKey("createdAt"), uid: "$uid" } } },
-          { $group: { _id: "$_id.day", count: { $sum: 1 } } },
+          { $group: { _id: { bucket: bucketKey("createdAt"), uid: "$uid" } } },
+          { $group: { _id: "$_id.bucket", count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("admin_events").aggregate([
@@ -710,26 +715,44 @@ async function handler(req,res) {
         ]).toArray(),
         d.collection("support_reports").aggregate([
           { $match: { createdAt: { $gte: start, $lte: now } } },
-          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $group: { _id: bucketKey("createdAt"), count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("notification_campaigns").aggregate([
           { $match: { createdAt: { $gte: start, $lte: now } } },
-          { $group: { _id: dayKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
+          { $group: { _id: bucketKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
           { $sort: { _id: 1 } }
         ]).toArray()
       ]);
-      const byDay = rows => new Map(rows.map(row => [String(row._id), row]));
-      const newUsers = byDay(newUserRows), events = byDay(eventRows), active = byDay(activeRows);
-      const reports = byDay(reportRows), pushes = byDay(pushRows);
-      const dayLabel = date => new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
-      }).format(date);
-      const series = Array.from({ length: days }, (_, index) => {
-        const date = new Date(start.getTime() + index * 86400000);
-        const key = dayLabel(date);
+      const byBucket = rows => new Map(rows.map(row => [String(row._id), row]));
+      const newUsers = byBucket(newUserRows), events = byBucket(eventRows), active = byBucket(activeRows);
+      const reports = byBucket(reportRows), pushes = byBucket(pushRows);
+      const parts = (date, options) => Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", ...options
+      }).formatToParts(date).filter(part => part.type !== "literal").map(part => [part.type, part.value]));
+      const dateKey = date => {
+        const p = parts(date, { year: "numeric", month: "2-digit", day: "2-digit" });
+        return p.year + "-" + p.month + "-" + p.day;
+      };
+      const hourKey = date => {
+        const p = parts(date, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" });
+        return p.year + "-" + p.month + "-" + p.day + "T" + p.hour + ":00:00";
+      };
+      const labelFor = date => hourly
+        ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true }).format(date)
+        : new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" }).format(date);
+      let buckets;
+      if (hourly) {
+        const currentHour = new Date(Math.floor((now.getTime() + 330 * 60000) / 3600000) * 3600000 - 330 * 60000);
+        buckets = Array.from({ length: 24 }, (_, index) => new Date(currentHour.getTime() - (23 - index) * 3600000));
+      } else {
+        buckets = Array.from({ length: days }, (_, index) => new Date(start.getTime() + index * 86400000));
+      }
+      const series = buckets.map(date => {
+        const key = hourly ? hourKey(date) : dateKey(date);
         return {
-          date: key,
+          ...(hourly ? { hour: key } : { date: key }),
+          label: labelFor(date),
           newUsers: Number(newUsers.get(key)?.count || 0),
           activeUsers: Number(active.get(key)?.count || 0),
           appEvents: Number(events.get(key)?.count || 0),
@@ -743,7 +766,7 @@ async function handler(req,res) {
         createdAt: { $gte: start, $lte: now }, uid: { $type: "string" }
       });
       return send(res, 200, {
-        range: requested, days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
+        range: requested, days: hourly ? 1 : days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
         totals: {
           firstSeenUsers: total("newUsers"),
           activeUsers: uniqueActiveUsers.length,
@@ -759,7 +782,8 @@ async function handler(req,res) {
           activeUsers: "Distinct user IDs with at least one recorded app event during the selected period.",
           appEvents: "Recorded admin_events rows, not measured session duration.",
           supportReports: "Support reports created during the selected period.",
-          pushSent: "Notification campaign deliveries recorded as sent during the selected period."
+          pushSent: "Notification campaign deliveries recorded as sent during the selected period.",
+          timezone: "All buckets and chart labels use Asia/Kolkata (IST)."
         }
       });
     }
