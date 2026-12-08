@@ -33,7 +33,7 @@ function requiredAdminPermission(req, pathname) {
   if(pathname.startsWith("/api/admin/settings")) return view?"settings.view":"settings.manage";
   if(pathname.startsWith("/api/admin/ai-ops")||pathname.startsWith("/api/admin/ai")) return view?"ai_ops.view":"ai_ops.manage";
   if(pathname.startsWith("/api/admin/testing")) return view?"testing.view":"testing.manage";
-  if(pathname==="/api/analytics/summary") return "analytics.view";
+  if(pathname.startsWith("/api/analytics/")) return "analytics.view";
   if(pathname==="/api/admin/audit") return "audit.view";
   return view?"dashboard.view":"admin.manage";
 }
