@@ -319,7 +319,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "home" to "Home", "users" to "Users", "growth" to "Analytics", "infra" to "Infrastructure",
+                        "home" to "Home", "users" to "Users", "growth" to "Analytics", "infra" to "Infrastructure", "rooms" to "Live Rooms",
                         "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
@@ -329,6 +329,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 when (section) {
                     "growth" -> AdminAnalytics(token)
                     "infra" -> AdminInfrastructure(token)
+                    "rooms" -> AdminLiveRooms(token)
                     "users" -> AdminDevices(token)
                     "safety" -> AdminReports(token)
                     "testing" -> TestingAnalytics(savedTestingToken, saveTestingToken)
@@ -1046,6 +1047,133 @@ private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelec
         } else if (points.isNotEmpty()) {
             drawCircle(Color(0xFF7865C9), 5f, points.last())
         }
+    }
+}
+
+@Composable
+private fun AdminLiveRooms(token: String) {
+    var data by remember { mutableStateOf(JSONObject()) }
+    var status by remember { mutableStateOf("Checking Party servers…") }
+    var loading by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        adminRequest(token, "GET", "/api/admin/operations/rooms", JSONObject()) { ok, result ->
+            loading = false
+            if (ok) {
+                data = result
+                status = (result.optJSONArray("rooms")?.length() ?: 0).toString() +
+                    " live room(s) · refreshed " +
+                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+            } else status = result.optString("error", "Live room service unavailable")
+        }
+    }
+
+    LaunchedEffect(token) {
+        while (true) {
+            refresh()
+            delay(30_000)
+        }
+    }
+
+    val servers = data.optJSONArray("servers")
+    val rooms = data.optJSONArray("rooms")
+    val canManage = data.optBoolean("canManage", false)
+    val roomCount = rooms?.length() ?: 0
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Live rooms", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading…" else "Refresh") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Active rooms", roomCount.toString(), Modifier.weight(1f))
+            MetricTile("Servers online", data.optInt("availableServers").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Servers unavailable", data.optInt("unavailableServers").toString(), Modifier.weight(1f))
+            MetricTile("Controls", if (canManage) "Enabled" else "Read only", Modifier.weight(1f))
+        }
+        if (!canManage) {
+            Text("Room actions are read-only for this admin role.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+        }
+        for (index in 0 until (servers?.length() ?: 0)) {
+            val server = servers?.optJSONObject(index) ?: continue
+            val serverId = server.optString("serverId")
+            val serverRooms = server.optJSONArray("rooms")
+            val available = server.optBoolean("available", false)
+            Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(server.optString("serverName", serverId), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(server.optString("provider", "unknown").uppercase() + " · " + serverId, color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                        }
+                        Text(if (available) "ONLINE" else "UNAVAILABLE", color = if (available) Color(0xFF28765D) else Color(0xFFB34E5A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (!available) {
+                        val error = server.optString("error", "Server unavailable")
+                        Text(error, color = Color(0xFFB34E5A), fontSize = 12.sp)
+                        if (server.optInt("status", 0) == 401 || error.contains("401")) {
+                            Text("Fix: set the same CASTDOO_ADMIN_CONTROL_TOKEN secret on this Party Worker and the Render Admin API. Do not use a different token per server.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
+                        }
+                    } else if (serverRooms == null || serverRooms.length() == 0) {
+                        Text("No active rooms reported by this server.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                    } else {
+                        for (roomIndex in 0 until serverRooms.length()) {
+                            val room = serverRooms.optJSONObject(roomIndex) ?: continue
+                            val roomId = room.optString("roomId", room.optString("id", ""))
+                            val members = room.optJSONArray("members")?.length()
+                                ?: room.optJSONObject("members")?.length()
+                                ?: room.optInt("memberCount", 0)
+                            val host = room.optString("hostName", room.optString("host", "Host unavailable"))
+                            val game = room.optString("gameName", room.optString("game", "Party room"))
+                            val validRoomId = roomId.matches(Regex("[0-9]{5,6}"))
+                            Divider(color = Color(0xFF313131))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(game + " · " + roomId, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(host + " · " + members + " member(s) · " + room.optString("visibility", "room"), color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                                }
+                                if (canManage && validRoomId) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        OutlinedButton(onClick = { pendingAction = Triple("stop", serverId, roomId) }) { Text("Stop") }
+                                        TextButton(onClick = { pendingAction = Triple("delete", serverId, roomId) }) { Text("Delete", color = Color(0xFFB34E5A)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (servers == null || servers.length() == 0) {
+            AdminCard("No Party servers registered", "Check the CastDoo infrastructure server registry. The Live Rooms page reads the same registered server list.")
+        }
+    }
+
+    pendingAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text(if (action.first == "delete") "Delete room?" else "Stop room?") },
+            text = { Text("This will " + action.first + " room " + action.third + " on server " + action.second + ".") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAction = null
+                    status = "Sending " + action.first + " command…"
+                    adminRequest(token, "POST", "/api/admin/operations/rooms/" + action.second + "/" + action.third + "/" + action.first, JSONObject()) { ok, result ->
+                        status = if (ok) "Room " + action.third + " " + action.first + " command accepted" else result.optString("error", "Room action failed")
+                        refresh()
+                    }
+                }) { Text("Confirm") }
+            },
+            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Cancel") } }
+        )
     }
 }
 
