@@ -409,7 +409,6 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        sendAdminUsageSession(identityKey)
         if (testingAnalyticsIdentityKey != identityKey) {
             resetTestingAnalyticsSessionForIdentityChange()
             testingAnalyticsIdentityKey = identityKey
@@ -424,7 +423,10 @@ class MainActivity : ComponentActivity() {
                 .putLong("consented_at", System.currentTimeMillis())
                 .apply()
         }
-        if (prefs.getBoolean("consent", true)) beginTestingAnalyticsSession()
+        if (prefs.getBoolean("consent", true)) {
+            sendAdminUsageSession(identityKey)
+            beginTestingAnalyticsSession()
+        }
     }
 
     private fun sendAdminUsageSession(identityKey: String) {
