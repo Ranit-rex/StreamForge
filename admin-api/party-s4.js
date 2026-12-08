@@ -473,7 +473,9 @@ export function createPartyS4Transport(db, adminControlToken = "") {
 
     ws.on("close", async code => {
       unsubscribeSignals();
-      if (sockets.get(roomId)?.get(memberId) === ws) sockets.get(roomId).delete(memberId);
+      const isCurrentSocket = sockets.get(roomId)?.get(memberId) === ws;
+      if (!isCurrentSocket) return;
+      sockets.get(roomId).delete(memberId);
       if (sockets.get(roomId)?.size === 0) sockets.delete(roomId);
       await db.runTransaction(async transaction => {
         const ref = roomRef(roomId);
