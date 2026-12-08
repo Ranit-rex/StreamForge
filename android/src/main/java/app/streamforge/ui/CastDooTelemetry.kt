@@ -71,10 +71,12 @@ internal object CastDooTelemetry {
         }
     }
 
-    fun clear(context: Context) {
+    fun clear(context: Context, resetSessionPing: Boolean = false) {
         synchronized(lock) {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(EVENTS_KEY).remove(LAST_SESSION_PING).apply()
+            val editor = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().remove(EVENTS_KEY)
+            if (resetSessionPing) editor.remove(LAST_SESSION_PING)
+            editor.apply()
         }
     }
 
