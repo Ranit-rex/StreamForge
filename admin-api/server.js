@@ -1808,16 +1808,15 @@ async function handler(req,res) {
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
       const servers=await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
-      if(!ADMIN_CONTROL_TOKEN)return send(res,503,{error:"Server control token is not configured on the Admin API"});
       const eligible=(servers||[]).filter(server=>["party-signaling","chat-api","party-rooms"].includes(String(server.role||"")));
       const results=await Promise.all(eligible.map(async server=>{
         try{
-          const response=await fetch(String(server.endpoint).replace(/\/+$/,"")+"/api/voice/admin/rooms",{
-            headers:{authorization:"Bearer "+ADMIN_CONTROL_TOKEN,accept:"application/json"},
+          const response=await fetch(String(server.endpoint||"").replace(/\/+$/,"")+"/api/voice/monitor/rooms",{
+            headers:{accept:"application/json"},
             signal:AbortSignal.timeout(8000)
           });
           const data=await response.json().catch(()=>({}));
-          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Admin room control is not deployed on this server":response.status===401?"HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or does not match between this Worker and the Render Admin API":"Server returned HTTP "+response.status,rooms:[]};
+          if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Party room monitor is not deployed on this server":"Server returned HTTP "+response.status,rooms:[]};
           return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,status:200,rooms:Array.isArray(data.rooms)?data.rooms:[]};
         }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
       }));
