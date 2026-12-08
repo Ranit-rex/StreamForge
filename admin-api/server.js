@@ -533,6 +533,38 @@ async function firebaseUser(req) {
   if (!match) return null;
   try { return await getAuth().verifyIdToken(match[1]); } catch { return null; }
 }
+
+async function verifiedAppIdentity(req) {
+  const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const token = match[1];
+
+  // Firebase ID tokens are verified with Firebase Admin.
+  if (SERVICE_ACCOUNT && getApps().length) {
+    try {
+      const firebase = await getAuth().verifyIdToken(token);
+      if (firebase?.uid) return { id: String(firebase.uid), provider: "firebase" };
+    } catch {}
+  }
+
+  // Supabase access tokens are verified by the Supabase Auth user endpoint.
+  if (!SUPABASE_PUBLIC_KEY) return null;
+  try {
+    const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        apikey: SUPABASE_PUBLIC_KEY,
+        authorization: "Bearer " + token
+      },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) return null;
+    const user = await response.json().catch(() => null);
+    if (!user?.id) return null;
+    return { id: String(user.id), provider: "supabase" };
+  } catch {
+    return null;
+  }
+}
 async function googleProfile(req) {
   const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
   if (!match) throw Object.assign(new Error("Sign in with Google to continue."), { status: 401 });
