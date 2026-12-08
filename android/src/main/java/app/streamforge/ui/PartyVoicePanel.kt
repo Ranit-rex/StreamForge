@@ -360,7 +360,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         if (known.startsWith("https://")) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         return when {
-            roomId.startsWith("10-") -> CLOUDFLARE_SENTINEL_API
+            roomId.startsWith("10") -> CLOUDFLARE_SENTINEL_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             firstDigit == 8 -> CLOUDFLARE_CF1_API
             firstDigit == 9 -> CLOUDFLARE_CF2_API
@@ -389,7 +389,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             "render-signal-f" to "7",
             "cf-party-1" to "8",
             "cf-party-2" to "9",
-            "cf-party-sentinel" to "10-"
+            "cf-party-sentinel" to "10"
         )
         val servers = control.optJSONArray("servers") ?: JSONArray()
         val eligible = mutableListOf<Triple<String, String, Double>>()
@@ -410,7 +410,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
                     .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
             } ?: throw IllegalStateException("The selected Party server is unavailable.")
-            val digits = if (manual.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+            val digits = if (manual.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
             return manual.first to (manual.second + digits)
         }
         val totalWeight = eligible.sumOf { it.third }
@@ -423,7 +423,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             cumulative += candidate.third
             ticket < cumulative
         } ?: eligible.last()
-        val randomDigits = if (selected.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+        val randomDigits = if (selected.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
         return selected.first to (selected.second + randomDigits)
     }
 
@@ -435,18 +435,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             // Each Cloudflare deployment publishes its own lobby index independently.
             // Read each Party index once; trust its member snapshot and verify
             // a room only through the single join POST when a user selects it.
-            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_SENTINEL_API, CLOUDFLARE_VOICE_API)
             val result = runCatching {
-                val indexes = coroutineScope {
-                    indexEndpoints.map { endpoint ->
-                        async {
-                            runCatching {
-                                endpoint to voiceRequest(endpoint, "/api/voice/monitor/rooms")
-                            }.getOrNull()
-                        }
-                    }.awaitAll().filterNotNull()
-                }
-                if (indexes.isEmpty()) throw IllegalStateException("No Party lobby index is reachable.")
+                // One lobby request to the control plane; it aggregates server indexes.
+                val aggregate = voiceRequest(PARTY_CONTROL_API, "/api/public/party/rooms")
+                val indexes = listOf(PARTY_CONTROL_API to aggregate)
                 val parsedRooms = mutableListOf<VoiceRoom>()
                 for ((indexEndpoint, response) in indexes) {
                     val array = response.optJSONArray("rooms") ?: continue
@@ -467,7 +459,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         val id = item.optString("roomId")
                         val firstDigit = id.firstOrNull()?.digitToIntOrNull()
                         val inferredOwner = when {
-                            id.startsWith("10-") -> CLOUDFLARE_SENTINEL_API
+                            id.startsWith("10") -> CLOUDFLARE_SENTINEL_API
                             firstDigit == 8 -> CLOUDFLARE_CF1_API
                             firstDigit == 9 -> CLOUDFLARE_CF2_API
                             else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
@@ -475,7 +467,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         val ownerEndpoint = item.optString("endpoint")
                             .trim().trimEnd('/')
                             .ifBlank { inferredOwner }
-                        val validRoomId = (id.length == 6 && id.firstOrNull()?.let { it in '1'..'9' } == true) || (id.startsWith("10-") && id.length == 7 && id.drop(3).all { it.isDigit() })
+                        val validRoomId = (id.length == 6 && id.firstOrNull()?.let { it in '1'..'9' } == true) || (id.startsWith("10") && id.length == 7 && id.drop(3).all { it.isDigit() })
                         if (validRoomId && ownerEndpoint.startsWith("https://")) {
                             parsedRooms.add(VoiceRoom(
                                 id,
@@ -1043,7 +1035,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     "render-signal-f" -> "Render 7"
                                     "cf-party-1" -> "Cloudflare 1 (8)"
                                     "cf-party-2" -> "Cloudflare 2 (9)"
-                                    "cf-party-sentinel" -> "Sentinel (10-####)"
+                                    "cf-party-sentinel" -> "Sentinel (10####)"
                                     else -> "Automatic routing"
                                 }
                                 Text(selectedLabel)
@@ -1060,7 +1052,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     "render-signal-f" to "Render 7",
                                     "cf-party-1" to "Cloudflare 1 (8)",
                                     "cf-party-2" to "Cloudflare 2 (9)",
-                                    "cf-party-sentinel" to "Sentinel (10-####)"
+                                    "cf-party-sentinel" to "Sentinel (10####)"
                                 ).forEach { option ->
                                     DropdownMenuItem(text = { Text(option.second) }, onClick = {
                                         selectedCreateServerId = option.first
@@ -1384,7 +1376,7 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
         "render-signal-f" to "7",
         "cf-party-1" to "8",
         "cf-party-2" to "9",
-        "cf-party-sentinel" to "10-"
+        "cf-party-sentinel" to "10"
     )
     val servers = control.optJSONArray("servers") ?: JSONArray()
     val eligible = mutableListOf<Triple<String, String, Double>>()
@@ -1405,7 +1397,7 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
             (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
                 .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
         } ?: throw IllegalStateException("The selected Party server is unavailable.")
-        val digits = if (manual.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+        val digits = if (manual.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
         return manual.first to (manual.second + digits)
     }
     val totalWeight = eligible.sumOf { it.third }
@@ -1418,7 +1410,7 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
         cumulative += candidate.third
         ticket < cumulative
     } ?: eligible.last()
-    val randomDigits = if (selected.second.endsWith("-")) (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
+    val randomDigits = if (selected.second == "10") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
     return selected.first to (selected.second + randomDigits)
 }
 
