@@ -1157,6 +1157,9 @@ class StreamService : Service(), ConnectChecker {
 
     private fun stopRecording() {
         recordingPrepared.value = false
+        val recordingSeconds = if (recording.value && recordingStartedAt.value > 0L)
+            ((System.currentTimeMillis() - recordingStartedAt.value) / 1000L).toInt().coerceAtLeast(0) else 0
+        if (recordingSeconds > 0) CastDooTestingAnalytics.track(this, "recording_end", recordingSeconds)
         recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         recordingStartRunnable = null
         val completedFile = recordFile
@@ -1257,6 +1260,9 @@ class StreamService : Service(), ConnectChecker {
         // If live and local recording are active together, finalize the recording
         // before tearing down MediaProjection and the GL/encoder graph.
         if (recording.value) {
+            val recordingSeconds = if (recordingStartedAt.value > 0L)
+                ((System.currentTimeMillis() - recordingStartedAt.value) / 1000L).toInt().coerceAtLeast(0) else 0
+            if (recordingSeconds > 0) CastDooTestingAnalytics.track(this, "recording_end", recordingSeconds)
             recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
             recordingStartRunnable = null
             val completedFile = recordFile
@@ -1267,6 +1273,9 @@ class StreamService : Service(), ConnectChecker {
             recordingPauseStartedAt = 0L
             recordingStartedAt.value = 0L
         }
+        val streamSeconds = if (streamStartedAt.value > 0L)
+            ((System.currentTimeMillis() - streamStartedAt.value) / 1000L).toInt().coerceAtLeast(0) else 0
+        if (streamSeconds > 0) CastDooTestingAnalytics.track(this, "stream_end", streamSeconds)
         runCatching {
             stream?.let {
                 if (it.isStreaming) it.stopStream()
@@ -2125,7 +2134,6 @@ class StreamService : Service(), ConnectChecker {
     }
     override fun onConnectionFailed(reason: String) {
         streaming.value = false
-        streamStartedAt.value = 0L
         val retrying = runCatching { stream?.getStreamClient()?.reTry(3_000L, reason) ?: false }.getOrDefault(false)
         if (retrying) {
             status.value = "Reconnecting… $reason"
