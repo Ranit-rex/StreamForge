@@ -212,7 +212,7 @@ private fun AdminGateScreen(
             Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            Text("CASTDOO ADMIN", color = Color(0xFF7865C9), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+            Text("CASTDOO ADMIN", color = Color(0xFF7865C9), fontSize = 14.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
             Spacer(Modifier.height(18.dp))
             Text(if (mandatory) "Update required" else "Update available", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
@@ -220,12 +220,12 @@ private fun AdminGateScreen(
             if (versionName.isNotBlank()) {
                 Spacer(Modifier.height(22.dp))
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(18.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("UPDATE DETAILS", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("UPDATE DETAILS", color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text(versionName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text("Version code  $versionCode", color = Color(0xFF7865C9), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Version code  $versionCode", color = Color(0xFF7865C9), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         Divider(color = Color(0xFF263445))
-                        Text("WHAT'S NEW", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                        Text("WHAT'S NEW", color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                         Text(releaseNotes, color = Color(0xFFE1EAF4), fontSize = 14.sp, lineHeight = 21.sp)
                     }
                 }
@@ -242,7 +242,7 @@ private fun AdminGateScreen(
                 TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) { Text("Continue without updating", color = Color(0xFFA1A1AA)) }
             } else if (mandatory) {
                 Spacer(Modifier.height(8.dp))
-                Text("This update is required. You cannot skip it.", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                Text("This update is required. You cannot skip it.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
         }
     }
@@ -294,7 +294,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 )
                 if (pairError.isNotBlank()) {
                     Spacer(Modifier.height(12.dp))
-                    Text(pairError, color = Color(0xFFB34E5A), fontSize = 13.sp)
+                    Text(pairError, color = Color(0xFFB34E5A), fontSize = 14.sp)
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = { pairAttempt++ }, modifier = Modifier.fillMaxWidth()) {
                         Text("Retry connection")
@@ -311,7 +311,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                             Text("Control Center", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text("PRIVATE DEVICE", color = Color(0xFF28765D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("PRIVATE DEVICE", color = Color(0xFF28765D), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(
@@ -362,7 +362,7 @@ private fun AdminCard(title: String, body: String) {
         Column(Modifier.padding(16.dp)) {
             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(5.dp))
-            Text(body, color = Color(0xFFA1A1AA), fontSize = 13.sp)
+            Text(body, color = Color(0xFFA1A1AA), fontSize = 14.sp)
         }
     }
 }
@@ -394,10 +394,10 @@ private fun PushComposer(token: String) {
             delay(20_000)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Send push notification", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(statusMessage, color = if (pushConfigured && registeredDevices > 0) Color(0xFF28765D) else Color(0xFFFFC56B), fontSize = 12.sp)
-        Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+        Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
         OutlinedTextField(title, { title = it }, label = { Text("Notification title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(body, { body = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -430,7 +430,7 @@ private fun PushComposer(token: String) {
                 }
             }, modifier = Modifier.fillMaxWidth()
         ) { Text(if (sending) "Sending…" else "Send notification") }
-        if (resultText.isNotBlank()) Text(resultText, color = resultColor, fontSize = 13.sp)
+        if (resultText.isNotBlank()) Text(resultText, color = resultColor, fontSize = 14.sp)
     }
 }
 
@@ -514,7 +514,7 @@ private fun ReleaseManager(token: String) {
     val validReleaseNumbers = parsedVersionCode != null && parsedMinimumCode != null &&
         parsedVersionCode > 0 && parsedMinimumCode > 0 && parsedMinimumCode <= parsedVersionCode
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Release management", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Choose the Live or Test release feed. Both channels update the same CastDoo app package.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -552,7 +552,7 @@ private fun ReleaseManager(token: String) {
                 }
             }, modifier = Modifier.fillMaxWidth()
         ) { Text(if (publishing) "Publishing…" else "Publish ${selectedTrack.uppercase()} release") }
-        if (resultText.isNotBlank()) Text(resultText, color = if (resultText.startsWith("Published successfully")) Color(0xFF28765D) else Color(0xFFB34E5A), fontSize = 13.sp)
+        if (resultText.isNotBlank()) Text(resultText, color = if (resultText.startsWith("Published successfully")) Color(0xFF28765D) else Color(0xFFB34E5A), fontSize = 14.sp)
 
         Spacer(Modifier.height(18.dp))
         Divider(color = Color(0xFF263445))
@@ -674,21 +674,21 @@ private fun AdminAnalytics(token: String) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Product analytics", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(status, color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                Text("Product analytics", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
-            Text("15 metrics", color = Color(0xFF7865C9), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("15 metrics", color = Color(0xFF7865C9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
         Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("DATE RANGE", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("DATE RANGE", color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("7d" to "7 days", "30d" to "30 days", "90d" to "90 days").forEach { (key, label) ->
                         FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
                     }
                 }
-                Text("FILTER DIMENSIONS", color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("FILTER DIMENSIONS", color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnalyticsFilterDropdown("Platform", platform, dimension("platforms", listOf("android"))) { platform = it }
                     AnalyticsFilterDropdown("Provider", provider, dimension("providers", listOf("firebase", "supabase"))) { provider = it }
@@ -699,7 +699,7 @@ private fun AdminAnalytics(token: String) {
                     AnalyticsFilterDropdown("Screen", screen, dimension("screens")) { screen = it }
                     AnalyticsFilterDropdown("Feature", feature, dimension("features")) { feature = it }
                 }
-                Text("Hundreds of filter combinations across 15 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 11.sp, lineHeight = 16.sp)
+                Text("Built for hundreds of combinations as app versions, screens and features accumulate across 15 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
 
@@ -724,8 +724,8 @@ private fun AdminAnalytics(token: String) {
         TrendGraphCard("Daily active users", series, "activeUsers", selectedIndex) { selectedIndex = it }
 
         Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("USAGE GRAPH", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("USAGE GRAPH", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 AnalyticsFilterDropdown("Metric", metric, metricOptions) { metric = it }
                 TrendGraphCard(selectedMetricLabel, series, metric, selectedIndex) { selectedIndex = it }
             }
@@ -802,15 +802,15 @@ private fun TrendGraphCard(
     val selectedDate = selectedRow?.optString("date", "—") ?: "No data yet"
     val selectedValue = selectedRow?.optDouble(key, 0.0) ?: 0.0
     Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(selectedDate + " · " + selectedValue.toInt().toString(), color = Color(0xFFA1A1AA), fontSize = 11.sp)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(selectedDate + " · " + selectedValue.toInt().toString(), color = Color(0xFFA1A1AA), fontSize = 12.sp)
             if (values.isNotEmpty()) InteractiveActivityGraph(values, selected, onSelect)
             else Text("Waiting for telemetry. Signed-in sessions will populate account metrics; detailed usage needs opt-in.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
             if (values.size > 1) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(rows.optJSONObject(0)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 10.sp)
-                    Text(rows.optJSONObject(rows.length() - 1)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                    Text(rows.optJSONObject(0)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                    Text(rows.optJSONObject(rows.length() - 1)?.optString("date", "")?.takeLast(5).orEmpty(), color = Color(0xFFA1A1AA), fontSize = 12.sp)
                 }
             }
         }
@@ -821,17 +821,17 @@ private fun TrendGraphCard(
 private fun AnalyticsBreakdown(title: String, rows: org.json.JSONArray?, key: String, modifier: Modifier = Modifier) {
     Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             if (rows == null || rows.length() == 0) {
-                Text("No events yet", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                Text("No events yet", color = Color(0xFFA1A1AA), fontSize = 12.sp)
             } else {
                 for (index in 0 until minOf(rows.length(), 8)) {
                     val row = rows.optJSONObject(index) ?: continue
                     val name = row.optString(key, "unknown")
                     val count = row.optInt("count", 0)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(name, color = Color(0xFFA1A1AA), fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        Text(count.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(name, color = Color(0xFFA1A1AA), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        Text(count.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -863,8 +863,8 @@ private fun AdminInfrastructure(token: String) {
     val cloudflareCount = rows.count { it.optString("provider") == "cloudflare" }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Infrastructure", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(status, color = Color(0xFFA1A1AA), fontSize = 11.sp)
+        Text("Infrastructure", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("1h", "24h", "7d", "30d").forEach { value ->
                 FilterChip(selected = range == value, onClick = { range = value }, label = { Text(value) })
@@ -896,13 +896,13 @@ private fun AdminInfrastructure(token: String) {
             val latest = server.optJSONObject("latest")
             val series = server.optJSONArray("series") ?: org.json.JSONArray()
             Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(server.optString("name", server.optString("id", "Server")), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(server.optString("provider", "unknown").uppercase() + " · " + server.optString("role", "service") + " · " + server.optString("account_slot", "default"), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                            Text(server.optString("provider", "unknown").uppercase() + " · " + server.optString("role", "service") + " · " + server.optString("account_slot", "default"), color = Color(0xFFA1A1AA), fontSize = 12.sp)
                         }
-                        Text(server.optString("dailyRequestStatus", "telemetry pending"), color = if (server.optString("dailyRequestStatus") == "live") Color(0xFF28765D) else Color(0xFFA1A1AA), fontSize = 10.sp)
+                        Text(server.optString("dailyRequestStatus", "telemetry pending"), color = if (server.optString("dailyRequestStatus") == "live") Color(0xFF28765D) else Color(0xFFA1A1AA), fontSize = 12.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MetricTile("CPU", metricText(latest, "cpu_percent", "%"), Modifier.weight(1f))
@@ -919,7 +919,7 @@ private fun AdminInfrastructure(token: String) {
                         MiniMetricChart("Memory history", series, "memory_percent", Modifier.weight(1f))
                     }
                     if (latest == null || series.length() == 0) {
-                        Text("No provider sample recorded for this range yet. Metrics will appear when the provider reports them.", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                        Text("No provider sample recorded for this range yet. Metrics will appear when the provider reports them.", color = Color(0xFFA1A1AA), fontSize = 12.sp)
                     }
                 }
             }
@@ -945,18 +945,18 @@ private fun MiniMetricChart(title: String, rows: org.json.JSONArray, key: String
         if (value.isFinite() && value >= 0.0) value.toFloat() else null
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+        Text(title, color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         if (values.isNotEmpty()) InteractiveActivityGraph(values, -1) {}
-        else Text("No samples", color = Color(0xFFA1A1AA), fontSize = 10.sp)
+        else Text("No samples", color = Color(0xFFA1A1AA), fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(modifier, color = Color(0xFF1F1F1F), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(label, color = Color(0xFFA1A1AA), fontSize = 11.sp)
-            Text(value, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(label, color = Color(0xFFA1A1AA), fontSize = 12.sp)
+            Text(value, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1023,10 +1023,10 @@ private fun AdminDevices(token: String) {
             delay(20_000)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Registered devices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
-        Text(pushSetup, color = if (pushSetup.contains("NOT CONFIGURED")) Color(0xFFFFC56B) else Color(0xFF28765D), fontSize = 11.sp)
+        Text(pushSetup, color = if (pushSetup.contains("NOT CONFIGURED")) Color(0xFFFFC56B) else Color(0xFF28765D), fontSize = 12.sp)
         rows.forEach { row ->
             AdminCard(
                 row.optString("platform", "Android").uppercase() + " · " + if (row.optBoolean("enabled")) "Enabled" else "Disabled",
@@ -1053,7 +1053,7 @@ private fun AdminReports(token: String) {
             delay(30_000)
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Support reports", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
         if (rows.isEmpty()) {
@@ -1081,7 +1081,7 @@ private fun AdminCampaigns(token: String) {
             } else status = data.optString("error", "Campaign history unavailable")
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Push campaigns", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
         rows.forEach { row ->
@@ -1106,7 +1106,7 @@ private fun AdminAudit(token: String) {
             } else status = data.optString("error", "Audit log unavailable")
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Admin audit log", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
         rows.forEach { row ->
@@ -1294,7 +1294,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         Text("Testing Analytics", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Unlimited testers · D1–D20 · Cloudflare D1 · 5 minutes foreground activity to pass · 15-minute daily log cap", color = Color(0xFFA1A1AA), fontSize = 12.sp)
         if (token.isBlank()) {
-            Text("Sign in to the private testing dashboard. The password is exchanged for a short-lived read-only session token.", color = Color(0xFFA1A1AA), fontSize = 13.sp)
+            Text("Sign in to the private testing dashboard. The password is exchanged for a short-lived read-only session token.", color = Color(0xFFA1A1AA), fontSize = 14.sp)
             OutlinedTextField(pairingCode, { pairingCode = it }, label = { Text("Private testing pairing code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(
                 enabled = !pairing && pairingCode.isNotBlank(),
@@ -1337,7 +1337,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 Text(user?.optString("username", "Tester") ?: "Tester", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(user?.optString("email", "Email unavailable") ?: "Email unavailable", color = Color(0xFFA1A1AA), fontSize = 12.sp)
                 Text("D1–D20 status · Select a day to inspect its activity", color = Color(0xFFA1A1AA), fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (1..20).forEach { dayNumber ->
                         val metaArray = users.firstOrNull { it.optString("userId") == selectedUser }?.optJSONArray("days")
                         val meta = (0 until (metaArray?.length() ?: 0)).mapNotNull { metaArray?.optJSONObject(it) }.firstOrNull { it.optInt("day") == dayNumber }
@@ -1351,25 +1351,25 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                                     .clickable { selectedDay = dayNumber },
                                 contentAlignment = androidx.compose.ui.Alignment.Center
                             ) { Text(stateMark(state), color = Color.White, fontWeight = FontWeight.Bold) }
-                            Text("D$dayNumber", color = if (selectedDay == dayNumber) Color(0xFF7865C9) else Color(0xFFA1A1AA), fontSize = 10.sp)
+                            Text("D$dayNumber", color = if (selectedDay == dayNumber) Color(0xFF7865C9) else Color(0xFFA1A1AA), fontSize = 12.sp)
                         }
                     }
                 }
                 Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(14.dp)) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("D$selectedDay · ${selectedMeta?.optString("date", "Date unavailable")}", color = Color.White, fontWeight = FontWeight.Bold)
                         Text(
                             "${seconds / 60}m ${seconds % 60}s foreground · ${if (dayState == "PASS") "PASSED" else if (dayState == "WORKING") "IN PROGRESS" else if (dayState == "FAIL") "FAILED" else "NOT STARTED"}",
-                            color = stateColor(dayState), fontWeight = FontWeight.Bold, fontSize = 13.sp
+                            color = stateColor(dayState), fontWeight = FontWeight.Bold, fontSize = 14.sp
                         )
                         Text(
                             "Sessions ${dayRow?.optInt("sessions") ?: 0} · Streams ${dayRow?.optInt("streamStarts") ?: 0} · Recordings ${dayRow?.optInt("recordingStarts") ?: 0} · Chat ${dayRow?.optInt("chatMessages") ?: 0} · Party joins ${dayRow?.optInt("partyJoins") ?: 0} · Party hosts ${dayRow?.optInt("partyHosts") ?: 0} · Crashes ${dayRow?.optInt("crashes") ?: 0}",
-                            color = Color(0xFFA1A1AA), fontSize = 11.sp
+                            color = Color(0xFFA1A1AA), fontSize = 12.sp
                         )
                         TextButton(onClick = { showLogs = true }) { Text("Open D$selectedDay activity logs") }
                     }
                 }
-                Text("Legend: green passed · red failed · blue working · grey not started", color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                Text("Legend: green passed · red failed · blue working · grey not started", color = Color(0xFFA1A1AA), fontSize = 12.sp)
                 if (showLogs) {
                     Dialog(onDismissRequest = { showLogs = false }) {
                         Card(Modifier.fillMaxWidth().heightIn(max = 560.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF111B27)), shape = RoundedCornerShape(18.dp)) {
@@ -1382,13 +1382,13 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                                 val dayEvents = (0 until (events?.length() ?: 0)).mapNotNull { events?.optJSONObject(it) }
                                     .filter { it.optString("day").take(10) == selectedDate }
                                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    if (dayEvents.isEmpty()) Text("No event logs for this day.", color = Color(0xFFA1A1AA), fontSize = 13.sp)
+                                    if (dayEvents.isEmpty()) Text("No event logs for this day.", color = Color(0xFFA1A1AA), fontSize = 14.sp)
                                     dayEvents.forEach { event ->
                                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2938)), shape = RoundedCornerShape(10.dp)) {
                                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Text(event.optString("type", "event"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                                                Text(event.optString("occurredAt") + " · " + event.optInt("durationSeconds") + " sec", color = Color(0xFFA1A1AA), fontSize = 10.sp)
-                                                Text(event.optString("metadata", "{}").take(240), color = Color(0xFFA1A1AA), fontSize = 10.sp)
+                                                Text(event.optString("occurredAt") + " · " + event.optInt("durationSeconds") + " sec", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                                                Text(event.optString("metadata", "{}").take(240), color = Color(0xFFA1A1AA), fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -1411,8 +1411,8 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         pair.forEach { metric ->
                             Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(14.dp)) {
                                 Column(Modifier.padding(13.dp)) {
-                                    Text(metric.second.toString(), color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                    Text(metric.first, color = Color(0xFFA1A1AA), fontSize = 11.sp)
+                                    Text(metric.second.toString(), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                    Text(metric.first, color = Color(0xFFA1A1AA), fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1420,9 +1420,9 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                 }
                 Text("All Testers · scroll horizontally for D1–D20", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Username", Modifier.width(142.dp), color = Color(0xFFA1A1AA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("Email", Modifier.width(190.dp), color = Color(0xFFA1A1AA), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    (1..20).forEach { Text("D$it", Modifier.width(42.dp), color = Color(0xFFA1A1AA), fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                    Text("Username", Modifier.width(142.dp), color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Email", Modifier.width(190.dp), color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    (1..20).forEach { Text("D$it", Modifier.width(42.dp), color = Color(0xFFA1A1AA), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 }
                 users.forEach { user ->
                     val userDays = user.optJSONArray("days")
@@ -1432,11 +1432,11 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                     ) {
                         Column(Modifier.width(142.dp)) {
-                            Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                            Text(user.optString("username", "CastDoo User"), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
                             Text("Open details", color = Color(0xFF7865C9), fontSize = 9.sp,
                                 modifier = Modifier.clickable { openTester(user.optString("userId"), 1) })
                         }
-                        Text(user.optString("email", "—"), Modifier.width(190.dp), color = Color(0xFFA1A1AA), fontSize = 10.sp, maxLines = 1)
+                        Text(user.optString("email", "—"), Modifier.width(190.dp), color = Color(0xFFA1A1AA), fontSize = 12.sp, maxLines = 1)
                         (1..20).forEach { dayNumber ->
                             val meta = dayObjects.firstOrNull { it.optInt("day") == dayNumber }
                             val state = meta?.optString("state").orEmpty().ifBlank {
@@ -1452,7 +1452,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                         }
                     }
                 }
-                if (users.isEmpty()) Text("No tester sessions recorded yet. Sign in to CastDoo and keep the app in the foreground for testing activity to be counted.", color = Color(0xFFA1A1AA), fontSize = 13.sp)
+                if (users.isEmpty()) Text("No tester sessions recorded yet. Sign in to CastDoo and keep the app in the foreground for testing activity to be counted.", color = Color(0xFFA1A1AA), fontSize = 14.sp)
             }
         }
     }
