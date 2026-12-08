@@ -418,7 +418,7 @@ class MainActivity : ComponentActivity() {
         CastDooTelemetry.pingSession(this)
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
         // Detailed product analytics is opt-in; new installs remain off until the user enables it.
-        if (prefs.getBoolean("consent", false)) beginTestingAnalyticsSession()
+        if (prefs.getBoolean("consent", false) && prefs.getInt("consent_version", 0) >= 2) beginTestingAnalyticsSession()
     }
 
     private fun beginTestingAnalyticsSession() {
@@ -445,12 +445,12 @@ class MainActivity : ComponentActivity() {
     fun setTestingAnalyticsConsent(enabled: Boolean) {
         val prefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
         if (enabled) {
-            prefs.edit().putBoolean("consent", true).putLong("consented_at", System.currentTimeMillis()).apply()
+            prefs.edit().putBoolean("consent", true).putInt("consent_version", 2).putLong("consented_at", System.currentTimeMillis()).apply()
             beginTestingAnalyticsSession()
         } else {
             finishTestingAnalyticsSession()
             CastDooTelemetry.clear(this)
-            prefs.edit().putBoolean("consent", false).apply()
+            prefs.edit().putBoolean("consent", false).putInt("consent_version", 2).apply()
         }
     }
 
@@ -468,7 +468,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendTestingAnalyticsEvent(type: String, durationSeconds: Int) {
-        if (!getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE).getBoolean("consent", false)) return
+        val analyticsPrefs = getSharedPreferences("castdoo_testing_analytics", MODE_PRIVATE)
+        if (!analyticsPrefs.getBoolean("consent", false) || analyticsPrefs.getInt("consent_version", 0) < 2) return
         CastDooTelemetry.track(this, type, durationSeconds, sessionId = testingAnalyticsSessionId)
         val provider = getSharedPreferences("castdoo_auth_state", MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
