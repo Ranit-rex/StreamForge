@@ -207,9 +207,21 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       const memberId = cleanMember(input.memberId);
       const room = await loadRoom(roomId);
       const member = room?.members?.[memberId];
-      if (!identity?.id || !member || member.accountId !== String(identity.id)) {
+      const voiceToken = String(input.voiceToken || "");
+      const ownsByAccount = Boolean(identity?.id && member?.accountId === String(identity.id));
+      const ownsByRoomToken = Boolean(member?.voiceToken && voiceToken && member.voiceToken === voiceToken);
+      if (!member || (!ownsByAccount && !ownsByRoomToken)) {
         return json(res, 403, { error: "You cannot leave this Party room as that member." });
       }
+      // Explicit leave is not a transient disconnect: close the member's live
+      // signalling socket immediately, then remove all room-side state.
+      const liveSocket = sockets.get(roomId)?.get(memberId);
+      if (liveSocket && liveSocket.readyState === WebSocket.OPEN) {
+        try { liveSocket.close(4002, "Member left the Party room"); } catch {}
+      }
+      const pending = disconnectTimers.get(timerKey(roomId, memberId));
+      if (pending) clearTimeout(pending);
+      disconnectTimers.delete(timerKey(roomId, memberId));
       await removeMember(roomId, memberId);
       return json(res, 200, { ok: true });
     }
