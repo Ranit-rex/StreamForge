@@ -317,6 +317,8 @@ class PartyVoiceService : Service() {
         val oldEndpoint = endpoint
         val oldRoomId = roomId
         val oldMemberId = memberId
+        val oldVoiceToken = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getString("voice_token", "").orEmpty()
         // Disable the microphone before tearing down WebRTC so no capture survives
         // a room exit, even if the signaling socket is already disconnected.
         micEnabled = false
@@ -339,9 +341,15 @@ class PartyVoiceService : Service() {
                         connection.readTimeout = 5000
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json")
-                        val payload = JSONObject().put("roomId", oldRoomId).put("memberId", oldMemberId)
+                        val payload = JSONObject()
+                            .put("roomId", oldRoomId)
+                            .put("memberId", oldMemberId)
+                            .put("voiceToken", oldVoiceToken)
                         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                        connection.responseCode
+                        val responseCode = connection.responseCode
+                        if (responseCode !in 200..299) {
+                            Log.w("StreamForgePartyVoice", "Party leave cleanup returned HTTP $responseCode")
+                        }
                     } finally { connection.disconnect() }
                 }
             }
