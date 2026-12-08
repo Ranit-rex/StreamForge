@@ -6,6 +6,7 @@ import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { createPartyS4Transport } from "./party-s4.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const URI = (process.env.MONGODB_URI || "").trim();
@@ -69,6 +70,7 @@ const unifiedPushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KE
 const fcmConfigured = () => Boolean(SERVICE_ACCOUNT);
 const pushConfigured = () => unifiedPushConfigured() || fcmConfigured();
 if (unifiedPushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT ? createPartyS4Transport(getPartyS4AdminApp(), ADMIN_CONTROL_TOKEN) : null;
 let client;
 let db;
 let connecting;
@@ -170,6 +172,7 @@ async function insertInfraTelemetry(row) {
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
+  if (partyS4Transport && await partyS4Transport.handle(req, res, url, body)) return;
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
@@ -1200,5 +1203,7 @@ async function handler(req,res) {
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
-http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"}))).listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
+const server = http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"})));
+partyS4Transport?.attach(server);
+server.listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
