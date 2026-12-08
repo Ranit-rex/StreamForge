@@ -584,7 +584,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val room = joined ?: break
                 runCatching {
                     val roomServer = room.serverUrl.ifBlank { serverUrl }
-                    val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}"))
+                    val s4Token = if (room.id.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
+                    val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}", authorizationToken = s4Token))
                     joined = updated.copy(voiceToken = room.voiceToken, serverUrl = roomServer)
                 }.onFailure { error = it.message ?: "Room update failed" }
             }
