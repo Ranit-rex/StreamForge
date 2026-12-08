@@ -2212,13 +2212,14 @@ async function handler(req,res) {
         const date=new Date(start.getTime()+index*86400000),key=label(date),dayEvents=eventByDay.get(key)||{};
         const count=type=>Number(dayEvents[type]?.count||0);
         const seconds=type=>Number(dayEvents[type]?.seconds||0);
+        const push=pushByDay.get(key)||{sent:0,failed:0};
         return {
           date:key,newUsers:Number(newUsers.get(key)||0),activeUsers:Number(activeUsers.get(key)||0),
           sessions:count("app_session"),activeMinutes:Math.round(seconds("active_time")/60),
           screenViews:count("screen_view"),featureUses:count("feature_used"),
           streamStarts:count("stream_start"),streamMinutes:Math.round(seconds("stream_end")/60),
           recordingStarts:count("recording_start"),recordingMinutes:Math.round(seconds("recording_end")/60),
-          partyJoins:count("party_join"),partyHosts:count("party_host"),chatMessages:count("chat_message"),supportReports:Number(supportReports.get(key)||0),
+          partyJoins:count("party_join"),partyHosts:count("party_host"),chatMessages:count("chat_message"),supportReports:Number(supportReports.get(key)||0),pushSent:push.sent,pushFailed:push.failed,
           appErrors:count("app_error"),apiErrors:count("api_error")
         };
       });
@@ -2257,7 +2258,9 @@ async function handler(req,res) {
           activeMinutes:"Foreground minutes reported by users who enabled optional usage analytics.",
           streamMinutes:"Reported streaming duration from stream-end events; only available when the client reports both start and end.",
           apiErrors:"Failed app API calls reported by optional client diagnostics.",
-          supportReports:"Support reports submitted during the selected period; this count is independent of optional feature analytics.",\n          pushSent:"Notification deliveries recorded as sent during the selected period.",\n          pushFailed:"Notification deliveries recorded as failed during the selected period.",
+          supportReports:"Support reports submitted during the selected period; this count is independent of optional feature analytics.",
+          pushSent:"Notification deliveries recorded as sent during the selected period.",
+          pushFailed:"Notification deliveries recorded as failed during the selected period.",
           filters:"Platform, auth provider, release track and app version filter account and event metrics; screen and feature filters apply to detailed usage events."
         }
       });
