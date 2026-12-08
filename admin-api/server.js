@@ -141,7 +141,7 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
-  if (firebase?.uid) return { id: firebase.uid, provider: "firebase" };
+  if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
   const bearer = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
   if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
   try {
@@ -151,7 +151,7 @@ async function verifiedAppIdentity(req) {
     });
     if (!response.ok) return null;
     const user = await response.json();
-    return user?.id ? { id: user.id, provider: "supabase" } : null;
+    return user?.id ? { id: user.id, provider: "supabase", email: String(user.email || "").trim().toLowerCase() } : null;
   } catch { return null; }
 }
 async function insertInfraTelemetry(row) {
@@ -172,7 +172,15 @@ async function insertInfraTelemetry(row) {
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
-  if (partyS4Transport && await partyS4Transport.handle(req, res, url, body)) return;
+  if (partyS4Transport) {
+    const s4ProtectedRoute = req.method === "POST" &&
+      ["/api/voice/rooms", "/api/voice/rooms/join", "/api/voice/rooms/leave"].includes(url.pathname);
+    const s4Identity = s4ProtectedRoute ? await verifiedAppIdentity(req) : null;
+    if (s4ProtectedRoute && !s4Identity) {
+      return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
+    }
+    if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
+  }
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
