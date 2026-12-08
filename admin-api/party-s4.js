@@ -354,12 +354,15 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       broadcast(roomId, { ...message, memberId }, memberId);
     });
 
-    ws.on("close", async () => {
+    ws.on("close", async code => {
       signalRef.off("child_added", signalListener);
       if (sockets.get(roomId)?.get(memberId) === ws) sockets.get(roomId).delete(memberId);
       if (sockets.get(roomId)?.size === 0) sockets.delete(roomId);
       await roomRef(roomId).child("presence").child(memberId).remove().catch(() => {});
       broadcast(roomId, { type: "peer-left", memberId });
+      // A deliberate leave is already being removed by the HTTP leave handler;
+      // do not schedule the reconnect grace timer for it.
+      if (code === 4002) return;
       const disconnectTimer = setTimeout(() => {
         removeMember(roomId, memberId).catch(() => {});
         disconnectTimers.delete(key);
