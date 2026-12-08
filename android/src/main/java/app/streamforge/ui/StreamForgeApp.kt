@@ -186,6 +186,31 @@ fun StreamForgeApp(
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
+    LaunchedEffect(selectedTab) {
+        val screen = when (selectedTab) {
+            2 -> "scene_studio"
+            3 -> "recording_library"
+            14 -> "chat"
+            16 -> "home"
+            5 -> "ai_assistant"
+            6 -> "live_chat"
+            10 -> "chat_integration"
+            9 -> "party"
+            11 -> "video_editor"
+            15 -> "photo_editor"
+            17 -> "billing"
+            12 -> "notifications"
+            13 -> "profile"
+            7 -> "destinations"
+            8 -> "tools"
+            4 -> "settings"
+            else -> "studio"
+        }
+        CastDooTelemetry.track(
+            context, "screen_view", screen = screen,
+            sessionId = (context as? app.streamforge.MainActivity)?.currentAnalyticsSessionId().orEmpty()
+        )
+    }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
