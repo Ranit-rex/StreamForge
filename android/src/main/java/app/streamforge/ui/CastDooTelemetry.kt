@@ -24,6 +24,7 @@ internal object CastDooTelemetry {
     private const val BATCH_SIZE = 30
     private val lock = Any()
     @Volatile private var flushing = false
+    @Volatile private var pingingSession = false
 
     fun track(
         context: Context,
@@ -72,7 +73,7 @@ internal object CastDooTelemetry {
     fun clear(context: Context) {
         synchronized(lock) {
             context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().remove(EVENTS_KEY).apply()
+                .edit().remove(EVENTS_KEY).remove(LAST_SESSION_PING).apply()
         }
     }
 
@@ -131,19 +132,21 @@ internal object CastDooTelemetry {
     fun pingSession(context: Context) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val now = System.currentTimeMillis()
         val previous = prefs.getLong(LAST_SESSION_PING, 0L)
-        if (previous > 0L && now - previous < 10 * 60 * 1000L) return
-        prefs.edit().putLong(LAST_SESSION_PING, now).apply()
+        if (previous > 0L && System.currentTimeMillis() - previous < 10 * 60 * 1000L) return
+        synchronized(lock) {
+            if (pingingSession) return
+            pingingSession = true
+        }
 
         Thread({
-            val auth = accessToken(app) ?: return@Thread
-            val payload = JSONObject()
-                .put("platform", "android")
-                .put("appVersion", BuildConfig.VERSION_NAME)
-                .put("releaseTrack", BuildConfig.APP_TRACK)
             var connection: HttpURLConnection? = null
             try {
+                val auth = accessToken(app) ?: return@Thread
+                val payload = JSONObject()
+                    .put("platform", "android")
+                    .put("appVersion", BuildConfig.VERSION_NAME)
+                    .put("releaseTrack", BuildConfig.APP_TRACK)
                 connection = (URL("$API_BASE/api/usage/session").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10000
@@ -154,13 +157,16 @@ internal object CastDooTelemetry {
                     doOutput = true
                 }
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-                if (connection.responseCode !in 200..299) {
+                if (connection.responseCode in 200..299) {
+                    prefs.edit().putLong(LAST_SESSION_PING, System.currentTimeMillis()).apply()
+                } else {
                     Log.w("CastDooTelemetry", "Session ping rejected: HTTP " + connection.responseCode)
                 }
             } catch (error: Exception) {
                 Log.w("CastDooTelemetry", "Session ping failed", error)
             } finally {
                 connection?.disconnect()
+                synchronized(lock) { pingingSession = false }
             }
         }, "castdoo-session-ping").start()
     }
