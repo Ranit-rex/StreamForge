@@ -864,7 +864,7 @@ fun PartyVoicePanel() {
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
                             // Register public Render rooms in Cloudflare's lightweight directory.
                             // The Discord monitor reads only Cloudflare, so it never wakes all Render nodes.
-                            if (ownerEndpoint != CLOUDFLARE_VOICE_API && room.visibility == "public") {
+                            if (ownerEndpoint in RENDER_VOICE_POOL && room.visibility == "public") {
                                 val renderIndex = RENDER_VOICE_POOL.indexOf(ownerEndpoint)
                                 val renderName = when (renderIndex) {
                                     0 -> "Legacy"
