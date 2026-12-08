@@ -38,7 +38,8 @@ internal object CastDooTelemetry {
     ) {
         val app = context.applicationContext
         if (!app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE)
-                .getBoolean("consent", false)) return
+                .getBoolean("consent", false) ||
+                app.getSharedPreferences("castdoo_testing_analytics", Context.MODE_PRIVATE).getInt("consent_version", 0) < 2) return
 
         val event = JSONObject()
             .put("eventId", UUID.randomUUID().toString())
@@ -91,6 +92,7 @@ internal object CastDooTelemetry {
                     val auth = accessToken(app) ?: break
                     val payload = JSONObject()
                         .put("consent", true)
+                        .put("consentVersion", 2)
                         .put("platform", "android")
                         .put("appVersion", BuildConfig.VERSION_NAME)
                         .put("releaseTrack", BuildConfig.APP_TRACK)
