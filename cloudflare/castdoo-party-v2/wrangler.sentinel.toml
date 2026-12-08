@@ -5,7 +5,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 SERVER_ID = "cf-party-sentinel"
-ROOM_PREFIX = "10-"
+ROOM_PREFIX = "10"
+ROOM_CODE_DIGITS = "4"
 
 [[durable_objects.bindings]]
 name = "ROOMS"
