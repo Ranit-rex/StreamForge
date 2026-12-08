@@ -911,6 +911,7 @@ async function handler(req,res) {
         clean.set(eventId,{
           eventId,uid:identity.id,authProvider:identity.provider,type,occurredAt,createdAt:now,
           durationSeconds,screen,feature,statusCode,latencyMs,
+          sessionId:String(event.sessionId || input.sessionId || "").slice(0,64) || null,
           platform:String(input.platform || "android").slice(0,24),
           appVersion:String(input.appVersion || "").slice(0,40) || null,
           releaseTrack:String(event.releaseTrack || input.releaseTrack || "").slice(0,24) || null
