@@ -1830,7 +1830,7 @@ class StreamService : Service(), ConnectChecker {
                     useButton.background = glass(if (onAir) 0xFFDCEEE6.toInt() else 0xFFD6598F.toInt(), 13, 0)
                     useButton.setTextColor(if (onAir) 0xFF1F7A5C.toInt() else 0xFFFFFFFF.toInt())
                     useButton.setOnClickListener {
-                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                        useButton.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
                         if (!onAir) useScene(sceneViewIndex)
                     }
                 }
