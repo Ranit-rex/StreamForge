@@ -843,29 +843,43 @@ async function handler(req,res) {
   // then returns a merged directory; voice/video media continues peer-to-peer.
   if (req.method === "GET" && url.pathname === "/api/public/party/rooms") {
     try {
-      const servers = await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&role=eq.party-rooms&order=provider.asc,name.asc");
-      const eligible = (servers || []).filter(server => String(server.endpoint || "").startsWith("https://"));
-      const snapshots = await Promise.all(eligible.map(async server => {
-        const endpoint = String(server.endpoint).replace(/\/+$/, "");
+      const allServers = await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
+      const hosting = (allServers || []).filter(server =>
+        server.role === "party-rooms" && String(server.endpoint || "").startsWith("https://")
+      );
+      const directorySource = {
+        id: "cf-party-directory", name: "Cloudflare Render room directory",
+        provider: "cloudflare", role: "directory",
+        endpoint: "https://streamforge-cloudflare-voice.mranit66.workers.dev"
+      };
+      const sources = [...hosting, directorySource];
+      const ownerByEndpoint = new Map((allServers || []).map(server => [
+        String(server.endpoint || "").replace(/\/+$/, ""), server
+      ]));
+      const snapshots = await Promise.all(sources.map(async source => {
+        const sourceEndpoint = String(source.endpoint).replace(/\/+$/, "");
         try {
-          const response = await fetch(endpoint + "/api/voice/monitor/rooms", {
+          const response = await fetch(sourceEndpoint + "/api/voice/monitor/rooms", {
             headers: { accept: "application/json" },
             signal: AbortSignal.timeout(7000)
           });
           if (!response.ok) throw new Error("HTTP " + response.status);
           const payload = await response.json();
-          return {
-            serverId: String(server.id), available: true,
-            rooms: (Array.isArray(payload.rooms) ? payload.rooms : []).map(room => ({
-              ...room, endpoint, serverId: String(server.id),
-              provider: String(server.provider || ""), serverName: String(server.name || server.id)
-            }))
-          };
+          const rooms = (Array.isArray(payload.rooms) ? payload.rooms : []).map(room => {
+            const ownerEndpoint = String(room.endpoint || sourceEndpoint).replace(/\/+$/, "");
+            const owner = ownerByEndpoint.get(ownerEndpoint) || source;
+            return {
+              ...room, endpoint: ownerEndpoint, serverId: String(owner.id),
+              provider: String(owner.provider || source.provider || ""),
+              serverName: String(owner.name || source.name || owner.id)
+            };
+          });
+          return { serverId: String(source.id), available: true, rooms };
         } catch (error) {
-          return { serverId: String(server.id), available: false, error: String(error.message || "Unavailable").slice(0, 100), rooms: [] };
+          return { serverId: String(source.id), available: false, error: String(error.message || "Unavailable").slice(0, 100), rooms: [] };
         }
       }));
-      const rooms = snapshots.flatMap(snapshot => snapshot.rooms);
+      const rooms = [...new Map(snapshots.flatMap(snapshot => snapshot.rooms).map(room => [String(room.roomId), room])).values()];
       const availableServers = snapshots.filter(snapshot => snapshot.available).length;
       return send(res, 200, {
         ok: true, rooms, availableServers,
@@ -1808,19 +1822,27 @@ async function handler(req,res) {
     }
     if(req.method==="GET"&&url.pathname==="/api/admin/operations/rooms"){
       const servers=await supabaseRest("castdoo_infra_servers?select=id,name,provider,role,endpoint,enabled,paused,drain&order=provider.asc,name.asc");
+      const ownerByEndpoint=new Map((servers||[]).map(server=>[String(server.endpoint||"").replace(/\/+$/,""),server]));
       const eligible=(servers||[]).filter(server=>["party-signaling","chat-api","party-rooms"].includes(String(server.role||"")));
+      eligible.push({id:"cf-party-directory",name:"Cloudflare Render room directory",provider:"cloudflare",role:"directory",endpoint:"https://streamforge-cloudflare-voice.mranit66.workers.dev"});
       const results=await Promise.all(eligible.map(async server=>{
         try{
-          const response=await fetch(String(server.endpoint||"").replace(/\/+$/,"")+"/api/voice/monitor/rooms",{
+          const sourceEndpoint=String(server.endpoint||"").replace(/\/+$/,"");
+          const response=await fetch(sourceEndpoint+"/api/voice/monitor/rooms",{
             headers:{accept:"application/json"},
             signal:AbortSignal.timeout(8000)
           });
           const data=await response.json().catch(()=>({}));
           if(!response.ok)return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,status:response.status,error:response.status===404?"Party room monitor is not deployed on this server":"Server returned HTTP "+response.status,rooms:[]};
-          return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,status:200,rooms:Array.isArray(data.rooms)?data.rooms:[]};
+          const rooms=(Array.isArray(data.rooms)?data.rooms:[]).map(room=>{
+            const ownerEndpoint=String(room.endpoint||sourceEndpoint).replace(/\/+$/,"");
+            const owner=ownerByEndpoint.get(ownerEndpoint)||server;
+            return {...room,endpoint:ownerEndpoint,serverId:owner.id,serverName:owner.name,provider:owner.provider};
+          });
+          return {serverId:server.id,serverName:server.name,provider:server.provider,available:true,status:200,rooms};
         }catch(error){return {serverId:server.id,serverName:server.name,provider:server.provider,available:false,error:String(error.message||"Server unavailable").slice(0,120),rooms:[]};}
       }));
-      const rooms=results.flatMap(result=>result.rooms.map(room=>({...room,serverId:result.serverId,serverName:result.serverName,provider:result.provider})));
+      const rooms=[...new Map(results.flatMap(result=>result.rooms).map(room=>[String(room.roomId),room])).values()];
       return send(res,200,{rooms,servers:results,availableServers:results.filter(row=>row.available).length,unavailableServers:results.filter(row=>!row.available).length,canManage:hasAdminPermission(req,"operations.manage")});
     }
     const operationRoomMatch=url.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
