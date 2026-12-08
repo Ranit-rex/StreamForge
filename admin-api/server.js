@@ -867,14 +867,15 @@ async function handler(req,res) {
       const platform = String(input.platform || "android").slice(0,24);
       const appVersion = String(input.appVersion || "").slice(0,40) || null;
       const previous = await d.collection("app_users").findOne({uid},{projection:{lastSeenAt:1}});
+      const releaseTrack = String(input.releaseTrack || "").slice(0,24) || null;
       await d.collection("app_users").updateOne(
         {uid},
-        {$set:{uid,platform,authProvider:identity.provider,lastSeenAt:now,...(appVersion?{appVersion}:{})},$setOnInsert:{firstSeenAt:now}},
+        {$set:{uid,platform,authProvider:identity.provider,lastSeenAt:now,...(appVersion?{appVersion}:{}),...(releaseTrack?{releaseTrack}:{})},$setOnInsert:{firstSeenAt:now}},
         {upsert:true}
       );
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,authProvider:identity.provider,createdAt:now});
+        await d.collection("admin_events").insertOne({type:"app.session",uid,platform,authProvider:identity.provider,appVersion,releaseTrack,createdAt:now});
       }
       return send(res,200,{tracked:true,source:"authenticated_app_session",provider:identity.provider});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
@@ -2077,117 +2078,139 @@ async function handler(req,res) {
       const now = new Date();
       const todayStart = istDayStart(now);
       const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const pick = (name, max = 64) => String(url.searchParams.get(name) || "").slice(0,max);
+      const platform = pick("platform",24);
+      const provider = pick("provider",24);
+      const releaseTrack = pick("releaseTrack",24);
+      const appVersion = pick("appVersion",40);
+      const screen = pick("screen",48);
+      const feature = pick("feature",64);
+      const safeSlug = value => !value || /^[a-zA-Z0-9._-]+$/.test(value);
+      if (![platform,provider,releaseTrack,appVersion,screen,feature].every(safeSlug)) {
+        return send(res,400,{error:"Invalid analytics filter"});
+      }
+      const userFilter = { firstSeenAt: { $gte: start, $lt: now } };
+      const sessionFilter = { type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" } };
+      const eventFilter = { occurredAt: { $gte: start, $lt: now } };
+      if (platform && platform !== "all") { userFilter.platform=platform; sessionFilter.platform=platform; eventFilter.platform=platform; }
+      if (provider && provider !== "all") { userFilter.authProvider=provider; sessionFilter.authProvider=provider; eventFilter.authProvider=provider; }
+      if (releaseTrack && releaseTrack !== "all") { userFilter.releaseTrack=releaseTrack; sessionFilter.releaseTrack=releaseTrack; eventFilter.releaseTrack=releaseTrack; }
+      if (appVersion && appVersion !== "all") { userFilter.appVersion=appVersion; sessionFilter.appVersion=appVersion; eventFilter.appVersion=appVersion; }
+      if (screen && screen !== "all") eventFilter.screen=screen;
+      if (feature && feature !== "all") eventFilter.feature=feature;
       const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
-      const [newUserRows, activeRows, eventRows, eventTypes, topScreens, topFeatures, returningRows] = await Promise.all([
+      const [
+        newUserRows,activeRows,eventRows,eventTypes,topScreens,topFeatures,returningRows,
+        platformOptions,providerOptions,releaseTrackOptions,appVersionOptions,screenOptions,featureOptions
+      ] = await Promise.all([
         d.collection("app_users").aggregate([
-          { $match: { firstSeenAt: { $gte: start, $lt: now } } },
+          { $match: userFilter },
           { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("admin_events").aggregate([
-          { $match: { type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" } } },
+          { $match: sessionFilter },
           { $group: { _id: dayKey("createdAt"), users: { $addToSet: "$uid" } } },
           { $project: { _id: 1, count: { $size: "$users" } } },
           { $sort: { _id: 1 } }
         ]).toArray(),
         d.collection("app_telemetry_events").aggregate([
-          { $match: { occurredAt: { $gte: start, $lt: now } } },
+          { $match: eventFilter },
           { $group: { _id: { day: dayKey("occurredAt"), type: "$type" }, count: { $sum: 1 }, seconds: { $sum: { $ifNull: ["$durationSeconds", 0] } } } },
           { $sort: { "_id.day": 1 } }
         ]).toArray(),
         d.collection("app_telemetry_events").aggregate([
-          { $match: { occurredAt: { $gte: start, $lt: now } } },
+          { $match: eventFilter },
           { $group: { _id: "$type", count: { $sum: 1 } } },
           { $sort: { count: -1 } },
           { $limit: 20 }
         ]).toArray(),
         d.collection("app_telemetry_events").aggregate([
-          { $match: { type: "screen_view", occurredAt: { $gte: start, $lt: now }, screen: { $type: "string" } } },
+          { $match: { ...eventFilter, type: "screen_view", screen: { $type: "string" } } },
           { $group: { _id: "$screen", count: { $sum: 1 } } },
           { $sort: { count: -1 } },
-          { $limit: 15 }
+          { $limit: 20 }
         ]).toArray(),
         d.collection("app_telemetry_events").aggregate([
-          { $match: { type: "feature_used", occurredAt: { $gte: start, $lt: now }, feature: { $type: "string" } } },
+          { $match: { ...eventFilter, type: "feature_used", feature: { $type: "string" } } },
           { $group: { _id: "$feature", count: { $sum: 1 } } },
           { $sort: { count: -1 } },
-          { $limit: 15 }
+          { $limit: 20 }
         ]).toArray(),
         d.collection("admin_events").aggregate([
-          { $match: { type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" } } },
+          { $match: sessionFilter },
           { $group: { _id: "$uid", days: { $addToSet: dayKey("createdAt") } } },
           { $match: { $expr: { $gte: [{ $size: "$days" }, 2] } } },
           { $count: "count" }
-        ]).toArray()
+        ]).toArray(),
+        d.collection("app_users").distinct("platform",{firstSeenAt:{$gte:start,$lt:now}}),
+        d.collection("app_users").distinct("authProvider",{firstSeenAt:{$gte:start,$lt:now}}),
+        d.collection("app_telemetry_events").distinct("releaseTrack",{occurredAt:{$gte:start,$lt:now}}),
+        d.collection("app_users").distinct("appVersion",{firstSeenAt:{$gte:start,$lt:now}}),
+        d.collection("app_telemetry_events").distinct("screen",{occurredAt:{$gte:start,$lt:now},type:"screen_view"}),
+        d.collection("app_telemetry_events").distinct("feature",{occurredAt:{$gte:start,$lt:now},type:"feature_used"})
       ]);
-      const activeUids = await d.collection("admin_events").distinct("uid", {
-        type: "app.session", createdAt: { $gte: start, $lt: now }, uid: { $type: "string" }
-      });
-      const byDay = rows => new Map(rows.map(row => [String(row._id), Number(row.count || 0)]));
-      const newUsers = byDay(newUserRows), activeUsers = byDay(activeRows);
+      const activeUids = await d.collection("admin_events").distinct("uid",sessionFilter);
+      const byDay = rows => new Map(rows.map(row => [String(row._id),Number(row.count||0)]));
+      const newUsers = byDay(newUserRows),activeUsers = byDay(activeRows);
       const eventByDay = new Map();
       for (const row of eventRows) {
-        const day = String(row._id.day), type = String(row._id.type);
-        if (!eventByDay.has(day)) eventByDay.set(day, {});
-        eventByDay.get(day)[type] = { count: Number(row.count || 0), seconds: Number(row.seconds || 0) };
+        const day=String(row._id.day),type=String(row._id.type);
+        if(!eventByDay.has(day))eventByDay.set(day,{});
+        eventByDay.get(day)[type]={count:Number(row.count||0),seconds:Number(row.seconds||0)};
       }
-      const label = date => new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+      const label = date => new Intl.DateTimeFormat("en-CA",{
+        timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"
       }).format(date);
-      const series = Array.from({ length: days }, (_, index) => {
-        const date = new Date(start.getTime() + index * 86400000);
-        const key = label(date);
-        const dayEvents = eventByDay.get(key) || {};
-        const count = type => Number(dayEvents[type]?.count || 0);
-        const seconds = type => Number(dayEvents[type]?.seconds || 0);
+      const series = Array.from({length:days},(_,index)=>{
+        const date=new Date(start.getTime()+index*86400000),key=label(date),dayEvents=eventByDay.get(key)||{};
+        const count=type=>Number(dayEvents[type]?.count||0);
+        const seconds=type=>Number(dayEvents[type]?.seconds||0);
         return {
-          date: key,
-          newUsers: Number(newUsers.get(key) || 0),
-          activeUsers: Number(activeUsers.get(key) || 0),
-          sessions: count("app_session"),
-          activeMinutes: Math.round(seconds("active_time") / 60),
-          screenViews: count("screen_view"),
-          featureUses: count("feature_used"),
-          streamStarts: count("stream_start"),
-          streamMinutes: Math.round(seconds("stream_end") / 60),
-          recordingStarts: count("recording_start"),
-          recordingMinutes: Math.round(seconds("recording_end") / 60),
-          partyJoins: count("party_join"),
-          partyHosts: count("party_host"),
-          chatMessages: count("chat_message"),
-          appErrors: count("app_error"),
-          apiErrors: count("api_error")
+          date:key,newUsers:Number(newUsers.get(key)||0),activeUsers:Number(activeUsers.get(key)||0),
+          sessions:count("app_session"),activeMinutes:Math.round(seconds("active_time")/60),
+          screenViews:count("screen_view"),featureUses:count("feature_used"),
+          streamStarts:count("stream_start"),streamMinutes:Math.round(seconds("stream_end")/60),
+          recordingStarts:count("recording_start"),recordingMinutes:Math.round(seconds("recording_end")/60),
+          partyJoins:count("party_join"),partyHosts:count("party_host"),chatMessages:count("chat_message"),
+          appErrors:count("app_error"),apiErrors:count("api_error")
         };
       });
-      const total = key => series.reduce((sum, row) => sum + Number(row[key] || 0), 0);
-      const activeCount = activeUids.length;
-      const returningUsers = Number(returningRows[0]?.count || 0);
-      const trackedSessions = total("sessions");
-      const activeMinutes = total("activeMinutes");
+      const total=key=>series.reduce((sum,row)=>sum+Number(row[key]||0),0);
+      const activeCount=activeUids.length,returningUsers=Number(returningRows[0]?.count||0);
+      const trackedSessions=total("sessions"),activeMinutes=total("activeMinutes");
+      const distinct = values => [...new Set((values||[]).filter(value=>typeof value==="string"&&value.trim()).map(value=>value.trim()))].sort().slice(0,30);
       return send(res,200,{
-        range: requested, days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
-        totals: {
-          firstSeenUsers: total("newUsers"), activeUsers: activeCount,
-          returningUsers, retentionPercent: activeCount ? Number((returningUsers / activeCount * 100).toFixed(1)) : null,
-          optInSessions: trackedSessions, activeMinutes,
-          averageSessionMinutes: trackedSessions ? Number((activeMinutes / trackedSessions).toFixed(1)) : null,
-          screenViews: total("screenViews"), featureUses: total("featureUses"),
-          streamStarts: total("streamStarts"), streamMinutes: total("streamMinutes"),
-          recordingStarts: total("recordingStarts"), recordingMinutes: total("recordingMinutes"),
-          partyJoins: total("partyJoins"), partyHosts: total("partyHosts"),
-          chatMessages: total("chatMessages"), appErrors: total("appErrors"), apiErrors: total("apiErrors")
+        range:requested,days,timezone:"Asia/Kolkata",generatedAt:now.toISOString(),
+        filters:{platform:platform||"all",provider:provider||"all",releaseTrack:releaseTrack||"all",appVersion:appVersion||"all",screen:screen||"all",feature:feature||"all"},
+        totals:{
+          firstSeenUsers:total("newUsers"),activeUsers:activeCount,returningUsers,
+          retentionPercent:activeCount?Number((returningUsers/activeCount*100).toFixed(1)):null,
+          optInSessions:trackedSessions,activeMinutes,
+          averageSessionMinutes:trackedSessions?Number((activeMinutes/trackedSessions).toFixed(1)):null,
+          screenViews:total("screenViews"),featureUses:total("featureUses"),
+          streamStarts:total("streamStarts"),streamMinutes:total("streamMinutes"),
+          recordingStarts:total("recordingStarts"),recordingMinutes:total("recordingMinutes"),
+          partyJoins:total("partyJoins"),partyHosts:total("partyHosts"),
+          chatMessages:total("chatMessages"),appErrors:total("appErrors"),apiErrors:total("apiErrors")
         },
         series,
-        eventTypes: eventTypes.map(row => ({ type: String(row._id || "unknown"), count: Number(row.count || 0) })),
-        topScreens: topScreens.map(row => ({ screen: String(row._id || "unknown"), count: Number(row.count || 0) })),
-        topFeatures: topFeatures.map(row => ({ feature: String(row._id || "unknown"), count: Number(row.count || 0) })),
-        definitions: {
-          firstSeenUsers: "Accounts first observed by authenticated app telemetry, not necessarily their signup date.",
-          activeUsers: "Distinct signed-in accounts with an app session ping during the selected period.",
-          optInSessions: "Detailed sessions from users who enabled optional usage analytics.",
-          activeMinutes: "Foreground minutes reported by users who enabled optional usage analytics.",
-          streamMinutes: "Reported streaming duration from stream-end events; only available when the client reports both start and end.",
-          apiErrors: "Failed app API calls reported by optional client diagnostics."
+        eventTypes:eventTypes.map(row=>({type:String(row._id||"unknown"),count:Number(row.count||0)})),
+        topScreens:topScreens.map(row=>({screen:String(row._id||"unknown"),count:Number(row.count||0)})),
+        topFeatures:topFeatures.map(row=>({feature:String(row._id||"unknown"),count:Number(row.count||0)})),
+        dimensions:{
+          platforms:distinct(platformOptions),providers:distinct(providerOptions),
+          releaseTracks:distinct(releaseTrackOptions),appVersions:distinct(appVersionOptions),
+          screens:distinct(screenOptions),features:distinct(featureOptions)
+        },
+        definitions:{
+          firstSeenUsers:"Accounts first observed by authenticated app telemetry, not necessarily their signup date.",
+          activeUsers:"Distinct signed-in accounts with an app session ping during the selected period.",
+          optInSessions:"Detailed sessions from users who enabled optional usage analytics.",
+          activeMinutes:"Foreground minutes reported by users who enabled optional usage analytics.",
+          streamMinutes:"Reported streaming duration from stream-end events; only available when the client reports both start and end.",
+          apiErrors:"Failed app API calls reported by optional client diagnostics.",
+          filters:"Platform, auth provider, release track and app version filter account and event metrics; screen and feature filters apply to detailed usage events."
         }
       });
     }
