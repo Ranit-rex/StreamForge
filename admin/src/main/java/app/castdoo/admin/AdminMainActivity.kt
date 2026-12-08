@@ -679,7 +679,7 @@ private fun AdminAnalytics(token: String) {
                 Text("Product analytics", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text(status, color = Color(0xFFA1A1AA), fontSize = 12.sp)
             }
-            Text("15 metrics", color = Color(0xFF7865C9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("16 metrics", color = Color(0xFF7865C9), fontSize = 12.sp, fontWeight = FontWeight.Bold)
         }
 
         Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -701,7 +701,7 @@ private fun AdminAnalytics(token: String) {
                     AnalyticsFilterDropdown("Screen", screen, dimension("screens")) { screen = it }
                     AnalyticsFilterDropdown("Feature", feature, dimension("features")) { feature = it }
                 }
-                Text("Built for hundreds of combinations as app versions, screens and features accumulate across 15 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
+                Text("Built for hundreds of combinations as app versions, screens and features accumulate across 16 metrics and 3 date ranges. Screen and feature filters apply to detailed usage events.", color = Color(0xFFA1A1AA), fontSize = 12.sp, lineHeight = 16.sp)
             }
         }
 
