@@ -78,7 +78,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
   }
 
   async function loadRoom(roomId) {
-    if (!new RegExp("^" + ROOM_PREFIX + "\\d{4}$").test(roomId)) return null;
+    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) return null;
     const snapshot = await roomRef(roomId).get();
     if (!snapshot.exists) return null;
     const room = snapshot.data();
@@ -138,7 +138,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     }
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
-    if (!new RegExp("^" + ROOM_PREFIX + "\\d{4}$").test(roomId)) {
+    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
       return { status: 400, body: { error: "Room code must use the S4 11-prefix." } };
     }
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
@@ -186,7 +186,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     const roomId = String(input.roomId || "");
     const memberId = cleanMember(input.memberId);
     if (!memberId) return { status: 400, body: { error: "Member ID is required." } };
-    if (!new RegExp("^" + ROOM_PREFIX + "\\d{4}$").test(roomId)) {
+    if (!new RegExp("^" + ROOM_PREFIX + "\d{4}$").test(roomId)) {
       return { status: 404, body: { error: "Room not found. Check the Room ID." } };
     }
     const ref = roomRef(roomId);
@@ -254,7 +254,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
       const rows = [];
       for (const doc of snapshot.docs) {
         const room = doc.data();
-        if (!/^11\\d{4}$/.test(doc.id)) continue;
+        if (!/^11\d{4}$/.test(doc.id)) continue;
         if (Date.now() - Number(room.createdAt || 0) > ROOM_TTL_MS) {
           await deleteRoom(doc.id);
           continue;
@@ -264,7 +264,7 @@ export function createPartyS4Transport(db, adminControlToken = "") {
       }
       return json(res, 200, { rooms: rows, serverId: "firebase-party-s4" });
     }
-    if (req.method === "GET" && /^\\/api\\/voice\\/rooms\\/11\\d{4}$/.test(path)) {
+    if (req.method === "GET" && /^\/api\/voice\/rooms\/11\d{4}$/.test(path)) {
       const roomId = path.split("/").pop();
       const room = await loadRoom(roomId);
       return room ? json(res, 200, { room: publicRoom(roomId, room) }) : json(res, 404, { error: "Room not found." });
@@ -334,12 +334,12 @@ export function createPartyS4Transport(db, adminControlToken = "") {
       return json(res, 200, { iceServers, relayConfigured: false });
     }
     if (req.method === "GET" && path === "/api/voice/admin/rooms") {
-      const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       if (!adminControlToken || supplied !== adminControlToken) return json(res, 401, { error: "Admin control token is invalid." });
       const snapshot = await rooms.get();
       const all = [];
       for (const doc of snapshot.docs) {
-        if (!/^11\\d{4}$/.test(doc.id)) continue;
+        if (!/^11\d{4}$/.test(doc.id)) continue;
         const room = doc.data();
         if (Date.now() - Number(room.createdAt || 0) > ROOM_TTL_MS) {
           await deleteRoom(doc.id);
@@ -349,9 +349,9 @@ export function createPartyS4Transport(db, adminControlToken = "") {
       }
       return json(res, 200, { rooms: all });
     }
-    const adminMatch = path.match(/^\\/api\\/voice\\/admin\\/rooms\\/(11\\d{4})\\/(stop|delete)$/);
+    const adminMatch = path.match(/^\/api\/voice\/admin\/rooms\/(11\d{4})\/(stop|delete)$/);
     if (req.method === "POST" && adminMatch) {
-      const supplied = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
       if (!adminControlToken || supplied !== adminControlToken) return json(res, 401, { error: "Admin control token is invalid." });
       const [, roomId, action] = adminMatch;
       const room = await loadRoom(roomId);
@@ -373,11 +373,11 @@ export function createPartyS4Transport(db, adminControlToken = "") {
     if (url.pathname !== "/api/voice/signaling") return false;
     const roomId = String(url.searchParams.get("roomId") || "");
     const memberId = cleanMember(url.searchParams.get("memberId"));
-    const token = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     const room = await loadRoom(roomId).catch(() => null);
     const member = room?.members?.[memberId];
     if (!room || !member || !token || token !== member.voiceToken || room.paused) {
-      socket.write("HTTP/1.1 401 Unauthorized\\r\\nConnection: close\\r\\n\\r\\n");
+      socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
       socket.destroy();
       return true;
     }
