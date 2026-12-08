@@ -73,7 +73,6 @@ const OWNER_ADMIN_EMAIL = "mranit66@gmail.com";
 // Firebase S4 is a Party-only Firebase project. It is deliberately isolated
 // from the primary CastDoo login/FCM Firebase Admin app.
 const PARTY_S4_PROJECT_ID = "castdoo-riderog-s4";
-const PARTY_S4_DATABASE_URL = "https://castdoo-riderog-s4-default-rtdb.asia-southeast1.firebasedatabase.app/";
 const PARTY_S4_SERVICE_ACCOUNT = (() => {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 || "").trim();
   if (!raw) return null;
@@ -97,11 +96,12 @@ function getPartyS4AdminApp() {
     || initializeApp({
       credential: cert(PARTY_S4_SERVICE_ACCOUNT),
       projectId: PARTY_S4_PROJECT_ID,
-      databaseURL: PARTY_S4_DATABASE_URL
     }, "castdoo-party-s4");
   return partyS4AdminApp;
 }
-const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT ? createPartyS4Transport(getPartyS4AdminApp(), ADMIN_CONTROL_TOKEN) : null;
+const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT
+  ? createPartyS4Transport(getFirestore(getPartyS4AdminApp()), ADMIN_CONTROL_TOKEN)
+  : null;
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
