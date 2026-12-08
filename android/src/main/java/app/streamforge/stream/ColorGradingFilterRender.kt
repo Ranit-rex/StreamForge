@@ -31,6 +31,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
     private var uScreenRect = -1
     private var uScreenRotation = -1
     private var uScreenCrop = -1
+    private var uBackdrop = -1
+    @Volatile private var backdrop = 0f
     private var overlayTextureId = -1
     @Volatile private var sceneOverlayBitmap: Bitmap? = null
     @Volatile private var overlayVersion = 0
@@ -90,6 +92,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
             uniform vec4 uScreenRect;
             uniform float uScreenRotation;
             uniform vec4 uScreenCrop;
+            uniform float uBackdrop;
             varying vec2 vTextureCoord;
 
             void main() {
@@ -105,7 +108,16 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 // Apply SurfaceTexture's transform exactly once, after the
                 // scene crop/rotation has been calculated in raw texture space.
                 vec2 sourceUv = (uSTMatrix * vec4(cropped.x, 1.0 - cropped.y, 0.0, 1.0)).xy;
-                vec4 center = insideScreen ? texture2D(uSampler, sourceUv) : vec4(0.025, 0.035, 0.055, 1.0);
+                vec4 fill = vec4(0.025, 0.035, 0.055, 1.0);
+                if (!insideScreen && uBackdrop > 0.5) {
+                    vec2 bg = (uSTMatrix * vec4(outputTop.x, 1.0 - outputTop.y, 0.0, 1.0)).xy;
+                    vec3 glow = texture2D(uSampler, bg).rgb * 0.25
+                        + texture2D(uSampler, bg + vec2(0.03, 0.0)).rgb * 0.25
+                        + texture2D(uSampler, bg - vec2(0.03, 0.0)).rgb * 0.25
+                        + texture2D(uSampler, bg + vec2(0.0, 0.03)).rgb * 0.25;
+                    fill = vec4(glow * 0.45, 1.0);
+                }
+                vec4 center = insideScreen ? texture2D(uSampler, sourceUv) : fill;
                 vec3 up = insideScreen ? texture2D(uSampler, sourceUv + vec2(0.0, texel.y)).rgb : center.rgb;
                 vec3 down = insideScreen ? texture2D(uSampler, sourceUv - vec2(0.0, texel.y)).rgb : center.rgb;
                 vec3 left = insideScreen ? texture2D(uSampler, sourceUv - vec2(texel.x, 0.0)).rgb : center.rgb;
@@ -137,6 +149,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uScreenRect = GLES20.glGetUniformLocation(program, "uScreenRect")
         uScreenRotation = GLES20.glGetUniformLocation(program, "uScreenRotation")
         uScreenCrop = GLES20.glGetUniformLocation(program, "uScreenCrop")
+        uBackdrop = GLES20.glGetUniformLocation(program, "uBackdrop")
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
         overlayTextureId = textures[0]
@@ -170,6 +183,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         GLES20.glUniform2f(uResolution, getWidth().toFloat(), getHeight().toFloat())
         GLES20.glUniform4f(uScreenRect, screenX, screenY, screenWidth, screenHeight)
         GLES20.glUniform1f(uScreenRotation, screenRotation)
+        GLES20.glUniform1f(uBackdrop, backdrop)
         GLES20.glUniform4f(uScreenCrop, cropLeft, cropTop, cropRight, cropBottom)
         val requestedOverlayVersion = overlayVersion
         if (requestedOverlayVersion != uploadedOverlayVersion) {
@@ -212,6 +226,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uploadedBitmap?.let { if (!it.isRecycled) it.recycle() }
         uploadedBitmap = null
     }
+
+    fun setBackdrop(enabled: Boolean) { backdrop = if (enabled) 1f else 0f }
 
     fun setScreenRect(x: Float, y: Float, width: Float, height: Float) {
         screenX = x.coerceIn(0f, 0.999f)

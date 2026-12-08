@@ -1,89 +1,59 @@
 package app.streamforge.stream
 
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Shader
 import android.graphics.Typeface
 
 /**
- * Shared CastDoo wordmark used by Studio preview and the encoded scene compositor.
- * Static text wordmark in CastDoo brand colours, with a compact product descriptor.
+ * CastDoo wordmark drawn exactly like the app header: "Cast" in ink, "Doo" in the blue, lilac and
+ * pink gradient, bold italic, with the swoosh underneath. A light halo keeps it readable on dark
+ * and bright games alike. Used by Studio preview and the encoded scene compositor.
  */
 object CastDooBrandmarkRenderer {
+    private const val INK = 0xFF23242C.toInt()
+    private val GRADIENT = intArrayOf(0xFF1763C6.toInt(), 0xFF246FE5.toInt(), 0xFFD96A9D.toInt())
+
+    @Suppress("UNUSED_PARAMETER")
     fun draw(canvas: Canvas, width: Float, height: Float, phase: Float) {
         if (width <= 0f || height <= 0f) return
-
-        val textSize = (width * .052f).coerceIn(28f, 68f)
-        val margin = (width * .032f).coerceIn(16f, 44f)
-        val typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        val castPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            this.textSize = textSize
-            this.typeface = typeface
-            setShadowLayer(textSize * .10f, 0f, textSize * .035f, 0xB8000000.toInt())
+        val size = (width * .040f).coerceIn(24f, 56f)
+        val margin = (width * .026f).coerceIn(14f, 44f)
+        val face = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD_ITALIC)
+        fun textPaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = face; textSize = size; letterSpacing = -0.04f; isFakeBoldText = true
         }
-        val castWidth = castPaint.measureText("Cast")
-        val dooWidth = castPaint.measureText("Doo")
-        val totalWidth = castWidth + dooWidth
-        val left = (width - margin - totalWidth).coerceAtLeast(margin)
-        val taglineSize = (textSize * .205f).coerceIn(6f, 14f)
-        val taglinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(224, 233, 248)
-            this.textSize = taglineSize
-            this.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setShadowLayer(taglineSize * .16f, 0f, 1f, 0xA0000000.toInt())
+        val cast = textPaint()
+        val doo = textPaint()
+        val castW = cast.measureText("Cast")
+        val total = castW + doo.measureText("Doo")
+        val left = (width - margin - total).coerceAtLeast(margin)
+        val baseline = height - margin - size * .34f
+        doo.shader = LinearGradient(left + castW, baseline - size, left + total, baseline, GRADIENT, null, Shader.TileMode.CLAMP)
+        cast.color = INK
+        val halo = textPaint().apply {
+            style = Paint.Style.STROKE; strokeWidth = size * .16f
+            color = 0xAAFFFFFF.toInt(); strokeJoin = Paint.Join.ROUND
         }
-        val tagline = "Streaming software and community app"
-        val baseline = height - margin - taglineSize * 1.55f - castPaint.descent()
+        canvas.drawText("Cast", left, baseline, halo)
+        canvas.drawText("Doo", left + castW, baseline, halo)
+        canvas.drawText("Cast", left, baseline, cast)
+        canvas.drawText("Doo", left + castW, baseline, doo)
 
-        canvas.drawText("Cast", left, baseline, castPaint)
-
-        val sweep = 0.5f // Fixed brand colours; no animation.
-        val shaderMatrix = Matrix().apply {
-            setTranslate((sweep * 2f - 1f) * totalWidth, 0f)
+        val y = baseline + size * .16f
+        val swoosh = Path().apply {
+            moveTo(left + total * .02f, y)
+            quadTo(left + total * .5f, y + size * .16f, left + total * .98f, y - size * .07f)
         }
-        val wordGradient = LinearGradient(
-            left - totalWidth, 0f, left + totalWidth * 2f, 0f,
-            intArrayOf(
-                Color.rgb(31, 105, 238),
-                Color.rgb(35, 170, 255),
-                Color.rgb(132, 91, 255),
-                Color.rgb(244, 91, 169)
-            ),
-            floatArrayOf(0f, .38f, .72f, 1f),
-            Shader.TileMode.CLAMP
-        ).apply { setLocalMatrix(shaderMatrix) }
-        val dooPaint = Paint(castPaint).apply { shader = wordGradient }
-        canvas.drawText("Doo", left + castWidth, baseline, dooPaint)
-
-        val underlineY = baseline + castPaint.descent() * .42f
-        val underlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = (textSize * .075f).coerceIn(2f, 5f)
-            shader = LinearGradient(
-                left, underlineY, left + totalWidth, underlineY,
-                intArrayOf(
-                    Color.rgb(245, 83, 157),
-                    Color.rgb(151, 83, 255),
-                    Color.rgb(34, 132, 255)
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-            setShadowLayer(textSize * .04f, 0f, 1f, 0x90000000.toInt())
+        val under = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
         }
-        val underlineShift = 0f
-        canvas.drawLine(
-            left + underlineShift,
-            underlineY,
-            left + totalWidth + underlineShift,
-            underlineY,
-            underlinePaint
-        )
-        canvas.drawText(tagline, left, underlineY + taglineSize * 1.45f, taglinePaint)
+        canvas.drawPath(swoosh, under.apply { shader = null; color = 0x96FFFFFF.toInt(); strokeWidth = size * .17f })
+        canvas.drawPath(swoosh, under.apply {
+            strokeWidth = size * .09f
+            shader = LinearGradient(left, 0f, left + total, 0f, GRADIENT, null, Shader.TileMode.CLAMP)
+        })
     }
 }
