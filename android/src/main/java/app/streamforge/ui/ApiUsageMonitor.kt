@@ -93,6 +93,13 @@ internal object ApiUsageMonitor {
             while (next.length() > MAX_EVENTS) next.remove(0)
             prefs.edit().putString(EVENTS_KEY, next.toString()).apply()
         }
+        val failed = !(statusCode in 200..299 || statusCode == 101)
+        if (failed && feature !in setOf("Testing analytics", "Product telemetry", "App session telemetry")) {
+            CastDooTelemetry.track(
+                context, "api_error", feature = feature,
+                statusCode = statusCode, latencyMs = elapsedMs
+            )
+        }
     }
 
     fun clear(context: Context) {
