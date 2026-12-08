@@ -20,6 +20,7 @@ internal object CastDooTelemetry {
     private const val PREFS = "castdoo_product_telemetry"
     private const val EVENTS_KEY = "pending_events"
     private const val LAST_SESSION_PING = "last_session_ping_at"
+    private const val LAST_SESSION_ATTEMPT = "last_session_ping_attempt"
     private const val MAX_PENDING = 300
     private const val BATCH_SIZE = 30
     private val lock = Any()
@@ -75,7 +76,7 @@ internal object CastDooTelemetry {
         synchronized(lock) {
             val editor = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit().remove(EVENTS_KEY)
-            if (resetSessionPing) editor.remove(LAST_SESSION_PING)
+            if (resetSessionPing) editor.remove(LAST_SESSION_PING).remove(LAST_SESSION_ATTEMPT)
             editor.apply()
         }
     }
@@ -141,12 +142,16 @@ internal object CastDooTelemetry {
     fun pingSession(context: Context) {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
         val previous = prefs.getLong(LAST_SESSION_PING, 0L)
-        if (previous > 0L && System.currentTimeMillis() - previous < 10 * 60 * 1000L) return
+        if (previous > 0L && now - previous < 10 * 60 * 1000L) return
+        val lastAttempt = prefs.getLong(LAST_SESSION_ATTEMPT, 0L)
+        if (lastAttempt > 0L && now - lastAttempt < 60 * 1000L) return
         synchronized(lock) {
             if (pingingSession) return
             pingingSession = true
         }
+        prefs.edit().putLong(LAST_SESSION_ATTEMPT, now).apply()
 
         Thread({
             var connection: HttpURLConnection? = null
@@ -167,7 +172,7 @@ internal object CastDooTelemetry {
                 }
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 if (connection.responseCode in 200..299) {
-                    prefs.edit().putLong(LAST_SESSION_PING, System.currentTimeMillis()).apply()
+                    prefs.edit().putLong(LAST_SESSION_PING, System.currentTimeMillis()).remove(LAST_SESSION_ATTEMPT).apply()
                 } else {
                     Log.w("CastDooTelemetry", "Session ping rejected: HTTP " + connection.responseCode)
                 }
