@@ -346,7 +346,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                         }
                     }
                     else -> {
-                        AdminCard("Welcome to CastDoo Admin", "Monitor users, growth, safety reports and beta testing from one control center.")
+                        AdminCard("Welcome to CastDoo Admin", "Monitor users, product analytics, Render and Cloudflare infrastructure, safety reports and beta testing from one control center.")
                         AdminCard("Testing progress", "D1–D20 completion is based on five minutes of foreground app activity per day.")
                         AdminCard("Operations", "Push notifications, release controls and audit history are grouped under Settings.")
                     }
@@ -358,10 +358,10 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
 
 @Composable
 private fun AdminCard(title: String, body: String) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(16.dp)) {
+    Card(Modifier.fillMaxWidth().padding(bottom = 12.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
             Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             Text(body, color = Color(0xFFA1A1AA), fontSize = 14.sp)
         }
     }
@@ -890,6 +890,19 @@ private fun AdminInfrastructure(token: String) {
             MetricTile("P95 latency", metricText(metrics, "latencyP95Ms", " ms"), Modifier.weight(1f))
             MetricTile("Error rate", metricText(metrics, "errorRatePercent", "%"), Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Requests today", metricText(metrics, "dailyApiRequests"), Modifier.weight(1f))
+            MetricTile("Daily request limit", metricText(metrics, "dailyApiRequestLimit"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Daily errors", metricText(metrics, "dailyApiErrors"), Modifier.weight(1f))
+            MetricTile("Polls / minute", metricText(metrics, "pollsPerMinute"), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Network · 5m", formatBytesMetric(metrics.optDouble("streamBytes5m", Double.NaN)), Modifier.weight(1f))
+            MetricTile("Unassigned requests", metricText(metrics, "dailyUnassignedRequests"), Modifier.weight(1f))
+        }
+        ProviderBreakdown(data.optJSONArray("providers"))
 
         Text("Server fleet · " + rows.size + " registered servers", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         rows.forEach { server ->
@@ -915,6 +928,10 @@ private fun AdminInfrastructure(token: String) {
                         MetricTile("P95", metricText(latest, "latency_p95_ms", " ms"), Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile("Active rooms", metricText(latest, "active_rooms"), Modifier.weight(1f))
+                        MetricTile("Connected", metricText(latest, "connected_members"), Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MiniMetricChart("CPU history", series, "cpu_percent", Modifier.weight(1f))
                         MiniMetricChart("Memory history", series, "memory_percent", Modifier.weight(1f))
                     }
@@ -926,6 +943,41 @@ private fun AdminInfrastructure(token: String) {
         }
         if (rows.isEmpty()) AdminCard("Waiting for provider telemetry", "The server registry is available, but no provider metric samples have been returned for this range yet.")
     }
+}
+
+@Composable
+private fun ProviderBreakdown(rows: org.json.JSONArray?) {
+    if (rows == null || rows.length() == 0) return
+    Surface(color = Color(0xFF181818), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("PROVIDER TOTALS", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(row.optString("provider", "unknown").uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("P95 " + metricText(row, "latencyP95Ms", " ms"), color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(metricText(row, "requests") + " requests", color = Color.White, fontSize = 12.sp)
+                        Text(metricText(row, "errors") + " errors", color = Color(0xFFA1A1AA), fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytesMetric(bytes: Double): String {
+    if (!bytes.isFinite() || bytes < 0.0) return "—"
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes
+    var index = 0
+    while (value >= 1024.0 && index < units.lastIndex) {
+        value /= 1024.0
+        index++
+    }
+    return String.format(java.util.Locale.US, if (index == 0) "%.0f %s" else "%.1f %s", value, units[index])
 }
 
 private fun metricText(source: JSONObject?, key: String, suffix: String = ""): String {
