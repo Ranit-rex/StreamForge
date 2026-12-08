@@ -787,8 +787,10 @@ private fun AdminAnalytics(token: String) {
             adminRequest(token, "GET", "/api/analytics/trends?range=" + range, JSONObject()) { ok, data ->
                 if (ok) {
                     trends = data
-                    status = "Live data · " + data.optString("timezone", "local time") + " · refreshed " +
-                        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    val refreshed = java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+                    }.format(java.util.Date())
+                    status = "IST · refreshed $refreshed"
                 } else status = data.optString("error", "Trend analytics unavailable")
             }
             delay(30_000)
@@ -800,6 +802,11 @@ private fun AdminAnalytics(token: String) {
     fun values(key: String): List<Float> = (0 until (series?.length() ?: 0)).mapNotNull { index ->
         series?.optJSONObject(index)?.let { it.optDouble(key, 0.0).toFloat() }
     }
+    fun labels(): List<String> = (0 until (series?.length() ?: 0)).map { index ->
+        val item = series?.optJSONObject(index) ?: JSONObject()
+        item.optString("label", item.optString("date", item.optString("hour", "Point ${index + 1}")))
+    }
+    val pointLabels = labels()
     val eventTypes = trends.optJSONArray("eventTypes")
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -810,27 +817,32 @@ private fun AdminAnalytics(token: String) {
             Text("AUTO REFRESH", color = Color(0xFF1F7157), fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf("7d" to "7 days", "30d" to "30 days", "90d" to "90 days").forEach { (key, label) ->
+            listOf("24h" to "Last 24 hours", "7d" to "7 days", "30d" to "30 days").forEach { (key, label) ->
                 FilterChip(selected = range == key, onClick = { range = key }, label = { Text(label) })
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("New users", totals.optInt("firstSeenUsers", 0).toString(), Modifier.weight(1f))
+            MetricTile("Total users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
             MetricTile("Active users", totals.optInt("activeUsers", summary.optInt("activeUsers24h", 0)).toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("New users", totals.optInt("firstSeenUsers", 0).toString(), Modifier.weight(1f))
             MetricTile("App events", totals.optInt("appEvents", 0).toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Support reports", totals.optInt("supportReports", summary.optInt("reports24h", 0)).toString(), Modifier.weight(1f))
+            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Push sent", totals.optInt("pushSent", summary.optInt("pushSent24h", 0)).toString(), Modifier.weight(1f))
             MetricTile("Push failed", totals.optInt("pushFailed", summary.optInt("pushFailed24h", 0)).toString(), Modifier.weight(1f))
         }
-        TrendCard("New users per day", "First observed accounts · Asia/Kolkata", values("newUsers"), Color(0xFF246FE5))
-        TrendCard("Daily active users", "Distinct user IDs with recorded events", values("activeUsers"), Color(0xFF1F7157))
-        TrendCard("App event volume", "Sessions, Party events and recorded activity", values("appEvents"), Color(0xFFD96A9D))
-        TrendCard("Support reports", "Reports created per day", values("supportReports"), Color(0xFF93551F))
-        TrendCard("Push delivery", "Successful deliveries per day", values("pushSent"), Color(0xFF246FE5))
+        TrendCard("New users", "First observed accounts · Asia/Kolkata", values("newUsers"), pointLabels, "users", Color(0xFF246FE5))
+        TrendCard("Active users", "Distinct user IDs with recorded events", values("activeUsers"), pointLabels, "users", Color(0xFF1F7157))
+        TrendCard("App event volume", "Recorded sessions, Party events and activity", values("appEvents"), pointLabels, "events", Color(0xFFD96A9D))
+        TrendCard("Support reports", "Reports created in the selected period", values("supportReports"), pointLabels, "reports", Color(0xFF93551F))
+        TrendCard("Push sent", "Successful notification deliveries", values("pushSent"), pointLabels, "sent", Color(0xFF246FE5))
+        TrendCard("Push failed", "Failed notification deliveries", values("pushFailed"), pointLabels, "failed", Color(0xFFB0384A))
         if (eventTypes != null && eventTypes.length() > 0) {
             Card(
                 Modifier.fillMaxWidth(),
@@ -852,17 +864,21 @@ private fun AdminAnalytics(token: String) {
         }
         AdminCard(
             "How these numbers are counted",
-            "New users are accounts first observed by app telemetry, not a guaranteed signup count. Active users are distinct IDs with recorded events. App events are event records, not session duration. Data coverage improves as signed in devices report sessions."
+            "Total users is the registered Firebase account count when available. New users are accounts first observed by app telemetry in this range. Active users are distinct IDs with recorded events. App events are event records, not session duration."
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Registered users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
-        }
     }
 }
 
 @Composable
-private fun TrendCard(title: String, subtitle: String, values: List<Float>, accent: Color) {
+private fun TrendCard(
+    title: String,
+    subtitle: String,
+    values: List<Float>,
+    labels: List<String>,
+    unit: String,
+    accent: Color
+) {
+    var selectedIndex by remember(values, labels) { mutableIntStateOf(-1) }
     Card(
         Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)),
@@ -875,29 +891,32 @@ private fun TrendCard(title: String, subtitle: String, values: List<Float>, acce
             if (values.isEmpty()) {
                 Text("Waiting for telemetry in this date range.", color = Color(0xFF53566A), fontSize = 12.sp, modifier = Modifier.padding(vertical = 18.dp))
             } else {
-                val maxValue = (values.maxOrNull() ?: 1f).coerceAtLeast(1f)
-                Canvas(Modifier.fillMaxWidth().height(112.dp)) {
-                    val left = 4f
-                    val right = size.width - 4f
-                    val top = 8f
-                    val bottom = size.height - 8f
-                    repeat(3) { row ->
-                        val y = top + (bottom - top) * row / 2f
-                        drawLine(Color(0xFFBDCEE3), Offset(left, y), Offset(right, y), 1f)
-                    }
-                    val points = values.mapIndexed { index, value ->
-                        Offset(
-                            left + (right - left) * (if (values.size <= 1) 0f else index.toFloat() / (values.size - 1)),
-                            bottom - (bottom - top) * (value / maxValue).coerceIn(0f, 1f)
-                        )
-                    }
-                    for (index in 1 until points.size) drawLine(accent, points[index - 1], points[index], 3.5f)
-                    points.lastOrNull()?.let { drawCircle(accent, 5f, it) }
+                InteractiveActivityGraph(
+                    values = values,
+                    selected = selectedIndex,
+                    onSelect = { selectedIndex = it },
+                    pointLabels = labels,
+                    valueSuffix = " $unit"
+                )
+                if (selectedIndex in values.indices) {
+                    Divider(color = Color(0xFFBDCEE3))
+                    Text(
+                        "DETAIL · ${labels.getOrNull(selectedIndex) ?: "Selected point"}",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "${values[selectedIndex].toInt()} $unit",
+                        color = Color(0xFF1E1F27),
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Oldest", color = Color(0xFF53566A), fontSize = 9.sp)
-                    Text("Peak " + maxValue.toInt(), color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("Latest", color = Color(0xFF53566A), fontSize = 9.sp)
+                    Text(labels.firstOrNull().orEmpty(), color = Color(0xFF53566A), fontSize = 9.sp)
+                    Text("Peak ${values.maxOrNull()?.toInt() ?: 0}", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(labels.lastOrNull().orEmpty(), color = Color(0xFF53566A), fontSize = 9.sp)
                 }
             }
         }
@@ -979,7 +998,7 @@ private fun AdminRooms(token: String) {
                 data = response
                 status = response.optInt("availableServers").toString() + " servers connected · " +
                     response.optInt("unavailableServers") + " unavailable · refreshed " +
-                    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                    java.text.SimpleDateFormat("hh:mm a", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
             } else {
                 status = response.optString("error", "Live room directory unavailable")
                 data = JSONObject()
