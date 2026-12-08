@@ -18,7 +18,8 @@ const json = (res, status, value) => {
 };
 
 function cleanMember(memberId) {
-  return String(memberId || "").trim().slice(0, 64);
+  const value = String(memberId || "").trim();
+  return /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : "";
 }
 
 function publicRoom(roomId, room) {
