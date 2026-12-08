@@ -45,6 +45,7 @@ import app.streamforge.ui.CastDooReleaseGate
 import app.streamforge.ui.CastDooReleaseChannel
 import app.streamforge.ui.CastDooGlobalCallOverlay
 import app.streamforge.ui.ApiUsageMonitor
+import app.streamforge.ui.CastDooTelemetry
 import app.streamforge.notifications.CastDooUnifiedPushService
 import app.streamforge.notifications.CastDooFcmRegistration
 import app.streamforge.notifications.CastDooPushRegistration
@@ -331,6 +332,7 @@ class MainActivity : ComponentActivity() {
             .unregisterOnSharedPreferenceChangeListener(analyticsAuthStateListener)
         testingAnalyticsHandler.removeCallbacks(analyticsIdentityPoll)
         finishTestingAnalyticsSession()
+        CastDooTelemetry.flush(this)
         getSharedPreferences("castdoo_app_state", MODE_PRIVATE).edit().putBoolean("foreground", false).apply()
         super.onStop()
     }
