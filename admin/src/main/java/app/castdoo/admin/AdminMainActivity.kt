@@ -634,6 +634,7 @@ private fun AdminAnalytics(token: String) {
         "partyJoins" to "Party joins",
         "partyHosts" to "Party hosts",
         "chatMessages" to "Chat messages",
+        "supportReports" to "Support reports",
         "apiErrors" to "API errors",
         "appErrors" to "Reported app errors"
     )
@@ -709,7 +710,7 @@ private fun AdminAnalytics(token: String) {
             MetricTile("Active users", totals.optInt("activeUsers").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MetricTile("Retention", if (totals.isNull("retentionPercent")) "—" else totals.optString("retentionPercent") + "%", Modifier.weight(1f))
+            MetricTile("Repeat active", if (totals.isNull("retentionPercent")) "—" else totals.optString("retentionPercent") + "%", Modifier.weight(1f))
             MetricTile("Opt-in sessions", totals.optInt("optInSessions").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -747,6 +748,10 @@ private fun AdminAnalytics(token: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Chat actions", totals.optInt("chatMessages").toString(), Modifier.weight(1f))
             MetricTile("API errors", totals.optInt("apiErrors").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Support reports", totals.optInt("supportReports").toString(), Modifier.weight(1f))
+            MetricTile("App error events", totals.optInt("appErrors").toString(), Modifier.weight(1f))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Registered users", summary.optInt("totalUsers").toString(), Modifier.weight(1f))
