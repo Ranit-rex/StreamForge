@@ -78,6 +78,10 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
+private const val PARTY_CONTROL_API = "https://streamforge-admin-api-y6ie.onrender.com"
+private const val CF_PARTY_1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
+private const val CF_PARTY_2_API = "https://castdoo-party-cf2.castdoo-party-edge.workers.dev"
+private const val CF_PARTY_SENTINEL_API = "https://castdoo-party-sentinel.castdoo-sentinel.workers.dev"
 private const val VOICE_API = "https://streamforge-chat-api.onrender.com"
 private val RENDER_VOICE_POOL = listOf(
     VOICE_API,
@@ -90,8 +94,14 @@ private val RENDER_VOICE_POOL = listOf(
 )
 private val VOICE_FALLBACK_POOL = RENDER_VOICE_POOL
 private suspend fun voiceServerCandidates(preferred: String): List<String> =
-    (listOf(preferred, CLOUDFLARE_VOICE_API) + RENDER_VOICE_POOL)
+    (listOf(preferred, CF_PARTY_1_API, CF_PARTY_2_API, CF_PARTY_SENTINEL_API, CLOUDFLARE_VOICE_API) + RENDER_VOICE_POOL)
         .map { it.trim().trimEnd('/') }.filter { it.startsWith("https://") }.distinct()
+
+private data class PartyRoutingServer(
+    val id: String,
+    val endpoint: String,
+    val weight: Double
+)
 
 private suspend fun voiceRequestAcross(
     preferred: String,
@@ -264,7 +274,9 @@ fun PartyVoicePanel() {
         if (known.isNotBlank() && runCatching { voiceRequest(known, "/api/voice/rooms/$roomId") }.isSuccess) return known
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         val routedEndpoint = when {
-            firstDigit == 8 -> CLOUDFLARE_VOICE_API
+            roomId.startsWith("10") -> CF_PARTY_SENTINEL_API
+            roomId.startsWith("9") -> CF_PARTY_2_API
+            roomId.startsWith("8") -> CF_PARTY_1_API
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
             else -> ""
         }
@@ -278,20 +290,44 @@ fun PartyVoicePanel() {
         throw IllegalStateException("Room not found. Check the code or refresh the lobby.")
     }
 
-    fun nextVoiceServerAndRoomCode(): Pair<String, String> {
-        // Weighted local scheduler: 6 of every 10 new rooms go to Cloudflare,
-        // while 4 go to the existing Render pool. Existing rooms never move.
-        val schedule = listOf("cloudflare", "cloudflare", "render", "cloudflare", "render",
-            "cloudflare", "render", "cloudflare", "render", "cloudflare")
-        val slot = (prefs.getInt("next_provider_slot", 0) % schedule.size).coerceAtLeast(0)
-        prefs.edit().putInt("next_provider_slot", (slot + 1) % schedule.size).apply()
-        return if (schedule[slot] == "cloudflare") {
-            CLOUDFLARE_VOICE_API to ("8" + (10000..99999).random().toString())
-        } else {
-            val renderSlot = (prefs.getInt("next_render_server_slot", 0) % RENDER_VOICE_POOL.size).coerceAtLeast(0)
-            prefs.edit().putInt("next_render_server_slot", (renderSlot + 1) % RENDER_VOICE_POOL.size).apply()
-            RENDER_VOICE_POOL[renderSlot] to ((renderSlot + 1).toString() + (10000..99999).random().toString())
+    suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
+        // The public control API exposes each Cloudflare worker's independent
+        // weight. Use those per-server weights directly; never collapse CF2 and
+        // Sentinel into a shared 70% bucket and never route new rooms to Render.
+        val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
+        if (!control.optBoolean("ok")) throw IllegalStateException("Party routing configuration is unavailable.")
+        val config = control.optJSONObject("config") ?: throw IllegalStateException("Party routing configuration is missing.")
+        if (config.optBoolean("creation_paused")) throw IllegalStateException("New party rooms are temporarily paused.")
+        val serversJson = control.optJSONArray("servers") ?: throw IllegalStateException("Party server list is unavailable.")
+        val allowedIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel")
+        val servers = mutableListOf<PartyRoutingServer>()
+        for (i in 0 until serversJson.length()) {
+            val item = serversJson.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val endpoint = item.optString("endpoint").trim().trimEnd('/')
+            val weight = item.optDouble("weight", 0.0)
+            if (id in allowedIds && item.optBoolean("enabled", false) &&
+                !item.optBoolean("paused", true) && !item.optBoolean("drain", true) &&
+                endpoint.startsWith("https://") && weight > 0.0
+            ) servers.add(PartyRoutingServer(id, endpoint, weight))
         }
+        val totalWeight = servers.sumOf { it.weight }
+        if (servers.size != 3 || kotlin.math.abs(totalWeight - 100.0) > 0.05) {
+            throw IllegalStateException("Party routing weights must total 100% across CF1, CF2 and Sentinel.")
+        }
+        val pick = kotlin.random.Random.nextDouble(0.0, totalWeight)
+        var cursor = 0.0
+        val selected = servers.firstOrNull { server ->
+            cursor += server.weight
+            pick < cursor
+        } ?: servers.last()
+        val code = when (selected.id) {
+            "cf-party-1" -> "8" + (10000..99999).random()
+            "cf-party-2" -> "9" + (10000..99999).random()
+            "cf-party-sentinel" -> "10" + (1000..9999).random()
+            else -> throw IllegalStateException("Selected party server is not supported.")
+        }
+        return selected.endpoint to code
     }
 
     suspend fun refreshRooms() {
