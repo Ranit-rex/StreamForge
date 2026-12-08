@@ -1,0 +1,17 @@
+{
+  "name": "castdoo-messaging-server-1",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "convex dev",
+    "deploy": "convex deploy",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "convex": "^1.31.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,36 @@
+name: CastDoo Messaging Server CI
+
+on:
+  pull_request:
+    paths:
+      - "messaging-server/**"
+      - ".github/workflows/castdoo-messaging-ci.yml"
+  push:
+    branches:
+      - "feature/castdoo-messaging-v2-implementation"
+    paths:
+      - "messaging-server/**"
+      - ".github/workflows/castdoo-messaging-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: messaging-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install
+      - name: Generate Convex types and push an anonymous development deployment
+        env:
+          CONVEX_AGENT_MODE: anonymous
+        run: npx convex dev --once
+      - name: Typecheck
+        run: npm run typecheck
