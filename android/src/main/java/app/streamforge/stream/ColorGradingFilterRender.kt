@@ -27,6 +27,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
     private var uSaturation = -1
     private var uSharpness = -1
     private var uResolution = -1
+    private var uSourceSize = -1
     private var uOverlay = -1
     private var uScreenRect = -1
     private var uScreenRotation = -1
