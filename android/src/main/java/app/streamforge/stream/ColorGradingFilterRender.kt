@@ -139,7 +139,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 vec2 sourceUv = (uSTMatrix * vec4(cropped.x, 1.0 - cropped.y, 0.0, 1.0)).xy;
                 bool sampleScreen = insideScreen && insideFit;
                 vec4 behindOverlay = texture2D(uOverlayBehind, outputTop);
-                vec3 baseRgb = mix(vec3(0.025, 0.035, 0.055), behindOverlay.rgb, behindOverlay.a);
+                vec3 baseRgb = vec3(0.025, 0.035, 0.055) * (1.0 - behindOverlay.a) + behindOverlay.rgb;
                 vec4 center = sampleScreen ? texture2D(uSampler, sourceUv) : vec4(baseRgb, 1.0);
                 vec3 up = sampleScreen ? texture2D(uSampler, sourceUv + vec2(0.0, texel.y)).rgb : center.rgb;
                 vec3 down = sampleScreen ? texture2D(uSampler, sourceUv - vec2(0.0, texel.y)).rgb : center.rgb;
