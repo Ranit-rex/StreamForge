@@ -6,6 +6,7 @@ import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { getMessaging } from "firebase-admin/messaging";
+import { createPartyS4Transport } from "./party-s4.js";
 
 const PORT = Number(process.env.PORT || 3000);
 const URI = (process.env.MONGODB_URI || "").trim();
@@ -29,6 +30,38 @@ const SERVICE_ACCOUNT = readServiceAccount();
 if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVICE_ACCOUNT), projectId: "castdoo" });
 const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
 const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
+// S4 is isolated to Party storage. It does not replace primary CastDoo Auth or Cloudflare nodes.
+const PARTY_S4_PROJECT_ID = "castdoo-riderog-s4";
+const PARTY_S4_SERVICE_ACCOUNT = (() => {
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed.project_id !== PARTY_S4_PROJECT_ID) {
+      console.error("party_s4_firebase_project_mismatch");
+      return null;
+    }
+    return parsed;
+  } catch (error) {
+    console.error("party_s4_firebase_credentials_invalid_json", error.message);
+    return null;
+  }
+})();
+let partyS4AdminApp = null;
+function getPartyS4AdminApp() {
+  if (!PARTY_S4_SERVICE_ACCOUNT) return null;
+  if (partyS4AdminApp) return partyS4AdminApp;
+  partyS4AdminApp = getApps().find(app => app.name === "castdoo-party-s4")
+    || initializeApp({
+      credential: cert(PARTY_S4_SERVICE_ACCOUNT),
+      projectId: PARTY_S4_PROJECT_ID
+    }, "castdoo-party-s4");
+  return partyS4AdminApp;
+}
+const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT
+  ? createPartyS4Transport(getFirestore(getPartyS4AdminApp()), ADMIN_CONTROL_TOKEN)
+  : null;
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -106,7 +139,7 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
-  if (firebase?.uid) return { id: firebase.uid, provider: "firebase" };
+  if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").toLowerCase() };
   const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
   try {
@@ -116,7 +149,7 @@ async function verifiedAppIdentity(req) {
     });
     if (!response.ok) return null;
     const user = await response.json();
-    return user?.id ? { id: user.id, provider: "supabase" } : null;
+    return user?.id ? { id: user.id, provider: "supabase", email: String(user.email || "").toLowerCase() } : null;
   } catch { return null; }
 }
 async function insertInfraTelemetry(row) {
@@ -195,8 +228,18 @@ async function handleMcp(req, res) {
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
+  if (partyS4Transport) {
+    const s4ProtectedRoute =
+      (req.method === "POST" && ["/api/voice/rooms", "/api/voice/rooms/join", "/api/voice/rooms/leave"].includes(url.pathname)) ||
+      (req.method === "GET" && /^\\/api\\/voice\\/rooms\\/11\\d{4}$/.test(url.pathname));
+    const s4Identity = s4ProtectedRoute ? await verifiedAppIdentity(req) : null;
+    if (s4ProtectedRoute && !s4Identity) {
+      return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
+    }
+    if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
+  }
   if (url.pathname === "/mcp" || url.pathname === "/mcp/") return handleMcp(req, res);
-  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
+  if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
     const track = publicReleaseMatch[1];
@@ -922,5 +965,10 @@ async function handler(req,res) {
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
-http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"}))).listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
+const serverInstance = http.createServer((req,res)=>handler(req,res).catch(e=>{
+  console.error("admin_api_unhandled_request_error", e?.stack || e?.message || String(e));
+  if (!res.headersSent && !res.writableEnded && !res.destroyed) send(res,500,{error:"Internal server error"});
+}));
+partyS4Transport?.attach(serverInstance);
+serverInstance.listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
