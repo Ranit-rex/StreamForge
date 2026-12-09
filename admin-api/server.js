@@ -789,6 +789,9 @@ async function handler(req,res) {
     if (s4ProtectedRoute && !s4Identity) {
       return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
     }
+    if (s4ProtectedRoute && s4Identity.email !== "mranit66@gmail.com") {
+      return send(res, 403, { error: "Firebase Party S4 is reserved for its owner account." });
+    }
     if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
   }
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,fcmConfigured:Boolean(SERVICE_ACCOUNT),webPushConfigured:pushConfigured(),pushTransport:"FCM + Web Push"});
