@@ -28,6 +28,7 @@ object PartyServerCatalog {
     const val RENDER_SIGNAL_F = "https://streamforge-signal-f.onrender.com"
 
     const val CONTROL_PLANE = "https://streamforge-admin-api-y6ie.onrender.com"
+    const val FIRESTORE_PARTY_S4 = CONTROL_PLANE
 
     val RENDER_POOL: List<String> = listOf(
         RENDER_LEGACY,
@@ -50,7 +51,8 @@ object PartyServerCatalog {
         "render-signal-e" to "6",
         "render-signal-f" to "7",
         "cf-party-1" to "8",
-        "cf-party-2" to "9"
+        "cf-party-2" to "9",
+        "firebase-party-s4" to "11"
     )
 
     /**
