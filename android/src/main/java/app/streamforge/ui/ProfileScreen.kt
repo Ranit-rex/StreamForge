@@ -71,8 +71,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: ()
     val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
     val supabaseProfile = if (activeProvider == "supabase" || (activeProvider.isBlank() && user == null)) storedSupabaseProfile else null
     val isSupabaseAccount = user == null && supabaseProfile != null
-    val accountEmail = user?.email ?: supabaseProfile?.optString("email")?.takeIf { !it.isNullOrBlank() }.orEmpty()
-    val providerLabel = if (isSupabaseAccount) "email and password" else "Google"
     val supabaseName = supabaseProfile?.optString("display_name")?.takeIf { !it.isNullOrBlank() }
         ?: supabaseProfile?.optString("displayName")?.takeIf { !it.isNullOrBlank() }
         ?: supabaseProfile?.optString("username")?.takeIf { !it.isNullOrBlank() }
@@ -209,7 +207,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: ()
     )
 
     var tab by remember { mutableStateOf(ProfileTab.Profile) }
-    var showEmail by remember { mutableStateOf(false) }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
         if (uid == null) {
@@ -289,13 +286,9 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: ()
             ProfileTab.Profile -> {
                 ProfileGroup("Account") {
                     ProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Display name", displayName.ifBlank { "Add your name" }) { editName = displayName; showEdit = true }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "Subscriptions", "Compare Free, Plus and Studio") { onOpenSubscription() }
                 }
                 ProfileGroup("Creator") {
                     ProfileRow(Icons.Outlined.HelpOutline, CastDooPalette.LavenderTint, "Creator help", "Guides and support") { onOpenHelp() }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "Membership", "Manage your Free, Plus or Studio plan") { onOpenSubscription() }
                 }
                 ProfileGroup("Legal") {
                     ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
@@ -321,8 +314,8 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: ()
                     haptics = CastDooFeedback.hapticsEnabled
                     sounds = CastDooFeedback.soundsEnabled
                 }
-                ProfileGroup("Streaming") {
-                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio and appearance") { onOpenSettings() }
+                ProfileGroup("Creator and streaming") {
+                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Advanced stream settings", "Video quality, audio and appearance") { onOpenSettings() }
                 }
                 ProfileGroup("Your phone") {
                     ProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "App permissions", "Camera, microphone, screen and more") {
