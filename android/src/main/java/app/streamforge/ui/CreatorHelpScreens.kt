@@ -158,7 +158,7 @@ private fun HelpActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
 
 @Composable
 fun CastDooCreatorProfile(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
-    CastDooProfileScreen(onOpenSettings = onOpenSettings, onOpenSubscription = onOpenSubscription, onOpenHelp = onOpenHelp)
+    CastDooCreatorProfileScreen(onOpenSettings = onOpenSettings, onOpenSubscription = onOpenSubscription, onOpenHelp = onOpenHelp)
 }
 
 @Composable
