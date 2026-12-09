@@ -86,6 +86,7 @@ import java.util.UUID
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import com.google.firebase.auth.FirebaseAuth
+import com.google.android.gms.tasks.Tasks
 
 private const val CLOUDFLARE_VOICE_API = PartyServerCatalog.CLOUDFLARE_LEGACY
 private const val CLOUDFLARE_CF1_API = PartyServerCatalog.CLOUDFLARE_ACCOUNT_1
@@ -142,7 +143,7 @@ private data class VoiceRoom(
     val hostMemberId: String = ""
 )
 
-private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null, authContext: Context? = null): JSONObject = withContext(Dispatchers.IO) {
     val requestUrl = baseUrl.trim().trimEnd('/') + path
     val startedAt = android.os.SystemClock.elapsedRealtime()
     var statusCode = -1
@@ -152,6 +153,23 @@ private suspend fun voiceRequest(baseUrl: String, path: String, method: String =
         connection.connectTimeout = 10000
         connection.readTimeout = 75000
         connection.setRequestProperty("Accept", "application/json")
+        val needsCastDooSession = path == "/api/voice/rooms" ||
+            path == "/api/voice/rooms/join" ||
+            path.matches(Regex("^/api/voice/rooms/11\\d{4}$"))
+        if (needsCastDooSession) {
+            val appContext = authContext ?: throw IllegalStateException("Sign in to CastDoo before using Firestore Party S4.")
+            val provider = appContext.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+                .getString("active_provider", "").orEmpty()
+            val bearer = if (provider == "supabase") {
+                getCastDooSupabaseAccessToken(appContext)
+            } else {
+                FirebaseAuth.getInstance().currentUser?.let { user ->
+                    runCatching { Tasks.await(user.getIdToken(false)).token }.getOrNull()
+                }
+            }
+            if (bearer.isNullOrBlank()) throw IllegalStateException("Your CastDoo session expired. Sign in again and retry.")
+            connection.setRequestProperty("Authorization", "Bearer " + bearer)
+        }
         if (payload != null) {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -249,6 +267,34 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
 
     // A validated active network is required for room discovery and voice signaling.
     // Poll lightly so airplane-mode changes update the screen without a restart.
+    LaunchedEffect(showCreate, isFirestoreOwner) {
+        if (showCreate && isFirestoreOwner) {
+            partyServerOptions = runCatching {
+                val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
+                val servers = control.optJSONArray("servers") ?: JSONArray()
+                (0 until servers.length()).mapNotNull { index ->
+                    val server = servers.optJSONObject(index) ?: return@mapNotNull null
+                    val id = server.optString("id")
+                    val role = server.optString("role")
+                    if (id !in PartyServerCatalog.roomPrefixByServerId.keys ||
+                        role !in setOf("chat-api", "party-signaling", "party-rooms") ||
+                        !server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")
+                    ) return@mapNotNull null
+                    val name = server.optString("name").ifBlank {
+                        when (id) {
+                            "firebase-party-s4" -> "Firestore Party S4"
+                            "cf-party-1" -> "Cloudflare · Account 1"
+                            "cf-party-2" -> "Cloudflare · Account 2"
+                            "render-chat-api" -> "Render · Legacy"
+                            else -> "Party · " + id.removePrefix("render-signal-").uppercase()
+                        }
+                    }
+                    id to name
+                }
+            }.getOrDefault(emptyList())
+        }
+    }
+
     LaunchedEffect(Unit) {
         val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         while (true) {
@@ -263,9 +309,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var roomName by remember { mutableStateOf(PARTY_NAME_PRESETS.random()) }
     var roomIdInput by remember { mutableStateOf("") }
     var visibility by remember { mutableStateOf("public") }
-    var selectedPartyServerId by remember(accountKey, isFirestoreOwner) {
-        mutableStateOf(if (isFirestoreOwner) "firebase-party-s4" else "auto")
-    }
+    var selectedPartyServerId by remember(accountKey, isFirestoreOwner) { mutableStateOf("auto") }
+    var partyServerOptions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var rooms by remember { mutableStateOf<List<VoiceRoom>>(emptyList()) }
     var joined by remember { mutableStateOf<VoiceRoom?>(null) }
     var pendingVoiceRoom by remember { mutableStateOf<VoiceRoom?>(null) }
@@ -383,17 +428,21 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         val prefixByServerId = PartyServerCatalog.roomPrefixByServerId
         val isS4Owner = accountEmail == "mranit66@gmail.com"
         val servers = control.optJSONArray("servers") ?: JSONArray()
-        if (isS4Owner && preferredServerId == "firebase-party-s4") {
+        if (isS4Owner && !preferredServerId.isNullOrBlank() && preferredServerId != "auto") {
             val selectedServer = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
-                .firstOrNull { it.optString("id") == "firebase-party-s4" }
-                ?: throw IllegalStateException("Your Firestore Party S4 server is missing from the server registry.")
-            if (!selectedServer.optBoolean("enabled", false) || selectedServer.optBoolean("paused") || selectedServer.optBoolean("drain")) {
-                throw IllegalStateException("Your Firestore Party S4 server is currently unavailable.")
-            }
+                .firstOrNull { it.optString("id") == preferredServerId }
+                ?: throw IllegalStateException("The selected Party server is missing from the server registry.")
+            val prefix = prefixByServerId[preferredServerId]
+                ?: throw IllegalStateException("The selected Party server has no room-code prefix.")
+            val role = selectedServer.optString("role")
+            if (role !in setOf("chat-api", "party-signaling", "party-rooms") ||
+                !selectedServer.optBoolean("enabled", true) || selectedServer.optBoolean("paused") || selectedServer.optBoolean("drain")
+            ) throw IllegalStateException("The selected Party server is currently unavailable.")
             val endpoint = selectedServer.optString("endpoint").trim().trimEnd('/')
-                .ifBlank { PartyServerCatalog.FIRESTORE_PARTY_S4 }
-            if (!endpoint.startsWith("https://")) throw IllegalStateException("Your Firestore Party S4 endpoint is invalid.")
-            return endpoint to ("11" + (1000..9999).random().toString())
+                .ifBlank { if (preferredServerId == "firebase-party-s4") PartyServerCatalog.FIRESTORE_PARTY_S4 else "" }
+            if (!endpoint.startsWith("https://")) throw IllegalStateException("The selected Party server endpoint is invalid.")
+            val suffix = if (prefix == "11") (1000..9999).random() else (10000..99999).random()
+            return endpoint to (prefix + suffix.toString())
         }
         val eligible = mutableListOf<Triple<String, String, Double>>()
         for (index in 0 until servers.length()) {
@@ -510,7 +559,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         runCatching {
             val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" }).put("profileId", socialProfileId)
             val ownerEndpoint = findRoomOwner(id)
-            val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body)
+            val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body, context)
             val room = parseVoiceRoom(joinJson)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
@@ -581,7 +630,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val room = joined ?: break
                 runCatching {
                     val roomServer = room.serverUrl.ifBlank { serverUrl }
-                    val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}"))
+                    val updated = parseVoiceRoom(voiceRequest(roomServer, "/api/voice/rooms/${room.id}", authContext = context))
                     joined = updated.copy(voiceToken = room.voiceToken, serverUrl = roomServer)
                 }.onFailure { error = it.message ?: "Room update failed" }
             }
@@ -1017,24 +1066,28 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     OutlinedTextField(value = roomName, onValueChange = { roomName = it.take(32) }, label = { Text("Room name") }, singleLine = true)
                     Text("Server selection", fontWeight = FontWeight.Bold)
                     if (isFirestoreOwner) {
-                        Surface(
-                            color = VoiceCard,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().clickable { selectedPartyServerId = "firebase-party-s4" }
-                        ) {
-                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(
-                                    selected = selectedPartyServerId == "firebase-party-s4",
-                                    onClick = { selectedPartyServerId = "firebase-party-s4" }
-                                )
-                                Column {
-                                    Text("Firestore Party S4", fontWeight = FontWeight.Bold)
-                                    Text("Owner server · mranit66@gmail.com · 11xxxx", color = VoiceMuted, fontSize = 10.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val options = listOf("auto" to "Automatic routing") + partyServerOptions
+                            options.forEach { (id, name) ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { selectedPartyServerId = id }.padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = selectedPartyServerId == id, onClick = { selectedPartyServerId = id })
+                                    Column {
+                                        Text(name, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                                        Text(
+                                            if (id == "auto") "Weighted routing across healthy servers"
+                                            else "Manual server · ${PartyServerCatalog.roomPrefixByServerId[id] ?: "—"} prefix",
+                                            color = VoiceMuted, fontSize = 10.sp
+                                        )
+                                    }
                                 }
                             }
+                            if (partyServerOptions.isEmpty()) Text("Loading available servers…", color = VoiceMuted, fontSize = 10.sp)
                         }
                     } else {
-                        Text("Automatic server selection", color = VoiceMuted, fontSize = 11.sp)
+                        Text("Automatic server selection · routes to a healthy server", color = VoiceMuted, fontSize = 11.sp)
                     }
                     Text("Room visibility", fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1054,7 +1107,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         runCatching {
                             val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode(if (isFirestoreOwner) selectedPartyServerId else null)
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
-                            val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
+                            val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload, context)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
                             // Register public Render rooms in Cloudflare's lightweight directory.
