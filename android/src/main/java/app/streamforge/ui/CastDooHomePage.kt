@@ -113,6 +113,9 @@ internal fun CastDooHomePage(
 ) {
     val context = LocalContext.current
     val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
+    val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
+    var activePlan by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
+    LaunchedEffect(Unit) { while (true) { val latest = membershipPrefs.getString("active_plan", "free") ?: "free"; if (latest != activePlan) activePlan = latest; delay(2000) } }
     val chats by produceState(initialValue = emptyList<ChatConvo>(), CastDooChatBridge.refreshChats, CastDooChatBridge.unread) {
         value = withContext(Dispatchers.IO) {
             runCatching { CastDooChatStore.load(context) }.getOrDefault(emptyList())
@@ -136,6 +139,9 @@ internal fun CastDooHomePage(
             }
             HomeIconButton(Icons.Outlined.Notifications, "Notifications", 0) { onNavigate(12) }
             HomeIconButton(Icons.Outlined.ChatBubbleOutline, "Chats", unreadChats) { onNavigate(14) }
+            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onNavigate(17) }) {
+                Text(activePlan.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
+            }
             Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(13) }) { HomeAvatar(name, 40, 0) }
         }
 
