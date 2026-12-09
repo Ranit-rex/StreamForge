@@ -280,7 +280,7 @@ internal fun CastDooHomePage(
         val friends = CastDooChatBridge.friends
         SectionTitle("Friends")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).castDooEntrance(0).castDooPress(cue = CastDooCue.Tap) { onNavigate(13) }) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).castDooEntrance(0).castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) {
                 Box(Modifier.size(50.dp).clip(CircleShape).background(CastDooPalette.SurfaceRaised), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Add, contentDescription = "Add a friend", tint = CastDooPalette.Accent)
                 }
