@@ -1209,25 +1209,43 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 26.sp, animated = true)
             Text("$greeting, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
         }
-        Surface(color = planAccent.copy(alpha = .12f), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .32f)), modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(14.dp))
-                Text(planName, color = planAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Surface(
+            color = planAccent.copy(alpha = .10f),
+            shape = RoundedCornerShape(15.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .48f)),
+            shadowElevation = 5.dp,
+            modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)
+        ) {
+            Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Text("MEMBERSHIP", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
+                    Text(planName, color = planAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
         val firebasePhoto = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString()
         val supabasePhoto = readCastDooSupabaseProfile(context)?.optString("avatar_url")?.takeIf { it.isNotBlank() }
         val accountPhoto = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto
-        IconButton(onClick = onProfile, modifier = Modifier.size(40.dp)) {
-            if (!accountPhoto.isNullOrBlank()) {
-                AsyncImage(
-                    model = accountPhoto,
-                    contentDescription = "Account profile",
-                    modifier = Modifier.size(32.dp).clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
-            } else {
-                Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(25.dp))
+        Surface(
+            color = Accent.copy(alpha = .09f),
+            shape = RoundedCornerShape(15.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Accent.copy(alpha = .55f)),
+            shadowElevation = 6.dp,
+            modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onProfile)
+        ) {
+            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                if (!accountPhoto.isNullOrBlank()) {
+                    AsyncImage(
+                        model = accountPhoto,
+                        contentDescription = "Account profile",
+                        modifier = Modifier.size(29.dp).clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(29.dp))
+                }
+                Text("Profile", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

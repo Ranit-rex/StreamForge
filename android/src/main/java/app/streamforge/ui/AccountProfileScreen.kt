@@ -46,17 +46,17 @@ import org.json.JSONObject
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 
-private val ProfileBg = CastDooPalette.LightBackground
-private val ProfileCard = CastDooPalette.Surface
-private val ProfileCardAlt = CastDooPalette.SurfaceRaised
-private val ProfileBlue = CastDooPalette.Accent
-private val ProfileGreen = CastDooPalette.Success
-private val ProfileMuted = CastDooPalette.Muted
+private val AccountProfileBg = CastDooPalette.LightBackground
+private val AccountProfileCard = CastDooPalette.Surface
+private val AccountAccountProfileCardAlt = CastDooPalette.SurfaceRaised
+private val AccountProfileBlue = CastDooPalette.Accent
+private val AccountProfileGreen = CastDooPalette.Success
+private val AccountProfileMuted = CastDooPalette.Muted
 
-private const val CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
-private const val CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
-private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child-safety.html"
-private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
+private const val ACCOUNT_CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
+private const val ACCOUNT_CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
+private const val ACCOUNT_CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child-safety.html"
+private const val ACCOUNT_CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
 fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}) {
@@ -195,7 +195,7 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
-    var tab by remember { mutableStateOf(ProfileTab.Profile) }
+    var tab by remember { mutableStateOf(AccountProfileTab.Profile) }
     var showEmail by remember { mutableStateOf(false) }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
@@ -222,7 +222,7 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     // The parent app owns scrolling, so this column does not scroll on its own.
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Surface(
-            color = ProfileCard,
+            color = AccountProfileCard,
             shape = RoundedCornerShape(28.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
             modifier = Modifier.fillMaxWidth().castDooEntrance(0)
@@ -235,11 +235,11 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                             CircleShape
                         ).padding(3.dp)
                     ) {
-                        Box(Modifier.fillMaxSize().clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().clip(CircleShape).background(AccountAccountProfileCardAlt), contentAlignment = Alignment.Center) {
                             if (user?.photoUrl != null) {
                                 AsyncImage(model = user.photoUrl, contentDescription = "Your profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                             } else {
-                                Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                                Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = AccountProfileBlue, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -247,22 +247,22 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                         Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                         Text(
                             if (showEmail) accountEmail.ifBlank { "No email on this account" } else "Signed in with $providerLabel",
-                            color = ProfileMuted, fontSize = 13.sp, maxLines = 1
+                            color = AccountProfileMuted, fontSize = 13.sp, maxLines = 1
                         )
                         Text(
                             if (showEmail) "Hide email" else "Show email",
-                            color = ProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            color = AccountProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.castDooPress(cue = CastDooCue.Tap) { showEmail = !showEmail }.padding(vertical = 4.dp)
                         )
                     }
                     IconButton(enabled = !loading, onClick = refresh) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh profile", tint = ProfileMuted)
+                        Icon(Icons.Outlined.Refresh, contentDescription = "Refresh profile", tint = AccountProfileMuted)
                     }
                 }
                 Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(18.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Your CastDoo ID", color = ProfileMuted, fontSize = 12.sp)
+                            Text("Your CastDoo ID", color = AccountProfileMuted, fontSize = 12.sp)
                             Text(publicId, color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, maxLines = 1)
                         }
                         Surface(
@@ -278,29 +278,29 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(50)) {
-                        Text("● $accountStatus", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = ProfileGreen, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                        Text("● $accountStatus", Modifier.padding(horizontal = 12.dp, vertical = 6.dp), color = AccountProfileGreen, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
-                    Text("Member since $createdAt", color = ProfileMuted, fontSize = 12.sp, maxLines = 1)
+                    Text("Member since $createdAt", color = AccountProfileMuted, fontSize = 12.sp, maxLines = 1)
                 }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AccountProfileBlue)
             }
         }
 
-        ProfileTabs(selected = tab, onSelect = { tab = it })
+        AccountAccountProfileTabs(selected = tab, onSelect = { tab = it })
 
         when (tab) {
-            ProfileTab.Profile -> {
-                ProfileGroup("Account") {
-                    ProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Display name", displayName.ifBlank { "Add your name" }) { editName = displayName; showEdit = true }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "Subscriptions", "Compare Free, Plus and Studio") { onOpenSubscription() }
+            AccountProfileTab.Profile -> {
+                AccountProfileGroup("Account") {
+                    AccountProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Display name", displayName.ifBlank { "Add your name" }) { editName = displayName; showEdit = true }
+                    AccountProfileDivider()
+                    AccountProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "Subscriptions", "Compare Free, Plus and Studio") { onOpenSubscription() }
                 }
-                ProfileGroup("Legal") {
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { openWebsite(CASTDOO_TERMS_URL) }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Child Safety Standards", "Our commitment to preventing child sexual abuse and exploitation") { openWebsite(CASTDOO_CHILD_SAFETY_URL) }
+                AccountProfileGroup("Legal") {
+                    AccountProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(ACCOUNT_CASTDOO_PRIVACY_URL) }
+                    AccountProfileDivider()
+                    AccountProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { openWebsite(ACCOUNT_CASTDOO_TERMS_URL) }
+                    AccountProfileDivider()
+                    AccountProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Child Safety Standards", "Our commitment to preventing child sexual abuse and exploitation") { openWebsite(ACCOUNT_CASTDOO_CHILD_SAFETY_URL) }
                 }
                 OutlinedButton(
                     onClick = { showSignOut = true },
@@ -309,9 +309,9 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)
                 ) { Text("Sign out", fontWeight = FontWeight.SemiBold) }
             }
-            ProfileTab.Friends -> CastDooFriendsSection()
-            ProfileTab.Recordings -> RecordingLibrary()
-            ProfileTab.Settings -> {
+            AccountProfileTab.Friends -> CastDooFriendsSection()
+            AccountProfileTab.Recordings -> RecordingLibrary()
+            AccountProfileTab.Settings -> {
                 var haptics by remember { mutableStateOf(CastDooFeedback.hapticsEnabled) }
                 var sounds by remember { mutableStateOf(CastDooFeedback.soundsEnabled) }
                 LaunchedEffect(Unit) {
@@ -319,34 +319,34 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     haptics = CastDooFeedback.hapticsEnabled
                     sounds = CastDooFeedback.soundsEnabled
                 }
-                ProfileGroup("Streaming") {
-                    ProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio and appearance") { onOpenSettings() }
+                AccountProfileGroup("Streaming") {
+                    AccountProfileRow(Icons.Outlined.Tune, CastDooPalette.MintTint, "Studio settings", "Video quality, audio and appearance") { onOpenSettings() }
                 }
-                ProfileGroup("Your phone") {
-                    ProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "App permissions", "Camera, microphone, screen and more") {
+                AccountProfileGroup("Your phone") {
+                    AccountProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "App permissions", "Camera, microphone, screen and more") {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))) }
                     }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.Notifications, CastDooPalette.PinkTint, "Notifications", "Choose what CastDoo can send you") {
+                    AccountProfileDivider()
+                    AccountProfileRow(Icons.Outlined.Notifications, CastDooPalette.PinkTint, "Notifications", "Choose what CastDoo can send you") {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                     }
                 }
-                ProfileGroup("Touch and sound") {
-                    ProfileSwitchRow("Haptic feedback", "Short vibrations when you tap, switch scenes or go live", haptics) {
+                AccountProfileGroup("Touch and sound") {
+                    AccountProfileSwitchRow("Haptic feedback", "Short vibrations when you tap, switch scenes or go live", haptics) {
                         haptics = it
                         CastDooFeedback.setPreferences(context, haptics, sounds)
                         if (it) CastDooFeedback.perform(context, CastDooCue.Toggle)
                     }
-                    ProfileDivider()
-                    ProfileSwitchRow("Interface sounds", "Soft tones for taps. Always off while you stream or record", sounds) {
+                    AccountProfileDivider()
+                    AccountProfileSwitchRow("Interface sounds", "Soft tones for taps. Always off while you stream or record", sounds) {
                         sounds = it
                         CastDooFeedback.setPreferences(context, haptics, sounds)
                         if (it) CastDooFeedback.perform(context, CastDooCue.Success)
                     }
                 }
-                ProfileGroup("Account") {
-                    ProfileRow(Icons.Outlined.Delete, CastDooPalette.PinkTint, "Request account deletion", "Open the CastDoo deletion request page") {
-                        openWebsite(CASTDOO_ACCOUNT_DELETION_URL)
+                AccountProfileGroup("Account") {
+                    AccountProfileRow(Icons.Outlined.Delete, CastDooPalette.PinkTint, "Request account deletion", "Open the CastDoo deletion request page") {
+                        openWebsite(ACCOUNT_CASTDOO_ACCOUNT_DELETION_URL)
                     }
                 }
             }
@@ -355,14 +355,14 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         if (message.isNotBlank()) {
             val good = message.contains("success", true) || message.contains("copied", true)
             Surface(color = if (good) CastDooPalette.SuccessSurface else CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = if (good) ProfileGreen else CastDooPalette.Text, fontSize = 13.sp)
+                Text(message, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = if (good) AccountProfileGreen else CastDooPalette.Text, fontSize = 13.sp)
             }
         }
         Spacer(Modifier.height(8.dp))
     }
 }
 
-private enum class ProfileTab(val label: String, val icon: ImageVector) {
+private enum class AccountProfileTab(val label: String, val icon: ImageVector) {
     Profile("Profile", Icons.Outlined.Person),
     Friends("Friends", Icons.Outlined.Groups),
     Recordings("Recordings", Icons.Outlined.VideoLibrary),
@@ -370,10 +370,10 @@ private enum class ProfileTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun ProfileTabs(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
+private fun AccountAccountProfileTabs(selected: AccountProfileTab, onSelect: (AccountProfileTab) -> Unit) {
     Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ProfileTab.values().forEach { item ->
+            AccountProfileTab.values().forEach { item ->
                 val on = item == selected
                 val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(220), label = "profile-tab")
                 Column(
@@ -383,8 +383,8 @@ private fun ProfileTabs(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(item.icon, contentDescription = null, tint = if (on) ProfileBlue else ProfileMuted, modifier = Modifier.size(22.dp))
-                    Text(item.label, color = if (on) CastDooPalette.Text else ProfileMuted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                    Icon(item.icon, contentDescription = null, tint = if (on) AccountProfileBlue else AccountProfileMuted, modifier = Modifier.size(22.dp))
+                    Text(item.label, color = if (on) CastDooPalette.Text else AccountProfileMuted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
                 }
             }
         }
@@ -392,11 +392,11 @@ private fun ProfileTabs(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
 }
 
 @Composable
-private fun ProfileGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+private fun AccountProfileGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
         Surface(
-            color = ProfileCard,
+            color = AccountProfileCard,
             shape = RoundedCornerShape(22.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
             modifier = Modifier.fillMaxWidth()
@@ -405,12 +405,12 @@ private fun ProfileGroup(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun ProfileDivider() {
+private fun AccountProfileDivider() {
     HorizontalDivider(Modifier.padding(start = 72.dp), color = CastDooPalette.Rule)
 }
 
 @Composable
-private fun ProfileRow(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
+private fun AccountProfileRow(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
             .castDooPress(cue = CastDooCue.Select, onClick = onClick)
@@ -423,14 +423,14 @@ private fun ProfileRow(icon: ImageVector, tint: Color, title: String, subtitle: 
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = ProfileMuted, fontSize = 13.sp, maxLines = 2)
+            Text(subtitle, color = AccountProfileMuted, fontSize = 13.sp, maxLines = 2)
         }
-        Text("›", color = ProfileBlue, fontSize = 24.sp)
+        Text("›", color = AccountProfileBlue, fontSize = 24.sp)
     }
 }
 
 @Composable
-private fun ProfileSwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+private fun AccountProfileSwitchRow(title: String, subtitle: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -438,7 +438,7 @@ private fun ProfileSwitchRow(title: String, subtitle: String, checked: Boolean, 
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = ProfileMuted, fontSize = 13.sp)
+            Text(subtitle, color = AccountProfileMuted, fontSize = 13.sp)
         }
         Switch(checked = checked, onCheckedChange = onChecked)
     }
