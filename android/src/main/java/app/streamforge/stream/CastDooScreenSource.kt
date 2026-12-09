@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
+import com.pedro.encoder.input.sources.MediaProjectionHandler
 import com.pedro.encoder.input.sources.OrientationConfig
 import com.pedro.encoder.input.sources.OrientationForced
 import com.pedro.encoder.input.sources.video.VideoSource
@@ -35,6 +36,10 @@ class CastDooScreenSource(
     private var outputSurface: Surface? = null
     private var callbackThread: HandlerThread? = null
     private val initialResize = CountDownLatch(1)
+
+    init {
+        MediaProjectionHandler.mediaProjection = projection
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onCapturedContentResize(width: Int, height: Int) {
