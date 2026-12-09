@@ -1,5 +1,7 @@
 package app.streamforge.ui
 
+import app.streamforge.R
+
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.view.TextureView
