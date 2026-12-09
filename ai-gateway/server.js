@@ -68,9 +68,6 @@ const server = http.createServer(async (req, res) => {
       const headers = provider.kind === "anthropic"
         ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
         : { authorization: "Bearer " + key };
-      if (provider.kind === "anthropic") {
-        return send(res, 200, { models: [{ id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" }, { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" }, { id: "claude-opus-4-5", name: "Claude Opus 4.5" }] });
-      }
       data = await requestJson(provider.base + "/models", { headers });
       return send(res, 200, { models: (data.data || []).map(m => ({ id: m.id, name: m.name || m.id })).filter(m => m.id).sort((a,b) => a.name.localeCompare(b.name)) });
     }
