@@ -95,7 +95,8 @@ async function database() {
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ createdAt: -1 }),
-      db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 })
+      db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
+      db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -310,6 +311,52 @@ async function handler(req,res) {
       return send(res,200,{registered:true,transport:"UnifiedPush"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"UnifiedPush device registration failed"}); }
   }
+  if (url.pathname === "/api/subscriptions/me" && req.method === "GET") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
+      const d = await database();
+      const subscription = await d.collection("subscriptions").findOne({ uid: identity.id }, { projection: { _id: 0, uid: 0 } });
+      return send(res, 200, {
+        plans: [
+          { id: "free", name: "Free", price: null, currency: null, billingPeriod: null, productId: null },
+          { id: "plus", name: "Plus", price: null, currency: null, billingPeriod: "month", productId: null },
+          { id: "studio", name: "Studio", price: null, currency: null, billingPeriod: "month", productId: null }
+        ],
+        subscription: subscription || { planId: "free", status: "active", mode: "free", expiresAt: null }
+      });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not load subscription status." }); }
+  }
+
+  if (req.method === "POST" && ["/api/subscriptions/demo/activate", "/api/subscriptions/demo/cancel"].includes(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
+      const d = await database();
+      const now = new Date();
+      if (url.pathname.endsWith("/cancel")) {
+        await d.collection("subscriptions").updateOne(
+          { uid: identity.id },
+          { $set: { uid: identity.id, planId: "free", status: "active", mode: "free", expiresAt: null, updatedAt: now } },
+          { upsert: true }
+        );
+        return send(res, 200, { updated: true, subscription: { planId: "free", status: "active", mode: "free", expiresAt: null } });
+      }
+      const input = await body(req);
+      const planId = String(input.planId || "").trim().toLowerCase();
+      if (!["plus", "studio"].includes(planId)) return send(res, 400, { error: "Choose a valid demo plan." });
+      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const subscription = {
+        uid: identity.id, planId, status: "active", mode: "demo",
+        startsAt: now, expiresAt, updatedAt: now,
+        paymentProvider: null, purchaseToken: null, autoRenewing: false
+      };
+      await d.collection("subscriptions").updateOne({ uid: identity.id }, { $set: subscription }, { upsert: true });
+      await d.collection("admin_events").insertOne({ type: "subscription.demo_activated", uid: identity.id, planId, createdAt: now });
+      return send(res, 200, { updated: true, subscription: { planId, status: "active", mode: "demo", expiresAt } });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not update demo subscription." }); }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/usage/session") {
     try {
       const identity = await verifiedAppIdentity(req);
