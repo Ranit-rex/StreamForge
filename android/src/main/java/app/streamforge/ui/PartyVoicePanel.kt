@@ -347,6 +347,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         // validate the room; do not issue one or more preliminary room-info GETs.
         val known = rooms.firstOrNull { it.id == roomId }?.serverUrl.orEmpty()
         if (known.startsWith("https://")) return known
+        if (roomId.startsWith("11")) return PartyServerCatalog.FIRESTORE_PARTY_S4
         val firstDigit = roomId.firstOrNull()?.digitToIntOrNull()
         return when {
             firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
@@ -378,7 +379,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             if (role !in setOf("chat-api", "party-signaling", "party-rooms")) continue
             if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
             val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
-            val endpoint = server.optString("endpoint").trim().trimEnd('/')
+            val endpoint = server.optString("endpoint").trim().trimEnd('/').ifBlank {
+                if (id == "firebase-party-s4") PartyServerCatalog.FIRESTORE_PARTY_S4 else ""
+            }
             if (weight <= 0.0 || !endpoint.startsWith("https://")) continue
             eligible.add(Triple(endpoint, prefix, weight))
         }
@@ -389,7 +392,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         val selected = PartyServerCatalog.selectWeighted(
             eligible.map { PartyServerCandidate(it.first, it.second, it.third) }
         )
-        return selected.endpoint to (selected.roomPrefix + (10000..99999).random().toString())
+        val suffix = if (selected.roomPrefix == "11") (1000..9999).random() else (10000..99999).random()
+        return selected.endpoint to (selected.roomPrefix + suffix.toString())
     }
 
     suspend fun refreshRooms() {
@@ -400,7 +404,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             // Each Cloudflare deployment publishes its own lobby index independently.
             // Read the three indexes once; trust their member snapshots and verify
             // a room only through the single join POST when a user selects it.
-            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API)
+            val indexEndpoints = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_VOICE_API, PartyServerCatalog.FIRESTORE_PARTY_S4)
             val result = runCatching {
                 val indexes = coroutineScope {
                     indexEndpoints.map { endpoint ->
@@ -431,9 +435,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         }
                         val id = item.optString("roomId")
                         val firstDigit = id.firstOrNull()?.digitToIntOrNull()
-                        val inferredOwner = when (firstDigit) {
-                            8 -> CLOUDFLARE_CF1_API
-                            9 -> CLOUDFLARE_CF2_API
+                        val inferredOwner = when {
+                            id.startsWith("11") -> PartyServerCatalog.FIRESTORE_PARTY_S4
+                            firstDigit == 8 -> CLOUDFLARE_CF1_API
+                            firstDigit == 9 -> CLOUDFLARE_CF2_API
                             else -> if (firstDigit != null && firstDigit in 1..7) RENDER_VOICE_POOL[firstDigit - 1] else indexEndpoint
                         }
                         val ownerEndpoint = item.optString("endpoint")
