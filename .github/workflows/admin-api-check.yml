@@ -1,0 +1,26 @@
+name: CastDoo Admin API Check
+on:
+  push:
+    branches: [main, 'feature/**', 'castdoo/admin-1295-plus-updates']
+    paths:
+      - "admin-api/**"
+      - ".github/workflows/admin-api-check.yml"
+  pull_request:
+    branches: [main, 'feature/**']
+    paths:
+      - "admin-api/**"
+      - ".github/workflows/admin-api-check.yml"
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Admin API JavaScript syntax
+        run: |
+          node --check admin-api/server.js
+          node --check admin-api/party-s4.js
