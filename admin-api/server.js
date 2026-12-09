@@ -1,5 +1,5 @@
 import http from "node:http";
-import { MongoClient } from "mongodb";
+import { MongoClient, ObjectId } from "mongodb";
 import crypto from "node:crypto";
 import webpush from "web-push";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
@@ -28,11 +28,11 @@ function readServiceAccount() {
 }
 const SERVICE_ACCOUNT = readServiceAccount();
 if (SERVICE_ACCOUNT && !getApps().length) initializeApp({ credential: cert(SERVICE_ACCOUNT), projectId: "castdoo" });
-const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
-const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
-const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
-// S4 is isolated to Party storage. It does not replace primary CastDoo Auth or Cloudflare nodes.
+
+// Firebase S4 is a Party-only Firebase project. It is deliberately isolated
+// from the primary CastDoo login/FCM Firebase Admin app.
 const PARTY_S4_PROJECT_ID = "castdoo-riderog-s4";
+const PARTY_S4_DATABASE_URL = "https://castdoo-riderog-s4-default-rtdb.asia-southeast1.firebasedatabase.app/";
 const PARTY_S4_SERVICE_ACCOUNT = (() => {
   const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 || "").trim();
   if (!raw) return null;
@@ -55,13 +55,14 @@ function getPartyS4AdminApp() {
   partyS4AdminApp = getApps().find(app => app.name === "castdoo-party-s4")
     || initializeApp({
       credential: cert(PARTY_S4_SERVICE_ACCOUNT),
-      projectId: PARTY_S4_PROJECT_ID
+      projectId: PARTY_S4_PROJECT_ID,
+      databaseURL: PARTY_S4_DATABASE_URL
     }, "castdoo-party-s4");
   return partyS4AdminApp;
 }
-const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT
-  ? createPartyS4Transport(getFirestore(getPartyS4AdminApp()), ADMIN_CONTROL_TOKEN)
-  : null;
+const PAIRING_CODE = (process.env.CASTDOO_ADMIN_PAIRING_CODE || "").trim();
+const ADMIN_API_KEY = (process.env.ADMIN_API_KEY || "").trim();
+const ADMIN_CONTROL_TOKEN = (process.env.CASTDOO_ADMIN_CONTROL_TOKEN || "").trim();
 const VAPID_PUBLIC_KEY = (process.env.WEB_PUSH_PUBLIC_KEY || "").trim();
 const VAPID_PRIVATE_KEY = (process.env.WEB_PUSH_PRIVATE_KEY || "").trim();
 const VAPID_SUBJECT = (process.env.WEB_PUSH_SUBJECT || "mailto:support@castdoo.app").trim();
@@ -69,6 +70,7 @@ const unifiedPushConfigured = () => Boolean(VAPID_PUBLIC_KEY && VAPID_PRIVATE_KE
 const fcmConfigured = () => Boolean(SERVICE_ACCOUNT);
 const pushConfigured = () => unifiedPushConfigured() || fcmConfigured();
 if (unifiedPushConfigured()) webpush.setVapidDetails(VAPID_SUBJECT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+const partyS4Transport = PARTY_S4_SERVICE_ACCOUNT ? createPartyS4Transport(getPartyS4AdminApp(), ADMIN_CONTROL_TOKEN) : null;
 let client;
 let db;
 let connecting;
@@ -93,7 +95,11 @@ async function database() {
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ createdAt: -1 }),
-      db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 })
+      db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
+      db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true }),
+      db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 }),
+      db.collection("support_call_requests").createIndex({ status: 1, createdAt: 1 }),
+      db.collection("support_call_requests").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -139,7 +145,7 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
-  if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").toLowerCase() };
+  if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
   const bearer = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
   if (!bearer || !SUPABASE_URL || !SUPABASE_SERVICE_KEY) return null;
   try {
@@ -149,7 +155,7 @@ async function verifiedAppIdentity(req) {
     });
     if (!response.ok) return null;
     const user = await response.json();
-    return user?.id ? { id: user.id, provider: "supabase", email: String(user.email || "").toLowerCase() } : null;
+    return user?.id ? { id: user.id, provider: "supabase", email: String(user.email || "").trim().toLowerCase() } : null;
   } catch { return null; }
 }
 async function insertInfraTelemetry(row) {
@@ -167,78 +173,19 @@ async function insertInfraTelemetry(row) {
   });
   if (!response.ok) throw Object.assign(new Error("Infrastructure telemetry could not be stored."), { status: 502 });
 }
-
-const MCP_PROTOCOL_VERSION = "2025-03-26";
-const MCP_SERVER_INFO = { name: "castdoo-public-connection", version: "0.1.0" };
-function mcpResult(id, result) { return { jsonrpc: "2.0", id, result }; }
-function mcpError(id, code, message) { return { jsonrpc: "2.0", id, error: { code, message } }; }
-async function handleMcp(req, res) {
-  if (req.method === "GET") return send(res, 405, { error: "Use Streamable HTTP POST for MCP requests." });
-  if (req.method !== "POST") return send(res, 405, { error: "Method not allowed" });
-  let message;
-  try { message = await body(req); } catch { return send(res, 400, { error: "Invalid JSON-RPC request" }); }
-  const id = message?.id ?? null;
-  if (message?.jsonrpc !== "2.0" || typeof message.method !== "string") {
-    return send(res, 400, mcpError(id, -32600, "Invalid JSON-RPC request"));
-  }
-  if (message.method === "notifications/initialized" || message.method.startsWith("notifications/")) {
-    res.writeHead(202, { "cache-control": "no-store", "access-control-allow-origin": "*" });
-    return res.end();
-  }
-  if (message.method === "initialize") {
-    return send(res, 200, mcpResult(id, {
-      protocolVersion: MCP_PROTOCOL_VERSION,
-      capabilities: { tools: { listChanged: false } },
-      serverInfo: MCP_SERVER_INFO,
-      instructions: "CastDoo account tools require a user-scoped Firebase or Supabase access token. Only tools listed by this server are available."
-    }));
-  }
-  if (message.method === "ping") return send(res, 200, mcpResult(id, {}));
-  if (message.method === "tools/list") {
-    return send(res, 200, mcpResult(id, { tools: [
-      {
-        name: "castdoo.get_my_identity",
-        description: "Return the authenticated CastDoo account identity for the user who authorized this connection.",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false }
-      },
-      {
-        name: "castdoo.get_connection_status",
-        description: "Check which CastDoo identity provider authenticated this connection.",
-        inputSchema: { type: "object", properties: {}, additionalProperties: false }
-      }
-    ] }));
-  }
-  if (message.method === "tools/call") {
-    const identity = await verifiedAppIdentity(req);
-    if (!identity) return send(res, 401, mcpError(id, -32001, "User authorization required. Connect with a Firebase or Supabase access token."));
-    const name = String(message.params?.name || "");
-    if (!["castdoo.get_my_identity", "castdoo.get_connection_status"].includes(name)) {
-      return send(res, 200, mcpResult(id, { isError: true, content: [{ type: "text", text: "Unknown CastDoo tool." }] }));
-    }
-    const data = { authenticated: true, provider: identity.provider, userId: identity.id };
-    return send(res, 200, mcpResult(id, {
-      content: [{ type: "text", text: JSON.stringify(data) }],
-      structuredContent: data,
-      isError: false
-    }));
-  }
-  return send(res, 200, mcpError(id, -32601, "Method not found"));
-}
-
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
   if (partyS4Transport) {
     const s4ProtectedRoute =
       (req.method === "POST" && ["/api/voice/rooms", "/api/voice/rooms/join", "/api/voice/rooms/leave"].includes(url.pathname)) ||
-      (req.method === "GET" && /^\\/api\\/voice\\/rooms\\/11\\d{4}$/.test(url.pathname));
+      (req.method === "GET" && /^\/api\/voice\/rooms\/11\d{4}$/.test(url.pathname));
     const s4Identity = s4ProtectedRoute ? await verifiedAppIdentity(req) : null;
     if (s4ProtectedRoute && !s4Identity) {
       return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
     }
     if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
   }
-  if (url.pathname === "/mcp" || url.pathname === "/mcp/") return handleMcp(req, res);
   if (url.pathname === "/health") return send(res,200,{ok:true,service:"streamforge-admin-api",databaseConfigured:Boolean(URI),authConfigured:Boolean(SERVICE_ACCOUNT),firebaseProject:SERVICE_ACCOUNT?.project_id || null,partyS4Configured:Boolean(PARTY_S4_SERVICE_ACCOUNT),partyS4Project:PARTY_S4_PROJECT_ID,pushConfigured:pushConfigured(),pushTransport:"Firebase Cloud Messaging + UnifiedPush"});
   const publicReleaseMatch = url.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
   if (req.method === "GET" && publicReleaseMatch) {
@@ -296,6 +243,7 @@ async function handler(req,res) {
       await d.collection("admin_devices").insertOne({
         tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
         label: String(input.label || "CastDoo Admin Android").slice(0,80),
+        supportCallsEnabled: false,
         createdAt: now, lastSeenAt: now, revokedAt: null
       });
       return send(res,200,{paired:true,token});
@@ -367,25 +315,88 @@ async function handler(req,res) {
       return send(res,200,{registered:true,transport:"UnifiedPush"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"UnifiedPush device registration failed"}); }
   }
+  if (url.pathname === "/api/subscriptions/me" && req.method === "GET") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
+      const d = await database();
+      const subscription = await d.collection("subscriptions").findOne({ uid: identity.id }, { projection: { _id: 0, uid: 0 } });
+      return send(res, 200, {
+        plans: [
+          { id: "free", name: "Free", price: null, currency: null, billingPeriod: null, productId: null },
+          { id: "plus", name: "Plus", price: null, currency: null, billingPeriod: "month", productId: null },
+          { id: "studio", name: "Studio", price: null, currency: null, billingPeriod: "month", productId: null }
+        ],
+        subscription: subscription || { planId: "free", status: "active", mode: "free", expiresAt: null }
+      });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not load subscription status." }); }
+  }
+
+  if (req.method === "POST" && ["/api/subscriptions/demo/activate", "/api/subscriptions/demo/cancel"].includes(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
+      const d = await database();
+      const now = new Date();
+      if (url.pathname.endsWith("/cancel")) {
+        await d.collection("subscriptions").updateOne(
+          { uid: identity.id },
+          { $set: { uid: identity.id, planId: "free", status: "active", mode: "free", expiresAt: null, updatedAt: now } },
+          { upsert: true }
+        );
+        return send(res, 200, { updated: true, subscription: { planId: "free", status: "active", mode: "free", expiresAt: null } });
+      }
+      const input = await body(req);
+      const planId = String(input.planId || "").trim().toLowerCase();
+      if (!["plus", "studio"].includes(planId)) return send(res, 400, { error: "Choose a valid demo plan." });
+      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const subscription = {
+        uid: identity.id, planId, status: "active", mode: "demo",
+        startsAt: now, expiresAt, updatedAt: now,
+        paymentProvider: null, purchaseToken: null, autoRenewing: false
+      };
+      await d.collection("subscriptions").updateOne({ uid: identity.id }, { $set: subscription }, { upsert: true });
+      await d.collection("admin_events").insertOne({ type: "subscription.demo_activated", uid: identity.id, planId, createdAt: now });
+      return send(res, 200, { updated: true, subscription: { planId, status: "active", mode: "demo", expiresAt } });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not update demo subscription." }); }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/usage/session") {
     try {
-      const identity = await firebaseUser(req);
-      if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed in CastDoo session is required." });
       const input = await body(req);
       const d = await database();
       const now = new Date();
-      const previous = await d.collection("app_users").findOne({uid:identity.uid},{projection:{lastSeenAt:1}});
+      const previous = await d.collection("app_users").findOne({ uid: identity.id }, { projection: { lastSeenAt: 1 } });
       await d.collection("app_users").updateOne(
-        {uid:identity.uid},
-        {$set:{uid:identity.uid,platform:String(input.platform || "android").slice(0,24),lastSeenAt:now},$setOnInsert:{firstSeenAt:now}},
-        {upsert:true}
+        { uid: identity.id },
+        {
+          $set: {
+            uid: identity.id,
+            identityProvider: identity.provider,
+            platform: String(input.platform || "android").slice(0, 24),
+            device: String(input.device || "").slice(0, 100),
+            lastSeenAt: now
+          },
+          $setOnInsert: { firstSeenAt: now }
+        },
+        { upsert: true }
       );
       const lastSeen = previous?.lastSeenAt ? new Date(previous.lastSeenAt).getTime() : 0;
       if (!lastSeen || now.getTime() - lastSeen >= 10 * 60 * 1000) {
-        await d.collection("admin_events").insertOne({type:"app.session",uid:identity.uid,platform:String(input.platform || "android").slice(0,24),createdAt:now});
+        await d.collection("admin_events").insertOne({
+          type: "app.session",
+          uid: identity.id,
+          identityProvider: identity.provider,
+          platform: String(input.platform || "android").slice(0, 24),
+          createdAt: now
+        });
       }
-      return send(res,200,{tracked:true,source:"authenticated_app_session"});
-    } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"App session tracking failed"}); }
+      return send(res, 200, { tracked: true, source: "authenticated_app_session", identityProvider: identity.provider });
+    } catch (error) {
+      return send(res, error.status || 500, { error: error.status ? error.message : "App session tracking failed" });
+    }
   }
   if (req.method === "POST" && url.pathname === "/api/infra/telemetry") {
     try {
@@ -462,8 +473,216 @@ async function handler(req,res) {
       return send(res,result.modifiedCount ? 200 : 404,{revoked:Boolean(result.modifiedCount)});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"Device unpair failed"}); }
   }
+
+  // Exchange an already-authenticated CastDoo session for a short-lived
+  // Firebase custom token scoped to the Party-only S4 project.
+  if (req.method === "POST" && url.pathname === "/api/party/s4/token") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "A valid signed-in CastDoo session is required." });
+      const app = getPartyS4AdminApp();
+      if (!app) return send(res, 503, { error: "Party S4 credentials are not configured on the server." });
+      const uid = String(identity.id).trim();
+      if (!uid || uid.length > 128) return send(res, 400, { error: "The authenticated CastDoo identity is invalid." });
+      const token = await getAuth(app).createCustomToken(uid, {
+        castdooPartyAccess: true,
+        castdooIdentityProvider: identity.provider
+      });
+      return send(res, 200, {
+        token,
+        projectId: PARTY_S4_PROJECT_ID,
+        databaseUrl: PARTY_S4_DATABASE_URL,
+        expiresInSeconds: 3600
+      });
+    } catch (error) {
+      console.error("party_s4_token_exchange_failed", error.message);
+      return send(res, error.status || 500, { error: error.status ? error.message : "Could not authorize Party S4 access." });
+    }
+  }
+
+  // Public Party control plane: one client request returns the routing policy or
+  // a merged lobby snapshot. Media itself remains WebRTC peer-to-peer.
+  if (req.method === "GET" && ["/api/public/party/control", "/api/public/party/rooms"].includes(url.pathname)) {
+    try {
+      if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+        return send(res, 503, { ok: false, error: "Party control storage is not configured." });
+      }
+      const readPublicTable = async (table, query) => {
+        const response = await fetch(SUPABASE_URL + "/rest/v1/" + table + "?" + query, {
+          headers: {
+            apikey: SUPABASE_SERVICE_KEY,
+            ...(SUPABASE_SERVICE_KEY.startsWith("sb_secret_") ? {} : { authorization: "Bearer " + SUPABASE_SERVICE_KEY }),
+            accept: "application/json"
+          },
+          signal: AbortSignal.timeout(8000)
+        });
+        if (!response.ok) throw new Error("Party control storage returned HTTP " + response.status);
+        return response.json();
+      };
+      const [servers, configs] = await Promise.all([
+        readPublicTable("castdoo_infra_servers", "select=id,name,provider,role,endpoint,enabled,paused,drain,weight&order=provider.asc,id.asc&limit=100"),
+        readPublicTable("castdoo_party_routing_config", "select=render_weight,cloudflare_1_weight,cloudflare_2_weight,creation_paused,auto_mode&id=eq.1&limit=1")
+      ]);
+      const partyServers = (servers || []).filter(server =>
+        ["party-signaling", "chat-api", "party-rooms"].includes(String(server.role || ""))
+      ).map(server => ({
+        id: String(server.id), name: String(server.name || server.id),
+        provider: String(server.provider || ""), role: String(server.role || ""),
+        endpoint: String(server.endpoint || "").replace(/\/+$/, ""),
+        enabled: server.enabled !== false, paused: Boolean(server.paused),
+        drain: Boolean(server.drain), weight: Number(server.weight || 0)
+      }));
+      const stored = configs?.[0] || {};
+      const config = {
+        render_weight: Number(stored.render_weight ?? 20),
+        cloudflare_1_weight: Number(stored.cloudflare_1_weight ?? 30),
+        cloudflare_2_weight: Number(stored.cloudflare_2_weight ?? 50),
+        creation_paused: Boolean(stored.creation_paused),
+        auto_mode: Boolean(stored.auto_mode)
+      };
+      if (url.pathname === "/api/public/party/control") {
+        return send(res, 200, { ok: true, config, servers: partyServers });
+      }
+      const endpoints = [...new Map(partyServers
+        .filter(server => server.endpoint.startsWith("https://"))
+        .map(server => [server.endpoint, server])).values()];
+      const snapshots = await Promise.all(endpoints.map(async server => {
+        try {
+          const response = await fetch(server.endpoint + "/api/voice/monitor/rooms", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(7000)
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const payload = await response.json();
+          return {
+            serverId: server.id, available: true,
+            rooms: (Array.isArray(payload.rooms) ? payload.rooms : []).map(room => ({
+              ...room, endpoint: server.endpoint, serverId: server.id,
+              provider: server.provider, serverName: server.name
+            }))
+          };
+        } catch (error) {
+          return { serverId: server.id, available: false, error: String(error.message || "Unavailable").slice(0, 100), rooms: [] };
+        }
+      }));
+      const rooms = snapshots.flatMap(snapshot => snapshot.rooms);
+      const availableServers = snapshots.filter(snapshot => snapshot.available).length;
+      return send(res, 200, {
+        ok: true, rooms, availableServers,
+        unavailableServers: snapshots.length - availableServers,
+        generatedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      return send(res, 503, { ok: false, error: String(error.message || "Party control request failed").slice(0, 180) });
+    }
+  }
+  if (req.method === "POST" && url.pathname === "/api/support/calls") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to request a support call." });
+      const d = await database();
+      const now = new Date();
+      const recent = await d.collection("support_call_requests").findOne({
+        uid: identity.id, status: { $in: ["pending", "accepted"] },
+        createdAt: { $gte: new Date(now.getTime() - 10 * 60 * 1000) }
+      });
+      if (recent) return send(res, 200, { requested: true, callId: recent.callId, status: recent.status, duplicate: true });
+      const input = await body(req);
+      const request = {
+        callId: crypto.randomUUID(), uid: identity.id, identityProvider: identity.provider,
+        displayName: String(input.displayName || "").trim().slice(0, 60),
+        topic: String(input.topic || "General support").trim().slice(0, 100),
+        status: "pending", createdAt: now, expiresAt: new Date(now.getTime() + 3 * 60 * 1000)
+      };
+      await d.collection("support_call_requests").insertOne(request);
+      await d.collection("admin_events").insertOne({ type: "support.call_requested", uid: identity.id, createdAt: now });
+      return send(res, 202, { requested: true, callId: request.callId, status: request.status, expiresAt: request.expiresAt });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not request a support call." }); }
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/home-posters") {
+    try {
+      const d = await database();
+      const posters = await d.collection("home_posters").find({ active: true }).sort({ priority: 1, updatedAt: -1 }).limit(8).toArray();
+      return send(res, 200, { posters: posters.map(({ _id, title, subtitle, targetTab, artKey, priority }) => ({ id: String(_id), title, subtitle, targetTab, artKey, priority })) });
+    } catch (error) { return send(res, 200, { posters: [], source: "fallback" }); }
+  }
+
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+  if (url.pathname === "/api/admin/support/calling" && ["GET", "POST"].includes(req.method)) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null });
+    if (!device) return send(res, 401, { error: "Admin device session is invalid." });
+    if (req.method === "GET") return send(res, 200, { enabled: device.supportCallsEnabled === true, label: device.label || "Admin device" });
+    const input = await body(req);
+    if (typeof input.enabled !== "boolean") return send(res, 400, { error: "enabled must be true or false." });
+    await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { supportCallsEnabled: input.enabled, lastSeenAt: new Date() } });
+    await d.collection("admin_audit_logs").insertOne({ action: input.enabled ? "support.calls_enabled" : "support.calls_disabled", actor: device.label || "admin_device", createdAt: new Date() });
+    return send(res, 200, { updated: true, enabled: input.enabled });
+  }
+  if (req.method === "GET" && url.pathname === "/api/admin/support/calls") {
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 200, { calls: [], callingEnabled: false });
+    await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
+    const now = new Date();
+    const calls = await d.collection("support_call_requests").find({
+      status: "pending", expiresAt: { $gt: now }
+    }).sort({ createdAt: 1 }).limit(10).toArray();
+    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, displayName, topic, createdAt, expiresAt })) });
+  }
+  if (req.method === "POST" && url.pathname.startsWith("/api/admin/support/calls/") && url.pathname.endsWith("/answer")) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
+    const callId = url.pathname.split("/").slice(-2)[0];
+    const input = await body(req);
+    const status = input.accept === true ? "accepted" : "declined";
+    const result = await d.collection("support_call_requests").updateOne(
+      { callId, status: "pending", expiresAt: { $gt: new Date() } },
+      { $set: { status, answeredBy: device.label || "Admin device", answeredAt: new Date() } }
+    );
+    return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount), status });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/admin/home-posters") {
+    const d = await database();
+    const posters = await d.collection("home_posters").find({}).sort({ priority: 1, updatedAt: -1 }).limit(30).toArray();
+    return send(res, 200, { posters: posters.map(({ _id, ...item }) => ({ id: String(_id), ...item })) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/admin/home-posters") {
+    const input = await body(req);
+    const title = String(input.title || "").trim().slice(0, 90);
+    const subtitle = String(input.subtitle || "").trim().slice(0, 160);
+    const targetTab = Number(input.targetTab);
+    if (!title || !subtitle || ![0, 2, 3, 9, 17, 18, 19].includes(targetTab)) return send(res, 400, { error: "Title, subtitle and a valid destination are required." });
+    const doc = { title, subtitle, targetTab, artKey: String(input.artKey || "live").slice(0, 24), active: input.active !== false, priority: Math.max(0, Math.min(1000, Number(input.priority) || 100)), createdAt: new Date(), updatedAt: new Date() };
+    const result = await (await database()).collection("home_posters").insertOne(doc);
+    await (await database()).collection("admin_audit_logs").insertOne({ action: "home_poster.created", targetId: String(result.insertedId), createdAt: new Date() });
+    return send(res, 201, { poster: { id: String(result.insertedId), ...doc } });
+  }
+  if (req.method === "PATCH" && url.pathname.startsWith("/api/admin/home-posters/")) {
+    const id = url.pathname.split("/").pop();
+    if (!/^[a-f0-9]{24}$/i.test(id)) return send(res, 400, { error: "Invalid poster ID." });
+    const input = await body(req);
+    const update = { updatedAt: new Date() };
+    if (typeof input.active === "boolean") update.active = input.active;
+    if (input.priority != null) update.priority = Math.max(0, Math.min(1000, Number(input.priority) || 0));
+    const d = await database();
+    const result = await d.collection("home_posters").updateOne({ _id: new ObjectId(id) }, { $set: update });
+    return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+  }
 
   const infraSupabase = async (table, params = {}, method = "GET", payload = null) => {
     const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
@@ -903,6 +1122,190 @@ async function handler(req,res) {
         reportsOpen,reports24h,hourlyEvents
       });
     }
+    if (req.method === "GET" && url.pathname === "/api/analytics/trends") {
+      const requested = String(url.searchParams.get("range") || "7d");
+      const days = requested === "30d" ? 30 : requested === "90d" ? 90 : 7;
+      const now = new Date();
+      const istNow = new Date(now.getTime() + 330 * 60 * 1000);
+      const todayStart = new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - 330 * 60 * 1000);
+      const start = new Date(todayStart.getTime() - (days - 1) * 86400000);
+      const dayKey = field => ({ $dateToString: { format: "%Y-%m-%d", date: "$" + field, timezone: "Asia/Kolkata" } });
+      const [newUserRows, eventRows, activeRows, eventTypeRows, reportRows, pushRows] = await Promise.all([
+        d.collection("app_users").aggregate([
+          { $match: { firstSeenAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("firstSeenAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now }, uid: { $type: "string" } } },
+          { $group: { _id: { day: dayKey("createdAt"), uid: "$uid" } } },
+          { $group: { _id: "$_id.day", count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("admin_events").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: { $ifNull: ["$type", "unknown"] }, count: { $sum: 1 } } },
+          { $sort: { count: -1 } },
+          { $limit: 20 }
+        ]).toArray(),
+        d.collection("support_reports").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), count: { $sum: 1 } } },
+          { $sort: { _id: 1 } }
+        ]).toArray(),
+        d.collection("notification_campaigns").aggregate([
+          { $match: { createdAt: { $gte: start, $lte: now } } },
+          { $group: { _id: dayKey("createdAt"), sent: { $sum: { $ifNull: ["$sent", 0] } }, failed: { $sum: { $ifNull: ["$failed", 0] } } } },
+          { $sort: { _id: 1 } }
+        ]).toArray()
+      ]);
+      const byDay = rows => new Map(rows.map(row => [String(row._id), row]));
+      const newUsers = byDay(newUserRows), events = byDay(eventRows), active = byDay(activeRows);
+      const reports = byDay(reportRows), pushes = byDay(pushRows);
+      const dayLabel = date => new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+      }).format(date);
+      const series = Array.from({ length: days }, (_, index) => {
+        const date = new Date(start.getTime() + index * 86400000);
+        const key = dayLabel(date);
+        return {
+          date: key,
+          newUsers: Number(newUsers.get(key)?.count || 0),
+          activeUsers: Number(active.get(key)?.count || 0),
+          appEvents: Number(events.get(key)?.count || 0),
+          supportReports: Number(reports.get(key)?.count || 0),
+          pushSent: Number(pushes.get(key)?.sent || 0),
+          pushFailed: Number(pushes.get(key)?.failed || 0)
+        };
+      });
+      const total = key => series.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+      const uniqueActiveUsers = await d.collection("admin_events").distinct("uid", {
+        createdAt: { $gte: start, $lte: now }, uid: { $type: "string" }
+      });
+      return send(res, 200, {
+        range: requested, days, timezone: "Asia/Kolkata", generatedAt: now.toISOString(),
+        totals: {
+          firstSeenUsers: total("newUsers"),
+          activeUsers: uniqueActiveUsers.length,
+          appEvents: total("appEvents"),
+          supportReports: total("supportReports"),
+          pushSent: total("pushSent"),
+          pushFailed: total("pushFailed")
+        },
+        series,
+        eventTypes: eventTypeRows.map(row => ({ type: String(row._id || "unknown"), count: Number(row.count || 0) })),
+        definitions: {
+          firstSeenUsers: "Accounts first observed by CastDoo app telemetry during the selected period.",
+          activeUsers: "Distinct user IDs with at least one recorded app event during the selected period.",
+          appEvents: "Recorded admin_events rows, not measured session duration.",
+          supportReports: "Support reports created during the selected period.",
+          pushSent: "Notification campaign deliveries recorded as sent during the selected period."
+        }
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/api/admin/operations/rooms") {
+      try {
+        const servers = await infraSupabase("castdoo_infra_servers", {
+          select: "id,name,provider,role,endpoint,enabled,paused,drain",
+          order: "provider.asc,name.asc", limit: "100"
+        });
+        const eligible = (servers || []).filter(server =>
+          ["party-signaling", "chat-api", "party-rooms"].includes(String(server.role || ""))
+        );
+        if (!ADMIN_CONTROL_TOKEN) {
+          const unavailable = eligible.map(server => ({
+            serverId: server.id, serverName: server.name, provider: server.provider,
+            available: false, error: "Admin API control token is not configured.", rooms: []
+          }));
+          return send(res, 200, {
+            rooms: [], servers: unavailable, availableServers: 0,
+            unavailableServers: unavailable.length, canManage: false
+          });
+        }
+        const results = await Promise.all(eligible.map(async server => {
+          try {
+            const response = await fetch(String(server.endpoint || "").replace(/\/+$/, "") + "/api/voice/admin/rooms", {
+              headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
+              signal: AbortSignal.timeout(8000)
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              return {
+                serverId: server.id, serverName: server.name, provider: server.provider,
+                available: false, status: response.status,
+                error: response.status === 404
+                  ? "Room control endpoint is not deployed on this server."
+                  : response.status === 401
+                    ? "HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or mismatched on this server."
+                    : "Server returned HTTP " + response.status,
+                rooms: []
+              };
+            }
+            return {
+              serverId: server.id, serverName: server.name, provider: server.provider,
+              available: true, rooms: Array.isArray(result.rooms) ? result.rooms : []
+            };
+          } catch (error) {
+            return {
+              serverId: server.id, serverName: server.name, provider: server.provider,
+              available: false, error: String(error.message || "Server unavailable").slice(0, 120), rooms: []
+            };
+          }
+        }));
+        const rooms = results.flatMap(server => server.rooms.map(room => ({
+          ...room, serverId: server.serverId, serverName: server.serverName, provider: server.provider
+        })));
+        return send(res, 200, {
+          rooms, servers: results,
+          availableServers: results.filter(server => server.available).length,
+          unavailableServers: results.filter(server => !server.available).length,
+          canManage: true
+        });
+      } catch (error) {
+        return send(res, error.status || 500, { error: error.status ? error.message : "Could not load Party room directories." });
+      }
+    }
+    const operationRoomMatch = url.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
+    if (req.method === "POST" && operationRoomMatch) {
+      try {
+        if (!ADMIN_CONTROL_TOKEN) return send(res, 503, { error: "Admin API control token is not configured." });
+        const [, serverId, roomId, action] = operationRoomMatch;
+        const rows = await infraSupabase("castdoo_infra_servers", {
+          id: "eq." + serverId, select: "id,name,provider,endpoint", limit: "1"
+        });
+        const server = rows?.[0];
+        if (!server) return send(res, 404, { error: "Party server not found." });
+        const response = await fetch(String(server.endpoint || "").replace(/\/+$/, "") +
+          "/api/voice/admin/rooms/" + encodeURIComponent(roomId) + "/" + action, {
+            method: "POST",
+            headers: { authorization: "Bearer " + ADMIN_CONTROL_TOKEN, accept: "application/json" },
+            signal: AbortSignal.timeout(10000)
+          });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) return send(res, response.status, {
+          error: result.error || (response.status === 401
+            ? "HTTP 401: CASTDOO_ADMIN_CONTROL_TOKEN is missing or mismatched on this server."
+            : "Room control action failed.")
+        });
+        const d = await database();
+        await d.collection("admin_audit_logs").insertOne({
+          action: "party_room." + action, serverId, roomId,
+          provider: server.provider, actor: "admin_device", createdAt: new Date()
+        });
+        await infraSupabase("castdoo_infra_audit_logs", {}, "POST", {
+          actor: "admin_device", action: "party_room." + action,
+          target_id: roomId, details: { serverId, provider: server.provider }
+        }).catch(() => {});
+        return send(res, 200, { ok: true, serverId, roomId, action, ...result });
+      } catch (error) {
+        return send(res, error.status || 500, { error: error.status ? error.message : "Room control action failed." });
+      }
+    }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(100).toArray();
       return send(res,200,{devices:devices.map(device=>({
@@ -965,10 +1368,7 @@ async function handler(req,res) {
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
-const serverInstance = http.createServer((req,res)=>handler(req,res).catch(e=>{
-  console.error("admin_api_unhandled_request_error", e?.stack || e?.message || String(e));
-  if (!res.headersSent && !res.writableEnded && !res.destroyed) send(res,500,{error:"Internal server error"});
-}));
-partyS4Transport?.attach(serverInstance);
-serverInstance.listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
+const server = http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"})));
+partyS4Transport?.attach(server);
+server.listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
