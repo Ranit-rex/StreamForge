@@ -1384,10 +1384,14 @@ class StreamService : Service(), ConnectChecker {
         overlayRoot?.let { updateOverlayLabels(it) }
     }
 
-    private var overlayPanel: LinearLayout? = null
+    private var overlayPanel: View? = null
     private var overlayPartyNameLabel: TextView? = null
     private var overlayConnectionLabel: TextView? = null
     private var overlayMicMuteAction: TextView? = null
+    private var overlayPartyRefresh: (() -> Unit)? = null
+    private var overlayRelayout: (() -> Unit)? = null
+    private var overlayLastWidth = 0
+    private val overlayScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     @Volatile private var privacyModeEnabled = false
 
     /**
