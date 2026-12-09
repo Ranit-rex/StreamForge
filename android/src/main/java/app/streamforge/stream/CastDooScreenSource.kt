@@ -61,15 +61,25 @@ class CastDooScreenSource(
         this.surfaceTexture = surfaceTexture
         if (isRunning()) return
 
+        surfaceTexture.setDefaultBufferSize(captureWidth, captureHeight)
+        val surface = Surface(surfaceTexture)
+        val existingDisplay = virtualDisplay
+        if (existingDisplay != null) {
+            // Reattach to the existing projection display. Android 14+ does not
+            // allow creating a second VirtualDisplay from the same projection token.
+            synchronized(resizeLock) {
+                existingDisplay.resize(captureWidth, captureHeight, densityDpi)
+                existingDisplay.setSurface(surface)
+                outputSurface = surface
+            }
+            return
+        }
+
         val thread = HandlerThread("CastDooScreenCapture").apply { start() }
         val handler = Handler(thread.looper)
         callbackThread = thread
-
-        surfaceTexture.setDefaultBufferSize(captureWidth, captureHeight)
-        projection.registerCallback(projectionCallback, handler)
-        val surface = Surface(surfaceTexture)
-
         try {
+            projection.registerCallback(projectionCallback, handler)
             val display = projection.createVirtualDisplay(
                 "CastDooScreenCapture",
                 captureWidth,
@@ -83,9 +93,9 @@ class CastDooScreenSource(
 
             synchronized(resizeLock) {
                 virtualDisplay = display
+                outputSurface = surface
                 virtualDisplay?.resize(captureWidth, captureHeight, densityDpi)
             }
-            outputSurface = surface
 
             // The callback is delivered on its own thread. Wait briefly for the
             // selected app's true dimensions before the first encoder frames.
@@ -115,6 +125,17 @@ class CastDooScreenSource(
     }
 
     override fun stop() {
+        // Keep this projection's single VirtualDisplay alive but detach its
+        // GL surface. A later preview/recording reuses it instead of creating
+        // a forbidden second display with the same Android 14+ token.
+        synchronized(resizeLock) {
+            runCatching { virtualDisplay?.setSurface(null) }
+            runCatching { outputSurface?.release() }
+            outputSurface = null
+        }
+    }
+
+    override fun release() {
         synchronized(resizeLock) {
             runCatching { virtualDisplay?.release() }
             virtualDisplay = null
@@ -126,11 +147,7 @@ class CastDooScreenSource(
         callbackThread = null
     }
 
-    override fun release() {
-        stop()
-    }
-
-    override fun isRunning(): Boolean = virtualDisplay != null
+    override fun isRunning(): Boolean = virtualDisplay != null && outputSurface != null
 
     override fun getOrientationConfig(): OrientationConfig {
         val isPortrait = (rotation == 90 || rotation == 270) != (height > width)
