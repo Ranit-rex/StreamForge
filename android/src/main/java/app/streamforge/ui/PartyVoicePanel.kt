@@ -197,6 +197,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val useSupabaseIdentity = activeProvider == "supabase" ||
         (activeProvider.isBlank() && firebaseUser == null && storedSupabaseProfile != null)
     val supabaseProfile = if (useSupabaseIdentity) storedSupabaseProfile else null
+    val accountEmail = firebaseUser?.email?.trim()?.lowercase().orEmpty()
+        .ifBlank { authStatePrefs.getString("email", "").orEmpty().trim().lowercase() }
+        .ifBlank { supabaseProfile?.optString("email")?.trim()?.lowercase().orEmpty() }
+    val isFirestoreOwner = accountEmail == "mranit66@gmail.com"
     val supabaseUsername = supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
     val supabaseDisplayName = supabaseUsername
         ?: supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
@@ -254,6 +258,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var roomName by remember { mutableStateOf(PARTY_NAME_PRESETS.random()) }
     var roomIdInput by remember { mutableStateOf("") }
     var visibility by remember { mutableStateOf("public") }
+    var selectedPartyServerId by remember(accountKey, isFirestoreOwner) {
+        mutableStateOf(if (isFirestoreOwner) "firebase-party-s4" else "auto")
+    }
     var rooms by remember { mutableStateOf<List<VoiceRoom>>(emptyList()) }
     var joined by remember { mutableStateOf<VoiceRoom?>(null) }
     var pendingVoiceRoom by remember { mutableStateOf<VoiceRoom?>(null) }
@@ -357,7 +364,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         }
     }
 
-    suspend fun nextVoiceServerAndRoomCode(): Pair<String, String> {
+    suspend fun nextVoiceServerAndRoomCode(preferredServerId: String? = null): Pair<String, String> {
         // Always read the live control-plane policy. Never fall back to a hardcoded
         // distribution: a failed control read must not bypass an administrator pause.
         val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
@@ -369,8 +376,20 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             throw IllegalStateException("Party room creation is paused by the administrator.")
         }
         val prefixByServerId = PartyServerCatalog.roomPrefixByServerId
-        val isS4Owner = FirebaseAuth.getInstance().currentUser?.email.equals("mranit66@gmail.com", ignoreCase = true)
+        val isS4Owner = accountEmail == "mranit66@gmail.com"
         val servers = control.optJSONArray("servers") ?: JSONArray()
+        if (isS4Owner && preferredServerId == "firebase-party-s4") {
+            val selectedServer = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
+                .firstOrNull { it.optString("id") == "firebase-party-s4" }
+                ?: throw IllegalStateException("Your Firestore Party S4 server is missing from the server registry.")
+            if (!selectedServer.optBoolean("enabled", false) || selectedServer.optBoolean("paused") || selectedServer.optBoolean("drain")) {
+                throw IllegalStateException("Your Firestore Party S4 server is currently unavailable.")
+            }
+            val endpoint = selectedServer.optString("endpoint").trim().trimEnd('/')
+                .ifBlank { PartyServerCatalog.FIRESTORE_PARTY_S4 }
+            if (!endpoint.startsWith("https://")) throw IllegalStateException("Your Firestore Party S4 endpoint is invalid.")
+            return endpoint to ("11" + (1000..9999).random().toString())
+        }
         val eligible = mutableListOf<Triple<String, String, Double>>()
         for (index in 0 until servers.length()) {
             val server = servers.optJSONObject(index) ?: continue
@@ -991,6 +1010,27 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = roomName, onValueChange = { roomName = it.take(32) }, label = { Text("Room name") }, singleLine = true)
+                    Text("Server selection", fontWeight = FontWeight.Bold)
+                    if (isFirestoreOwner) {
+                        Surface(
+                            color = VoiceCard,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().clickable { selectedPartyServerId = "firebase-party-s4" }
+                        ) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = selectedPartyServerId == "firebase-party-s4",
+                                    onClick = { selectedPartyServerId = "firebase-party-s4" }
+                                )
+                                Column {
+                                    Text("Firestore Party S4", fontWeight = FontWeight.Bold)
+                                    Text("Owner server · mranit66@gmail.com · 11xxxx", color = VoiceMuted, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    } else {
+                        Text("Automatic server selection", color = VoiceMuted, fontSize = 11.sp)
+                    }
                     Text("Room visibility", fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = visibility == "public", onClick = { visibility = "public" })
@@ -1007,7 +1047,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     scope.launch {
                         loading = true
                         runCatching {
-                            val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode()
+                            val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode(if (isFirestoreOwner) selectedPartyServerId else null)
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
