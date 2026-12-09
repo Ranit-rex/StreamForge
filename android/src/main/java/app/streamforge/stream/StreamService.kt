@@ -448,6 +448,7 @@ class StreamService : Service(), ConnectChecker {
             applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
         } catch (error: Exception) {
             studioPreviewReady.value = false
+            activeScreenSource?.release()
             projection?.stop()
             projection = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -459,6 +460,7 @@ class StreamService : Service(), ConnectChecker {
     private fun stopStudioPreview() {
         if (streaming.value || recording.value) return
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
+        activeScreenSource?.release()
         projection?.stop()
         projection = null
         activeScreenSource = null
@@ -567,6 +569,7 @@ class StreamService : Service(), ConnectChecker {
         } else {
             runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
         }
+        activeScreenSource?.release()
         projection?.stop()
         projection = null
         activeScreenSource = null
@@ -1174,6 +1177,7 @@ class StreamService : Service(), ConnectChecker {
         } catch (error: Exception) {
             recordingPrepared.value = false
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
+            activeScreenSource?.release()
             projection?.stop()
             projection = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1207,6 +1211,7 @@ class StreamService : Service(), ConnectChecker {
                 recording.value = false
                 status.value = "Recording failed: ${error.message ?: error.javaClass.simpleName}"
                 if (!streaming.value) {
+                    activeScreenSource?.release()
                     projection?.stop()
                     projection = null
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1260,6 +1265,7 @@ class StreamService : Service(), ConnectChecker {
             // finalize its MP4. All teardown calls are guarded because Android's
             // projection/GL callbacks can arrive while the service is stopping.
             runCatching { activeStream?.let { if (it.isOnPreview) it.stopPreview() } }
+            runCatching { activeScreenSource?.release() }
             runCatching { projection?.stop() }
             projection = null
             activeScreenSource = null
@@ -1363,6 +1369,7 @@ class StreamService : Service(), ConnectChecker {
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
         hideFloatingControls()
         YouTubeLiveChat.stop()
+        runCatching { activeScreenSource?.release() }
         runCatching { projection?.stop() }
         projection = null
         activeScreenSource = null
@@ -2718,6 +2725,7 @@ class StreamService : Service(), ConnectChecker {
         stream = null
         previewView = null
         colorGradingFilter = null
+        runCatching { activeScreenSource?.release() }
         runCatching { projection?.stop() }
         projection = null
         activeScreenSource = null
