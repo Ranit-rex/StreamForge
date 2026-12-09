@@ -55,8 +55,6 @@ import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
-import com.pedro.encoder.utils.gl.AspectRatioMode
-import com.pedro.encoder.utils.gl.SizeCalculator
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -352,26 +350,6 @@ class StreamService : Service(), ConnectChecker {
         throw IllegalStateException("This device has no compatible H.264 screen encoder profile")
     }
 
-    /** Fit the complete captured app inside the fixed output frame, preserving its real aspect ratio. */
-    private fun updateCaptureFitViewport(source: ScreenSource) {
-        val outputWidth = activeStreamWidth.coerceAtLeast(2)
-        val outputHeight = activeStreamHeight.coerceAtLeast(2)
-        val sourceWidth = source.width.coerceAtLeast(2)
-        val sourceHeight = source.height.coerceAtLeast(2)
-        val fitViewport = SizeCalculator.calculateViewPort(
-            AspectRatioMode.Adjust,
-            outputWidth,
-            outputHeight,
-            sourceWidth,
-            sourceHeight
-        )
-        stream?.getGlInterface()?.apply {
-            setStreamViewPort(fitViewport)
-            setPreviewViewPort(fitViewport)
-            setAspectRatioMode(AspectRatioMode.Adjust)
-        }
-    }
-
     /** Keep app-window capture dimensions in sync with Android's selected-content picker. */
     private fun createScreenSource(activeProjection: MediaProjection): ScreenSource {
         val callback = object : MediaProjection.Callback() {
@@ -391,7 +369,6 @@ class StreamService : Service(), ConnectChecker {
                             source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
                             source.resize(captureWidth, captureHeight)
                             stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
-                            updateCaptureFitViewport(source)
                         }
                     }
                     status.value = update.fold(
@@ -450,7 +427,6 @@ class StreamService : Service(), ConnectChecker {
             stream?.getGlInterface()?.setCameraOrientation(0)
             createScreenSource(projection!!).also { source ->
                 stream?.changeVideoSource(source)
-                updateCaptureFitViewport(source)
             }
             configureAudioMix()
             installColorFilters()
@@ -532,7 +508,6 @@ class StreamService : Service(), ConnectChecker {
                 stream?.getGlInterface()?.setCameraOrientation(0)
                 createScreenSource(projection!!).also { source ->
                     stream?.changeVideoSource(source)
-                    updateCaptureFitViewport(source)
                 }
                 configureAudioMix()
                 installColorFilters()
@@ -1120,7 +1095,6 @@ class StreamService : Service(), ConnectChecker {
             stream?.getGlInterface()?.setCameraOrientation(0)
             createScreenSource(projection!!).also { source ->
                 stream?.changeVideoSource(source)
-                updateCaptureFitViewport(source)
             }
             configureAudioMix(recordingMode = true)
             installColorFilters()
