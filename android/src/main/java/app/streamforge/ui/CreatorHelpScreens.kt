@@ -2,6 +2,12 @@ package app.streamforge.ui
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import com.google.firebase.auth.FirebaseAuth
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -34,6 +40,31 @@ private const val CASTDOO_SUPPORT_EMAIL = "riderog27@gmail.com"
 fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}, onOpenStudio: () -> Unit = {}) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(-1) }
+    var requestingCall by remember { mutableStateOf(false) }
+    var callStatus by remember { mutableStateOf("") }
+    fun sendCallRequest(token: String) {
+        if (token.isBlank()) { requestingCall = false; callStatus = "Please sign in again and retry."; return }
+        Thread {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/support/calls").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"; connectTimeout = 8000; readTimeout = 10000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                val payload = JSONObject().put("displayName", CastDooChatBridge.myDisplayName.trim().take(60)).put("topic", "CastDoo app support")
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+                val statusText = if (code in 200..299) "Your request is in the support queue. An available admin may contact you." else response.optString("error", "Could not request a support call.")
+                Handler(Looper.getMainLooper()).post { requestingCall = false; callStatus = statusText }
+            } catch (error: Exception) {
+                Handler(Looper.getMainLooper()).post { requestingCall = false; callStatus = "Could not connect. Please email support instead." }
+            } finally { connection?.disconnect() }
+        }.start()
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Help center", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -54,6 +85,34 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                     Spacer(Modifier.width(8.dp))
                     Text("Email support")
                 }
+                OutlinedButton(
+                    enabled = !requestingCall,
+                    onClick = {
+                        requestingCall = true
+                        callStatus = "Sending call request…"
+                        val firebaseUser = FirebaseAuth.getInstance().currentUser
+                        if (firebaseUser != null) {
+                            firebaseUser.getIdToken(false).addOnSuccessListener { result ->
+                                sendCallRequest(result.token.orEmpty())
+                            }.addOnFailureListener {
+                                requestingCall = false
+                                callStatus = "Could not verify your account. Please email support."
+                            }
+                        } else {
+                            Thread {
+                                val token = getCastDooSupabaseAccessToken(context).orEmpty()
+                                Handler(Looper.getMainLooper()).post { sendCallRequest(token) }
+                            }.start()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Outlined.Mic, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (requestingCall) "Requesting…" else "Request a support call")
+                }
+                if (callStatus.isNotBlank()) Text(callStatus, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .82f), fontSize = 11.sp, lineHeight = 16.sp)
                 Text(CASTDOO_SUPPORT_EMAIL, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .72f), fontSize = 12.sp)
             }
         }
