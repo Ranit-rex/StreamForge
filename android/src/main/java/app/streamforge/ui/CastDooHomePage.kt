@@ -113,10 +113,6 @@ internal fun CastDooHomePage(
     onOpenAi: () -> Unit
 ) {
     val context = LocalContext.current
-    val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
-    val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
-    var activePlan by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
-    LaunchedEffect(Unit) { while (true) { val latest = membershipPrefs.getString("active_plan", "free") ?: "free"; if (latest != activePlan) activePlan = latest; delay(2000) } }
     val chats by produceState(initialValue = emptyList<ChatConvo>(), CastDooChatBridge.refreshChats, CastDooChatBridge.unread) {
         value = withContext(Dispatchers.IO) {
             runCatching { CastDooChatStore.load(context) }.getOrDefault(emptyList())
@@ -132,16 +128,6 @@ internal fun CastDooHomePage(
     val active = isStreaming || isRecording
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                CastDooWordmark(fontSize = 26.sp, animated = true, modifier = Modifier.padding(start = 2.dp))
-                val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-                Text("${if (hour < 5) "Late night" else if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"}, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
-            }
-            HomeMembershipChip(activePlan = activePlan, onClick = { onNavigate(17) })
-            Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) { HomeAvatar(name, 38, 0) }
-        }
-
         // Promo banner, swipes by itself
         HomePromoBanner(Modifier.castDooEntrance(2), onNavigate)
 
