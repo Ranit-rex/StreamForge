@@ -131,29 +131,26 @@ internal fun CastDooHomePage(
     val level = if (remember { CastDooPerformance.animationsEnabled(context) }) animatedLevel else .7f
     val active = isStreaming || isRecording
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                CastDooWordmark(fontSize = 28.sp, animated = true, modifier = Modifier.padding(start = 2.dp, bottom = 3.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                CastDooWordmark(fontSize = 26.sp, animated = true, modifier = Modifier.padding(start = 2.dp))
                 val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
-                Text("${if (hour < 5) "Late night" else if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"}, $name", color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, top = 2.dp))
+                Text("${if (hour < 5) "Late night" else if (hour < 12) "Good morning" else if (hour < 17) "Good afternoon" else "Good evening"}, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
             }
-            HomeIconButton(Icons.Outlined.Notifications, "Notifications", 0) { onNavigate(12) }
-            HomeIconButton(Icons.Outlined.ChatBubbleOutline, "Chats", unreadChats) { onNavigate(14) }
-            Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) { HomeAvatar(name, 40, 0) }
+            HomeMembershipChip(activePlan = activePlan, onClick = { onNavigate(17) })
+            Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) { HomeAvatar(name, 38, 0) }
         }
-
-        HomeMembershipCard(activePlan = activePlan, onClick = { onNavigate(17) })
 
         // Promo banner, swipes by itself
         HomePromoBanner(Modifier.castDooEntrance(2), onNavigate)
 
         // The deck: a flat console panel with an LED level meter
         Surface(
-            shape = RoundedCornerShape(26.dp), color = Color(0xFF2B2D38),
+            shape = RoundedCornerShape(22.dp), color = Color(0xFF2B2D38),
             border = BorderStroke(1.dp, Color(0xFF454856)), modifier = Modifier.fillMaxWidth().castDooEntrance(2)
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(if (isStreaming) "You are live" else if (isRecording) "Recording now" else "Your control deck", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
@@ -245,8 +242,8 @@ internal fun CastDooHomePage(
             items(cards.size) { i ->
                 val (text, tab, colors) = cards[i]
                 Column(
-                    Modifier.width(230.dp).height(112.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(colors))
-                        .castDooPress(cue = CastDooCue.Select) { onNavigate(tab) }.padding(16.dp),
+                    Modifier.width(220.dp).height(100.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(colors))
+                        .castDooPress(cue = CastDooCue.Select) { onNavigate(tab) }.padding(13.dp),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
@@ -568,45 +565,13 @@ private fun HomeNextStream(modifier: Modifier) {
 
 
 @Composable
-private fun HomeMembershipCard(activePlan: String, onClick: () -> Unit) {
-    val plan = activePlan.lowercase()
-    val accent = when (plan) {
-        "plus" -> Color(0xFF9A82F4)
-        "studio" -> Color(0xFFEF78A8)
-        else -> Color(0xFF65A9F5)
-    }
-    val label = when (plan) {
-        "plus" -> "Plus"
-        "studio" -> "Studio"
-        else -> "Free"
-    }
-    Surface(
-        color = Color(0xFF25283A),
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = .58f)),
-        modifier = Modifier.fillMaxWidth().castDooEntrance(1)
-            .castDooPress(cue = CastDooCue.Select) { onClick() }
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 17.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(13.dp)
-        ) {
-            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(accent), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("YOUR MEMBERSHIP", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                Text("$label plan", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text(if (plan == "free") "Explore Plus and Studio creator benefits." else "View your membership and plan details.", color = Color(0xFFD0D4E2), fontSize = 11.sp, lineHeight = 15.sp)
-            }
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Surface(color = accent, shape = RoundedCornerShape(50.dp)) {
-                    Text("VIEW", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("Plans  ›", color = Color.White.copy(alpha = .82f), fontSize = 10.sp)
-            }
+private fun HomeMembershipChip(activePlan: String, onClick: () -> Unit) {
+    val label = when (activePlan.lowercase()) { "plus" -> "Plus"; "studio" -> "Studio"; else -> "Free" }
+    val accent = when (activePlan.lowercase()) { "plus" -> Color(0xFF8E7CE8); "studio" -> Color(0xFFD96A9D); else -> Color(0xFF3F83D8) }
+    Surface(color = accent.copy(alpha = .12f), shape = RoundedCornerShape(50.dp), border = BorderStroke(1.dp, accent.copy(alpha = .32f)), modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onClick)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(Icons.Outlined.WorkspacePremium, contentDescription = "Membership", tint = accent, modifier = Modifier.size(14.dp))
+            Text(label, color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
-
