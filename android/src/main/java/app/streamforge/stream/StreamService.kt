@@ -1,7 +1,5 @@
 package app.streamforge.stream
 
-import app.streamforge.R
-
 import app.streamforge.ui.CastDooTestingAnalytics
 import app.streamforge.stream.CastDooBrandmarkRenderer
 
@@ -583,9 +581,6 @@ class StreamService : Service(), ConnectChecker {
                 colorSaturation.value,
                 colorSharpness.value
             )
-            // System-owned transparent PNG, independent of scene layers and screen geometry.
-            // PNG stays in the final output pass; it never participates in screen crop/fit.
-            setBrandmarkBitmap(BitmapFactory.decodeResource(resources, R.drawable.castdoo_watermark))
         }
         // Exactly one GL pass is installed before streaming starts. Slider
         // changes update uniforms only; no filter-list mutations happen live.
