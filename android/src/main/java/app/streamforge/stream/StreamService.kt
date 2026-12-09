@@ -653,9 +653,12 @@ class StreamService : Service(), ConnectChecker {
         activeSceneIndex = safeIndex
         val scene = scenes.optJSONObject(safeIndex) ?: return
         val layers = scene.optJSONArray("layers") ?: org.json.JSONArray()
-        val screenLayer = (0 until layers.length())
-            .mapNotNull { layers.optJSONObject(it) }
-            .firstOrNull { it.optString("kind") == "screen" && it.optBoolean("visible", true) }
+        val screenLayerIndex = (0 until layers.length()).firstOrNull { index ->
+            layers.optJSONObject(index)?.let {
+                it.optString("kind") == "screen" && it.optBoolean("visible", true)
+            } == true
+        } ?: -1
+        val screenLayer = if (screenLayerIndex >= 0) layers.optJSONObject(screenLayerIndex) else null
         val hasBackground = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
@@ -718,13 +721,19 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
         }
-        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        // Keep layers on either side of Display Capture in separate textures.
+        // The GL filter composites the lower stack first, then the captured screen,
+        // then the upper stack, preserving the exact order shown in the scene editor.
+        val behindBitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val frontBitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        val behindCanvas = Canvas(behindBitmap)
+        val frontCanvas = Canvas(frontBitmap)
 
         var activeVideoLayerCount = 0
         for (i in 0 until layers.length()) {
             val item = layers.optJSONObject(i) ?: continue
             if (!item.optBoolean("visible", true)) continue
+            val canvas = if (screenLayerIndex >= 0 && i < screenLayerIndex) behindCanvas else frontCanvas
             val kind = item.optString("kind")
             if (kind == "video") {
                 activeVideoLayerCount += 1
@@ -999,16 +1008,16 @@ class StreamService : Service(), ConnectChecker {
         }
         if (privacyModeEnabled) {
             val privacyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(8, 13, 22) }
-            canvas.drawRect(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), privacyPaint)
+            frontCanvas.drawRect(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), privacyPaint)
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = AndroidColor.WHITE
                 textAlign = Paint.Align.CENTER
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 textSize = (outputWidth * .065f).coerceIn(34f, 88f)
             }
-            canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
+            frontCanvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
         }
-        filter.setSceneOverlayBitmap(bitmap)
+        filter.setSceneOverlayBitmaps(behindBitmap, frontBitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
         }
