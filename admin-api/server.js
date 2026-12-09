@@ -96,7 +96,8 @@ async function database() {
       db.collection("notification_campaigns").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
-      db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true })
+      db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true }),
+      db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -572,8 +573,44 @@ async function handler(req,res) {
       return send(res, 503, { ok: false, error: String(error.message || "Party control request failed").slice(0, 180) });
     }
   }
+  if (req.method === "GET" && url.pathname === "/api/home-posters") {
+    try {
+      const d = await database();
+      const posters = await d.collection("home_posters").find({ active: true }).sort({ priority: 1, updatedAt: -1 }).limit(8).toArray();
+      return send(res, 200, { posters: posters.map(({ _id, title, subtitle, targetTab, artKey, priority }) => ({ id: String(_id), title, subtitle, targetTab, artKey, priority })) });
+    } catch (error) { return send(res, 200, { posters: [], source: "fallback" }); }
+  }
+
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+  if (req.method === "GET" && url.pathname === "/api/admin/home-posters") {
+    const d = await database();
+    const posters = await d.collection("home_posters").find({}).sort({ priority: 1, updatedAt: -1 }).limit(30).toArray();
+    return send(res, 200, { posters: posters.map(({ _id, ...item }) => ({ id: String(_id), ...item })) });
+  }
+  if (req.method === "POST" && url.pathname === "/api/admin/home-posters") {
+    const input = await body(req);
+    const title = String(input.title || "").trim().slice(0, 90);
+    const subtitle = String(input.subtitle || "").trim().slice(0, 160);
+    const targetTab = Number(input.targetTab);
+    if (!title || !subtitle || ![0, 2, 3, 9, 17, 18, 19].includes(targetTab)) return send(res, 400, { error: "Title, subtitle and a valid destination are required." });
+    const doc = { title, subtitle, targetTab, artKey: String(input.artKey || "live").slice(0, 24), active: input.active !== false, priority: Math.max(0, Math.min(1000, Number(input.priority) || 100)), createdAt: new Date(), updatedAt: new Date() };
+    const result = await (await database()).collection("home_posters").insertOne(doc);
+    await (await database()).collection("admin_audit_logs").insertOne({ action: "home_poster.created", targetId: String(result.insertedId), createdAt: new Date() });
+    return send(res, 201, { poster: { id: String(result.insertedId), ...doc } });
+  }
+  if (req.method === "PATCH" && url.pathname.startsWith("/api/admin/home-posters/")) {
+    const id = url.pathname.split("/").pop();
+    if (!/^[a-f0-9]{24}$/i.test(id)) return send(res, 400, { error: "Invalid poster ID." });
+    const input = await body(req);
+    const update = { updatedAt: new Date() };
+    if (typeof input.active === "boolean") update.active = input.active;
+    if (input.priority != null) update.priority = Math.max(0, Math.min(1000, Number(input.priority) || 0));
+    const d = await database();
+    const result = await d.collection("home_posters").updateOne({ _id: new ObjectId(id) }, { $set: update });
+    return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+  }
 
   const infraSupabase = async (table, params = {}, method = "GET", payload = null) => {
     const base = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
