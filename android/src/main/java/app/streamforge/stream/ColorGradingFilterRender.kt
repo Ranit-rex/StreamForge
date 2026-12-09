@@ -41,6 +41,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
     @Volatile private var contrast = 1f
     @Volatile private var saturation = 1f
     @Volatile private var sharpness = 0f
+    @Volatile private var sourceWidth = 1280
+    @Volatile private var sourceHeight = 720
     @Volatile private var screenX = 0f
     @Volatile private var screenY = 0f
     @Volatile private var screenWidth = 1f
@@ -85,6 +87,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
             uniform float uSaturation;
             uniform float uSharpness;
             uniform vec2 uResolution;
+            uniform vec2 uSourceSize;
             uniform sampler2D uOverlay;
             uniform mat4 uSTMatrix;
             uniform vec4 uScreenRect;
@@ -93,23 +96,40 @@ class ColorGradingFilterRender : BaseFilterRender() {
             varying vec2 vTextureCoord;
 
             void main() {
-                vec2 texel = 1.0 / max(uResolution, vec2(1.0));
+                vec2 texel = 1.0 / max(uSourceSize, vec2(1.0));
                 vec2 outputTop = vec2(gl_FragCoord.x / uResolution.x, 1.0 - gl_FragCoord.y / uResolution.y);
                 vec2 localTop = (outputTop - uScreenRect.xy) / max(uScreenRect.zw, vec2(0.001));
                 bool insideScreen = outputTop.x >= uScreenRect.x && outputTop.y >= uScreenRect.y &&
                     outputTop.x <= uScreenRect.x + uScreenRect.z && outputTop.y <= uScreenRect.y + uScreenRect.w;
+
+                // Aspect-fit the captured app inside the output region. This preserves
+                // the source's natural proportions through portrait/landscape changes.
+                // Any unused area becomes black instead of stretching or cropping content.
+                float sourceAspect = uSourceSize.x / max(uSourceSize.y, 1.0);
+                float targetAspect = (uResolution.x * uScreenRect.z) / max(uResolution.y * uScreenRect.w, 1.0);
+                vec2 fitScale = vec2(1.0);
+                if (sourceAspect > targetAspect) {
+                    fitScale.y = targetAspect / sourceAspect;
+                } else {
+                    fitScale.x = sourceAspect / targetAspect;
+                }
+                vec2 fittedTop = (localTop - (vec2(1.0) - fitScale) * 0.5) / fitScale;
+                bool insideFit = all(greaterThanEqual(fittedTop, vec2(0.0))) &&
+                    all(lessThanEqual(fittedTop, vec2(1.0)));
+
                 float angle = radians(uScreenRotation);
-                vec2 centered = localTop - vec2(0.5);
+                vec2 centered = fittedTop - vec2(0.5);
                 vec2 rotated = vec2(centered.x * cos(angle) - centered.y * sin(angle), centered.x * sin(angle) + centered.y * cos(angle)) + vec2(0.5);
                 vec2 cropped = mix(uScreenCrop.xy, uScreenCrop.zw, rotated);
                 // Apply SurfaceTexture's transform exactly once, after the
                 // scene crop/rotation has been calculated in raw texture space.
                 vec2 sourceUv = (uSTMatrix * vec4(cropped.x, 1.0 - cropped.y, 0.0, 1.0)).xy;
-                vec4 center = insideScreen ? texture2D(uSampler, sourceUv) : vec4(0.025, 0.035, 0.055, 1.0);
-                vec3 up = insideScreen ? texture2D(uSampler, sourceUv + vec2(0.0, texel.y)).rgb : center.rgb;
-                vec3 down = insideScreen ? texture2D(uSampler, sourceUv - vec2(0.0, texel.y)).rgb : center.rgb;
-                vec3 left = insideScreen ? texture2D(uSampler, sourceUv - vec2(texel.x, 0.0)).rgb : center.rgb;
-                vec3 right = insideScreen ? texture2D(uSampler, sourceUv + vec2(texel.x, 0.0)).rgb : center.rgb;
+                bool sampleScreen = insideScreen && insideFit;
+                vec4 center = sampleScreen ? texture2D(uSampler, sourceUv) : vec4(0.025, 0.035, 0.055, 1.0);
+                vec3 up = sampleScreen ? texture2D(uSampler, sourceUv + vec2(0.0, texel.y)).rgb : center.rgb;
+                vec3 down = sampleScreen ? texture2D(uSampler, sourceUv - vec2(0.0, texel.y)).rgb : center.rgb;
+                vec3 left = sampleScreen ? texture2D(uSampler, sourceUv - vec2(texel.x, 0.0)).rgb : center.rgb;
+                vec3 right = sampleScreen ? texture2D(uSampler, sourceUv + vec2(texel.x, 0.0)).rgb : center.rgb;
 
                 vec3 rgb = center.rgb + uSharpness * (4.0 * center.rgb - up - down - left - right);
                 float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
@@ -133,6 +153,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uSaturation = GLES20.glGetUniformLocation(program, "uSaturation")
         uSharpness = GLES20.glGetUniformLocation(program, "uSharpness")
         uResolution = GLES20.glGetUniformLocation(program, "uResolution")
+        uSourceSize = GLES20.glGetUniformLocation(program, "uSourceSize")
         uOverlay = GLES20.glGetUniformLocation(program, "uOverlay")
         uScreenRect = GLES20.glGetUniformLocation(program, "uScreenRect")
         uScreenRotation = GLES20.glGetUniformLocation(program, "uScreenRotation")
@@ -168,6 +189,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         GLES20.glUniform1f(uSaturation, saturation)
         GLES20.glUniform1f(uSharpness, sharpness)
         GLES20.glUniform2f(uResolution, getWidth().toFloat(), getHeight().toFloat())
+        GLES20.glUniform2f(uSourceSize, sourceWidth.toFloat(), sourceHeight.toFloat())
         GLES20.glUniform4f(uScreenRect, screenX, screenY, screenWidth, screenHeight)
         GLES20.glUniform1f(uScreenRotation, screenRotation)
         GLES20.glUniform4f(uScreenCrop, cropLeft, cropTop, cropRight, cropBottom)
@@ -211,6 +233,11 @@ class ColorGradingFilterRender : BaseFilterRender() {
         }
         uploadedBitmap?.let { if (!it.isRecycled) it.recycle() }
         uploadedBitmap = null
+    }
+
+    fun setScreenSourceSize(width: Int, height: Int) {
+        sourceWidth = width.coerceAtLeast(2)
+        sourceHeight = height.coerceAtLeast(2)
     }
 
     fun setScreenRect(x: Float, y: Float, width: Float, height: Float) {
