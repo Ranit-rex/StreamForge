@@ -59,7 +59,7 @@ private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
-fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
+fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -100,7 +100,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var showPlans by remember { mutableStateOf(false) }
 
     fun openWebsite(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -180,25 +179,6 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
             }) { Text(if (saving) "Saving…" else "Save") }
         },
         dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel") } }
-    )
-
-    if (showPlans) AlertDialog(
-        onDismissRequest = { showPlans = false },
-        title = { Text("CastDoo plans") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Free · ₹0", fontWeight = FontWeight.Bold)
-                Text("Core streaming, basic profile and friends.")
-                Divider()
-                Text("Plus · Demo ₹99/month", fontWeight = FontWeight.Bold)
-                Text("Higher quality presets, extended analytics and custom profile themes.")
-                Divider()
-                Text("Studio · Demo ₹199/month", fontWeight = FontWeight.Bold)
-                Text("Advanced creator tools and expanded stream controls.")
-                Text("Prototype only. These are sample prices and no payment or auto renewal is active.", color = ProfileMuted, fontSize = 11.sp)
-            }
-        },
-        confirmButton = { TextButton(onClick = { showPlans = false }) { Text("Got it") } }
     )
 
     if (showSignOut) AlertDialog(
@@ -313,7 +293,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}) {
                 ProfileGroup("Account") {
                     ProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Display name", displayName.ifBlank { "Add your name" }) { editName = displayName; showEdit = true }
                     ProfileDivider()
-                    ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "CastDoo Free", "See what Plus and Studio add") { showPlans = true }
+                    ProfileRow(Icons.Outlined.WorkspacePremium, CastDooPalette.PeachTint, "Subscriptions", "Compare Free, Plus and Studio") { onOpenSubscription() }
                 }
                 ProfileGroup("Legal") {
                     ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
