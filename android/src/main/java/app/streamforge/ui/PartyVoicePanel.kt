@@ -270,6 +270,32 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
 
     // A validated active network is required for room discovery and voice signaling.
     // Poll lightly so airplane-mode changes update the screen without a restart.
+    LaunchedEffect(Unit) {
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        while (true) {
+            val network = connectivity?.activeNetwork
+            val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+            networkAvailable = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            delay(2_500)
+        }
+    }
+    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
+    var roomName by remember { mutableStateOf(PARTY_NAME_PRESETS.random()) }
+    var roomIdInput by remember { mutableStateOf("") }
+    var visibility by remember { mutableStateOf("public") }
+    var selectedPartyServerId by remember(accountKey, isFirestoreOwner) { mutableStateOf("auto") }
+    var partyServerOptions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var rooms by remember { mutableStateOf<List<VoiceRoom>>(emptyList()) }
+    var joined by remember { mutableStateOf<VoiceRoom?>(null) }
+    var pendingVoiceRoom by remember { mutableStateOf<VoiceRoom?>(null) }
+    val voiceState by PartyVoiceService.state.collectAsState()
+    val voiceActive by PartyVoiceService.active.collectAsState()
+    var error by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(false) }
+    var refreshingRooms by remember { mutableStateOf(false) }
+    var serverReady by remember { mutableStateOf(true) }
+    var showCreate by remember { mutableStateOf(false) }
     LaunchedEffect(showCreate, isFirestoreOwner) {
         if (showCreate && isFirestoreOwner) {
             partyServerOptions = runCatching {
@@ -298,32 +324,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        while (true) {
-            val network = connectivity?.activeNetwork
-            val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
-            networkAvailable = capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            delay(2_500)
-        }
-    }
-    var serverUrl by remember { mutableStateOf(prefs.getString("server_url", null)?.trim()?.takeIf { it.startsWith("https://") } ?: VoiceServerStore.read(context, VOICE_API)) }
-    var roomName by remember { mutableStateOf(PARTY_NAME_PRESETS.random()) }
-    var roomIdInput by remember { mutableStateOf("") }
-    var visibility by remember { mutableStateOf("public") }
-    var selectedPartyServerId by remember(accountKey, isFirestoreOwner) { mutableStateOf("auto") }
-    var partyServerOptions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    var rooms by remember { mutableStateOf<List<VoiceRoom>>(emptyList()) }
-    var joined by remember { mutableStateOf<VoiceRoom?>(null) }
-    var pendingVoiceRoom by remember { mutableStateOf<VoiceRoom?>(null) }
-    val voiceState by PartyVoiceService.state.collectAsState()
-    val voiceActive by PartyVoiceService.active.collectAsState()
-    var error by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var refreshingRooms by remember { mutableStateOf(false) }
-    var serverReady by remember { mutableStateOf(true) }
-    var showCreate by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
