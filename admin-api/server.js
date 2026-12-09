@@ -97,7 +97,8 @@ async function database() {
       db.collection("support_reports").createIndex({ createdAt: -1 }),
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true }),
-      db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 })
+      db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 }),
+      db.collection("support_call_requests").createIndex({ status: 1, createdAt: 1 })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -241,6 +242,7 @@ async function handler(req,res) {
       await d.collection("admin_devices").insertOne({
         tokenHash: crypto.createHash("sha256").update(token).digest("hex"),
         label: String(input.label || "CastDoo Admin Android").slice(0,80),
+        supportCallsEnabled: false,
         createdAt: now, lastSeenAt: now, revokedAt: null
       });
       return send(res,200,{paired:true,token});
@@ -573,6 +575,30 @@ async function handler(req,res) {
       return send(res, 503, { ok: false, error: String(error.message || "Party control request failed").slice(0, 180) });
     }
   }
+  if (req.method === "POST" && url.pathname === "/api/support/calls") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to request a support call." });
+      const d = await database();
+      const now = new Date();
+      const recent = await d.collection("support_call_requests").findOne({
+        uid: identity.id, status: { $in: ["pending", "accepted"] },
+        createdAt: { $gte: new Date(now.getTime() - 10 * 60 * 1000) }
+      });
+      if (recent) return send(res, 200, { requested: true, callId: recent.callId, status: recent.status, duplicate: true });
+      const input = await body(req);
+      const request = {
+        callId: crypto.randomUUID(), uid: identity.id, identityProvider: identity.provider,
+        displayName: String(input.displayName || "").trim().slice(0, 60),
+        topic: String(input.topic || "General support").trim().slice(0, 100),
+        status: "pending", createdAt: now, expiresAt: new Date(now.getTime() + 3 * 60 * 1000)
+      };
+      await d.collection("support_call_requests").insertOne(request);
+      await d.collection("admin_events").insertOne({ type: "support.call_requested", uid: identity.id, createdAt: now });
+      return send(res, 202, { requested: true, callId: request.callId, status: request.status, expiresAt: request.expiresAt });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not request a support call." }); }
+  }
+
   if (req.method === "GET" && url.pathname === "/api/home-posters") {
     try {
       const d = await database();
@@ -583,6 +609,51 @@ async function handler(req,res) {
 
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+  if (url.pathname === "/api/admin/support/calling" && ["GET", "POST"].includes(req.method)) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null });
+    if (!device) return send(res, 401, { error: "Admin device session is invalid." });
+    if (req.method === "GET") return send(res, 200, { enabled: device.supportCallsEnabled === true, label: device.label || "Admin device" });
+    const input = await body(req);
+    if (typeof input.enabled !== "boolean") return send(res, 400, { error: "enabled must be true or false." });
+    await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { supportCallsEnabled: input.enabled, lastSeenAt: new Date() } });
+    await d.collection("admin_audit_logs").insertOne({ action: input.enabled ? "support.calls_enabled" : "support.calls_disabled", actor: device.label || "admin_device", createdAt: new Date() });
+    return send(res, 200, { updated: true, enabled: input.enabled });
+  }
+  if (req.method === "GET" && url.pathname === "/api/admin/support/calls") {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 200, { calls: [], callingEnabled: false });
+    await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
+    const now = new Date();
+    const calls = await d.collection("support_call_requests").find({
+      status: "pending", expiresAt: { $gt: now }
+    }).sort({ createdAt: 1 }).limit(10).toArray();
+    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, displayName, topic, createdAt, expiresAt })) });
+  }
+  if (req.method === "POST" && url.pathname.startsWith("/api/admin/support/calls/") && url.pathname.endsWith("/answer")) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
+    const callId = url.pathname.split("/").slice(-2)[0];
+    const input = await body(req);
+    const status = input.accept === true ? "accepted" : "declined";
+    const result = await d.collection("support_call_requests").updateOne(
+      { callId, status: "pending", expiresAt: { $gt: new Date() } },
+      { $set: { status, answeredBy: device.label || "Admin device", answeredAt: new Date() } }
+    );
+    return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount), status });
+  }
 
   if (req.method === "GET" && url.pathname === "/api/admin/home-posters") {
     const d = await database();
