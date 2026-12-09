@@ -1193,13 +1193,22 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
     val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val greeting = when { hour < 5 -> "Late night"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
+    val planAccent = when (planLabel.lowercase()) {
+        "plus" -> Color(0xFF8E7CE8)
+        "studio" -> Color(0xFFD96A9D)
+        else -> Color(0xFF3F83D8)
+    }
+    val planName = when (planLabel.lowercase()) { "plus" -> "Plus"; "studio" -> "Studio"; else -> "Free" }
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 25.sp, animated = true)
+            CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 26.sp, animated = true)
             Text("$greeting, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
         }
-        Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.clickable(onClick = onSubscription)) {
-            Text(planLabel.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
+        Surface(color = planAccent.copy(alpha = .12f), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .32f)), modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(Icons.Outlined.WorkspacePremium, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(14.dp))
+                Text(planName, color = planAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
         IconButton(onClick = onProfile, modifier = Modifier.size(40.dp)) {
             Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(24.dp))
