@@ -1391,6 +1391,8 @@ class StreamService : Service(), ConnectChecker {
     private var overlayPartyRefresh: (() -> Unit)? = null
     private var overlayRelayout: (() -> Unit)? = null
     private var overlayLastWidth = 0
+    private var lastPeerSignature = ""
+    private var lastSceneSignature = ""
     private val overlayScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
     @Volatile private var privacyModeEnabled = false
 
@@ -2383,6 +2385,36 @@ class StreamService : Service(), ConnectChecker {
         }
     }
 
+private fun overlayTileText(glyph: String, caption: String): CharSequence =
+        android.text.SpannableString("$glyph\n$caption").apply {
+            setSpan(android.text.style.RelativeSizeSpan(1.6f), 0, glyph.length, 0)
+        }
+
+private fun markMoment() {
+        val startedAt = if (recording.value) recordingStartedAt.value else streamStartedAt.value
+        val seconds = ((System.currentTimeMillis() - startedAt).coerceAtLeast(0L) / 1000L)
+        val stamp = String.format(Locale.US, "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+        val prefs = getSharedPreferences("streamforge_studio", 0)
+        val existing = prefs.getString("session_moments", "").orEmpty()
+        prefs.edit().putString("session_moments", (existing + (if (existing.isBlank()) "" else ",") + stamp).takeLast(600)).apply()
+        status.value = "Moment marked at $stamp"
+        android.widget.Toast.makeText(this, "Moment marked at $stamp", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+private fun styleMicTiles() {
+        val muted = microphoneMuted.value
+        val radius = 13f * resources.displayMetrics.density
+        overlayMicTiles.forEach { tile ->
+            tile.text = overlayTileText(if (muted) "🔇" else "🎤", if (muted) "Mic off" else "Mic on")
+            tile.setTextColor(0xFFFFFFFF.toInt())
+            tile.background = GradientDrawable().apply {
+                cornerRadius = radius
+                setColor(if (muted) 0xFFD6598F.toInt() else 0xFF2FA878.toInt())
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), if (muted) 0xFFB03A6C.toInt() else 0xFF1F7A5C.toInt())
+            }
+        }
+    }
+
     private fun saveOverlayScreenshot() {
         val bitmap = runCatching { previewView?.bitmap }.getOrNull()
         if (bitmap == null) {
@@ -2630,6 +2662,117 @@ class StreamService : Service(), ConnectChecker {
     override fun onBind(intent: Intent?): IBinder? = null
 }
 
+private class OverlayAmbientView(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var progress = 0f
+    private var shaders: List<android.graphics.RadialGradient> = emptyList()
+    private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = 11000L
+        repeatCount = android.animation.ValueAnimator.INFINITE
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { progress = it.animatedValue as Float; invalidate() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val radius = maxOf(w, h) * .6f
+        fun blob(color: Int) = android.graphics.RadialGradient(0f, 0f, radius, color, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        shaders = listOf(blob(0x55D6598F), blob(0x553D7BE8), blob(0x446A56D6))
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = maxOf(width, height) * .6f
+        val angle = progress * 2f * Math.PI.toFloat()
+        shaders.forEachIndexed { i, shader ->
+            val phase = i * 2.1f
+            val cx = width * (.5f + .42f * kotlin.math.sin(angle + phase))
+            val cy = height * (.5f + .42f * kotlin.math.cos(angle * (1f + i * .15f) + phase))
+            paint.shader = shader
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.drawCircle(0f, 0f, radius, paint)
+            canvas.restore()
+        }
+    }
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!animator.isStarted) animator.start() }
+    override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!animator.isStarted) return
+        if (isVisible) animator.resume() else animator.pause()
+    }
+}
+
+private class OverlaySceneThumb(context: android.content.Context, private val layers: org.json.JSONArray?, private val large: Boolean) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val round = h * if (large) .08f else .14f
+        paint.color = 0xFF2B2D38.toInt()
+        canvas.drawRoundRect(0f, 0f, w, h, round, round, paint)
+        val array = layers ?: return
+        for (i in 0 until array.length()) {
+            val layer = array.optJSONObject(i) ?: continue
+            if (!layer.optBoolean("visible", true)) continue
+            val x = layer.optDouble("x", 0.0).toFloat()
+            val y = layer.optDouble("y", 0.0).toFloat()
+            val lw = layer.optDouble("width", 1.0).toFloat()
+            val lh = layer.optDouble("height", 1.0).toFloat()
+            paint.color = when (layer.optString("kind")) {
+                "screen" -> 0xFF3D7BE8.toInt()
+                "camera" -> 0xFFD6598F.toInt()
+                "background" -> 0xFF6A56D6.toInt()
+                "text", "timer" -> 0xFFF4F6FA.toInt()
+                "image" -> 0xFF3FBF94.toInt()
+                "video", "gif" -> 0xFFE8892F.toInt()
+                else -> 0xFF959CB0.toInt()
+            }
+            paint.alpha = if (layer.optString("kind") == "background") 200 else 235
+            val r = round * .6f
+            canvas.drawRoundRect(x * w, y * h, (x + lw) * w, (y + lh) * h, r, r, paint)
+        }
+    }
+}
+
+/** A sample picture with the same brightness, contrast and saturation maths as the stream filter. */
+private class OverlayGradingPreview(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var matrixFilter: android.graphics.ColorMatrixColorFilter? = null
+    fun update(brightness: Float, contrast: Float, saturation: Float) {
+        val sat = android.graphics.ColorMatrix().apply { setSaturation(saturation) }
+        val offset = 128f * (1f - contrast)
+        val con = android.graphics.ColorMatrix(floatArrayOf(
+            contrast, 0f, 0f, 0f, offset, 0f, contrast, 0f, 0f, offset, 0f, 0f, contrast, 0f, offset, 0f, 0f, 0f, 1f, 0f
+        ))
+        val bright = android.graphics.ColorMatrix().apply { setScale(brightness, brightness, brightness, 1f) }
+        sat.postConcat(con)
+        sat.postConcat(bright)
+        matrixFilter = android.graphics.ColorMatrixColorFilter(sat)
+        invalidate()
+    }
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        paint.colorFilter = matrixFilter
+        val clip = android.graphics.Path().apply { addRoundRect(0f, 0f, w, h, h * .1f, h * .1f, android.graphics.Path.Direction.CW) }
+        canvas.save()
+        canvas.clipPath(clip)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h * .7f, 0xFF6FB1F2.toInt(), 0xFFF7D9B5.toInt(), android.graphics.Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        paint.shader = null
+        paint.color = 0xFFFFC857.toInt(); canvas.drawCircle(w * .8f, h * .25f, h * .13f, paint)
+        paint.color = 0xFF3FA76B.toInt(); canvas.drawCircle(w * .25f, h * 1.05f, h * .55f, paint)
+        paint.color = 0xFF2E7D55.toInt(); canvas.drawCircle(w * .7f, h * 1.15f, h * .6f, paint)
+        paint.color = 0xFFD6598F.toInt(); canvas.drawRoundRect(w * .42f, h * .45f, w * .52f, h * .85f, 12f, 12f, paint)
+        paint.color = 0xFFF2C6A0.toInt(); canvas.drawCircle(w * .47f, h * .38f, h * .09f, paint)
+        paint.color = 0xFF3D7BE8.toInt(); canvas.drawRoundRect(w * .08f, h * .55f, w * .2f, h * .8f, 10f, 10f, paint)
+        canvas.restore()
+        paint.colorFilter = null
+    }
+}
+
+/** Slow drifting colour blobs behind the pages. Only added on strong phones, and it pauses when hidden. */
 private class OverlayAmbientView(context: android.content.Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var progress = 0f
