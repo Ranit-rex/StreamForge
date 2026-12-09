@@ -297,7 +297,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 ) {
                     listOf(
                         "home" to "Home", "users" to "Users", "growth" to "Analytics",
-                        "rooms" to "Live rooms", "posters" to "Home posters", "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
+                        "rooms" to "Live rooms", "posters" to "Home posters", "support" to "Support calls", "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
                     }
@@ -307,6 +307,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     "growth" -> AdminAnalytics(token)
                     "rooms" -> AdminRooms(token)
                     "posters" -> AdminHomePosters(token)
+                    "support" -> AdminSupportCalls(token)
                     "users" -> AdminDevices(token)
                     "safety" -> AdminReports(token)
                     "testing" -> TestingAnalytics(savedTestingToken, saveTestingToken)
@@ -1433,5 +1434,100 @@ private fun AdminHomePosters(token: String) {
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun AdminSupportCalls(token: String) {
+    var enabled by remember { mutableStateOf(false) }
+    var calls by remember { mutableStateOf(listOf<JSONObject>()) }
+    var status by remember { mutableStateOf("Checking this device…") }
+    var busy by remember { mutableStateOf(false) }
+    val seen = remember { mutableSetOf<String>() }
+
+    LaunchedEffect(token) {
+        adminRequest(token, "GET", "/api/admin/support/calling", JSONObject()) { ok, data ->
+            if (ok) {
+                enabled = data.optBoolean("enabled", false)
+                status = if (enabled) "This device is available for support calls." else "Calling is off on this admin device."
+            } else status = data.optString("error", "Could not load calling preference")
+        }
+    }
+    LaunchedEffect(token, enabled) {
+        if (enabled) {
+            while (true) {
+                adminRequest(token, "GET", "/api/admin/support/calls", JSONObject()) { ok, data ->
+                    if (ok) {
+                        val array = data.optJSONArray("calls") ?: org.json.JSONArray()
+                        val fresh = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                        fresh.forEach { call ->
+                            val id = call.optString("id")
+                            if (id.isNotBlank() && seen.add(id)) {
+                                runCatching {
+                                    val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 88)
+                                    tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 900)
+                                    Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 1100)
+                                }
+                            }
+                        }
+                        calls = fresh
+                        status = if (fresh.isEmpty()) "Waiting for incoming support requests…" else "${fresh.size} incoming request(s)"
+                    } else status = data.optString("error", "Could not check incoming calls")
+                }
+                delay(3500)
+            }
+        } else {
+            calls = emptyList()
+            status = "Calling is off on this admin device."
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Support calls", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Only admin devices with this switch enabled are included in the incoming support request queue.", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Accept support call requests", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(if (enabled) "This admin device is opted in." else "This device will not receive requests.", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                }
+                Switch(checked = enabled, enabled = !busy, onCheckedChange = { next ->
+                    busy = true
+                    adminRequest(token, "POST", "/api/admin/support/calling", JSONObject().put("enabled", next)) { ok, data ->
+                        busy = false
+                        if (ok) { enabled = next; status = if (next) "Calling enabled on this device." else "Calling disabled on this device." }
+                        else status = data.optString("error", "Could not update calling preference")
+                    }
+                })
+            }
+        }
+        Text(status, color = if (enabled) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 12.sp)
+        if (enabled && calls.isEmpty()) AdminCard("You're on standby", "Incoming requests will appear here while this admin screen is open.")
+        calls.forEach { call ->
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF182637)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Incoming support request", color = Color(0xFF55D6FF), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(call.optString("displayName").ifBlank { "CastDoo user" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("User ID: ${call.optString("uid")}", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                    Text(call.optString("topic", "General support"), color = Color(0xFFCBD7E5), fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            adminRequest(token, "POST", "/api/admin/support/calls/${call.optString("id")}/answer", JSONObject().put("accept", true)) { ok, data ->
+                                status = if (ok) "Request accepted. Contact the user using the support email or your approved channel." else data.optString("error", "Could not accept request")
+                                calls = calls.filterNot { it.optString("id") == call.optString("id") }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("Accept") }
+                        OutlinedButton(onClick = {
+                            adminRequest(token, "POST", "/api/admin/support/calls/${call.optString("id")}/answer", JSONObject().put("accept", false)) { ok, data ->
+                                status = if (ok) "Request declined." else data.optString("error", "Could not decline request")
+                                calls = calls.filterNot { it.optString("id") == call.optString("id") }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("Decline") }
+                    }
+                }
+            }
+        }
+        Text("Note: requests currently ring with an in app alert while this Admin screen is active. Background push and live voice transport are separate integrations.", color = Color(0xFF9BAABD), fontSize = 11.sp, lineHeight = 16.sp)
     }
 }
