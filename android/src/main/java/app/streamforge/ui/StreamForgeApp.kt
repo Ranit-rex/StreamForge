@@ -331,14 +331,14 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 3 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 18 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 16.dp },
                             vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 10.dp }
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else 12.dp)
                 ) {
-                    if (selectedTab != 5 && selectedTab != 14 && selectedTab != 16) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 })
+                    if (selectedTab != 5 && selectedTab != 14 && selectedTab != 16) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 })
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
@@ -397,6 +397,8 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
+                        18 -> CastDooCreatorProfile(onOpenAccount = { selectedTab = 13 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 })
+                        19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
                         7 -> DestinationsPanel()
@@ -747,13 +749,10 @@ fun StreamForgeApp(
                         Triple(2, "Scene", Icons.Outlined.ViewQuilt),
                         Triple(16, "Home", Icons.Outlined.Home),
                         Triple(9, "Party", Icons.Outlined.Groups),
-                        Triple(13, "Profile", Icons.Outlined.AccountCircle)
+                        Triple(18, "Creator", Icons.Outlined.AccountCircle)
                     )
                     destinations.forEach { (tab, label, icon) ->
-                        val isSelected = if (tab == 13) {
-                            selectedTab == 13 || selectedTab == 3 || selectedTab == 4 || selectedTab == 7 ||
-                                selectedTab == 8 || selectedTab == 10 || selectedTab == 11 || selectedTab == 12 || selectedTab == 15 || selectedTab == 17
-                        } else selectedTab == tab
+                        val isSelected = if (tab == 18) selectedTab == 18 else selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
                             onClick = {
@@ -1174,7 +1173,11 @@ private fun RecordingDashboard(
 }
 
 @Composable
-private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit) {
+private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onSubscription: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
+    var planLabel by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
+    LaunchedEffect(Unit) { planLabel = membershipPrefs.getString("active_plan", "free") ?: "free" }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1203,6 +1206,12 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             BadgedBox(badge = { if (unreadChats > 0) Badge(containerColor = CastDooPalette.AccentPink, contentColor = CastDooPalette.Ink) { Text(if (unreadChats > 9) "9+" else "$unreadChats") } }) {
                 Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = if (unreadChats > 0) "Chats, $unreadChats unread" else "Chats", tint = Accent)
             }
+        }
+        Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.clickable(onClick = onSubscription)) {
+            Text(planLabel.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
+        }
+        IconButton(onClick = onProfile, modifier = Modifier.size(42.dp)) {
+            Icon(Icons.Outlined.AccountCircle, contentDescription = "Account profile", tint = Accent)
         }
         IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Muted)
