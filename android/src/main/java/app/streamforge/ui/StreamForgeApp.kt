@@ -129,7 +129,11 @@ private val qualityOptions = listOf(
 )
 
 private data class OutputAspect(val id: String, val label: String, val width: Int, val height: Int)
+/** Set from the phone's current orientation; "Auto" output follows it so the recording fills the frame. */
+@Volatile private var autoOutputPortrait = false
+
 private val outputAspects = listOf(
+    OutputAspect("auto", "Auto (match phone)", 16, 9),
     OutputAspect("16:9", "16:9", 16, 9),
     OutputAspect("9:16", "9:16", 9, 16),
     OutputAspect("1:1", "1:1", 1, 1),
@@ -142,7 +146,10 @@ private val outputAspects = listOf(
     OutputAspect("21:9", "21:9", 21, 9)
 )
 
-private fun outputDimensions(quality: StreamQuality, aspect: OutputAspect): Pair<Int, Int> {
+private fun outputDimensions(quality: StreamQuality, requested: OutputAspect): Pair<Int, Int> {
+    val aspect = if (requested.id == "auto") {
+        if (autoOutputPortrait) OutputAspect("9:16", "9:16", 9, 16) else OutputAspect("16:9", "16:9", 16, 9)
+    } else requested
     val longEdge = maxOf(quality.width, quality.height)
     val width: Int
     val height: Int
@@ -182,7 +189,7 @@ fun StreamForgeApp(
     }
     // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
     var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5)) { qualityOptions[if (lowRamDevice) 6 else 5] }) }
-    var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
+    var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "auto") ?: "auto") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
@@ -268,7 +275,9 @@ fun StreamForgeApp(
     val networkHealth by StreamService.networkHealth.collectAsState()
     val microphoneMuted by StreamService.microphoneMuted.collectAsState()
     val recordingStartedAt by StreamService.recordingStartedAt.collectAsState()
-    val streamOutputSize = remember(selectedQuality, streamAspect) { outputDimensions(selectedQuality, streamAspect) }
+    val phoneIsPortrait = androidx.compose.ui.platform.LocalConfiguration.current.orientation != android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    autoOutputPortrait = phoneIsPortrait
+    val streamOutputSize = remember(selectedQuality, streamAspect, phoneIsPortrait) { outputDimensions(selectedQuality, streamAspect) }
 
     LaunchedEffect(isRecording, isRecordingPaused, recordingStartedAt) {
         if (isRecording && !isRecordingPaused && recordingStartedAt > 0L) {
