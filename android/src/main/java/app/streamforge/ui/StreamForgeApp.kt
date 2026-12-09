@@ -1190,43 +1190,18 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             delay(2000)
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 28.sp, animated = true)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 25.sp, animated = true)
         Spacer(Modifier.weight(1f))
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(end = 4.dp)
-        ) {
-            Surface(
-                color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Good,
-                shape = CircleShape,
-                modifier = Modifier.size(8.dp)
-            ) {}
-            Text(
-                if (isStreaming) "Live" else if (isRecording) "Recording" else "Ready",
-                color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else CastDooPalette.Success,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-        IconButton(onClick = onChat, modifier = Modifier.size(48.dp)) {
-            BadgedBox(badge = { if (unreadChats > 0) Badge(containerColor = CastDooPalette.AccentPink, contentColor = CastDooPalette.Ink) { Text(if (unreadChats > 9) "9+" else "$unreadChats") } }) {
-                Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = if (unreadChats > 0) "Chats, $unreadChats unread" else "Chats", tint = Accent)
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Surface(color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Good, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
+            Text(if (isStreaming) "Live" else if (isRecording) "Recording" else "Ready", color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else CastDooPalette.Success, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
         Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.clickable(onClick = onSubscription)) {
-            Text(planLabel.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
+            Text(planLabel.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
         }
-        IconButton(onClick = onProfile, modifier = Modifier.size(42.dp)) {
-            Icon(Icons.Outlined.AccountCircle, contentDescription = "Account profile", tint = Accent)
-        }
-        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = Muted)
+        IconButton(onClick = onProfile, modifier = Modifier.size(40.dp)) {
+            Icon(Icons.Outlined.AccountCircle, contentDescription = "Creator profile", tint = Accent, modifier = Modifier.size(24.dp))
         }
     }
 }
