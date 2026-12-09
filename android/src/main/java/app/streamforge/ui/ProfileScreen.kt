@@ -278,6 +278,31 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                         message = "ID copied."
                     }) { Text("Copy ID", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), color = CastDooPalette.LightSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val creatorLink = "castdoo://studio/creator/${Uri.encode(publicId)}"
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, "$displayName on CastDoo")
+                                    putExtra(Intent.EXTRA_TEXT, "View $displayName's creator profile on CastDoo: $creatorLink")
+                                }, "Share creator profile"))
+                            }.onFailure { message = "Could not open sharing options." }
+                        },
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(13.dp)
+                    ) { Text("Share profile", fontSize = 12.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            manager?.setPrimaryClip(android.content.ClipData.newPlainText("Creator profile link", creatorLink))
+                            message = "Creator link copied."
+                        },
+                        modifier = Modifier.weight(1f).height(42.dp),
+                        shape = RoundedCornerShape(13.dp)
+                    ) { Text("Copy link", fontSize = 12.sp) }
+                }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
             }
         }
