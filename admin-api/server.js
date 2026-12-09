@@ -789,8 +789,9 @@ async function handler(req,res) {
     if (s4ProtectedRoute && !s4Identity) {
       return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
     }
-    if (s4ProtectedRoute && s4Identity.email !== "mranit66@gmail.com") {
-      return send(res, 403, { error: "Firebase Party S4 is reserved for its owner account." });
+    const s4CreateRoute = req.method === "POST" && url.pathname === "/api/voice/rooms";
+    if (s4CreateRoute && s4Identity.email !== "mranit66@gmail.com") {
+      return send(res, 403, { error: "Firebase Party S4 room creation is reserved for its owner account." });
     }
     if (await partyS4Transport.handle(req, res, url, body, s4Identity)) return;
   }
