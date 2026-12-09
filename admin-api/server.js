@@ -611,7 +611,7 @@ async function handler(req,res) {
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
 
   if (url.pathname === "/api/admin/support/calling" && ["GET", "POST"].includes(req.method)) {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
@@ -625,7 +625,7 @@ async function handler(req,res) {
     return send(res, 200, { updated: true, enabled: input.enabled });
   }
   if (req.method === "GET" && url.pathname === "/api/admin/support/calls") {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
@@ -639,7 +639,7 @@ async function handler(req,res) {
     return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, displayName, topic, createdAt, expiresAt })) });
   }
   if (req.method === "POST" && url.pathname.startsWith("/api/admin/support/calls/") && url.pathname.endsWith("/answer")) {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
