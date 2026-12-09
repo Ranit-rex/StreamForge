@@ -1295,6 +1295,20 @@ private fun QuickTile(icon: String, title: String, subtitle: String, modifier: M
     }
 }
 
+@Composable
+private fun SettingsPanel(
+    uiThemeMode: String, onThemeMode: (String) -> Unit,
+    uiAccent: String, onAccent: (String) -> Unit,
+    quality: StreamQuality, onQuality: (StreamQuality) -> Unit,
+    bitrateMbps: Float, onBitrate: (Float) -> Unit,
+    adaptiveBitrate: Boolean, onAdaptiveBitrate: (Boolean) -> Unit,
+    audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
+    audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
+    keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
+    aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
+    brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
+    onColor: (Float, Float, Float, Float) -> Unit
+91698) {
     val logoContext = androidx.compose.ui.platform.LocalContext.current
     val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
     var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
@@ -1364,20 +1378,6 @@ private fun QuickTile(icon: String, title: String, subtitle: String, modifier: M
             Text("Two logos are free. Three additional designs are locked and will be available in a future update.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
         }
     }
-@Composable
-private fun SettingsPanel(
-    uiThemeMode: String, onThemeMode: (String) -> Unit,
-    uiAccent: String, onAccent: (String) -> Unit,
-    quality: StreamQuality, onQuality: (StreamQuality) -> Unit,
-    bitrateMbps: Float, onBitrate: (Float) -> Unit,
-    adaptiveBitrate: Boolean, onAdaptiveBitrate: (Boolean) -> Unit,
-    audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
-    audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
-    keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
-    aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
-    brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
-    onColor: (Float, Float, Float, Float) -> Unit
-) {
     SectionHeading("APPEARANCE", "Theme & colour bank")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
