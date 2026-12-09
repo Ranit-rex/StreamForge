@@ -157,12 +157,20 @@ private fun HelpActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 @Composable
-fun CastDooCreatorProfile(onOpenAccount: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
+fun CastDooCreatorProfile(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
     var plan by remember { mutableStateOf(prefs.getString("active_plan", "free") ?: "free") }
     LaunchedEffect(Unit) { plan = prefs.getString("active_plan", "free") ?: "free" }
     val display = CastDooChatBridge.myDisplayName.trim().ifBlank { "Creator" }
+    var showingAccount by remember { mutableStateOf(false) }
+    if (showingAccount) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(onClick = { showingAccount = false }) { Text("‹ Creator profile") }
+            CastDooProfileScreen(onOpenSettings = onOpenSettings, onOpenSubscription = onOpenSubscription)
+        }
+        return
+    }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Creator profile", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
@@ -184,13 +192,13 @@ fun CastDooCreatorProfile(onOpenAccount: () -> Unit = {}, onOpenSubscription: ()
             }
         }
         Text("Creator tools", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        CreatorAction(Icons.Outlined.Person, "Account profile", "Personal details, friends and account settings", onOpenAccount)
+        CreatorAction(Icons.Outlined.Person, "Account profile", "Personal details, friends and account settings") { showingAccount = true }
         CreatorAction(Icons.Outlined.AutoAwesome, "Membership", "View Free, Plus and Studio plans", onOpenSubscription)
         CreatorAction(Icons.Outlined.HelpOutline, "Creator help", "Guides, common questions and support", onOpenHelp)
         Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("Build your creator identity", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Your creator profile is separate from your private account settings. Add public creator details as those profile fields become available.", color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("Manage your account, friends, personal details and creator membership from this space.", color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
     }
