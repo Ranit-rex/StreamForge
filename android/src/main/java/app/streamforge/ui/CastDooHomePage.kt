@@ -84,6 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private val HomeTints = listOf(
     CastDooPalette.BlueTint, CastDooPalette.PinkTint, CastDooPalette.LavenderTint,
@@ -196,6 +199,8 @@ internal fun CastDooHomePage(
             if (aiEnabled) add(HomeChip("CastDoo AI", Icons.Outlined.AutoAwesome, 5, Color(0xFFE6E1F7), Color(0xFF5B4BD6)))
             add(HomeChip("Chat", Icons.Outlined.ChatBubbleOutline, 14, Color(0xFFF6E4ED), Color(0xFFC0467A)))
             add(HomeChip("Settings", Icons.Outlined.Settings, 4, Color(0xFFDCEEE6), Color(0xFF1F7A5C)))
+            add(HomeChip("Creator", Icons.Outlined.Groups, 18, CastDooPalette.LavenderTint, Color(0xFF5B4BD6)))
+            add(HomeChip("Help", Icons.Outlined.Forum, 19, CastDooPalette.BlueTint, Color(0xFF1763C6)))
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).castDooEntrance(2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             chips.forEach { c ->
@@ -253,6 +258,16 @@ internal fun CastDooHomePage(
         HomeWeekStats(Modifier.castDooEntrance(5), friendsNow.size)
         HomeChecklist(Modifier.castDooEntrance(6))
         HomeNextStream(Modifier.castDooEntrance(7))
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth().castDooEntrance(8).castDooPress(cue = CastDooCue.Select) { onNavigate(19) }) {
+            Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Icons.Outlined.HelpOutline, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(23.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Need a hand?", color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text("Visit the CastDoo Help Center", color = CastDooPalette.Muted, fontSize = 12.sp)
+                }
+                Text("Open", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            }
+        }
 
         // Friends with story rings
         val friends = CastDooChatBridge.friends
@@ -336,7 +351,7 @@ private class Promo(val title: String, val text: String, val tab: Int, val a: Co
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun HomePromoBanner(modifier: Modifier, onNavigate: (Int) -> Unit) {
-    val promos = remember {
+    val fallbackPromos = remember {
         listOf(
             Promo("Go live in one tap", "Pick a scene, press Go live", 0, Color(0xFFD96A9D), Color(0xFFF6A9C8), 0),
             Promo("Record in full quality", "Countdown, floating controls, saved here", 0, Color(0xFF246FE5), Color(0xFF7DB2FF), 1),
@@ -344,6 +359,34 @@ private fun HomePromoBanner(modifier: Modifier, onNavigate: (Int) -> Unit) {
             Promo("Build scenes your way", "Camera, overlays and chroma key", 2, Color(0xFF6A56D6), Color(0xFFB4A3FA), 3)
         )
     }
+    val serverPromos by produceState(initialValue = emptyList<Promo>()) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = (URL("https://streamforge-admin-api-y6ie.onrender.com/api/home-posters").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3500; readTimeout = 3500; requestMethod = "GET"
+                }
+                try {
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    val array = JSONObject(response).optJSONArray("posters") ?: org.json.JSONArray()
+                    (0 until array.length()).mapNotNull { index ->
+                        val item = array.optJSONObject(index) ?: return@mapNotNull null
+                        val target = item.optInt("targetTab", 0).takeIf { it in listOf(0, 2, 3, 9, 17, 18, 19) } ?: 0
+                        val art = when (item.optString("artKey")) { "record" -> 1; "party" -> 2; "scene" -> 3; else -> 0 }
+                        val palette = when (art) {
+                            1 -> Pair(Color(0xFF246FE5), Color(0xFF7DB2FF))
+                            2 -> Pair(Color(0xFF1F9D74), Color(0xFF6BDDB2))
+                            3 -> Pair(Color(0xFF6A56D6), Color(0xFFB4A3FA))
+                            else -> Pair(Color(0xFFD96A9D), Color(0xFFF6A9C8))
+                        }
+                        val title = item.optString("title").take(90)
+                        val subtitle = item.optString("subtitle").take(160)
+                        if (title.isBlank() || subtitle.isBlank()) null else Promo(title, subtitle, target, palette.first, palette.second, art)
+                    }
+                } finally { connection.disconnect() }
+            }.getOrDefault(emptyList())
+        }
+    }
+    val promos = serverPromos.ifEmpty { fallbackPromos }
     val pager = androidx.compose.foundation.pager.rememberPagerState { promos.size }
     LaunchedEffect(pager) {
         while (true) {
