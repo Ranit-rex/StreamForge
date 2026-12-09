@@ -355,7 +355,7 @@ class StreamService : Service(), ConnectChecker {
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
-                    runCatching {
+                    val update = runCatching {
                         activeScreenSource?.let { source ->
                             // Keep the source's orientation metadata in step with the
                             // selected app. RootEncoder derives its GL orientation from
@@ -370,10 +370,11 @@ class StreamService : Service(), ConnectChecker {
                             source.resize(captureWidth, captureHeight)
                             stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
                         }
-                    }.onFailure { error ->
-                        status.value = "Capture orientation update failed: ${error.message ?: "unknown"}"
                     }
-                    status.value = "Captured app · ${width}×${height}"
+                    status.value = update.fold(
+                        onSuccess = { "Captured app · ${width}×${height}" },
+                        onFailure = { "Capture orientation update failed: ${it.message ?: "unknown"}" }
+                    )
                 }
             }
 
