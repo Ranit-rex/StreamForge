@@ -659,3 +659,20 @@ internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact
     CastDooChatBridge.friends = contacts
     return contacts
 }
+
+
+/** Public creator lookup by CastDoo ID; returns only the social directory's public fields. */
+internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: String): JSONObject? {
+    val response = castDooSocialCall(
+        context,
+        JSONObject().put("action", "search").put("query", publicId.trim())
+    )
+    val match = parseSocialProfiles(response.optJSONArray("profiles"))
+        .firstOrNull { it.publicId.equals(publicId.trim(), ignoreCase = true) }
+        ?: return null
+    return JSONObject()
+        .put("publicId", match.publicId)
+        .put("displayName", match.displayName)
+        .put("username", match.username)
+        .put("photoUrl", match.avatarUrl)
+}

@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONObject
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -136,16 +135,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     createdAt = doc.getTimestamp("createdAt")?.toDate()?.let {
                         java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(it)
                     } ?: createdAt
-                    val publicData = hashMapOf<String, Any>(
-                        "uid" to uid,
-                        "publicId" to publicId,
-                        "displayName" to displayName,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    (doc.getString("photoUrl") ?: auth.currentUser?.photoUrl?.toString())
-                        ?.takeIf { it.isNotBlank() }?.let { publicData["photoUrl"] = it }
-                    FirebaseFirestore.getInstance().collection("publicProfiles").document(uid)
-                        .set(publicData, SetOptions.merge())
                     loading = false
                 }.addOnFailureListener { error ->
                     loading = false
@@ -186,15 +175,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                                 current.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(clean).build())
                             }
                             displayName = clean
-                            val publicData = hashMapOf<String, Any>(
-                                "uid" to current.uid,
-                                "publicId" to publicId,
-                                "displayName" to clean,
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                            current.photoUrl?.toString()?.takeIf { it.isNotBlank() }?.let { publicData["photoUrl"] = it }
-                            FirebaseFirestore.getInstance().collection("publicProfiles").document(current.uid)
-                                .set(publicData, SetOptions.merge())
                             saving = false
                             showEdit = false
                             message = "Profile updated successfully."

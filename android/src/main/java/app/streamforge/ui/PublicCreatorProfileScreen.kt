@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
@@ -28,41 +27,28 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     var name by remember(profileId) { mutableStateOf("Creator") }
     var avatar by remember(profileId) { mutableStateOf("") }
     var resolvedId by remember(profileId) { mutableStateOf(profileId) }
+    var username by remember(profileId) { mutableStateOf("") }
     var error by remember(profileId) { mutableStateOf("") }
 
     LaunchedEffect(profileId) {
         loading = true
         error = ""
-        FirebaseFirestore.getInstance().collection("publicIds").document(profileId)
-            .get()
-            .addOnSuccessListener { claim ->
-                val uid = claim.getString("uid")
-                if (uid.isNullOrBlank()) {
-                    error = "This creator profile could not be found."
-                    loading = false
-                } else {
-                    FirebaseFirestore.getInstance().collection("publicProfiles").document(uid)
-                        .get()
-                        .addOnSuccessListener { doc ->
-                            if (!doc.exists()) {
-                                error = "This creator has not published a profile yet."
-                            } else {
-                                name = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: "CastDoo creator"
-                                avatar = doc.getString("photoUrl").orEmpty()
-                                resolvedId = doc.getString("publicId") ?: profileId
-                            }
-                            loading = false
-                        }
-                        .addOnFailureListener { e ->
-                            error = e.localizedMessage ?: "Could not load this creator profile."
-                            loading = false
-                        }
-                }
+        try {
+            val result = castDooLookupCreatorProfile(context, profileId)
+            if (result == null) {
+                error = "This creator profile could not be found."
+            } else {
+                name = result.optString("displayName").ifBlank { "CastDoo creator" }
+                avatar = result.optString("photoUrl")
+                resolvedId = result.optString("publicId").ifBlank { profileId }
+                val handle = result.optString("username")
+                if (handle.isNotBlank()) username = handle
             }
-            .addOnFailureListener { e ->
-                error = e.localizedMessage ?: "Could not find this creator."
-                loading = false
-            }
+        } catch (e: Exception) {
+            error = e.localizedMessage ?: "Could not load this creator profile."
+        } finally {
+            loading = false
+        }
     }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -85,7 +71,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(name, color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                Text("@$resolvedId", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("@${username.ifBlank { resolvedId }}", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text("Creator on CastDoo", color = CastDooPalette.Muted, fontSize = 12.sp)
             }
         }

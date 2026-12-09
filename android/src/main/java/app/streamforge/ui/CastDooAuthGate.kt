@@ -977,16 +977,8 @@ private fun createCastDooProfile(
             "provider" to "google.com",
             "accountStatus" to "active"
         )
-        val publicProfile = hashMapOf<String, Any>(
-            "uid" to user.uid,
-            "publicId" to publicId,
-            "displayName" to (user.displayName?.take(60) ?: "CastDoo User"),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
-        user.photoUrl?.toString()?.takeIf { it.isNotBlank() }?.let { publicProfile["photoUrl"] = it }
         transaction.set(publicIdRef, mapOf("uid" to user.uid, "createdAt" to FieldValue.serverTimestamp()))
         transaction.set(userRef, profile, SetOptions.merge())
-        transaction.set(db.collection("publicProfiles").document(user.uid), publicProfile, SetOptions.merge())
         true
     }.addOnSuccessListener { onComplete(true, "") }
         .addOnFailureListener { error ->

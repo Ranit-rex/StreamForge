@@ -1211,7 +1211,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
         }
         Box(
             modifier = Modifier.drawBehind {
-                drawCircle(planAccent.copy(alpha = .13f), radius = size.maxDimension * .72f)
+                drawCircle(brush = Brush.radialGradient(listOf(planAccent.copy(alpha = .24f), planAccent.copy(alpha = 0f)), radius = size.maxDimension * 1.15f), radius = size.maxDimension * 1.15f)
             }
         ) {
             Surface(
@@ -1230,7 +1230,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
         val accountPhoto = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto
         Box(
             modifier = Modifier.drawBehind {
-                drawCircle(Accent.copy(alpha = .16f), radius = size.maxDimension * .72f)
+                drawCircle(brush = Brush.radialGradient(listOf(Accent.copy(alpha = .25f), Accent.copy(alpha = 0f)), radius = size.maxDimension * 1.15f), radius = size.maxDimension * 1.15f)
             }
         ) {
             Surface(
