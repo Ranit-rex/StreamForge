@@ -1,7 +1,7 @@
 name: CastDoo Admin API Check
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feature/**', 'castdoo/rotation-fix-run-848']
     paths:
       - "admin-api/**"
       - ".github/workflows/admin-api-check.yml"
