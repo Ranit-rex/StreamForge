@@ -378,7 +378,7 @@ private fun AccountProfileTabs(selected: AccountProfileTab, onSelect: (AccountPr
                 val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(220), label = "profile-tab")
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(bg)
-                        .castDooPress(cue = CastDooCue.Select) { onSelect(item) }
+                        .clickable { onSelect(item) }
                         .padding(vertical = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -413,7 +413,7 @@ private fun AccountProfileDivider() {
 private fun AccountProfileRow(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
-            .castDooPress(cue = CastDooCue.Select, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
