@@ -275,7 +275,8 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onStopRecording = { sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
-                compactMode = false
+                compactMode = false,
+                initialCreatorId = intent?.data?.takeIf { it.scheme == "castdoo" && it.host == "studio" && it.pathSegments.firstOrNull() == "creator" }?.pathSegments?.getOrNull(1)
             )
                   CastDooGlobalCallOverlay()
                 }
