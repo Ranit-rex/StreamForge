@@ -1308,7 +1308,7 @@ private fun SettingsPanel(
     aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
-91698) {
+) {
     val logoContext = androidx.compose.ui.platform.LocalContext.current
     val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
     var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
