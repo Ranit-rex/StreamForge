@@ -356,8 +356,24 @@ class StreamService : Service(), ConnectChecker {
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
-                    runCatching { activeScreenSource?.resize(width, height) }
-                    status.value = "Captured app · ${width}×${height}"
+                    val update = runCatching {
+                        activeScreenSource?.let { source ->
+                            // RootEncoder derives GL orientation from VideoSource.width/height.
+                            // Refresh those dimensions when the selected app rotates.
+                            val captureWidth = (width - width % 2).coerceAtLeast(2)
+                            val captureHeight = (height - height % 2).coerceAtLeast(2)
+                            check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
+                                "Unsupported captured app dimensions"
+                            }
+                            source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
+                            source.resize(captureWidth, captureHeight)
+                            stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
+                        }
+                    }
+                    status.value = update.fold(
+                        onSuccess = { "Captured app · ${width}×${height}" },
+                        onFailure = { "Capture orientation update failed: ${it.message ?: "unknown"}" }
+                    )
                 }
             }
 
@@ -1132,6 +1148,7 @@ class StreamService : Service(), ConnectChecker {
                 applyScene(activeSceneIndex)
                 startPreviewIfAvailable()
                 Handler(Looper.getMainLooper()).post { showFloatingControls() }
+                nudgeScreenFrames()
             }
             .onFailure { error ->
                 recording.value = false
@@ -1143,6 +1160,35 @@ class StreamService : Service(), ConnectChecker {
                     stopSelf()
                 }
             }
+    }
+
+    /**
+     * MediaProjection can leave a still screen without a fresh frame after recording starts.
+     * A tiny VirtualDisplay resize forces the compositor to submit a current frame.
+     */
+    private fun nudgeScreenFrames() {
+        val handler = Handler(Looper.getMainLooper())
+        listOf(250L, 1200L, 3000L).forEach { delayMs ->
+            handler.postDelayed({
+                if (!recording.value || recordingPaused.value) return@postDelayed
+                val source = activeScreenSource ?: return@postDelayed
+                // Use the selected app's current dimensions, not the encoder's
+                // original dimensions, so a portrait/landscape switch stays intact.
+                val width = source.width
+                val height = source.height
+                if (width <= 0 || height <= 0) return@postDelayed
+                runCatching {
+                    source.surfaceTexture?.setDefaultBufferSize(width + 2, height)
+                    source.resize(width + 2, height)
+                }
+                handler.postDelayed({
+                    runCatching {
+                        source.surfaceTexture?.setDefaultBufferSize(width, height)
+                        source.resize(width, height)
+                    }
+                }, 120L)
+            }, delayMs)
+        }
     }
 
     private fun toggleRecordingPause() {
