@@ -163,16 +163,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FirebaseAuth.getInstance().addAuthStateListener(pushAuthListener)
-        lifecycleScope.launch {
-            StreamService.recordingPrepared.collect { prepared ->
-                if (prepared) {
-                    StreamService.recordingPrepared.value = false
-                    startRecordingWithCountdown {
-                        sendServiceAction(StreamService.ACTION_START_RECORDING)
-                    }
-                }
-            }
-        }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             val notificationPrefs = getSharedPreferences("castdoo_notifications", MODE_PRIVATE)
             if (!notificationPrefs.getBoolean("permission_prompted", false)) {
