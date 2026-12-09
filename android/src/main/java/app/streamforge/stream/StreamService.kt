@@ -51,6 +51,7 @@ import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -268,6 +269,9 @@ class StreamService : Service(), ConnectChecker {
         microphoneGain.value = studioPrefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
         gameAudioGain.value = studioPrefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
+            // Keep the complete captured game visible in the encoded frame; Fill crops
+            // content whenever a selected app/game changes its aspect ratio or orientation.
+            getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
             prepareAudio(44_100, true, audioBitrate, echoCanceler = audioEnhancements, noiseSuppressor = audioEnhancements)
