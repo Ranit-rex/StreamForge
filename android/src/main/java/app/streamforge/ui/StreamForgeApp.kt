@@ -766,7 +766,6 @@ fun StreamForgeApp(
                         NavigationBarItem(
                             selected = isSelected,
                             onClick = {
-                                if (selectedTab != tab) CastDooFeedback.perform(context, CastDooCue.Select)
                                 selectedTab = tab
                                 if (tab == 18) selectedCreatorId = ""
                             },
@@ -1214,7 +1213,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             shape = RoundedCornerShape(15.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .48f)),
             shadowElevation = 5.dp,
-            modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)
+            modifier = Modifier.clickable(onClick = onSubscription)
         ) {
             Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(16.dp))
@@ -1232,7 +1231,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             shape = RoundedCornerShape(15.dp),
             border = androidx.compose.foundation.BorderStroke(1.dp, Accent.copy(alpha = .55f)),
             shadowElevation = 6.dp,
-            modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onProfile)
+            modifier = Modifier.clickable(onClick = onProfile)
         ) {
             Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (!accountPhoto.isNullOrBlank()) {

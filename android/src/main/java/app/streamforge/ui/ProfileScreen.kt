@@ -86,7 +86,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var createdAt by remember(user?.uid, supabaseProfile?.toString()) {
         mutableStateOf(
             user?.metadata?.creationTimestamp?.let {
-                java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(it))
+                java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(it)
             } ?: supabaseProfile?.optString("created_at")?.takeIf { it.isNotBlank() }?.let {
                 runCatching {
                     val instant = java.time.Instant.parse(it)
