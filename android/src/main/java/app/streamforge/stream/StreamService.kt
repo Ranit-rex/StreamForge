@@ -358,6 +358,7 @@ class StreamService : Service(), ConnectChecker {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
                     runCatching { activeScreenSource?.resize(width, height) }
+                    capturedWindowAspect = width.toFloat() / height
                     status.value = "Captured app · ${width}×${height}"
                 }
             }
@@ -370,6 +371,7 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
         }
+        capturedWindowAspect = 0f
         return ScreenSource(applicationContext, activeProjection, callback).also {
             activeScreenSource = it
         }
@@ -621,36 +623,52 @@ class StreamService : Service(), ConnectChecker {
         return if (w > 0 && h > 0) w.toFloat() / h else 0f
     }
 
+    /** Set when Android's app picker sized the capture to one window, so the frame is exactly that window. */
+    @Volatile private var capturedWindowAspect = 0f
+    private val autoCrop = floatArrayOf(0f, 0f, 1f, 1f)
+
     /**
-     * Shows the phone screen at its true shape inside the scene's display area: no squashing when a
-     * game turns the phone sideways, and the empty strips are filled with a soft glow of the screen
-     * instead of flat black.
+     * Android mirrors the phone into the fixed-size capture surface keeping the phone's shape, so a
+     * portrait phone sits in the middle of a landscape frame with empty bars either side (and the
+     * reverse). Here the real screen area is cut out of that frame and drawn at its true shape inside
+     * the scene's display box, with a soft glow of the screen filling the leftover strips.
      */
     private fun fitScreenRect(filter: ColorGradingFilterRender, x: Float, y: Float, w: Float, h: Float) {
-        val aspect = deviceAspect()
         val outW = activeStreamWidth.coerceAtLeast(1).toFloat()
         val outH = activeStreamHeight.coerceAtLeast(1).toFloat()
-        if (aspect <= 0f || w <= 0f || h <= 0f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
+        val frameAspect = outW / outH
+        val windowAspect = capturedWindowAspect
+        val content = if (windowAspect > 0f) windowAspect else deviceAspect()
+        autoCrop[0] = 0f; autoCrop[1] = 0f; autoCrop[2] = 1f; autoCrop[3] = 1f
+        if (content <= 0f || w <= 0f || h <= 0f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
+        if (windowAspect <= 0f) {
+            // Full-display capture: find where the phone's screen sits inside the frame.
+            if (content < frameAspect) {
+                val share = content / frameAspect
+                autoCrop[0] = (1f - share) / 2f; autoCrop[2] = (1f + share) / 2f
+            } else if (content > frameAspect) {
+                val share = frameAspect / content
+                autoCrop[1] = (1f - share) / 2f; autoCrop[3] = (1f + share) / 2f
+            }
+        }
         val boxAspect = (w * outW) / (h * outH)
-        if (kotlin.math.abs(boxAspect - aspect) / aspect < 0.04f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
+        if (kotlin.math.abs(boxAspect - content) / content < 0.04f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
         var fw = w
         var fh = h
-        if (boxAspect > aspect) fw = w * (aspect / boxAspect) else fh = h * (boxAspect / aspect)
+        if (boxAspect > content) fw = w * (content / boxAspect) else fh = h * (boxAspect / content)
         filter.setBackdrop(true)
         filter.setScreenRect(x + (w - fw) / 2f, y + (h - fh) / 2f, fw, fh)
     }
 
-    /** Resize the capture surface to the phone's current shape so rotated games are not letterboxed inside it. */
+    /** Joins the scene's own crop with the screen-area crop worked out in [fitScreenRect]. */
+    private fun applyScreenTransform(filter: ColorGradingFilterRender, rotation: Float, l: Float, t: Float, r: Float, b: Float) {
+        val al = autoCrop[0]; val at = autoCrop[1]; val ar = autoCrop[2]; val ab = autoCrop[3]
+        filter.setScreenTransform(rotation, al + (ar - al) * l, at + (ab - at) * t, al + (ar - al) * r, at + (ab - at) * b)
+    }
+
+    /** The phone turned: draw the scene again so the screen keeps its true shape. */
     private fun followDeviceOrientation() {
         if (!(streaming.value || recording.value || studioPreviewReady.value)) return
-        val aspect = deviceAspect()
-        if (aspect > 0f) {
-            val longEdge = maxOf(activeStreamWidth, activeStreamHeight).coerceAtLeast(320)
-            var w = if (aspect >= 1f) longEdge else (longEdge * aspect).toInt()
-            var h = if (aspect >= 1f) (longEdge / aspect).toInt() else longEdge
-            w = (w and 1.inv()).coerceAtLeast(2); h = (h and 1.inv()).coerceAtLeast(2)
-            runCatching { activeScreenSource?.resize(w, h) }
-        }
         runCatching { applyScene(activeSceneIndex) }
     }
 
@@ -686,6 +704,10 @@ class StreamService : Service(), ConnectChecker {
                 canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
             }
             drawCastDooWatermark(canvas, width, height)
+            if (!privacyModeEnabled) {
+                fitScreenRect(filter, 0f, 0f, 1f, 1f)
+                applyScreenTransform(filter, 0f, 0f, 0f, 1f, 1f)
+            }
             filter.setSceneOverlayBitmap(bitmap)
             gifFrameHandler.removeCallbacks(gifFrameRunnable)
             if (streaming.value || recording.value || studioPreviewReady.value) {
@@ -719,14 +741,15 @@ class StreamService : Service(), ConnectChecker {
             filter.setScreenRect(0f, 0f, .001f, .001f)
         }
         if (screenLayer != null && !hasBackground) {
-            filter.setScreenTransform(
+            applyScreenTransform(
+                filter,
                 screenLayer.optDouble("rotation", 0.0).toFloat(),
                 screenLayer.optDouble("cropLeft", 0.0).toFloat(),
                 screenLayer.optDouble("cropTop", 0.0).toFloat(),
                 screenLayer.optDouble("cropRight", 1.0).toFloat(),
                 screenLayer.optDouble("cropBottom", 1.0).toFloat()
             )
-        } else filter.setScreenTransform(0f, 0f, 0f, 1f, 1f)
+        } else applyScreenTransform(filter, 0f, 0f, 0f, 1f, 1f)
         // Overlay textures are composited separately from the gameplay texture.
         // Keep overlay composition at up to Full HD for crisp 1080p output without
         // allocating a full 4K ARGB bitmap on every compositor refresh.
