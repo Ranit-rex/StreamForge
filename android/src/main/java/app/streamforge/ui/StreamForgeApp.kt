@@ -29,6 +29,8 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.runtime.*
@@ -1291,6 +1293,75 @@ private fun QuickTile(icon: String, title: String, subtitle: String, modifier: M
     }
 }
 
+    val logoContext = androidx.compose.ui.platform.LocalContext.current
+    val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
+    var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
+    val logoChoices = listOf(
+        Triple("current", "CastDoo original", "The classic blue and pink mark", R.drawable.castdoo_logo),
+        Triple("winter", "Winter edition", "Snow inspired seasonal mark", R.drawable.castdoo_logo_winter),
+        Triple("aurora", "Aurora", "Northern lights inspired", R.drawable.castdoo_logo_aurora),
+        Triple("neon", "Neon pulse", "Electric creator studio style", R.drawable.castdoo_logo_neon),
+        Triple("royal", "Royal creator", "Premium violet identity", R.drawable.castdoo_logo_royal)
+    )
+    fun applyLauncherLogo(id: String) {
+        val packageManager = logoContext.packageManager
+        val aliases = mapOf(
+            "current" to "app.streamforge.LauncherCurrent",
+            "winter" to "app.streamforge.LauncherWinter",
+            "aurora" to "app.streamforge.LauncherAurora",
+            "neon" to "app.streamforge.LauncherNeon",
+            "royal" to "app.streamforge.LauncherRoyal"
+        )
+        val chosen = aliases[id] ?: aliases.getValue("current")
+        aliases.values.forEach { className ->
+            val component = android.content.ComponentName(logoContext, className)
+            packageManager.setComponentEnabledSetting(
+                component,
+                if (className == chosen) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP
+            )
+        }
+        selectedLogo = id
+        logoPrefs.edit().putString("app_logo", id).apply()
+    }
+    SectionHeading("APP IDENTITY", "Choose your CastDoo icon")
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("App logo", color = AppText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Your selection updates the launcher icon used on your home screen, app drawer and supported system shortcuts.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+            logoChoices.forEach { (id, title, detail, iconRes) ->
+                val locked = id == "aurora" || id == "neon" || id == "royal"
+                val chosen = selectedLogo == id
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(if (chosen) CastDooPalette.LavenderTint else PanelRaised)
+                        .border(1.dp, if (chosen) Accent else CastDooPalette.Rule, RoundedCornerShape(15.dp))
+                        .clickable(enabled = !locked) { applyLauncherLogo(id) }
+                        .padding(11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Image(painter = painterResource(iconRes), contentDescription = "$title app icon", modifier = Modifier.size(54.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(title, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(detail, color = Muted, fontSize = 10.sp)
+                        if (locked) Text("LOCKED · COMING SOON", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        else Text(if (chosen) "CURRENTLY ACTIVE" else "FREE", color = if (chosen) Accent else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (locked) {
+                        Icon(Icons.Outlined.Lock, contentDescription = "Locked", tint = Muted)
+                    } else if (chosen) {
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = "Selected", tint = Accent)
+                    } else {
+                        TextButton(onClick = { applyLauncherLogo(id) }) { Text("Apply") }
+                    }
+                }
+            }
+            Text("Two logos are free. Three additional designs are locked and will be available in a future update.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+    }
 @Composable
 private fun SettingsPanel(
     uiThemeMode: String, onThemeMode: (String) -> Unit,
