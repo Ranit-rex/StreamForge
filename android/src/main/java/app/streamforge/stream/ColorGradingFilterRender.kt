@@ -28,15 +28,19 @@ class ColorGradingFilterRender : BaseFilterRender() {
     private var uSharpness = -1
     private var uResolution = -1
     private var uSourceSize = -1
-    private var uOverlay = -1
+    private var uOverlayBehind = -1
+    private var uOverlayFront = -1
     private var uScreenRect = -1
     private var uScreenRotation = -1
     private var uScreenCrop = -1
-    private var overlayTextureId = -1
-    @Volatile private var sceneOverlayBitmap: Bitmap? = null
+    private var overlayBehindTextureId = -1
+    private var overlayFrontTextureId = -1
+    @Volatile private var sceneOverlayBehindBitmap: Bitmap? = null
+    @Volatile private var sceneOverlayFrontBitmap: Bitmap? = null
     @Volatile private var overlayVersion = 0
     private var uploadedOverlayVersion = -1
-    private var uploadedBitmap: Bitmap? = null
+    private var uploadedBehindBitmap: Bitmap? = null
+    private var uploadedFrontBitmap: Bitmap? = null
 
     @Volatile private var brightness = 0f
     @Volatile private var contrast = 1f
@@ -89,7 +93,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
             uniform float uSharpness;
             uniform vec2 uResolution;
             uniform vec2 uSourceSize;
-            uniform sampler2D uOverlay;
+            uniform sampler2D uOverlayBehind;
+            uniform sampler2D uOverlayFront;
             uniform mat4 uSTMatrix;
             uniform vec4 uScreenRect;
             uniform float uScreenRotation;
@@ -108,6 +113,13 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 // Any unused area becomes black instead of stretching or cropping content.
                 float sourceAspect = uSourceSize.x / max(uSourceSize.y, 1.0);
                 float targetAspect = (uResolution.x * uScreenRect.z) / max(uResolution.y * uScreenRect.w, 1.0);
+                // RootEncoder applies a centered portrait viewport after this filter.
+                // Fit portrait captures to that viewport's aspect, not to the full
+                // landscape FBO, otherwise the final viewport applies a second fit
+                // and turns the portrait content into a very narrow strip.
+                if (uSourceSize.y > uSourceSize.x && uResolution.x > uResolution.y) {
+                    targetAspect = (uResolution.y * uScreenRect.z) / max(uResolution.x * uScreenRect.w, 1.0);
+                }
                 vec2 fitScale = vec2(1.0);
                 if (sourceAspect > targetAspect) {
                     fitScale.y = targetAspect / sourceAspect;
@@ -126,7 +138,9 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 // scene crop/rotation has been calculated in raw texture space.
                 vec2 sourceUv = (uSTMatrix * vec4(cropped.x, 1.0 - cropped.y, 0.0, 1.0)).xy;
                 bool sampleScreen = insideScreen && insideFit;
-                vec4 center = sampleScreen ? texture2D(uSampler, sourceUv) : vec4(0.025, 0.035, 0.055, 1.0);
+                vec4 behindOverlay = texture2D(uOverlayBehind, outputTop);
+                vec3 baseRgb = mix(vec3(0.025, 0.035, 0.055), behindOverlay.rgb, behindOverlay.a);
+                vec4 center = sampleScreen ? texture2D(uSampler, sourceUv) : vec4(baseRgb, 1.0);
                 vec3 up = sampleScreen ? texture2D(uSampler, sourceUv + vec2(0.0, texel.y)).rgb : center.rgb;
                 vec3 down = sampleScreen ? texture2D(uSampler, sourceUv - vec2(0.0, texel.y)).rgb : center.rgb;
                 vec3 left = sampleScreen ? texture2D(uSampler, sourceUv - vec2(texel.x, 0.0)).rgb : center.rgb;
@@ -137,8 +151,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 rgb = mix(vec3(luma), rgb, uSaturation);
                 rgb = (rgb - vec3(0.5)) * uContrast + vec3(0.5);
                 rgb = clamp(rgb + vec3(uBrightness), 0.0, 1.0);
-                vec4 overlay = texture2D(uOverlay, outputTop);
-                rgb = rgb * (1.0 - overlay.a) + overlay.rgb;
+                vec4 frontOverlay = texture2D(uOverlayFront, outputTop);
+                rgb = rgb * (1.0 - frontOverlay.a) + frontOverlay.rgb;
                 gl_FragColor = vec4(rgb, center.a);
             }
         """.trimIndent()
@@ -155,22 +169,26 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uSharpness = GLES20.glGetUniformLocation(program, "uSharpness")
         uResolution = GLES20.glGetUniformLocation(program, "uResolution")
         uSourceSize = GLES20.glGetUniformLocation(program, "uSourceSize")
-        uOverlay = GLES20.glGetUniformLocation(program, "uOverlay")
+        uOverlayBehind = GLES20.glGetUniformLocation(program, "uOverlayBehind")
+        uOverlayFront = GLES20.glGetUniformLocation(program, "uOverlayFront")
         uScreenRect = GLES20.glGetUniformLocation(program, "uScreenRect")
         uScreenRotation = GLES20.glGetUniformLocation(program, "uScreenRotation")
         uScreenCrop = GLES20.glGetUniformLocation(program, "uScreenCrop")
-        val textures = IntArray(1)
-        GLES20.glGenTextures(1, textures, 0)
-        overlayTextureId = textures[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
-        transparent.put(byteArrayOf(0, 0, 0, 0))
-        transparent.position(0)
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
+        val textures = IntArray(2)
+        GLES20.glGenTextures(2, textures, 0)
+        overlayBehindTextureId = textures[0]
+        overlayFrontTextureId = textures[1]
+        for (textureId in textures) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+            transparent.put(byteArrayOf(0, 0, 0, 0))
+            transparent.position(0)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
+        }
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
@@ -196,24 +214,28 @@ class ColorGradingFilterRender : BaseFilterRender() {
         GLES20.glUniform4f(uScreenCrop, cropLeft, cropTop, cropRight, cropBottom)
         val requestedOverlayVersion = overlayVersion
         if (requestedOverlayVersion != uploadedOverlayVersion) {
+            val behind = sceneOverlayBehindBitmap
+            val front = sceneOverlayFrontBitmap
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId)
-            val bitmap = sceneOverlayBitmap
-            if (bitmap != null && !bitmap.isRecycled) {
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-            } else {
-                val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
-                transparent.put(byteArrayOf(0, 0, 0, 0))
-                transparent.position(0)
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
-            }
-            uploadedBitmap?.let { old -> if (old !== bitmap && !old.isRecycled) old.recycle() }
-            uploadedBitmap = bitmap
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayBehindTextureId)
+            if (behind != null && !behind.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, behind, 0)
+            else GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).apply { put(byteArrayOf(0, 0, 0, 0)); position(0) })
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayFrontTextureId)
+            if (front != null && !front.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, front, 0)
+            else GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).apply { put(byteArrayOf(0, 0, 0, 0)); position(0) })
+            uploadedBehindBitmap?.let { old -> if (old !== behind && !old.isRecycled) old.recycle() }
+            uploadedFrontBitmap?.let { old -> if (old !== front && !old.isRecycled) old.recycle() }
+            uploadedBehindBitmap = behind
+            uploadedFrontBitmap = front
             uploadedOverlayVersion = requestedOverlayVersion
         }
-        GLES20.glUniform1i(uOverlay, 1)
+        GLES20.glUniform1i(uOverlayBehind, 1)
+        GLES20.glUniform1i(uOverlayFront, 2)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayFrontTextureId)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayBehindTextureId)
         GLES20.glUniform1i(uSampler, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousTexId)
@@ -228,12 +250,15 @@ class ColorGradingFilterRender : BaseFilterRender() {
             GLES20.glDeleteProgram(program)
             program = -1
         }
-        if (overlayTextureId >= 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(overlayTextureId), 0)
-            overlayTextureId = -1
+        if (overlayBehindTextureId >= 0 || overlayFrontTextureId >= 0) {
+            GLES20.glDeleteTextures(2, intArrayOf(overlayBehindTextureId, overlayFrontTextureId), 0)
+            overlayBehindTextureId = -1
+            overlayFrontTextureId = -1
         }
-        uploadedBitmap?.let { if (!it.isRecycled) it.recycle() }
-        uploadedBitmap = null
+        uploadedBehindBitmap?.let { if (!it.isRecycled) it.recycle() }
+        uploadedFrontBitmap?.let { if (!it.isRecycled) it.recycle() }
+        uploadedBehindBitmap = null
+        uploadedFrontBitmap = null
     }
 
     fun setScreenSourceSize(width: Int, height: Int) {
@@ -256,9 +281,14 @@ class ColorGradingFilterRender : BaseFilterRender() {
         cropBottom = bottom.coerceIn(cropTop + 0.01f, 1f)
     }
 
-    fun setSceneOverlayBitmap(bitmap: Bitmap?) {
-        sceneOverlayBitmap = bitmap
+    fun setSceneOverlayBitmaps(behind: Bitmap?, front: Bitmap?) {
+        sceneOverlayBehindBitmap = behind
+        sceneOverlayFrontBitmap = front
         overlayVersion += 1
+    }
+
+    fun setSceneOverlayBitmap(bitmap: Bitmap?) {
+        setSceneOverlayBitmaps(null, bitmap)
     }
 
     fun setColorTuning(brightness: Float, contrast: Float, saturation: Float, sharpness: Float) {
