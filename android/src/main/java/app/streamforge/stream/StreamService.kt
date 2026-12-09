@@ -4,6 +4,7 @@ import app.streamforge.ui.CastDooTestingAnalytics
 import app.streamforge.stream.CastDooBrandmarkRenderer
 
 import android.app.ActivityManager
+import android.hardware.display.DisplayManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.PendingIntent
@@ -51,7 +52,6 @@ import com.pedro.encoder.input.sources.audio.MicrophoneSource
 import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
-import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -131,7 +131,10 @@ class StreamService : Service(), ConnectChecker {
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
     private var projection: MediaProjection? = null
-    private var activeScreenSource: ScreenSource? = null
+    private var activeScreenSource: CastDooScreenSource? = null
+    @Volatile private var activeCaptureWidth = 1280
+    @Volatile private var activeCaptureHeight = 720
+    @Volatile private var captureSourceGeneration = 0
     private var recordFile: File? = null
     @Volatile private var recordingStartRunnable: Runnable? = null
     private var requestedVideoBitrate = 4_500_000
@@ -247,11 +250,44 @@ class StreamService : Service(), ConnectChecker {
         super.onConfigurationChanged(newConfig)
         overlayHandler.post { overlayRelayout?.invoke() }
         overlayHandler.postDelayed({ overlayRelayout?.invoke() }, 400L)
+        overlayHandler.removeCallbacks(legacyCaptureResize)
+        overlayHandler.postDelayed(legacyCaptureResize, 350L)
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            overlayHandler.removeCallbacks(legacyCaptureResize)
+            overlayHandler.postDelayed(legacyCaptureResize, 350L)
+        }
+    }
+
+    private val legacyCaptureResize = Runnable {
+        if (Build.VERSION.SDK_INT < 34 && activeScreenSource != null) {
+            val (width, height) = currentDisplayCaptureSize()
+            if (width != activeCaptureWidth || height != activeCaptureHeight) {
+                activeCaptureWidth = width
+                activeCaptureHeight = height
+                activeScreenSource?.resizeCapture(width, height)
+                applyScene(activeSceneIndex)
+            }
+        }
+    }
+
+    private fun currentDisplayCaptureSize(): Pair<Int, Int> {
+        val bounds = if (Build.VERSION.SDK_INT >= 30) {
+            runCatching { getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds }.getOrNull()
+        } else null
+        val width = bounds?.width() ?: resources.displayMetrics.widthPixels
+        val height = bounds?.height() ?: resources.displayMetrics.heightPixels
+        return (width.coerceAtLeast(2) and 1.inv()) to (height.coerceAtLeast(2) and 1.inv())
     }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        runCatching { getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, overlayHandler) }
         val activityManager = getSystemService(ActivityManager::class.java)
         val memoryInfo = ActivityManager.MemoryInfo()
         activityManager?.getMemoryInfo(memoryInfo)
@@ -351,27 +387,22 @@ class StreamService : Service(), ConnectChecker {
         throw IllegalStateException("This device has no compatible H.264 screen encoder profile")
     }
 
-    /** Keep app-window capture dimensions in sync with Android's selected-content picker. */
-    private fun createScreenSource(activeProjection: MediaProjection): ScreenSource {
-        val callback = object : MediaProjection.Callback() {
-            override fun onCapturedContentResize(width: Int, height: Int) {
-                if (width > 0 && height > 0) {
-                    runCatching { activeScreenSource?.resize(width, height) }
-                    status.value = "Captured app · ${width}×${height}"
+    /** Create a capture source whose producer buffer follows the selected app's real dimensions. */
+    private fun createScreenSource(activeProjection: MediaProjection): CastDooScreenSource {
+        val (initialWidth, initialHeight) = currentDisplayCaptureSize()
+        activeCaptureWidth = initialWidth
+        activeCaptureHeight = initialHeight
+        val generation = ++captureSourceGeneration
+        return CastDooScreenSource(applicationContext, activeProjection, initialWidth, initialHeight) { width, height ->
+            if (generation == captureSourceGeneration) {
+                activeCaptureWidth = width
+                activeCaptureHeight = height
+                status.value = "Captured app · ${width}×${height}"
+                overlayHandler.post {
+                    if (generation == captureSourceGeneration) applyScene(activeSceneIndex)
                 }
             }
-
-            override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
-                status.value = if (isVisible) {
-                    "Selected app visible"
-                } else {
-                    "Selected app hidden · keep it visible in split-screen/PiP or choose Full display"
-                }
-            }
-        }
-        return ScreenSource(applicationContext, activeProjection, callback).also {
-            activeScreenSource = it
-        }
+        }.also { activeScreenSource = it }
     }
 
     private fun startStudioPreview(intent: Intent) {
