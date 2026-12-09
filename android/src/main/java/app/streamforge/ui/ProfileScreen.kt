@@ -302,7 +302,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             ) { Text("Copy ID", fontSize = 12.sp) }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
-    }
         ProfileTabs(selected = tab, onSelect = { tab = it })
         when (tab) {
             ProfileTab.Profile -> {
