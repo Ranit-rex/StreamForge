@@ -231,7 +231,7 @@ async function handler(req,res) {
   if (partyS4Transport) {
     const s4ProtectedRoute =
       (req.method === "POST" && ["/api/voice/rooms", "/api/voice/rooms/join", "/api/voice/rooms/leave"].includes(url.pathname)) ||
-      (req.method === "GET" && /^\\/api\\/voice\\/rooms\\/11\\d{4}$/.test(url.pathname));
+      (req.method === "GET" && /^\/api\/voice\/rooms\/11\d{4}$/.test(url.pathname));
     const s4Identity = s4ProtectedRoute ? await verifiedAppIdentity(req) : null;
     if (s4ProtectedRoute && !s4Identity) {
       return send(res, 401, { error: "A valid signed-in CastDoo session is required for Party S4." });
