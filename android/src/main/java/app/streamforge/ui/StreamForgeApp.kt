@@ -396,7 +396,7 @@ fun StreamForgeApp(
                         9 -> PartyVoicePanel(Modifier.weight(1f))
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
-                        17 -> CastDooBillingTestPanel()
+                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 })
                         7 -> DestinationsPanel()
@@ -1588,7 +1588,7 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
             QuickTile("✦", "Creator tools", "More workspace features", Modifier.weight(1f)) { onNavigate(8) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("₹", "Billing test", "Google Play sandbox check", Modifier.fillMaxWidth()) { onNavigate(17) }
+            QuickTile("✦", "Subscriptions", "Plans and membership", Modifier.fillMaxWidth()) { onNavigate(17) }
         }
         Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
