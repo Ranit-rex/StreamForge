@@ -120,6 +120,8 @@ private fun saveProgramPreviewScreenshot(context: android.content.Context): Bool
     }.getOrDefault(false).also { if (!bitmap.isRecycled) bitmap.recycle() }
 }
 
+private data class LogoChoice(val id: String, val title: String, val detail: String, val iconRes: Int)
+
 private data class StreamQuality(val label: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int)
 
 private val qualityOptions = listOf(
@@ -1313,11 +1315,11 @@ private fun SettingsPanel(
     val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
     var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
     val logoChoices = listOf(
-        Triple("current", "CastDoo original", "The classic blue and pink mark", R.drawable.castdoo_logo),
-        Triple("winter", "Winter edition", "Snow inspired seasonal mark", R.drawable.castdoo_logo_winter),
-        Triple("aurora", "Aurora", "Northern lights inspired", R.drawable.castdoo_logo_aurora),
-        Triple("neon", "Neon pulse", "Electric creator studio style", R.drawable.castdoo_logo_neon),
-        Triple("royal", "Royal creator", "Premium violet identity", R.drawable.castdoo_logo_royal)
+        LogoChoice("current", "CastDoo original", "The classic blue and pink mark", R.drawable.castdoo_logo),
+        LogoChoice("winter", "Winter edition", "Snow inspired seasonal mark", R.drawable.castdoo_logo_winter),
+        LogoChoice("aurora", "Aurora", "Northern lights inspired", R.drawable.castdoo_logo_aurora),
+        LogoChoice("neon", "Neon pulse", "Electric creator studio style", R.drawable.castdoo_logo_neon),
+        LogoChoice("royal", "Royal creator", "Premium violet identity", R.drawable.castdoo_logo_royal)
     )
     fun applyLauncherLogo(id: String) {
         val packageManager = logoContext.packageManager
