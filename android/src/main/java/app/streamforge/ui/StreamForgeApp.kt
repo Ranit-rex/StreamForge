@@ -130,16 +130,7 @@ private val qualityOptions = listOf(
 
 private data class OutputAspect(val id: String, val label: String, val width: Int, val height: Int)
 private val outputAspects = listOf(
-    OutputAspect("16:9", "16:9", 16, 9),
-    OutputAspect("9:16", "9:16", 9, 16),
-    OutputAspect("1:1", "1:1", 1, 1),
-    OutputAspect("4:5", "4:5", 4, 5),
-    OutputAspect("5:4", "5:4", 5, 4),
-    OutputAspect("4:3", "4:3", 4, 3),
-    OutputAspect("3:2", "3:2", 3, 2),
-    OutputAspect("2:3", "2:3", 2, 3),
-    OutputAspect("3:4", "3:4", 3, 4),
-    OutputAspect("21:9", "21:9", 21, 9)
+    OutputAspect("16:9", "16:9", 16, 9)
 )
 
 private fun outputDimensions(quality: StreamQuality, aspect: OutputAspect): Pair<Int, Int> {
@@ -182,15 +173,10 @@ fun StreamForgeApp(
     }
     // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
     var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5)) { qualityOptions[if (lowRamDevice) 6 else 5] }) }
-    // Auto follows the device's real display bounds, so portrait phones produce portrait video
-    // and landscape devices produce landscape video without stretching the captured app.
-    val displayMetrics = context.resources.displayMetrics
-    val autoAspect = remember(displayMetrics.widthPixels, displayMetrics.heightPixels) {
-        OutputAspect("AUTO", "Auto · Screen", displayMetrics.widthPixels.coerceAtLeast(1), displayMetrics.heightPixels.coerceAtLeast(1))
-    }
-    val availableOutputAspects = remember(autoAspect) { listOf(autoAspect) + outputAspects }
+    // Keep every stream and recording in a fixed 16:9 frame.
+    // The captured app is fitted inside that frame without cropping or stretching.
     var streamAspect by remember {
-        mutableStateOf(availableOutputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "AUTO") ?: "AUTO") } ?: autoAspect)
+        mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first())
     }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
@@ -391,7 +377,7 @@ fun StreamForgeApp(
                             outputAspectRatio = streamOutputSize.first.toFloat() / streamOutputSize.second.toFloat(),
                             selectedAspect = streamAspect.id,
                             onAspectChange = { id ->
-                                availableOutputAspects.firstOrNull { it.id == id }?.let { aspect ->
+                                outputAspects.firstOrNull { it.id == id }?.let { aspect ->
                                     streamAspect = aspect
                                     prefs.edit().putString("stream_aspect", aspect.id).apply()
                                 }
@@ -540,7 +526,7 @@ fun StreamForgeApp(
                                     Text("${streamAspect.id} · ${streamOutputSize.first} × ${streamOutputSize.second}", color = Muted, fontSize = 11.sp)
                                 }
                                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    availableOutputAspects.forEach { aspect ->
+                                    outputAspects.forEach { aspect ->
                                         FilterChip(
                                             selected = streamAspect == aspect,
                                             enabled = !isStreaming && !isRecording && !studioPreviewReady,
