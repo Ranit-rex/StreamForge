@@ -1206,7 +1206,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
         }
         Surface(color = planAccent.copy(alpha = .12f), shape = RoundedCornerShape(50.dp), border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .32f)), modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Icons.Outlined.WorkspacePremium, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(14.dp))
+                Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(14.dp))
                 Text(planName, color = planAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
