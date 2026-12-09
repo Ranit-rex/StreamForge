@@ -45,6 +45,12 @@ class ColorGradingFilterRender : BaseFilterRender() {
     @Volatile private var screenY = 0f
     @Volatile private var screenWidth = 1f
     @Volatile private var screenHeight = 1f
+    @Volatile private var sceneX = 0f
+    @Volatile private var sceneY = 0f
+    @Volatile private var sceneWidth = 1f
+    @Volatile private var sceneHeight = 1f
+    @Volatile private var sourceAspectRatio = 16f / 9f
+    @Volatile private var outputAspectRatio = 16f / 9f
     @Volatile private var screenRotation = 0f
     @Volatile private var cropLeft = 0f
     @Volatile private var cropTop = 0f
@@ -213,11 +219,20 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uploadedBitmap = null
     }
 
+    /** Fit the captured app inside its scene rectangle without stretching or cropping. */
+    fun setSourceAspectFit(sourceWidth: Int, sourceHeight: Int, outputWidth: Int, outputHeight: Int) {
+        if (sourceWidth <= 0 || sourceHeight <= 0 || outputWidth <= 0 || outputHeight <= 0) return
+        sourceAspectRatio = sourceWidth.toFloat() / sourceHeight.toFloat()
+        outputAspectRatio = outputWidth.toFloat() / outputHeight.toFloat()
+        updateFittedScreenRect()
+    }
+
     fun setScreenRect(x: Float, y: Float, width: Float, height: Float) {
-        screenX = x.coerceIn(0f, 0.999f)
-        screenY = y.coerceIn(0f, 0.999f)
-        screenWidth = width.coerceIn(0.001f, 1f - screenX)
-        screenHeight = height.coerceIn(0.001f, 1f - screenY)
+        sceneX = x.coerceIn(0f, 0.999f)
+        sceneY = y.coerceIn(0f, 0.999f)
+        sceneWidth = width.coerceIn(0.001f, 1f - sceneX)
+        sceneHeight = height.coerceIn(0.001f, 1f - sceneY)
+        updateFittedScreenRect()
     }
 
     fun setScreenTransform(rotation: Float, left: Float, top: Float, right: Float, bottom: Float) {
@@ -226,6 +241,29 @@ class ColorGradingFilterRender : BaseFilterRender() {
         cropTop = top.coerceIn(0f, 0.98f)
         cropRight = right.coerceIn(cropLeft + 0.01f, 1f)
         cropBottom = bottom.coerceIn(cropTop + 0.01f, 1f)
+        updateFittedScreenRect()
+    }
+
+    private fun updateFittedScreenRect() {
+        val cropWidth = (cropRight - cropLeft).coerceAtLeast(0.01f)
+        val cropHeight = (cropBottom - cropTop).coerceAtLeast(0.01f)
+        var contentRatio = sourceAspectRatio * cropWidth / cropHeight
+        val rotation = ((screenRotation % 360f) + 360f) % 360f
+        if (kotlin.math.abs(rotation - 90f) < 0.5f || kotlin.math.abs(rotation - 270f) < 0.5f) {
+            contentRatio = 1f / contentRatio.coerceAtLeast(0.01f)
+        }
+        val containerRatio = (sceneWidth * outputAspectRatio) / sceneHeight.coerceAtLeast(0.001f)
+        var fittedWidth = sceneWidth
+        var fittedHeight = sceneHeight
+        if (contentRatio > containerRatio) {
+            fittedHeight = sceneHeight * (containerRatio / contentRatio)
+        } else {
+            fittedWidth = sceneWidth * (contentRatio / containerRatio.coerceAtLeast(0.01f))
+        }
+        screenWidth = fittedWidth.coerceIn(0.001f, 1f)
+        screenHeight = fittedHeight.coerceIn(0.001f, 1f)
+        screenX = (sceneX + (sceneWidth - screenWidth) / 2f).coerceIn(0f, 0.999f)
+        screenY = (sceneY + (sceneHeight - screenHeight) / 2f).coerceIn(0f, 0.999f)
     }
 
     fun setSceneOverlayBitmap(bitmap: Bitmap?) {
