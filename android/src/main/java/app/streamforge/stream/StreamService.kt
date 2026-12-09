@@ -146,6 +146,8 @@ class StreamService : Service(), ConnectChecker {
     }
     private var activeStreamWidth = 1280
     private var activeStreamHeight = 720
+    @Volatile private var capturedContentWidth = 0
+    @Volatile private var capturedContentHeight = 0
     private var activeSceneIndex = 0
     private var lowRamDevice = false
     private val gifMovies = mutableMapOf<String, Movie>()
@@ -356,7 +358,10 @@ class StreamService : Service(), ConnectChecker {
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
+                    capturedContentWidth = width
+                    capturedContentHeight = height
                     runCatching { activeScreenSource?.resize(width, height) }
+                    overlayHandler.post { runCatching { applyScene(activeSceneIndex) } }
                     status.value = "Captured app · ${width}×${height}"
                 }
             }
@@ -368,6 +373,10 @@ class StreamService : Service(), ConnectChecker {
                     "Selected app hidden · keep it visible in split-screen/PiP or choose Full display"
                 }
             }
+        }
+        resources.displayMetrics.let { metrics ->
+            capturedContentWidth = metrics.widthPixels.coerceAtLeast(1)
+            capturedContentHeight = metrics.heightPixels.coerceAtLeast(1)
         }
         return ScreenSource(applicationContext, activeProjection, callback).also {
             activeScreenSource = it
@@ -572,6 +581,8 @@ class StreamService : Service(), ConnectChecker {
                 colorSaturation.value,
                 colorSharpness.value
             )
+            // System-owned transparent PNG, independent of scene layers and screen geometry.
+            setBrandmarkBitmap(BitmapFactory.decodeResource(resources, R.drawable.castdoo_watermark))
         }
         // Exactly one GL pass is installed before streaming starts. Slider
         // changes update uniforms only; no filter-list mutations happen live.
@@ -604,10 +615,31 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
-    /** Draw the fixed brand mark above all user scene layers. */
-    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
-        val phase = (SystemClock.uptimeMillis() % 2400L) / 2400f
-        CastDooBrandmarkRenderer.draw(canvas, width.toFloat(), height.toFloat(), phase)
+    /**
+     * Contain the captured app inside its scene box using dimensions reported
+     * by MediaProjection. Portrait-to-landscape game launches cannot stretch
+     * or crop the captured app to fit the fixed encoder canvas.
+     */
+    private fun fitScreenRect(filter: ColorGradingFilterRender, x: Float, y: Float, w: Float, h: Float) {
+        val sourceW = capturedContentWidth.coerceAtLeast(1).toFloat()
+        val sourceH = capturedContentHeight.coerceAtLeast(1).toFloat()
+        val outputW = activeStreamWidth.coerceAtLeast(1).toFloat()
+        val outputH = activeStreamHeight.coerceAtLeast(1).toFloat()
+        if (w <= 0f || h <= 0f) {
+            filter.setScreenRect(x, y, w, h)
+            return
+        }
+        val sourceAspect = sourceW / sourceH
+        val boxAspect = (w * outputW) / (h * outputH)
+        if (sourceAspect <= 0f || boxAspect <= 0f) {
+            filter.setScreenRect(x, y, w, h)
+            return
+        }
+        var fittedW = w
+        var fittedH = h
+        if (boxAspect > sourceAspect) fittedW = w * (sourceAspect / boxAspect)
+        else fittedH = h * (boxAspect / sourceAspect)
+        filter.setScreenRect(x + (w - fittedW) / 2f, y + (h - fittedH) / 2f, fittedW, fittedH)
     }
 
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
@@ -631,7 +663,6 @@ class StreamService : Service(), ConnectChecker {
                 }
                 canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
             }
-            drawCastDooWatermark(canvas, width, height)
             filter.setSceneOverlayBitmap(bitmap)
             gifFrameHandler.removeCallbacks(gifFrameRunnable)
             if (streaming.value || recording.value || studioPreviewReady.value) {
@@ -650,7 +681,8 @@ class StreamService : Service(), ConnectChecker {
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
         if (screenLayer != null && !hasBackground) {
-            filter.setScreenRect(
+            fitScreenRect(
+                filter,
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
                 screenLayer.optDouble("width", 1.0).toFloat(),
@@ -999,7 +1031,6 @@ class StreamService : Service(), ConnectChecker {
             canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
         }
         // Draw the fixed brand mark after every user-controlled layer.
-        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
