@@ -2,7 +2,7 @@ name: CastDoo Admin APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feature/**', 'castdoo/**']
     paths:
       - "admin/**"
       - "build.gradle.kts"
