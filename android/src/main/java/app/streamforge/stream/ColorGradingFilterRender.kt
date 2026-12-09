@@ -31,6 +31,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
     private var uScreenRect = -1
     private var uScreenRotation = -1
     private var uScreenCrop = -1
+    private var uCaptureSize = -1
     private var overlayTextureId = -1
     @Volatile private var sceneOverlayBitmap: Bitmap? = null
     @Volatile private var overlayVersion = 0
@@ -50,6 +51,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
     @Volatile private var cropTop = 0f
     @Volatile private var cropRight = 1f
     @Volatile private var cropBottom = 1f
+    @Volatile private var captureWidth = 1280f
+    @Volatile private var captureHeight = 720f
 
     private val vertices = floatArrayOf(
         -1f, -1f, 0f, 0f, 0f,
@@ -90,16 +93,33 @@ class ColorGradingFilterRender : BaseFilterRender() {
             uniform vec4 uScreenRect;
             uniform float uScreenRotation;
             uniform vec4 uScreenCrop;
+            uniform vec2 uCaptureSize;
             varying vec2 vTextureCoord;
 
             void main() {
                 vec2 texel = 1.0 / max(uResolution, vec2(1.0));
                 vec2 outputTop = vec2(gl_FragCoord.x / uResolution.x, 1.0 - gl_FragCoord.y / uResolution.y);
                 vec2 localTop = (outputTop - uScreenRect.xy) / max(uScreenRect.zw, vec2(0.001));
-                bool insideScreen = outputTop.x >= uScreenRect.x && outputTop.y >= uScreenRect.y &&
+                bool insideRect = outputTop.x >= uScreenRect.x && outputTop.y >= uScreenRect.y &&
                     outputTop.x <= uScreenRect.x + uScreenRect.z && outputTop.y <= uScreenRect.y + uScreenRect.w;
+                // Scale-to-fit the actual captured app/game aspect ratio into the
+                // fixed encoder canvas. This prevents portrait/landscape switches
+                // from cropping one edge of the game texture.
+                float outputAspect = (uScreenRect.z * uResolution.x) / max(uScreenRect.w * uResolution.y, 1.0);
+                float captureAspect = uCaptureSize.x / max(uCaptureSize.y, 1.0);
+                vec2 fitScale = vec2(1.0, 1.0);
+                if (outputAspect > captureAspect) {
+                    fitScale.x = captureAspect / outputAspect;
+                } else {
+                    fitScale.y = outputAspect / captureAspect;
+                }
+                vec2 fitOffset = (vec2(1.0) - fitScale) * 0.5;
+                bool insideFit = all(greaterThanEqual(localTop, fitOffset)) &&
+                    all(lessThanEqual(localTop, fitOffset + fitScale));
+                vec2 fitLocal = (localTop - fitOffset) / fitScale;
+                bool insideScreen = insideRect && insideFit;
                 float angle = radians(uScreenRotation);
-                vec2 centered = localTop - vec2(0.5);
+                vec2 centered = fitLocal - vec2(0.5);
                 vec2 rotated = vec2(centered.x * cos(angle) - centered.y * sin(angle), centered.x * sin(angle) + centered.y * cos(angle)) + vec2(0.5);
                 vec2 cropped = mix(uScreenCrop.xy, uScreenCrop.zw, rotated);
                 // Apply SurfaceTexture's transform exactly once, after the
@@ -137,6 +157,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uScreenRect = GLES20.glGetUniformLocation(program, "uScreenRect")
         uScreenRotation = GLES20.glGetUniformLocation(program, "uScreenRotation")
         uScreenCrop = GLES20.glGetUniformLocation(program, "uScreenCrop")
+        uCaptureSize = GLES20.glGetUniformLocation(program, "uCaptureSize")
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
         overlayTextureId = textures[0]
@@ -171,6 +192,7 @@ class ColorGradingFilterRender : BaseFilterRender() {
         GLES20.glUniform4f(uScreenRect, screenX, screenY, screenWidth, screenHeight)
         GLES20.glUniform1f(uScreenRotation, screenRotation)
         GLES20.glUniform4f(uScreenCrop, cropLeft, cropTop, cropRight, cropBottom)
+        GLES20.glUniform2f(uCaptureSize, captureWidth, captureHeight)
         val requestedOverlayVersion = overlayVersion
         if (requestedOverlayVersion != uploadedOverlayVersion) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
@@ -211,6 +233,13 @@ class ColorGradingFilterRender : BaseFilterRender() {
         }
         uploadedBitmap?.let { if (!it.isRecycled) it.recycle() }
         uploadedBitmap = null
+    }
+
+    fun setCaptureSize(width: Int, height: Int) {
+        if (width > 0 && height > 0) {
+            captureWidth = width.toFloat()
+            captureHeight = height.toFloat()
+        }
     }
 
     fun setScreenRect(x: Float, y: Float, width: Float, height: Float) {
