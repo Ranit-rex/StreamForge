@@ -146,6 +146,8 @@ class StreamService : Service(), ConnectChecker {
     }
     private var activeStreamWidth = 1280
     private var activeStreamHeight = 720
+    private var activeCaptureWidth = 1280
+    private var activeCaptureHeight = 720
     private var activeSceneIndex = 0
     private var lowRamDevice = false
     private val gifMovies = mutableMapOf<String, Movie>()
@@ -352,17 +354,22 @@ class StreamService : Service(), ConnectChecker {
 
     /** Keep app-window capture dimensions in sync with Android's selected-content picker. */
     private fun createScreenSource(activeProjection: MediaProjection): ScreenSource {
+        activeCaptureWidth = resources.displayMetrics.widthPixels.coerceAtLeast(2)
+        activeCaptureHeight = resources.displayMetrics.heightPixels.coerceAtLeast(2)
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
                     val update = runCatching {
+                        val captureWidth = (width - width % 2).coerceAtLeast(2)
+                        val captureHeight = (height - height % 2).coerceAtLeast(2)
+                        activeCaptureWidth = captureWidth
+                        activeCaptureHeight = captureHeight
+                        updateScreenCaptureFit(captureWidth, captureHeight)
                         activeScreenSource?.let { source ->
                             // Keep the source's orientation metadata in step with the
                             // selected app. RootEncoder derives its GL orientation from
                             // VideoSource.width/height, which otherwise remain at the
                             // encoder's original dimensions after an app rotates.
-                            val captureWidth = (width - width % 2).coerceAtLeast(2)
-                            val captureHeight = (height - height % 2).coerceAtLeast(2)
                             check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
                                 "Unsupported captured app dimensions"
                             }
@@ -598,7 +605,12 @@ class StreamService : Service(), ConnectChecker {
         // changes update uniforms only; no filter-list mutations happen live.
         activeStream.getGlInterface().setFilter(filter)
         colorGradingFilter = filter
+        updateScreenCaptureFit(activeCaptureWidth, activeCaptureHeight)
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
+    }
+
+    private fun updateScreenCaptureFit(sourceWidth: Int, sourceHeight: Int) {
+        colorGradingFilter?.setSourceAspectFit(sourceWidth, sourceHeight, activeStreamWidth, activeStreamHeight)
     }
 
     private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
