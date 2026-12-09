@@ -369,11 +369,13 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             throw IllegalStateException("Party room creation is paused by the administrator.")
         }
         val prefixByServerId = PartyServerCatalog.roomPrefixByServerId
+        val isS4Owner = FirebaseAuth.getInstance().currentUser?.email.equals("mranit66@gmail.com", ignoreCase = true)
         val servers = control.optJSONArray("servers") ?: JSONArray()
         val eligible = mutableListOf<Triple<String, String, Double>>()
         for (index in 0 until servers.length()) {
             val server = servers.optJSONObject(index) ?: continue
             val id = server.optString("id")
+            if (id == "firebase-party-s4" && !isS4Owner) continue
             val prefix = prefixByServerId[id] ?: continue
             val role = server.optString("role")
             if (role !in setOf("chat-api", "party-signaling", "party-rooms")) continue
