@@ -276,7 +276,7 @@ class MainActivity : ComponentActivity() {
                 },
                 onStopRecording = { sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
                 compactMode = false,
-                initialCreatorId = intent?.data?.takeIf { it.scheme == "castdoo" && it.host == "studio" && it.pathSegments.firstOrNull() == "creator" }?.pathSegments?.getOrNull(1)
+                initialCreatorId = creatorIdFromIntent(intent)
             )
                   CastDooGlobalCallOverlay()
                 }
@@ -291,6 +291,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleNotificationAction(intent)
+    }
+
+    private fun creatorIdFromIntent(source: Intent?): String? {
+        val data = source?.data ?: return null
+        return when {
+            data.scheme == "castdoo" && data.host == "studio" && data.pathSegments.firstOrNull() == "creator" ->
+                data.pathSegments.getOrNull(1)?.takeIf { it.isNotBlank() }
+            data.scheme in listOf("http", "https") && data.host == "playovia.xyz" &&
+                data.pathSegments.take(2) == listOf("castdoo", "creator") ->
+                data.getQueryParameter("id")?.takeIf { it.isNotBlank() }
+            else -> null
+        }
     }
 
     private fun handleNotificationAction(source: Intent?) {

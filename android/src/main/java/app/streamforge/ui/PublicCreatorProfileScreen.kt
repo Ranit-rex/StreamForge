@@ -84,7 +84,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
-                    val link = "castdoo://studio/creator/${Uri.encode(resolvedId)}"
+                    val link = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(resolvedId)}"
                     runCatching {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"

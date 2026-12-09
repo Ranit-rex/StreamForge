@@ -277,7 +277,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             ) { Text("Edit profile", fontSize = 12.sp) }
             OutlinedButton(
                 onClick = {
-                    val creatorLink = "castdoo://studio/creator/${Uri.encode(publicId)}"
+                    val creatorLink = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(publicId)}"
                     runCatching {
                         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
