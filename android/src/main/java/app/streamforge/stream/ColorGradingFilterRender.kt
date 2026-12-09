@@ -28,14 +28,21 @@ class ColorGradingFilterRender : BaseFilterRender() {
     private var uSharpness = -1
     private var uResolution = -1
     private var uOverlay = -1
+    private var uBrandmark = -1
+    private var uBrandmarkRect = -1
     private var uScreenRect = -1
     private var uScreenRotation = -1
     private var uScreenCrop = -1
     private var overlayTextureId = -1
+    private var brandmarkTextureId = -1
     @Volatile private var sceneOverlayBitmap: Bitmap? = null
     @Volatile private var overlayVersion = 0
     private var uploadedOverlayVersion = -1
     private var uploadedBitmap: Bitmap? = null
+    @Volatile private var brandmarkBitmap: Bitmap? = null
+    @Volatile private var brandmarkVersion = 0
+    private var uploadedBrandmarkVersion = -1
+    private var uploadedBrandmarkBitmap: Bitmap? = null
 
     @Volatile private var brightness = 0f
     @Volatile private var contrast = 1f
@@ -86,6 +93,8 @@ class ColorGradingFilterRender : BaseFilterRender() {
             uniform float uSharpness;
             uniform vec2 uResolution;
             uniform sampler2D uOverlay;
+            uniform sampler2D uBrandmark;
+            uniform vec4 uBrandmarkRect;
             uniform mat4 uSTMatrix;
             uniform vec4 uScreenRect;
             uniform float uScreenRotation;
@@ -118,6 +127,10 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 rgb = clamp(rgb + vec3(uBrightness), 0.0, 1.0);
                 vec4 overlay = texture2D(uOverlay, outputTop);
                 rgb = rgb * (1.0 - overlay.a) + overlay.rgb;
+                vec2 markUv = (outputTop - uBrandmarkRect.xy) / max(uBrandmarkRect.zw, vec2(0.0001));
+                bool insideBrandmark = markUv.x >= 0.0 && markUv.y >= 0.0 && markUv.x <= 1.0 && markUv.y <= 1.0;
+                vec4 brandmark = insideBrandmark ? texture2D(uBrandmark, markUv) : vec4(0.0);
+                rgb = rgb * (1.0 - brandmark.a) + brandmark.rgb;
                 gl_FragColor = vec4(rgb, center.a);
             }
         """.trimIndent()
@@ -134,21 +147,27 @@ class ColorGradingFilterRender : BaseFilterRender() {
         uSharpness = GLES20.glGetUniformLocation(program, "uSharpness")
         uResolution = GLES20.glGetUniformLocation(program, "uResolution")
         uOverlay = GLES20.glGetUniformLocation(program, "uOverlay")
+        uBrandmark = GLES20.glGetUniformLocation(program, "uBrandmark")
+        uBrandmarkRect = GLES20.glGetUniformLocation(program, "uBrandmarkRect")
         uScreenRect = GLES20.glGetUniformLocation(program, "uScreenRect")
         uScreenRotation = GLES20.glGetUniformLocation(program, "uScreenRotation")
         uScreenCrop = GLES20.glGetUniformLocation(program, "uScreenCrop")
-        val textures = IntArray(1)
-        GLES20.glGenTextures(1, textures, 0)
+        val textures = IntArray(2)
+        GLES20.glGenTextures(2, textures, 0)
         overlayTextureId = textures[0]
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-        val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
-        transparent.put(byteArrayOf(0, 0, 0, 0))
-        transparent.position(0)
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
+        brandmarkTextureId = textures[1]
+        val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).apply {
+            put(byteArrayOf(0, 0, 0, 0))
+            position(0)
+        }
+        listOf(overlayTextureId, brandmarkTextureId).forEach { textureId ->
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
+        }
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
     }
 
@@ -191,6 +210,35 @@ class ColorGradingFilterRender : BaseFilterRender() {
         GLES20.glUniform1i(uOverlay, 1)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, overlayTextureId)
+
+        val requestedBrandmarkVersion = brandmarkVersion
+        if (requestedBrandmarkVersion != uploadedBrandmarkVersion) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, brandmarkTextureId)
+            val bitmap = brandmarkBitmap
+            if (bitmap != null && !bitmap.isRecycled) GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            else {
+                val transparent = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder()).apply {
+                    put(byteArrayOf(0, 0, 0, 0))
+                    position(0)
+                }
+                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, transparent)
+            }
+            uploadedBrandmarkBitmap?.let { old -> if (old !== bitmap && !old.isRecycled) old.recycle() }
+            uploadedBrandmarkBitmap = bitmap
+            uploadedBrandmarkVersion = requestedBrandmarkVersion
+        }
+        val outputWidth = getWidth().toFloat().coerceAtLeast(1f)
+        val outputHeight = getHeight().toFloat().coerceAtLeast(1f)
+        val markWidth = outputWidth * 0.16f
+        val markHeight = markWidth / 2.88f
+        val marginX = outputWidth * 0.025f
+        val marginY = outputHeight * 0.025f
+        GLES20.glUniform4f(uBrandmarkRect, (outputWidth - markWidth - marginX) / outputWidth,
+            (outputHeight - markHeight - marginY) / outputHeight, markWidth / outputWidth, markHeight / outputHeight)
+        GLES20.glUniform1i(uBrandmark, 2)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, brandmarkTextureId)
         GLES20.glUniform1i(uSampler, 0)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, previousTexId)
@@ -205,12 +253,14 @@ class ColorGradingFilterRender : BaseFilterRender() {
             GLES20.glDeleteProgram(program)
             program = -1
         }
-        if (overlayTextureId >= 0) {
-            GLES20.glDeleteTextures(1, intArrayOf(overlayTextureId), 0)
-            overlayTextureId = -1
-        }
+        val texturesToDelete = intArrayOf(overlayTextureId, brandmarkTextureId).filter { it >= 0 }.toIntArray()
+        if (texturesToDelete.isNotEmpty()) GLES20.glDeleteTextures(texturesToDelete.size, texturesToDelete, 0)
+        overlayTextureId = -1
+        brandmarkTextureId = -1
         uploadedBitmap?.let { if (!it.isRecycled) it.recycle() }
         uploadedBitmap = null
+        uploadedBrandmarkBitmap?.let { if (!it.isRecycled) it.recycle() }
+        uploadedBrandmarkBitmap = null
     }
 
     fun setScreenRect(x: Float, y: Float, width: Float, height: Float) {
@@ -231,6 +281,12 @@ class ColorGradingFilterRender : BaseFilterRender() {
     fun setSceneOverlayBitmap(bitmap: Bitmap?) {
         sceneOverlayBitmap = bitmap
         overlayVersion += 1
+    }
+
+    /** Independent locked PNG overlay rendered above the screen and scene content. */
+    fun setBrandmarkBitmap(bitmap: Bitmap?) {
+        brandmarkBitmap = bitmap
+        brandmarkVersion += 1
     }
 
     fun setColorTuning(brightness: Float, contrast: Float, saturation: Float, sharpness: Float) {
