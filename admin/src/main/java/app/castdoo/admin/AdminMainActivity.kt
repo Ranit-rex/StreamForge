@@ -281,6 +281,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 }
             }
         } else {
+            AdminSupportCallWatcher(token)
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1446,7 +1447,6 @@ private fun AdminSupportCalls(token: String) {
     var calls by remember { mutableStateOf(listOf<JSONObject>()) }
     var status by remember { mutableStateOf("Checking this device…") }
     var busy by remember { mutableStateOf(false) }
-    val seen = remember { mutableSetOf<String>() }
 
     LaunchedEffect(token) {
         adminRequest(token, "GET", "/api/admin/support/calling", JSONObject()) { ok, data ->
@@ -1463,16 +1463,6 @@ private fun AdminSupportCalls(token: String) {
                     if (ok) {
                         val array = data.optJSONArray("calls") ?: org.json.JSONArray()
                         val fresh = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-                        fresh.forEach { call ->
-                            val id = call.optString("id")
-                            if (id.isNotBlank() && seen.add(id)) {
-                                runCatching {
-                                    val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 88)
-                                    tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 900)
-                                    Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 1100)
-                                }
-                            }
-                        }
                         calls = fresh
                         status = if (fresh.isEmpty()) "Waiting for incoming support requests…" else "${fresh.size} incoming request(s)"
                     } else status = data.optString("error", "Could not check incoming calls")
@@ -1531,5 +1521,32 @@ private fun AdminSupportCalls(token: String) {
             }
         }
         Text("Note: requests currently ring with an in app alert while this Admin screen is active. Background push and live voice transport are separate integrations.", color = Color(0xFF9BAABD), fontSize = 11.sp, lineHeight = 16.sp)
+    }
+}
+
+
+@Composable
+private fun AdminSupportCallWatcher(token: String) {
+    val seen = remember { mutableSetOf<String>() }
+    LaunchedEffect(token) {
+        while (true) {
+            adminRequest(token, "GET", "/api/admin/support/calls", JSONObject()) { ok, data ->
+                if (ok && data.optBoolean("callingEnabled", false)) {
+                    val array = data.optJSONArray("calls") ?: org.json.JSONArray()
+                    for (index in 0 until array.length()) {
+                        val call = array.optJSONObject(index) ?: continue
+                        val id = call.optString("id")
+                        if (id.isNotBlank() && seen.add(id)) {
+                            runCatching {
+                                val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 88)
+                                tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 900)
+                                Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 1100)
+                            }
+                        }
+                    }
+                }
+            }
+            delay(4000)
+        }
     }
 }
