@@ -582,7 +582,7 @@ class StreamService : Service(), ConnectChecker {
     private fun startPreviewIfAvailable() {
         val activeStream = stream ?: return
         val view = previewView ?: return
-        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
+        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value && !recordingPrepared.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
         runCatching { activeStream.startPreview(view) }
             .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
@@ -611,6 +611,35 @@ class StreamService : Service(), ConnectChecker {
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
+    /** Fit the full captured app inside the scene rectangle without stretching or cropping. */
+    private fun setFittedScreenRect(
+        filter: ColorGradingFilterRender, x: Float, y: Float, width: Float, height: Float,
+        rotation: Float = 0f, cropLeft: Float = 0f, cropTop: Float = 0f,
+        cropRight: Float = 1f, cropBottom: Float = 1f
+    ) {
+        if (width <= 0f || height <= 0f) return
+        val cropWidth = (cropRight - cropLeft).coerceAtLeast(0.01f)
+        val cropHeight = (cropBottom - cropTop).coerceAtLeast(0.01f)
+        var sourceAspect = (activeCaptureWidth.coerceAtLeast(2).toFloat() / activeCaptureHeight.coerceAtLeast(2)) * cropWidth / cropHeight
+        val angle = ((rotation % 360f) + 360f) % 360f
+        if (kotlin.math.abs(angle - 90f) < 0.5f || kotlin.math.abs(angle - 270f) < 0.5f) {
+            sourceAspect = 1f / sourceAspect.coerceAtLeast(0.01f)
+        }
+        val outputAspect = activeStreamWidth.coerceAtLeast(2).toFloat() / activeStreamHeight.coerceAtLeast(2)
+        val containerAspect = (width * outputAspect) / height.coerceAtLeast(0.001f)
+        var fittedWidth = width
+        var fittedHeight = height
+        if (sourceAspect > containerAspect) {
+            fittedHeight = height * (containerAspect / sourceAspect)
+        } else {
+            fittedWidth = width * (sourceAspect / containerAspect.coerceAtLeast(0.01f))
+        }
+        filter.setScreenRect(
+            x + (width - fittedWidth) / 2f,
+            y + (height - fittedHeight) / 2f,
+            fittedWidth, fittedHeight
+        )
+    }
     private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
         if (!item.optBoolean("chromaKeyEnabled", false)) return null
         val key = runCatching { AndroidColor.parseColor(item.optString("chromaKeyColor", "#00FF00")) }.getOrNull() ?: return null
@@ -647,6 +676,7 @@ class StreamService : Service(), ConnectChecker {
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
         val scenes = runCatching { org.json.JSONArray(raw) }.getOrNull()
         if (scenes == null || scenes.length() == 0) {
+            setFittedScreenRect(filter, 0f, 0f, 1f, 1f)
             val scale = minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))
             val width = (activeStreamWidth * scale).toInt().coerceAtLeast(320)
             val height = (activeStreamHeight * scale).toInt().coerceAtLeast(180)
@@ -681,11 +711,17 @@ class StreamService : Service(), ConnectChecker {
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
         if (screenLayer != null && !hasBackground) {
-            filter.setScreenRect(
+            setFittedScreenRect(
+                filter,
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
                 screenLayer.optDouble("width", 1.0).toFloat(),
-                screenLayer.optDouble("height", 1.0).toFloat()
+                screenLayer.optDouble("height", 1.0).toFloat(),
+                screenLayer.optDouble("rotation", 0.0).toFloat(),
+                screenLayer.optDouble("cropLeft", 0.0).toFloat(),
+                screenLayer.optDouble("cropTop", 0.0).toFloat(),
+                screenLayer.optDouble("cropRight", 1.0).toFloat(),
+                screenLayer.optDouble("cropBottom", 1.0).toFloat()
             )
         } else if (hasBackground) {
             filter.setScreenRect(0f, 0f, .001f, .001f)
@@ -1132,6 +1168,9 @@ class StreamService : Service(), ConnectChecker {
             status.value = "Ready to record"
             updateOngoingNotification("Ready · countdown starting")
             recordingPrepared.value = true
+            // Start capture during the countdown so the first MP4 frames are not
+            // muxed before MediaProjection has delivered its first image.
+            startPreviewIfAvailable()
         } catch (error: Exception) {
             recordingPrepared.value = false
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
@@ -2625,6 +2664,8 @@ class StreamService : Service(), ConnectChecker {
     override fun onAuthSuccess() { status.value = "Destination authenticated" }
 
     override fun onDestroy() {
+        runCatching { overlayHandler.removeCallbacks(legacyCaptureResize) }
+        runCatching { getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener) }
         }
