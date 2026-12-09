@@ -30,6 +30,8 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.AccountCircle
+import coil.compose.AsyncImage
+import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -172,7 +174,8 @@ fun StreamForgeApp(
     onPreparePreview: (Int, Int, Int, Int, String) -> Unit,
     onStopStudioPreview: () -> Unit,
     onChangeCaptureSource: (String, Int, Int, Int, Int, String) -> Unit,
-    compactMode: Boolean = false
+    compactMode: Boolean = false,
+    initialCreatorId: String? = null
  ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
@@ -191,7 +194,8 @@ fun StreamForgeApp(
     var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
-    var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
+    var selectedCreatorId by remember { mutableStateOf(initialCreatorId.orEmpty()) }
+    var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 18 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
@@ -403,10 +407,10 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
-                        18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 })
+                        18 -> if (selectedCreatorId.isBlank()) CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }) else CastDooPublicCreatorProfile(profileId = selectedCreatorId, onBack = { selectedCreatorId = ""; selectedTab = 18 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         12 -> CastDooNotificationsPanel()
-                        13 -> CastDooProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
+                        13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
                         7 -> DestinationsPanel()
                         8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it })
                         4 -> {
@@ -764,6 +768,7 @@ fun StreamForgeApp(
                             onClick = {
                                 if (selectedTab != tab) CastDooFeedback.perform(context, CastDooCue.Select)
                                 selectedTab = tab
+                                if (tab == 18) selectedCreatorId = ""
                             },
                             icon = {
                                 Icon(
@@ -1210,8 +1215,20 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
                 Text(planName, color = planAccent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        val firebasePhoto = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString()
+        val supabasePhoto = readCastDooSupabaseProfile(context)?.optString("avatar_url")?.takeIf { it.isNotBlank() }
+        val accountPhoto = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto
         IconButton(onClick = onProfile, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(24.dp))
+            if (!accountPhoto.isNullOrBlank()) {
+                AsyncImage(
+                    model = accountPhoto,
+                    contentDescription = "Account profile",
+                    modifier = Modifier.size(32.dp).clip(CircleShape),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(25.dp))
+            }
         }
     }
 }
