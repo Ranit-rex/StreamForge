@@ -1177,7 +1177,13 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
     val context = androidx.compose.ui.platform.LocalContext.current
     val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
     var planLabel by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
-    LaunchedEffect(Unit) { planLabel = membershipPrefs.getString("active_plan", "free") ?: "free" }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val latest = membershipPrefs.getString("active_plan", "free") ?: "free"
+            if (latest != planLabel) planLabel = latest
+            delay(2000)
+        }
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
