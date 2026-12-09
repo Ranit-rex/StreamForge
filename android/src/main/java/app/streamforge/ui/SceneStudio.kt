@@ -1,7 +1,6 @@
 package app.streamforge.ui
 
 import app.streamforge.stream.StreamService
-import app.streamforge.stream.CastDooBrandmarkRenderer
 import app.streamforge.camera.local.CameraLayerPreview
 
 import android.graphics.Bitmap
@@ -732,15 +731,6 @@ fun SceneCompositionPreview(
                             .offset(x = previewWidth * item.x, y = previewHeight * item.y)
                             .size(width = previewWidth * item.width, height = previewHeight * item.height)
                             .graphicsLayer(rotationZ = item.rotation, alpha = item.opacity.coerceIn(0f, 1f))
-                    )
-                }
-            }
-            // Draw last in the preview stack so it stays above cameras, websites,
-            // hardware video surfaces and every user-created scene layer.
-            Canvas(Modifier.matchParentSize()) {
-                drawIntoCanvas { canvas ->
-                    CastDooBrandmarkRenderer.draw(
-                        canvas.nativeCanvas, size.width, size.height, 0f
                     )
                 }
             }
