@@ -531,9 +531,9 @@ class StreamService : Service(), ConnectChecker {
                 if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
                 stream?.getGlInterface()?.setCameraOrientation(0)
                 createScreenSource(projection!!).also { source ->
-                stream?.changeVideoSource(source)
-                updateCaptureFitViewport(source)
-            }
+                    stream?.changeVideoSource(source)
+                    updateCaptureFitViewport(source)
+                }
                 configureAudioMix()
                 installColorFilters()
             } else {
