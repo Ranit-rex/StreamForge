@@ -1209,7 +1209,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
 @Composable
 private fun SectionHeading(kicker: String, title: String) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
