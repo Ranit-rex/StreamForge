@@ -357,16 +357,21 @@ class StreamService : Service(), ConnectChecker {
                 if (width > 0 && height > 0) {
                     runCatching {
                         activeScreenSource?.let { source ->
-                            // RootEncoder 2.8.1 resizes the VirtualDisplay but leaves the
-                            // producer SurfaceTexture buffer at its original encoder size.
-                            // After a captured app changes orientation/aspect, that mismatch
-                            // can leave only part of the texture updated (black lower/side area).
-                            // Resize the buffer first, then the VirtualDisplay to the same size.
-                            source.surfaceTexture?.setDefaultBufferSize(width, height)
-                            source.resize(width, height)
+                            // Keep the source's orientation metadata in step with the
+                            // selected app. RootEncoder derives its GL orientation from
+                            // VideoSource.width/height, which otherwise remain at the
+                            // encoder's original dimensions after an app rotates.
+                            val captureWidth = (width - width % 2).coerceAtLeast(2)
+                            val captureHeight = (height - height % 2).coerceAtLeast(2)
+                            check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
+                                "Unsupported captured app dimensions"
+                            }
+                            source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
+                            source.resize(captureWidth, captureHeight)
+                            stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
                         }
                     }.onFailure { error ->
-                        status.value = "Capture resize failed: ${error.message ?: "unknown"}"
+                        status.value = "Capture orientation update failed: ${error.message ?: "unknown"}"
                     }
                     status.value = "Captured app · ${width}×${height}"
                 }
@@ -1149,8 +1154,10 @@ class StreamService : Service(), ConnectChecker {
             handler.postDelayed({
                 if (!recording.value || recordingPaused.value) return@postDelayed
                 val source = activeScreenSource ?: return@postDelayed
-                val w = activeStreamWidth
-                val h = activeStreamHeight
+                // Preserve the currently captured app orientation; the encoder's
+                // fixed output dimensions may have the opposite aspect ratio.
+                val w = source.width
+                val h = source.height
                 if (w <= 0 || h <= 0) return@postDelayed
                 runCatching {
                     source.surfaceTexture?.setDefaultBufferSize(w + 2, h)
