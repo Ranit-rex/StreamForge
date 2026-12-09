@@ -135,7 +135,6 @@ private data class OutputAspect(val id: String, val label: String, val width: In
 private val outputAspects = listOf(
     OutputAspect("16:9", "16:9", 16, 9)
 )
-)
 
 private fun outputDimensions(quality: StreamQuality, requested: OutputAspect): Pair<Int, Int> {
     val aspect = if (requested.id == "auto") {
