@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.clickable
@@ -341,7 +342,7 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 3 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 18 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 3 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 16.dp },
                             vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 10.dp }
@@ -1208,43 +1209,47 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 26.sp, animated = true)
             Text("$greeting, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
         }
-        Surface(
-            color = planAccent.copy(alpha = .10f),
-            shape = RoundedCornerShape(15.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, planAccent.copy(alpha = .48f)),
-            shadowElevation = 5.dp,
-            modifier = Modifier.clickable(onClick = onSubscription)
+        Box(
+            modifier = Modifier.drawBehind {
+                drawCircle(planAccent.copy(alpha = .13f), radius = size.maxDimension * .72f)
+            }
         ) {
-            Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(16.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    Text("MEMBERSHIP", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
-                    Text(planName, color = planAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Surface(
+                color = planAccent.copy(alpha = .075f),
+                shape = CircleShape,
+                modifier = Modifier.clickable(onClick = onSubscription)
+            ) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = "Membership", tint = planAccent, modifier = Modifier.size(15.dp))
+                    Text(planName, color = planAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
         val firebasePhoto = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString()
         val supabasePhoto = readCastDooSupabaseProfile(context)?.optString("avatar_url")?.takeIf { it.isNotBlank() }
         val accountPhoto = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto
-        Surface(
-            color = Accent.copy(alpha = .09f),
-            shape = RoundedCornerShape(15.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Accent.copy(alpha = .55f)),
-            shadowElevation = 6.dp,
-            modifier = Modifier.clickable(onClick = onProfile)
+        Box(
+            modifier = Modifier.drawBehind {
+                drawCircle(Accent.copy(alpha = .16f), radius = size.maxDimension * .72f)
+            }
         ) {
-            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (!accountPhoto.isNullOrBlank()) {
-                    AsyncImage(
-                        model = accountPhoto,
-                        contentDescription = "Account profile",
-                        modifier = Modifier.size(29.dp).clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(29.dp))
+            Surface(
+                color = Accent.copy(alpha = .075f),
+                shape = CircleShape,
+                modifier = Modifier.clickable(onClick = onProfile)
+            ) {
+                Box(Modifier.padding(4.dp), contentAlignment = Alignment.Center) {
+                    if (!accountPhoto.isNullOrBlank()) {
+                        AsyncImage(
+                            model = accountPhoto,
+                            contentDescription = "Account profile",
+                            modifier = Modifier.size(31.dp).clip(CircleShape),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(31.dp))
+                    }
                 }
-                Text("Profile", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

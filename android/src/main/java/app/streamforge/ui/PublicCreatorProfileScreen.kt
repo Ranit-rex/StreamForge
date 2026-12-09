@@ -1,5 +1,7 @@
 package app.streamforge.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -12,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,6 +23,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
+    val context = LocalContext.current
     var loading by remember(profileId) { mutableStateOf(true) }
     var name by remember(profileId) { mutableStateOf("Creator") }
     var avatar by remember(profileId) { mutableStateOf("") }
@@ -29,52 +33,91 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     LaunchedEffect(profileId) {
         loading = true
         error = ""
-        FirebaseFirestore.getInstance().collection("users")
-            .whereEqualTo("publicId", profileId)
-            .limit(1)
+        FirebaseFirestore.getInstance().collection("publicIds").document(profileId)
             .get()
-            .addOnSuccessListener { result ->
-                val doc = result.documents.firstOrNull()
-                if (doc == null) {
+            .addOnSuccessListener { claim ->
+                val uid = claim.getString("uid")
+                if (uid.isNullOrBlank()) {
                     error = "This creator profile could not be found."
+                    loading = false
                 } else {
-                    name = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: "CastDoo creator"
-                    avatar = doc.getString("photoUrl") ?: doc.getString("avatarUrl").orEmpty()
-                    resolvedId = doc.getString("publicId") ?: profileId
+                    FirebaseFirestore.getInstance().collection("publicProfiles").document(uid)
+                        .get()
+                        .addOnSuccessListener { doc ->
+                            if (!doc.exists()) {
+                                error = "This creator has not published a profile yet."
+                            } else {
+                                name = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: "CastDoo creator"
+                                avatar = doc.getString("photoUrl").orEmpty()
+                                resolvedId = doc.getString("publicId") ?: profileId
+                            }
+                            loading = false
+                        }
+                        .addOnFailureListener { e ->
+                            error = e.localizedMessage ?: "Could not load this creator profile."
+                            loading = false
+                        }
                 }
-                loading = false
             }
             .addOnFailureListener { e ->
-                error = e.localizedMessage ?: "Could not load this creator profile."
+                error = e.localizedMessage ?: "Could not find this creator."
                 loading = false
             }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Creator profile", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Creator", color = CastDooPalette.Text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("CastDoo creator profile", color = CastDooPalette.Muted, fontSize = 12.sp)
+            }
             TextButton(onClick = onBack) { Text("Back") }
         }
-        Surface(
-            color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(24.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(92.dp).clip(CircleShape).background(CastDooPalette.LavenderTint), contentAlignment = Alignment.Center) {
-                    if (avatar.isNotBlank()) AsyncImage(avatar, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Box(
+                Modifier.size(96.dp).clip(CircleShape).background(CastDooPalette.LavenderTint).padding(3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.SurfaceRaised), contentAlignment = Alignment.Center) {
+                    if (avatar.isNotBlank()) AsyncImage(model = avatar, contentDescription = "$name's creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                     else Icon(Icons.Outlined.Person, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(42.dp))
                 }
-                Text(name, color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("CastDoo creator", color = CastDooPalette.Muted, fontSize = 12.sp)
-                Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp)) {
-                    Text("CastDoo ID  $resolvedId", Modifier.padding(horizontal = 13.dp, vertical = 7.dp), color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-                if (loading) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                if (error.isNotBlank()) Text(error, color = CastDooPalette.Danger, fontSize = 12.sp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(name, color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                Text("@$resolvedId", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("Creator on CastDoo", color = CastDooPalette.Muted, fontSize = 12.sp)
             }
         }
-        Text("Public creator profile", color = CastDooPalette.Muted, fontSize = 12.sp)
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
+        if (error.isNotBlank()) {
+            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(error, Modifier.padding(14.dp), color = CastDooPalette.Danger, fontSize = 12.sp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val link = "castdoo://studio/creator/${Uri.encode(resolvedId)}"
+                    runCatching {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "$name on CastDoo")
+                            putExtra(Intent.EXTRA_TEXT, "View $name's creator profile on CastDoo: $link")
+                        }, "Share creator profile"))
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("Share profile") }
+            OutlinedButton(
+                onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo creator ID", resolvedId))
+                },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text("Copy ID") }
+        }
     }
 }

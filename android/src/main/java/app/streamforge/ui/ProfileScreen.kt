@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONObject
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -135,6 +136,16 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     createdAt = doc.getTimestamp("createdAt")?.toDate()?.let {
                         java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(it)
                     } ?: createdAt
+                    val publicData = hashMapOf<String, Any>(
+                        "uid" to uid,
+                        "publicId" to publicId,
+                        "displayName" to displayName,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    (doc.getString("photoUrl") ?: auth.currentUser?.photoUrl?.toString())
+                        ?.takeIf { it.isNotBlank() }?.let { publicData["photoUrl"] = it }
+                    FirebaseFirestore.getInstance().collection("publicProfiles").document(uid)
+                        .set(publicData, SetOptions.merge())
                     loading = false
                 }.addOnFailureListener { error ->
                     loading = false
@@ -175,6 +186,15 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                                 current.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(clean).build())
                             }
                             displayName = clean
+                            val publicData = hashMapOf<String, Any>(
+                                "uid" to current.uid,
+                                "publicId" to publicId,
+                                "displayName" to clean,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                            current.photoUrl?.toString()?.takeIf { it.isNotBlank() }?.let { publicData["photoUrl"] = it }
+                            FirebaseFirestore.getInstance().collection("publicProfiles").document(current.uid)
+                                .set(publicData, SetOptions.merge())
                             saving = false
                             showEdit = false
                             message = "Profile updated successfully."
@@ -229,83 +249,80 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         }
     }
 
-    // The parent app owns scrolling, so this column does not scroll on its own.
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("Creator profile", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("Share your creator identity", color = ProfileMuted, fontSize = 11.sp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Creator", color = CastDooPalette.Text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Your public space on CastDoo", color = ProfileMuted, fontSize = 12.sp)
             }
-            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onOpenSubscription() }) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = ProfileBlue, modifier = Modifier.size(14.dp))
+            Surface(
+                color = ProfileBlue.copy(alpha = .09f),
+                shape = RoundedCornerShape(50.dp),
+                modifier = Modifier.clickable { onOpenSubscription() }
+            ) {
+                Row(Modifier.padding(horizontal = 11.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = ProfileBlue, modifier = Modifier.size(15.dp))
                     Text(membershipPlan.replaceFirstChar { it.uppercase() }, color = ProfileBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
-        Surface(color = ProfileCard, shape = RoundedCornerShape(22.dp), border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth().castDooEntrance(0)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(66.dp).background(ProfileCardAlt, RoundedCornerShape(22.dp)).padding(2.dp)) {
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
-                            val avatarUrl = user?.photoUrl?.toString() ?: supabaseProfile?.optString("avatar_url")?.takeIf { it.isNotBlank() }
-                            if (!avatarUrl.isNullOrBlank()) AsyncImage(model = avatarUrl, contentDescription = "Your profile photo", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Crop)
-                            else Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("CastDoo creator", color = ProfileMuted, fontSize = 12.sp)
-                        Text("ID  $publicId", color = ProfileBlue, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    }
-                    TextButton(onClick = { editName = displayName; showEdit = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text("Edit", fontSize = 12.sp) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            val avatarUrl = user?.photoUrl?.toString() ?: supabaseProfile?.optString("avatar_url")?.takeIf { it.isNotBlank() }
+            Box(
+                Modifier.size(94.dp).clip(CircleShape).background(ProfileCardAlt).padding(3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                    if (!avatarUrl.isNullOrBlank()) AsyncImage(model = avatarUrl, contentDescription = "Your creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    else Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CreatorStat(value = "${CastDooChatBridge.friends.size}", label = "Friends", modifier = Modifier.weight(1f))
-                    CreatorStat(value = "$recordingCount", label = "Recordings", modifier = Modifier.weight(1f))
-                    CreatorStat(value = createdAt.takeIf { it != "—" } ?: "New", label = "Member", modifier = Modifier.weight(1f))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("CastDoo ID", color = ProfileMuted, fontSize = 10.sp)
-                            Text(publicId, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(12.dp), modifier = Modifier.castDooPress(cue = CastDooCue.Success) {
-                        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                        manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
-                        message = "ID copied."
-                    }) { Text("Copy ID", Modifier.padding(horizontal = 12.dp, vertical = 9.dp), color = CastDooPalette.LightSurface, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val creatorLink = "castdoo://studio/creator/${Uri.encode(publicId)}"
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, "$displayName on CastDoo")
-                                    putExtra(Intent.EXTRA_TEXT, "View $displayName's creator profile on CastDoo: $creatorLink")
-                                }, "Share creator profile"))
-                            }.onFailure { message = "Could not open sharing options." }
-                        },
-                        modifier = Modifier.weight(1f).height(42.dp),
-                        shape = RoundedCornerShape(13.dp)
-                    ) { Text("Share profile", fontSize = 12.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                            manager?.setPrimaryClip(android.content.ClipData.newPlainText("Creator profile link", creatorLink))
-                            message = "Creator link copied."
-                        },
-                        modifier = Modifier.weight(1f).height(42.dp),
-                        shape = RoundedCornerShape(13.dp)
-                    ) { Text("Copy link", fontSize = 12.sp) }
-                }
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                CreatorStat(value = "${CastDooChatBridge.friends.size}", label = "Friends", modifier = Modifier.weight(1f))
+                CreatorStat(value = "$recordingCount", label = "Recordings", modifier = Modifier.weight(1f))
+                CreatorStat(value = createdAt.takeIf { it != "—" } ?: "New", label = "Member", modifier = Modifier.weight(1f))
             }
         }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("@$publicId", color = ProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("Creator on CastDoo", color = ProfileMuted, fontSize = 13.sp)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { editName = displayName; showEdit = true },
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = RoundedCornerShape(11.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("Edit profile", fontSize = 12.sp) }
+            OutlinedButton(
+                onClick = {
+                    val creatorLink = "castdoo://studio/creator/${Uri.encode(publicId)}"
+                    runCatching {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "$displayName on CastDoo")
+                            putExtra(Intent.EXTRA_TEXT, "View $displayName's creator profile on CastDoo: $creatorLink")
+                        }, "Share creator profile"))
+                    }.onFailure { message = "Could not open sharing options." }
+                },
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = RoundedCornerShape(11.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("Share profile", fontSize = 12.sp) }
+            OutlinedButton(
+                onClick = {
+                    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
+                    message = "Creator ID copied."
+                },
+                modifier = Modifier.weight(1f).height(42.dp),
+                shape = RoundedCornerShape(11.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp)
+            ) { Text("Copy ID", fontSize = 12.sp) }
+        }
+        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
+    }
         ProfileTabs(selected = tab, onSelect = { tab = it })
         when (tab) {
             ProfileTab.Profile -> {
@@ -399,23 +416,24 @@ private fun CreatorStat(value: String, label: String, modifier: Modifier = Modif
 
 @Composable
 private fun ProfileTabs(selected: ProfileTab, onSelect: (ProfileTab) -> Unit) {
-    Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ProfileTab.values().forEach { item ->
-                val on = item == selected
-                val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(220), label = "profile-tab")
+                val active = item == selected
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(bg)
-                        .castDooPress(cue = CastDooCue.Select) { onSelect(item) }
-                        .padding(vertical = 10.dp),
+                    Modifier.weight(1f).clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                        .clickable { onSelect(item) }
+                        .padding(vertical = 9.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(item.icon, contentDescription = null, tint = if (on) ProfileBlue else ProfileMuted, modifier = Modifier.size(22.dp))
-                    Text(item.label, color = if (on) CastDooPalette.Text else ProfileMuted, fontSize = 12.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                    Icon(item.icon, contentDescription = item.label, tint = if (active) ProfileBlue else ProfileMuted, modifier = Modifier.size(20.dp))
+                    Text(item.label, color = if (active) CastDooPalette.Text else ProfileMuted, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) ProfileBlue else Color.Transparent))
                 }
             }
         }
+        HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
     }
 }
 
@@ -441,7 +459,7 @@ private fun ProfileDivider() {
 private fun ProfileRow(icon: ImageVector, tint: Color, title: String, subtitle: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 68.dp)
-            .castDooPress(cue = CastDooCue.Select, onClick = onClick)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
