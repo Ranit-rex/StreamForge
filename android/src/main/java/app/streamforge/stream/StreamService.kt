@@ -355,7 +355,19 @@ class StreamService : Service(), ConnectChecker {
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
-                    runCatching { activeScreenSource?.resize(width, height) }
+                    runCatching {
+                        activeScreenSource?.let { source ->
+                            // RootEncoder 2.8.1 resizes the VirtualDisplay but leaves the
+                            // producer SurfaceTexture buffer at its original encoder size.
+                            // After a captured app changes orientation/aspect, that mismatch
+                            // can leave only part of the texture updated (black lower/side area).
+                            // Resize the buffer first, then the VirtualDisplay to the same size.
+                            source.surfaceTexture?.setDefaultBufferSize(width, height)
+                            source.resize(width, height)
+                        }
+                    }.onFailure { error ->
+                        status.value = "Capture resize failed: ${error.message ?: "unknown"}"
+                    }
                     status.value = "Captured app · ${width}×${height}"
                 }
             }
@@ -1140,8 +1152,16 @@ class StreamService : Service(), ConnectChecker {
                 val w = activeStreamWidth
                 val h = activeStreamHeight
                 if (w <= 0 || h <= 0) return@postDelayed
-                runCatching { source.resize(w + 2, h) }
-                handler.postDelayed({ runCatching { source.resize(w, h) } }, 120L)
+                runCatching {
+                    source.surfaceTexture?.setDefaultBufferSize(w + 2, h)
+                    source.resize(w + 2, h)
+                }
+                handler.postDelayed({
+                    runCatching {
+                        source.surfaceTexture?.setDefaultBufferSize(w, h)
+                        source.resize(w, h)
+                    }
+                }, 120L)
             }, delayMs)
         }
     }
