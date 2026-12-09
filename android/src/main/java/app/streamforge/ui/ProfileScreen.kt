@@ -306,25 +306,22 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         ProfileTabs(selected = tab, onSelect = { tab = it })
         when (tab) {
             ProfileTab.Profile -> {
-                ProfileGroup("Account") {
-                    ProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Display name", displayName.ifBlank { "Add your name" }) { editName = displayName; showEdit = true }
+                ProfileGroup("Creator space") {
+                    ProfileRow(Icons.Outlined.Person, CastDooPalette.BlueTint, "Public creator profile", "Your page is shareable with your CastDoo ID") {
+                        message = "Your creator profile is ready to share."
+                    }
+                    ProfileDivider()
+                    ProfileRow(Icons.Outlined.VideoLibrary, CastDooPalette.LavenderTint, "Your recordings", "Manage the clips saved on this device") {
+                        tab = ProfileTab.Recordings
+                    }
                 }
-                ProfileGroup("Creator") {
+                ProfileGroup("Community") {
+                    ProfileRow(Icons.Outlined.Groups, CastDooPalette.MintTint, "Friends", "People connected with you on CastDoo") {
+                        tab = ProfileTab.Friends
+                    }
+                    ProfileDivider()
                     ProfileRow(Icons.Outlined.HelpOutline, CastDooPalette.LavenderTint, "Creator help", "Guides and support") { onOpenHelp() }
                 }
-                ProfileGroup("Legal") {
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Privacy policy", "How CastDoo uses your data") { openWebsite(CASTDOO_PRIVACY_URL) }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.Description, CastDooPalette.LavenderTint, "Terms and conditions", "The rules for using CastDoo") { openWebsite(CASTDOO_TERMS_URL) }
-                    ProfileDivider()
-                    ProfileRow(Icons.Outlined.PrivacyTip, CastDooPalette.MintTint, "Child Safety Standards", "Our commitment to preventing child sexual abuse and exploitation") { openWebsite(CASTDOO_CHILD_SAFETY_URL) }
-                }
-                OutlinedButton(
-                    onClick = { showSignOut = true },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(25.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)
-                ) { Text("Sign out", fontWeight = FontWeight.SemiBold) }
             }
             ProfileTab.Friends -> CastDooFriendsSection()
             ProfileTab.Recordings -> RecordingLibrary()
