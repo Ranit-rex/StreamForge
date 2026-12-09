@@ -1,5 +1,7 @@
 package app.streamforge.stream
 
+import app.streamforge.R
+
 import app.streamforge.ui.CastDooTestingAnalytics
 import app.streamforge.stream.CastDooBrandmarkRenderer
 
