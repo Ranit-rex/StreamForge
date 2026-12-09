@@ -344,7 +344,7 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else 12.dp)
                 ) {
-                    if (selectedTab != 5 && selectedTab != 14 && selectedTab != 16) StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 18 }, onSubscription = { selectedTab = 17 })
+                    StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 })
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
@@ -1190,22 +1190,22 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             delay(2000)
         }
     }
+    val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
+    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+    val greeting = when { hour < 5 -> "Late night"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 25.sp, animated = true)
-        Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Surface(color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else Good, shape = CircleShape, modifier = Modifier.size(7.dp)) {}
-            Text(if (isStreaming) "Live" else if (isRecording) "Recording" else "Ready", color = if (isStreaming) LiveRed else if (isRecording) CastDooPalette.Warning else CastDooPalette.Success, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 25.sp, animated = true)
+            Text("$greeting, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
         }
         Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.clickable(onClick = onSubscription)) {
             Text(planLabel.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
         }
         IconButton(onClick = onProfile, modifier = Modifier.size(40.dp)) {
-            Icon(Icons.Outlined.AccountCircle, contentDescription = "Creator profile", tint = Accent, modifier = Modifier.size(24.dp))
+            Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = Accent, modifier = Modifier.size(24.dp))
         }
     }
 }
-
 @Composable
 private fun SectionHeading(kicker: String, title: String) {
     Row(
