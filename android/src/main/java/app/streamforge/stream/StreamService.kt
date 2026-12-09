@@ -1,7 +1,6 @@
 package app.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
-import app.streamforge.stream.CastDooBrandmarkRenderer
 
 import android.app.ActivityManager
 import android.app.Notification
@@ -367,6 +366,7 @@ class StreamService : Service(), ConnectChecker {
                             }
                             source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
                             source.resize(captureWidth, captureHeight)
+                            colorGradingFilter?.setScreenSourceSize(captureWidth, captureHeight)
                             stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
                         }
                     }
@@ -593,6 +593,7 @@ class StreamService : Service(), ConnectChecker {
         // changes update uniforms only; no filter-list mutations happen live.
         activeStream.getGlInterface().setFilter(filter)
         colorGradingFilter = filter
+        activeScreenSource?.let { filter.setScreenSourceSize(it.width, it.height) }
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
@@ -620,12 +621,6 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
-    /** Draw the fixed brand mark above all user scene layers. */
-    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
-        val phase = (SystemClock.uptimeMillis() % 2400L) / 2400f
-        CastDooBrandmarkRenderer.draw(canvas, width.toFloat(), height.toFloat(), phase)
-    }
-
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
@@ -647,7 +642,6 @@ class StreamService : Service(), ConnectChecker {
                 }
                 canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
             }
-            drawCastDooWatermark(canvas, width, height)
             filter.setSceneOverlayBitmap(bitmap)
             gifFrameHandler.removeCallbacks(gifFrameRunnable)
             if (streaming.value || recording.value || studioPreviewReady.value) {
@@ -1014,8 +1008,6 @@ class StreamService : Service(), ConnectChecker {
             }
             canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
         }
-        // Draw the fixed brand mark after every user-controlled layer.
-        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
