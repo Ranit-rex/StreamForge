@@ -1314,7 +1314,7 @@ internal suspend fun quickCreatePartyFromOverlay(context: Context, roomName: Str
     return runCatching {
         val prefs = context.getSharedPreferences("streamforge_party", 0)
         val (memberId, displayName, profileId) = overlayPartyIdentity(context)
-        val (ownerEndpoint, roomCode) = overlayVoiceServerAndRoomCode(null)
+        val (ownerEndpoint, roomCode) = overlayVoiceServerAndRoomCode(context, null)
         val payload = JSONObject().put("roomId", roomCode).put("name", roomName.ifBlank { "Party" }).put("visibility", visibility)
             .put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", profileId)
         val room = parseVoiceRoom(voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload)).copy(serverUrl = ownerEndpoint)
@@ -1335,7 +1335,7 @@ internal suspend fun quickCreatePartyFromOverlay(context: Context, roomName: Str
     }.fold(onSuccess = { null }, onFailure = { it.message ?: "Room creation failed" })
 }
 
-private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = null): Pair<String, String> {
+private suspend fun overlayVoiceServerAndRoomCode(context: Context, preferredServerId: String? = null): Pair<String, String> {
     // Always read the live control-plane policy. Never fall back to a hardcoded
     // distribution: a failed control read must not bypass an administrator pause.
     val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
