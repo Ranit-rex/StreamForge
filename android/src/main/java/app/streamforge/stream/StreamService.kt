@@ -1,7 +1,8 @@
+package app.streamforge.stream
+
 import app.streamforge.ui.CastDooChatBridge
 import app.streamforge.ui.PartyVoiceService
 import kotlinx.coroutines.launch
-package app.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
 
@@ -231,8 +232,7 @@ class StreamService : Service(), ConnectChecker {
             overlayModeLabel?.text = if (streaming.value && recording.value) "Live + recording" else if (recording.value) "Local recording" else "Live stream"
             overlayConnectionLabel?.text = when { streaming.value -> "Connected · ${networkHealth.value}"; recording.value -> "Local capture · ready"; else -> "Session ending" }
             overlayBubbleMode?.text = if (recording.value) "● Rec" else "● Live"
-            if (recording.value) overlayPauseLabel?.text = overlayTileText(if (recordingPaused.value) "▶" else "Ⅱ", if (recordingPaused.value) "Resume" else "Pause")
-            styleMicTiles()
+            overlayPauseLabel?.text = if (recordingPaused.value) "RESUME" else "PAUSE"
             val recentChat = YouTubeLiveChat.messages.value.takeLast(4).joinToString("\n")
             overlayChatText?.text = if (recentChat.isBlank()) YouTubeLiveChat.connectionState.value else recentChat
             overlayPartyRefresh?.invoke()
