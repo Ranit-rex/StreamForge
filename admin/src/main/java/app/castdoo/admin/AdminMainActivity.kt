@@ -297,7 +297,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 ) {
                     listOf(
                         "home" to "Home", "users" to "Users", "growth" to "Analytics",
-                        "rooms" to "Live rooms", "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
+                        "rooms" to "Live rooms", "posters" to "Home posters", "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
                     }
@@ -306,6 +306,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 when (section) {
                     "growth" -> AdminAnalytics(token)
                     "rooms" -> AdminRooms(token)
+                    "posters" -> AdminHomePosters(token)
                     "users" -> AdminDevices(token)
                     "safety" -> AdminReports(token)
                     "testing" -> TestingAnalytics(savedTestingToken, saveTestingToken)
@@ -1361,6 +1362,75 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
                     }
                 }
                 if (users.isEmpty()) Text("No tester sessions recorded yet. Sign in to CastDoo and keep the app in the foreground for testing activity to be counted.", color = Color(0xFF9BAABD), fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AdminHomePosters(token: String) {
+    var title by remember { mutableStateOf("") }
+    var subtitle by remember { mutableStateOf("") }
+    var targetTab by remember { mutableIntStateOf(0) }
+    var priority by remember { mutableStateOf("100") }
+    var rows by remember { mutableStateOf(listOf<JSONObject>()) }
+    var status by remember { mutableStateOf("Loading home posters…") }
+    var saving by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        adminRequest(token, "GET", "/api/admin/home-posters", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("posters") ?: JSONArray()
+                rows = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                status = "${rows.size} poster(s) configured"
+            } else status = data.optString("error", "Could not load posters")
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Home posters", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Publish promotional cards to CastDoo Home. Changes are served from the backend and refresh in the app.", color = Color(0xFF9BAABD), fontSize = 12.sp)
+        OutlinedTextField(title, { title = it.take(90) }, label = { Text("Poster title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(subtitle, { subtitle = it.take(160) }, label = { Text("Subtitle") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Text("Destination", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0 to "Studio", 2 to "Scenes", 3 to "Recordings", 9 to "Party", 17 to "Plans", 18 to "Creator", 19 to "Help").forEach { (id, label) ->
+                FilterChip(selected = targetTab == id, onClick = { targetTab = id }, label = { Text(label) })
+            }
+        }
+        OutlinedTextField(priority, { priority = it.filter(Char::isDigit).take(4) }, label = { Text("Priority (lower appears first)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Button(enabled = !saving && title.isNotBlank() && subtitle.isNotBlank(), onClick = {
+            saving = true
+            val payload = JSONObject().put("title", title.trim()).put("subtitle", subtitle.trim())
+                .put("targetTab", targetTab).put("priority", priority.toIntOrNull() ?: 100).put("active", true)
+            adminRequest(token, "POST", "/api/admin/home-posters", payload) { ok, data ->
+                saving = false
+                status = if (ok) "Poster published." else data.optString("error", "Poster publish failed")
+                if (ok) { title = ""; subtitle = ""; refresh() }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text(if (saving) "Publishing…" else "Publish poster") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(status, color = Color(0xFF55D6A1), fontSize = 12.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = { refresh() }) { Text("Refresh") }
+        }
+        rows.forEach { poster ->
+            var enabled by remember(poster.optString("id")) { mutableStateOf(poster.optBoolean("active", true)) }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF151F2B)), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(poster.optString("title"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(poster.optString("subtitle"), color = Color(0xFF9BAABD), fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Priority ${poster.optInt("priority", 100)}", color = Color(0xFF9BAABD), fontSize = 11.sp, modifier = Modifier.weight(1f))
+                        Text(if (enabled) "Visible" else "Hidden", color = if (enabled) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 11.sp)
+                        Switch(checked = enabled, onCheckedChange = { next ->
+                            enabled = next
+                            adminRequest(token, "PATCH", "/api/admin/home-posters/${poster.optString("id")}", JSONObject().put("active", next)) { ok, data ->
+                                if (!ok) { enabled = !next; status = data.optString("error", "Could not update poster") } else refresh()
+                            }
+                        })
+                    }
+                }
             }
         }
     }
