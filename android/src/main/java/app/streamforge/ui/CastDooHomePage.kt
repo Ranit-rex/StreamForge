@@ -63,6 +63,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
@@ -139,14 +140,13 @@ internal fun CastDooHomePage(
             }
             HomeIconButton(Icons.Outlined.Notifications, "Notifications", 0) { onNavigate(12) }
             HomeIconButton(Icons.Outlined.ChatBubbleOutline, "Chats", unreadChats) { onNavigate(14) }
-            Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onNavigate(17) }) {
-                Text(activePlan.replaceFirstChar { it.uppercase() }, color = CastDooPalette.AccentAlt, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp))
-            }
-            Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(13) }) { HomeAvatar(name, 40, 0) }
+            Box(Modifier.castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) { HomeAvatar(name, 40, 0) }
         }
 
+        HomeMembershipCard(activePlan = activePlan, onClick = { onNavigate(17) })
+
         // Promo banner, swipes by itself
-        HomePromoBanner(Modifier.castDooEntrance(1), onNavigate)
+        HomePromoBanner(Modifier.castDooEntrance(2), onNavigate)
 
         // The deck: a flat console panel with an LED level meter
         Surface(
@@ -228,7 +228,7 @@ internal fun CastDooHomePage(
         val cards = listOf(
             Triple("Party room" to "Talk live with up to 8 friends", 9, listOf(Color(0xFF1F9D74), Color(0xFF58D0A3))),
             Triple("Friends chat" to "Messages, calls and shared clips", 14, listOf(Color(0xFFD96A9D), Color(0xFFF5A0C4))),
-            Triple("Invite friends" to "Add people from your profile", 13, listOf(Color(0xFF246FE5), Color(0xFF7DB2FF)))
+            Triple("Invite friends" to "Add people from your creator profile", 18, listOf(Color(0xFF246FE5), Color(0xFF7DB2FF)))
         )
         val cardState = rememberLazyListState()
         LaunchedEffect(Unit) {
@@ -564,3 +564,49 @@ private fun HomeNextStream(modifier: Modifier) {
         }
     }
 }
+
+
+
+@Composable
+private fun HomeMembershipCard(activePlan: String, onClick: () -> Unit) {
+    val plan = activePlan.lowercase()
+    val accent = when (plan) {
+        "plus" -> Color(0xFF9A82F4)
+        "studio" -> Color(0xFFEF78A8)
+        else -> Color(0xFF65A9F5)
+    }
+    val label = when (plan) {
+        "plus" -> "Plus"
+        "studio" -> "Studio"
+        else -> "Free"
+    }
+    Surface(
+        color = Color(0xFF25283A),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = .58f)),
+        modifier = Modifier.fillMaxWidth().castDooEntrance(1)
+            .castDooPress(cue = CastDooCue.Select) { onClick() }
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            Box(Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("YOUR MEMBERSHIP", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text("$label plan", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(if (plan == "free") "Explore Plus and Studio creator benefits." else "View your membership and plan details.", color = Color(0xFFD0D4E2), fontSize = 11.sp, lineHeight = 15.sp)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Surface(color = accent, shape = RoundedCornerShape(50.dp)) {
+                    Text("VIEW", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("Plans  ›", color = Color.White.copy(alpha = .82f), fontSize = 10.sp)
+            }
+        }
+    }
+}
+
