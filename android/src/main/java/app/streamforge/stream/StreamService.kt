@@ -651,13 +651,21 @@ class StreamService : Service(), ConnectChecker {
                 autoCrop[1] = (1f - share) / 2f; autoCrop[3] = (1f + share) / 2f
             }
         }
+        // Fill the display box: the screen is scaled up until it covers the whole box and the extra
+        // top/bottom (or sides) is cut off, so there are never empty strips beside the picture.
         val boxAspect = (w * outW) / (h * outH)
-        if (kotlin.math.abs(boxAspect - content) / content < 0.04f) { filter.setBackdrop(false); filter.setScreenRect(x, y, w, h); return }
-        var fw = w
-        var fh = h
-        if (boxAspect > content) fw = w * (content / boxAspect) else fh = h * (boxAspect / content)
-        filter.setBackdrop(true)
-        filter.setScreenRect(x + (w - fw) / 2f, y + (h - fh) / 2f, fw, fh)
+        filter.setBackdrop(false)
+        filter.setScreenRect(x, y, w, h)
+        val l = autoCrop[0]; val t = autoCrop[1]; val r = autoCrop[2]; val b = autoCrop[3]
+        if (content < boxAspect * 0.96f) {
+            val share = content / boxAspect
+            val cut = (b - t) * (1f - share) / 2f
+            autoCrop[1] = t + cut; autoCrop[3] = b - cut
+        } else if (content > boxAspect * 1.04f) {
+            val share = boxAspect / content
+            val cut = (r - l) * (1f - share) / 2f
+            autoCrop[0] = l + cut; autoCrop[2] = r - cut
+        }
     }
 
     /** Joins the scene's own crop with the screen-area crop worked out in [fitScreenRect]. */

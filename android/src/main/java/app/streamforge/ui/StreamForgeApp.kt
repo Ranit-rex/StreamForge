@@ -133,17 +133,8 @@ private data class OutputAspect(val id: String, val label: String, val width: In
 @Volatile private var autoOutputPortrait = false
 
 private val outputAspects = listOf(
-    OutputAspect("auto", "Auto (match phone)", 16, 9),
-    OutputAspect("16:9", "16:9", 16, 9),
-    OutputAspect("9:16", "9:16", 9, 16),
-    OutputAspect("1:1", "1:1", 1, 1),
-    OutputAspect("4:5", "4:5", 4, 5),
-    OutputAspect("5:4", "5:4", 5, 4),
-    OutputAspect("4:3", "4:3", 4, 3),
-    OutputAspect("3:2", "3:2", 3, 2),
-    OutputAspect("2:3", "2:3", 2, 3),
-    OutputAspect("3:4", "3:4", 3, 4),
-    OutputAspect("21:9", "21:9", 21, 9)
+    OutputAspect("16:9", "16:9", 16, 9)
+)
 )
 
 private fun outputDimensions(quality: StreamQuality, requested: OutputAspect): Pair<Int, Int> {
@@ -189,7 +180,7 @@ fun StreamForgeApp(
     }
     // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
     var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5)) { qualityOptions[if (lowRamDevice) 6 else 5] }) }
-    var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "auto") ?: "auto") } ?: outputAspects.first()) }
+    var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedTab by remember { mutableIntStateOf(if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
