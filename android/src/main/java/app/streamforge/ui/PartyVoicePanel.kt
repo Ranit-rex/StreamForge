@@ -1359,10 +1359,17 @@ private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = n
         "firebase-party-s4" to "11"
     )
     val servers = control.optJSONArray("servers") ?: JSONArray()
-    val firebaseEmail = FirebaseAuth.getInstance().currentUser?.email?.trim()?.lowercase().orEmpty()
+    val firebaseUser = FirebaseAuth.getInstance().currentUser
     val authPrefs = context.getSharedPreferences("castdoo_auth_state", 0)
-    val supabaseEmail = authPrefs.getString("email", "").orEmpty().trim().lowercase()
-    val isFirestoreOwner = firebaseEmail == "mranit66@gmail.com" || supabaseEmail == "mranit66@gmail.com"
+    val activeProvider = authPrefs.getString("active_provider", "").orEmpty()
+    val storedProfile = readCastDooSupabaseProfile(context)
+    val storedAuthEmail = runCatching { JSONObject(authPrefs.getString("profile", "{}").orEmpty()).optString("email") }.getOrDefault("")
+    val ownerEmail = if (activeProvider == "supabase") {
+        storedProfile?.optString("email").orEmpty().ifBlank { storedAuthEmail }.trim().lowercase()
+    } else {
+        firebaseUser?.email?.trim()?.lowercase().orEmpty()
+    }
+    val isFirestoreOwner = ownerEmail == "mranit66@gmail.com"
     if (isFirestoreOwner) {
         val server = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
             .firstOrNull { it.optString("id") == "firebase-party-s4" }
