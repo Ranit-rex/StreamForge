@@ -62,7 +62,7 @@ private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
-fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
+fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -234,7 +234,7 @@ fun CastDooProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: ()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text("Creator profile", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("Your space on CastDoo", color = ProfileMuted, fontSize = 11.sp)
+                Text("Share your creator identity", color = ProfileMuted, fontSize = 11.sp)
             }
             Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp), modifier = Modifier.castDooPress(cue = CastDooCue.Select) { onOpenSubscription() }) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
