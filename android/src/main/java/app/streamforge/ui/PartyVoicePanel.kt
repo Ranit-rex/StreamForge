@@ -160,10 +160,13 @@ private suspend fun voiceRequest(baseUrl: String, path: String, method: String =
             val appContext = authContext ?: throw IllegalStateException("Sign in to CastDoo before using Firestore Party S4.")
             val provider = appContext.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
                 .getString("active_provider", "").orEmpty()
-            val bearer = if (provider == "supabase") {
+            val firebaseUser = FirebaseAuth.getInstance().currentUser
+            val useSupabaseSession = provider == "supabase" ||
+                (provider.isBlank() && firebaseUser == null && readCastDooSupabaseProfile(appContext) != null)
+            val bearer = if (useSupabaseSession) {
                 getCastDooSupabaseAccessToken(appContext)
             } else {
-                FirebaseAuth.getInstance().currentUser?.let { user ->
+                firebaseUser?.let { user ->
                     runCatching { Tasks.await(user.getIdToken(false)).token }.getOrNull()
                 }
             }
