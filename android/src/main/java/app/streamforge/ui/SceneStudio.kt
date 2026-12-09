@@ -1213,7 +1213,7 @@ fun SceneStudio(
                 Text("Source", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
                     StudioPreviewSurface(
-                        outputAspectRatio = 16f / 9f,
+                        outputAspectRatio = outputAspectRatio,
                         previewReady = previewReady,
                         isStreaming = isStreaming,
                         sourceMonitorOnly = true,
