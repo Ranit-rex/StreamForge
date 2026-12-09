@@ -1,7 +1,6 @@
 package app.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
-import app.streamforge.stream.CastDooBrandmarkRenderer
 
 import android.app.ActivityManager
 import android.app.Notification
@@ -52,6 +51,7 @@ import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -269,6 +269,9 @@ class StreamService : Service(), ConnectChecker {
         microphoneGain.value = studioPrefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
         gameAudioGain.value = studioPrefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
+            // Keep the complete captured game visible in the encoded frame; Fill crops
+            // content whenever a selected app/game changes its aspect ratio or orientation.
+            getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
             prepareAudio(44_100, true, audioBitrate, echoCanceler = audioEnhancements, noiseSuppressor = audioEnhancements)
@@ -357,6 +360,7 @@ class StreamService : Service(), ConnectChecker {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
                     runCatching { activeScreenSource?.resize(width, height) }
+                    colorGradingFilter?.setCaptureSize(width, height)
                     status.value = "Captured app · ${width}×${height}"
                 }
             }
@@ -383,8 +387,8 @@ class StreamService : Service(), ConnectChecker {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         if (projectionData == null) {
             status.value = "Screen permission was not granted"
@@ -441,8 +445,8 @@ class StreamService : Service(), ConnectChecker {
 
     private fun startScreenStream(intent: Intent) {
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(800_000, 35_000_000)
         val usePreparedPreview = studioPreviewReady.value && projection != null
@@ -566,6 +570,7 @@ class StreamService : Service(), ConnectChecker {
         colorSaturation.value = prefs.getFloat("color_saturation", colorSaturation.value).coerceIn(0f, 2f)
         colorSharpness.value = prefs.getFloat("color_sharpness", colorSharpness.value).coerceIn(0f, 0.8f)
         val filter = ColorGradingFilterRender().apply {
+            setCaptureSize(activeStreamWidth, activeStreamHeight)
             setColorTuning(
                 colorBrightness.value - 1.0f,
                 colorContrast.value,
@@ -604,11 +609,6 @@ class StreamService : Service(), ConnectChecker {
         return android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(matrix))
     }
 
-    /** Draw the fixed brand mark above all user scene layers. */
-    private fun drawCastDooWatermark(canvas: Canvas, width: Int, height: Int) {
-        val phase = (SystemClock.uptimeMillis() % 2400L) / 2400f
-        CastDooBrandmarkRenderer.draw(canvas, width.toFloat(), height.toFloat(), phase)
-    }
 
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
         val filter = colorGradingFilter ?: return
@@ -616,27 +616,7 @@ class StreamService : Service(), ConnectChecker {
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
         val scenes = runCatching { org.json.JSONArray(raw) }.getOrNull()
         if (scenes == null || scenes.length() == 0) {
-            val scale = minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))
-            val width = (activeStreamWidth * scale).toInt().coerceAtLeast(320)
-            val height = (activeStreamHeight * scale).toInt().coerceAtLeast(180)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            if (privacyModeEnabled) {
-                canvas.drawColor(AndroidColor.rgb(8, 13, 22))
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = AndroidColor.WHITE
-                    textAlign = Paint.Align.CENTER
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    textSize = (width * .065f).coerceIn(34f, 88f)
-                }
-                canvas.drawText("BE RIGHT BACK", width / 2f, height / 2f, paint)
-            }
-            drawCastDooWatermark(canvas, width, height)
-            filter.setSceneOverlayBitmap(bitmap)
-            gifFrameHandler.removeCallbacks(gifFrameRunnable)
-            if (streaming.value || recording.value || studioPreviewReady.value) {
-                gifFrameHandler.postDelayed(gifFrameRunnable, 100L)
-            }
+            filter.setSceneOverlayBitmap(null)
             return
         }
         val safeIndex = sceneIndex.coerceIn(0, scenes.length() - 1)
@@ -659,9 +639,7 @@ class StreamService : Service(), ConnectChecker {
         } else if (hasBackground) {
             filter.setScreenRect(0f, 0f, .001f, .001f)
         } else {
-            // No visible display layer means no display capture. In particular,
-            // a deliberately empty scene must stay empty in preview, stream and MP4.
-            filter.setScreenRect(0f, 0f, .001f, .001f)
+            filter.setScreenRect(0f, 0f, 1f, 1f)
         }
         if (screenLayer != null && !hasBackground) {
             filter.setScreenTransform(
@@ -689,8 +667,7 @@ class StreamService : Service(), ConnectChecker {
             // concurrently with an in-flight decode operation.
             runCatching {
                 videoDecodeExecutor.execute {
-                    hardwarePlayers.keys.filter { it !in visibleVideoUris }.forEach { stopHardwarePlayer(it) }
-                    val stale = (videoDecoders.keys + videoFrameBitmaps.keys).distinct().filter { it !in visibleVideoUris }
+                    val stale = videoDecoders.keys.filter { it !in visibleVideoUris }
                     stale.forEach { uri ->
                         videoDecoders.remove(uri)?.let { runCatching { it.close() } }
                         videoFallbackRetrievers.remove(uri)?.let { runCatching { it.release() } }
@@ -730,10 +707,6 @@ class StreamService : Service(), ConnectChecker {
             val height = item.optDouble("height", .16).toFloat().coerceIn(.02f, 1f) * outputHeight
             val rect = RectF(left, top, (left + width).coerceAtMost(outputWidth.toFloat()), (top + height).coerceAtMost(outputHeight.toFloat()))
             val alpha = (item.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f) * 255).toInt()
-            val chromaFilter = if (kind == "image" || kind == "gif" || kind == "video") sceneChromaKeyFilter(item) else null
-            val chromaLayerSave = if (chromaFilter != null) {
-                canvas.saveLayer(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = chromaFilter })
-            } else -1
 
             canvas.save()
             canvas.rotate(item.optDouble("rotation", 0.0).toFloat(), rect.centerX(), rect.centerY())
@@ -844,14 +817,7 @@ class StreamService : Service(), ConnectChecker {
                     val targetFps = (if (manualFps == 0) sourceFps else manualFps).coerceIn(5, 60)
                     val frameInterval = (1000L / targetFps).coerceAtLeast(16L)
                     val lastFrameAt = videoLastFrameAt[uriString] ?: 0L
-                    val hardwareMode = (getSharedPreferences("streamforge_studio", 0)
-                        .getString("video_preview_mode", "decode") ?: "decode") == "hardware"
-                    if (hardwareMode) {
-                        videoDecoders.remove(uriString)?.let { runCatching { it.close() } }
-                        videoFallbackRetrievers.remove(uriString)?.let { runCatching { it.release() } }
-                        ensureHardwarePlayer(uriString, item.optBoolean("loop", true))
-                    } else stopHardwarePlayer(uriString)
-                    if (!hardwareMode && now - lastFrameAt >= frameInterval && videoDecodePending.add(uriString)) {
+                    if (now - lastFrameAt >= frameInterval && videoDecodePending.add(uriString)) {
                         videoLastFrameAt[uriString] = now
                         val shouldLoop = item.optBoolean("loop", true)
                         videoDecodeExecutor.execute {
@@ -985,21 +951,7 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
             canvas.restore()
-            if (chromaLayerSave >= 0) canvas.restoreToCount(chromaLayerSave)
         }
-        if (privacyModeEnabled) {
-            val privacyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(8, 13, 22) }
-            canvas.drawRect(0f, 0f, outputWidth.toFloat(), outputHeight.toFloat(), privacyPaint)
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = AndroidColor.WHITE
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                textSize = (outputWidth * .065f).coerceIn(34f, 88f)
-            }
-            canvas.drawText("BE RIGHT BACK", outputWidth / 2f, outputHeight / 2f, titlePaint)
-        }
-        // Draw the fixed brand mark after every user-controlled layer.
-        drawCastDooWatermark(canvas, outputWidth, outputHeight)
         filter.setSceneOverlayBitmap(bitmap)
         val hasVideo = (0 until layers.length()).any { i ->
             layers.optJSONObject(i)?.let { it.optBoolean("visible", true) && it.optString("kind") == "video" } == true
@@ -1016,16 +968,10 @@ class StreamService : Service(), ConnectChecker {
             } == true
         }
         // Match GL redraw cadence to the source frame rate, up to 60 FPS.
-        stream?.getGlInterface()?.setForceRender(true, if (hasVideo) requestedVideoFps else 5)
+        stream?.getGlInterface()?.setForceRender(true, if (hasVideo) requestedVideoFps else if (recording.value || streaming.value) streamFps.value.coerceIn(24, 60) else 5)
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
-        if (streaming.value || recording.value || studioPreviewReady.value) {
-            // Keep the logo's colour swipe alive in a static scene too. Animated
-            // video/GIF scenes retain their source cadence; otherwise refresh at 10 FPS.
-            val frameInterval = when {
-                hasVideo -> (1000L / requestedVideoFps).coerceAtLeast(16L)
-                hasAnimatedLayer -> 200L
-                else -> 100L
-            }
+        if (hasAnimatedLayer && (streaming.value || recording.value || studioPreviewReady.value)) {
+            val frameInterval = if (hasVideo) (1000L / requestedVideoFps).coerceAtLeast(16L) else 200L
             gifFrameHandler.postDelayed(gifFrameRunnable, frameInterval)
         }
     }
@@ -1046,7 +992,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startLocalRecording(intent: Intent) {
-        recordingPrepared.value = false
         if (streaming.value || recording.value) {
             startRecording()
             return
@@ -1058,8 +1003,8 @@ class StreamService : Service(), ConnectChecker {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
-        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
+        val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(640, 3840)
+        val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(360, 2160)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(1_000_000, 25_000_000)
         if (resultCode != android.app.Activity.RESULT_OK || projectionData == null) {
@@ -1092,17 +1037,10 @@ class StreamService : Service(), ConnectChecker {
             if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} recording. Choose a lower preset.")
             stream?.getGlInterface()?.setCameraOrientation(0)
             stream?.changeVideoSource(createScreenSource(projection!!))
-            configureAudioMix(recordingMode = true)
+            configureAudioMix()
             installColorFilters()
-            // Prepare the projection and encoder before the countdown. MainActivity starts
-            // the MP4 muxer at the exact countdown deadline, with no encoder warm-up afterward.
-            recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
-            recordingStartRunnable = null
-            status.value = "Ready to record"
-            updateOngoingNotification("Ready · countdown starting")
-            recordingPrepared.value = true
+            startRecording()
         } catch (error: Exception) {
-            recordingPrepared.value = false
             status.value = "Could not start recording: ${error.message ?: error.javaClass.simpleName}"
             projection?.stop()
             projection = null
@@ -1112,7 +1050,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startRecording() {
-        recordingPrepared.value = false
         val activeStream = stream ?: return
         if (activeStream.isRecording) return
         val directory = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
@@ -1121,17 +1058,16 @@ class StreamService : Service(), ConnectChecker {
         recordFile = File(directory, "StreamForge_$stamp.mp4")
         runCatching { activeStream.startRecord(recordFile!!.absolutePath) { } }
             .onSuccess {
-                CastDooTestingAnalytics.track(this, "recording_start")
                 recording.value = true
                 recordingStartedAt.value = System.currentTimeMillis()
                 status.value = if (streaming.value) "Recording locally" else "Recording screen locally"
                 updateOngoingNotification(if (streaming.value) "LIVE · Local recording active" else "Local screen recording active")
+                Handler(Looper.getMainLooper()).post { showFloatingControls() }
                 // The scene was initially composed while recording=false, so animated
                 // overlays had no frame ticker. Start the ticker as soon as the recorder
                 // is live; this advances video overlays beyond their first decoded frame.
                 applyScene(activeSceneIndex)
                 startPreviewIfAvailable()
-                Handler(Looper.getMainLooper()).post { showFloatingControls() }
             }
             .onFailure { error ->
                 recording.value = false
@@ -1162,18 +1098,12 @@ class StreamService : Service(), ConnectChecker {
                 status.value = "Recording paused"
             }
             updateOngoingNotification(if (recordingPaused.value) "Recording paused" else "Recording resumed")
-            overlayRoot?.let { updateOverlayLabels(it) }
-            android.widget.Toast.makeText(this, if (recordingPaused.value) "Recording paused" else "Recording resumed", android.widget.Toast.LENGTH_SHORT).show()
         }.onFailure { status.value = "Could not change recording state: ${it.message ?: "recording error"}" }
     }
 
     private var recordingPauseStartedAt = 0L
 
     private fun stopRecording() {
-        recordingPrepared.value = false
-        recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
-        recordingStartRunnable = null
-        val completedFile = recordFile
         val activeStream = stream
         if (recording.value) runCatching { activeStream?.stopRecord() }
         recording.value = false
@@ -1181,11 +1111,10 @@ class StreamService : Service(), ConnectChecker {
         recordingPauseStartedAt = 0L
         recordingStartedAt.value = 0L
         status.value = if (streaming.value) "LIVE" else "Recording saved"
+        if (!streaming.value) Handler(Looper.getMainLooper()).post { hideFloatingControls() }
         if (streaming.value) {
-            if (completedFile != null) saveRecordingToGallery(completedFile)
             updateOngoingNotification("LIVE · Streaming active")
         } else {
-            if (completedFile != null) saveRecordingToGallery(completedFile)
             // Stop the capture graph only after the recorder has been asked to
             // finalize its MP4. All teardown calls are guarded because Android's
             // projection/GL callbacks can arrive while the service is stopping.
@@ -1271,11 +1200,7 @@ class StreamService : Service(), ConnectChecker {
         // If live and local recording are active together, finalize the recording
         // before tearing down MediaProjection and the GL/encoder graph.
         if (recording.value) {
-            recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
-            recordingStartRunnable = null
-            val completedFile = recordFile
             runCatching { stream?.stopRecord() }
-            if (completedFile != null) saveRecordingToGallery(completedFile)
             recording.value = false
             recordingPaused.value = false
             recordingPauseStartedAt = 0L
@@ -1303,7 +1228,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
 
-    private fun configureAudioMix(recordingMode: Boolean = false) {
+    private fun configureAudioMix() {
         val activeStream = stream ?: return
         val activeProjection = projection
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activeProjection != null) {
@@ -1311,12 +1236,9 @@ class StreamService : Service(), ConnectChecker {
                 val mix = MixAudioSource(activeProjection)
                 activeStream.changeAudioSource(mix)
                 val prefs = getSharedPreferences("streamforge_studio", 0)
-                val mode = if (recordingMode) prefs.getString("record_audio_mode", "both") ?: "both" else "both"
-                val micSetting = if (recordingMode) prefs.getFloat("record_mic_gain", 1f) else prefs.getFloat("audio_mic_gain", 1f)
-                val gameSetting = if (recordingMode) prefs.getFloat("record_game_gain", 1f) else prefs.getFloat("audio_game_gain", 1f)
-                val mic = if (recordingMode && mode !in listOf("mic", "both")) 0f else micSetting.coerceIn(0f, 2f)
-                val game = if (recordingMode && mode !in listOf("game", "both")) 0f else gameSetting.coerceIn(0f, 2f)
-                mix.microphoneVolume = if (microphoneMuted.value && !recordingMode) 0f else mic
+                val mic = prefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
+                val game = prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
+                mix.microphoneVolume = if (microphoneMuted.value) 0f else mic
                 mix.internalVolume = game
                 mixedAudioSource = mix
                 microphoneGain.value = mic
