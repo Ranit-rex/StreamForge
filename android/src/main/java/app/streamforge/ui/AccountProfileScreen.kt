@@ -48,7 +48,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 
 private val AccountProfileBg = CastDooPalette.LightBackground
 private val AccountProfileCard = CastDooPalette.Surface
-private val AccountAccountProfileCardAlt = CastDooPalette.SurfaceRaised
+private val AccountProfileCardAlt = CastDooPalette.SurfaceRaised
 private val AccountProfileBlue = CastDooPalette.Accent
 private val AccountProfileGreen = CastDooPalette.Success
 private val AccountProfileMuted = CastDooPalette.Muted
@@ -235,7 +235,7 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                             CircleShape
                         ).padding(3.dp)
                     ) {
-                        Box(Modifier.fillMaxSize().clip(CircleShape).background(AccountAccountProfileCardAlt), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().clip(CircleShape).background(AccountProfileCardAlt), contentAlignment = Alignment.Center) {
                             if (user?.photoUrl != null) {
                                 AsyncImage(model = user.photoUrl, contentDescription = "Your profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                             } else {
@@ -286,7 +286,7 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             }
         }
 
-        AccountAccountProfileTabs(selected = tab, onSelect = { tab = it })
+        AccountProfileTabs(selected = tab, onSelect = { tab = it })
 
         when (tab) {
             AccountProfileTab.Profile -> {
@@ -370,7 +370,7 @@ private enum class AccountProfileTab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun AccountAccountProfileTabs(selected: AccountProfileTab, onSelect: (AccountProfileTab) -> Unit) {
+private fun AccountProfileTabs(selected: AccountProfileTab, onSelect: (AccountProfileTab) -> Unit) {
     Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             AccountProfileTab.values().forEach { item ->
