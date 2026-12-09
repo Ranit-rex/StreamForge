@@ -197,9 +197,14 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val useSupabaseIdentity = activeProvider == "supabase" ||
         (activeProvider.isBlank() && firebaseUser == null && storedSupabaseProfile != null)
     val supabaseProfile = if (useSupabaseIdentity) storedSupabaseProfile else null
-    val accountEmail = firebaseUser?.email?.trim()?.lowercase().orEmpty()
-        .ifBlank { authStatePrefs.getString("email", "").orEmpty().trim().lowercase() }
-        .ifBlank { supabaseProfile?.optString("email")?.trim()?.lowercase().orEmpty() }
+    val storedAuthEmail = runCatching {
+        org.json.JSONObject(authStatePrefs.getString("profile", "{}").orEmpty()).optString("email")
+    }.getOrDefault("")
+    val accountEmail = if (useSupabaseIdentity) {
+        (supabaseProfile?.optString("email").orEmpty().ifBlank { storedAuthEmail }).trim().lowercase()
+    } else {
+        firebaseUser?.email?.trim()?.lowercase().orEmpty()
+    }
     val isFirestoreOwner = accountEmail == "mranit66@gmail.com"
     val supabaseUsername = supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
     val supabaseDisplayName = supabaseUsername
