@@ -360,6 +360,7 @@ class StreamService : Service(), ConnectChecker {
             override fun onCapturedContentResize(width: Int, height: Int) {
                 if (width > 0 && height > 0) {
                     runCatching { activeScreenSource?.resize(width, height) }
+                    colorGradingFilter?.setCaptureSize(width, height)
                     status.value = "Captured app · ${width}×${height}"
                 }
             }
@@ -569,6 +570,7 @@ class StreamService : Service(), ConnectChecker {
         colorSaturation.value = prefs.getFloat("color_saturation", colorSaturation.value).coerceIn(0f, 2f)
         colorSharpness.value = prefs.getFloat("color_sharpness", colorSharpness.value).coerceIn(0f, 0.8f)
         val filter = ColorGradingFilterRender().apply {
+            setCaptureSize(activeStreamWidth, activeStreamHeight)
             setColorTuning(
                 colorBrightness.value - 1.0f,
                 colorContrast.value,
@@ -1060,6 +1062,7 @@ class StreamService : Service(), ConnectChecker {
                 recordingStartedAt.value = System.currentTimeMillis()
                 status.value = if (streaming.value) "Recording locally" else "Recording screen locally"
                 updateOngoingNotification(if (streaming.value) "LIVE · Local recording active" else "Local screen recording active")
+                Handler(Looper.getMainLooper()).post { showFloatingControls() }
                 // The scene was initially composed while recording=false, so animated
                 // overlays had no frame ticker. Start the ticker as soon as the recorder
                 // is live; this advances video overlays beyond their first decoded frame.
@@ -1108,6 +1111,7 @@ class StreamService : Service(), ConnectChecker {
         recordingPauseStartedAt = 0L
         recordingStartedAt.value = 0L
         status.value = if (streaming.value) "LIVE" else "Recording saved"
+        if (!streaming.value) Handler(Looper.getMainLooper()).post { hideFloatingControls() }
         if (streaming.value) {
             updateOngoingNotification("LIVE · Streaming active")
         } else {
