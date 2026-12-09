@@ -2773,43 +2773,4 @@ private class OverlayGradingPreview(context: android.content.Context) : View(con
 }
 
 /** Slow drifting colour blobs behind the pages. Only added on strong phones, and it pauses when hidden. */
-private class OverlayAmbientView(context: android.content.Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var progress = 0f
-    private var shaders: List<android.graphics.RadialGradient> = emptyList()
-    private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 11000L
-        repeatCount = android.animation.ValueAnimator.INFINITE
-        interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener { progress = it.animatedValue as Float; invalidate() }
-    }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        val radius = maxOf(w, h) * .6f
-        fun blob(color: Int) = android.graphics.RadialGradient(0f, 0f, radius, color, 0x00FFFFFF, Shader.TileMode.CLAMP)
-        shaders = listOf(blob(0x55D6598F), blob(0x553D7BE8), blob(0x446A56D6))
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val radius = maxOf(width, height) * .6f
-        val angle = progress * 2f * Math.PI.toFloat()
-        shaders.forEachIndexed { i, shader ->
-            val phase = i * 2.1f
-            val cx = width * (.5f + .42f * kotlin.math.sin(angle + phase))
-            val cy = height * (.5f + .42f * kotlin.math.cos(angle * (1f + i * .15f) + phase))
-            paint.shader = shader
-            canvas.save()
-            canvas.translate(cx, cy)
-            canvas.drawCircle(0f, 0f, radius, paint)
-            canvas.restore()
-        }
-    }
-
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (!animator.isStarted) animator.start() }
-    override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        if (!animator.isStarted) return
-        if (isVisible) animator.resume() else animator.pause()
-    }
-}
