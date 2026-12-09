@@ -402,7 +402,7 @@ fun StreamForgeApp(
                         9 -> PartyVoicePanel(Modifier.weight(1f))
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
-                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
+                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
                         18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         12 -> CastDooNotificationsPanel()
@@ -1674,7 +1674,7 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(13) }
+            QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(18) }
             QuickTile("✦", "Creator tools", "More workspace features", Modifier.weight(1f)) { onNavigate(8) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
