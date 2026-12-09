@@ -98,7 +98,8 @@ async function database() {
       db.collection("support_reports").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true }),
       db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 }),
-      db.collection("support_call_requests").createIndex({ status: 1, createdAt: 1 })
+      db.collection("support_call_requests").createIndex({ status: 1, createdAt: 1 }),
+      db.collection("support_call_requests").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
