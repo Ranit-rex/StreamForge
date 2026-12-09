@@ -146,6 +146,8 @@ class StreamService : Service(), ConnectChecker {
     }
     private var activeStreamWidth = 1280
     private var activeStreamHeight = 720
+    @Volatile private var capturedContentWidth = 0
+    @Volatile private var capturedContentHeight = 0
     private var activeSceneIndex = 0
     private var lowRamDevice = false
     private val gifMovies = mutableMapOf<String, Movie>()
@@ -366,9 +368,12 @@ class StreamService : Service(), ConnectChecker {
                             check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
                                 "Unsupported captured app dimensions"
                             }
+                            capturedContentWidth = captureWidth
+                            capturedContentHeight = captureHeight
                             source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
                             source.resize(captureWidth, captureHeight)
                             stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
+                            applyScene(activeSceneIndex)
                         }
                     }
                     status.value = update.fold(
@@ -597,6 +602,48 @@ class StreamService : Service(), ConnectChecker {
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
+    /**
+     * Fit the captured app inside its scene bounds without stretching or cropping.
+     * The encoder keeps its selected output size (usually 16:9); unused space is
+     * left as the scene background so portrait and ultrawide apps retain their shape.
+     */
+    private fun setAspectFitScreenRect(
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+        cropLeft: Float,
+        cropTop: Float,
+        cropRight: Float,
+        cropBottom: Float,
+        rotation: Float = 0f
+    ) {
+        val outputWidth = activeStreamWidth.coerceAtLeast(1).toFloat()
+        val outputHeight = activeStreamHeight.coerceAtLeast(1).toFloat()
+        val sourceWidth = capturedContentWidth.takeIf { it > 0 }?.toFloat() ?: outputWidth
+        val sourceHeight = capturedContentHeight.takeIf { it > 0 }?.toFloat() ?: outputHeight
+        val cropWidth = (cropRight - cropLeft).coerceIn(0.01f, 1f)
+        val cropHeight = (cropBottom - cropTop).coerceIn(0.01f, 1f)
+        var sourceAspect = (sourceWidth * cropWidth) / (sourceHeight * cropHeight)
+        val normalizedRotation = ((rotation % 360f) + 360f) % 360f
+        if (normalizedRotation in 45f..135f || normalizedRotation in 225f..315f) {
+            sourceAspect = 1f / sourceAspect.coerceAtLeast(0.001f)
+        }
+        val safeWidth = width.coerceIn(0.001f, 1f - x.coerceIn(0f, 0.999f))
+        val safeHeight = height.coerceIn(0.001f, 1f - y.coerceIn(0f, 0.999f))
+        val targetAspect = (safeWidth * outputWidth) / (safeHeight * outputHeight)
+        var fittedWidth = safeWidth
+        var fittedHeight = safeHeight
+        if (sourceAspect > targetAspect) {
+            fittedHeight = safeWidth * outputWidth / sourceAspect / outputHeight
+        } else {
+            fittedWidth = safeHeight * outputHeight * sourceAspect / outputWidth
+        }
+        val fittedX = x + (safeWidth - fittedWidth) / 2f
+        val fittedY = y + (safeHeight - fittedHeight) / 2f
+        colorGradingFilter?.setScreenRect(fittedX, fittedY, fittedWidth, fittedHeight)
+    }
+
     private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
         if (!item.optBoolean("chromaKeyEnabled", false)) return null
         val key = runCatching { AndroidColor.parseColor(item.optString("chromaKeyColor", "#00FF00")) }.getOrNull() ?: return null
@@ -627,6 +674,7 @@ class StreamService : Service(), ConnectChecker {
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
         val scenes = runCatching { org.json.JSONArray(raw) }.getOrNull()
         if (scenes == null || scenes.length() == 0) {
+            setAspectFitScreenRect(0f, 0f, 1f, 1f, 0f, 0f, 1f, 1f)
             if (privacyModeEnabled) {
                 val scale = minOf(1f, 1920f / activeStreamWidth.coerceAtLeast(1), 1080f / activeStreamHeight.coerceAtLeast(1))
                 val width = (activeStreamWidth * scale).toInt().coerceAtLeast(320)
@@ -656,11 +704,16 @@ class StreamService : Service(), ConnectChecker {
             layers.optJSONObject(i)?.let { it.optString("kind") == "background" && it.optBoolean("visible", true) } == true
         }
         if (screenLayer != null && !hasBackground) {
-            filter.setScreenRect(
+            setAspectFitScreenRect(
                 screenLayer.optDouble("x", 0.0).toFloat(),
                 screenLayer.optDouble("y", 0.0).toFloat(),
                 screenLayer.optDouble("width", 1.0).toFloat(),
-                screenLayer.optDouble("height", 1.0).toFloat()
+                screenLayer.optDouble("height", 1.0).toFloat(),
+                screenLayer.optDouble("cropLeft", 0.0).toFloat(),
+                screenLayer.optDouble("cropTop", 0.0).toFloat(),
+                screenLayer.optDouble("cropRight", 1.0).toFloat(),
+                screenLayer.optDouble("cropBottom", 1.0).toFloat(),
+                screenLayer.optDouble("rotation", 0.0).toFloat()
             )
         } else if (hasBackground) {
             filter.setScreenRect(0f, 0f, .001f, .001f)
