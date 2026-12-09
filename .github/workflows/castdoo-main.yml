@@ -10,7 +10,7 @@ on:
         type: choice
         options: [stable, beta]
   push:
-    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/sentinel-party-server-10-prefix, feature/castdoo-admin-analytics-main-safe]
+    branches: [feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/sentinel-party-server-10-prefix, feature/castdoo-admin-analytics-main-safe, castdoo/rotation-fix-run-848]
     paths:
       - "android/**"
       - "version.properties"
