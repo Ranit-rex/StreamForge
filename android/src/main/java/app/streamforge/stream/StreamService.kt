@@ -962,7 +962,7 @@ class StreamService : Service(), ConnectChecker {
             } == true
         }
         // Match GL redraw cadence to the source frame rate, up to 60 FPS.
-        stream?.getGlInterface()?.setForceRender(true, if (hasVideo) requestedVideoFps else 5)
+        stream?.getGlInterface()?.setForceRender(true, if (hasVideo) requestedVideoFps else if (recording.value || streaming.value) streamFps.value.coerceIn(24, 60) else 5)
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
         if (hasAnimatedLayer && (streaming.value || recording.value || studioPreviewReady.value)) {
             val frameInterval = if (hasVideo) (1000L / requestedVideoFps).coerceAtLeast(16L) else 200L
