@@ -370,7 +370,7 @@ private fun PushComposer(token: String) {
                     registeredDevices = data.optInt("registeredDevices", 0)
                     pushConfigured = data.optBoolean("configured", false)
                     val firebaseReady = data.optBoolean("firebaseAdminConfigured")
-                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Devices: $registeredDevices · FCM: ${data.optInt("fcmDevices", 0)} · UnifiedPush: ${data.optInt("unifiedPushDevices", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
+                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Known installs: $registeredDevices · Push tokens: ${data.optInt("registeredPushTokens", 0)} · Legacy tokens: ${data.optInt("legacyPushTokens", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
                 } else statusMessage = data.optString("error", "Could not check push status")
             }
             delay(20_000)
@@ -670,7 +670,11 @@ private fun AdminAnalytics(token: String) {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Registered users", summary.optInt("totalUsers", 0).toString(), Modifier.weight(1f))
-            MetricTile("Devices", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
+            MetricTile("Known installs", summary.optInt("registeredDevices", 0).toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Push tokens", summary.optInt("registeredPushTokens", 0).toString(), Modifier.weight(1f))
+            MetricTile("Legacy tokens", summary.optInt("legacyPushTokens", 0).toString(), Modifier.weight(1f))
         }
     }
 }
@@ -940,7 +944,8 @@ private fun AdminDevices(token: String) {
             user.optString("displayName").lowercase().contains(query) ||
             user.optString("authProvider").lowercase().contains(query) ||
             user.optString("firebaseUid").lowercase().contains(query) ||
-            user.optString("authUserId").lowercase().contains(query)
+            user.optString("authUserId").lowercase().contains(query) ||
+            user.optString("email").lowercase().contains(query)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -965,8 +970,10 @@ private fun AdminDevices(token: String) {
             val online = user.optBoolean("isOnline")
             AdminCard(
                 "$displayName · ${if (online) "ONLINE" else "OFFLINE"}",
-                "CastDoo ID: $publicId\n@$username · $provider\nJoined: " +
-                    user.optString("createdAt", "—").take(10) +
+                "CastDoo ID: $publicId\n@$username · $provider\nEmail: " + user.optString("email").ifBlank { "No email address" } +
+                    "\nFirebase ID: " + user.optString("firebaseUid").ifBlank { "—" } +
+                    "\nSupabase ID: " + user.optString("authUserId").ifBlank { "—" } +
+                    "\nJoined: " + user.optString("createdAt", "—").take(10) +
                     "\nLast seen: " + user.optString("lastSeenAt", "—")
             )
         }
