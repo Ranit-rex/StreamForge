@@ -1,1 +1,33 @@
-# Release shrinking rules will be added after alpha stabilization.
+# CastDoo release rules. The app's own code is shrunk and renamed by R8; only code that is
+# reached from native (JNI) or by reflection from libraries is kept by name.
+
+# Readable crash reports in Play Console (the mapping file ships inside the bundle).
+-keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*
+-renamesourcefileattribute SourceFile
+
+# WebRTC calls back into Java by name from native code.
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**
+
+# RootEncoder (streaming, screen capture, GL filters) uses MediaCodec / GL callbacks.
+-keep class com.pedro.** { *; }
+-dontwarn com.pedro.**
+
+# UnifiedPush connector and the embedded FCM distributor.
+-keep class org.unifiedpush.** { *; }
+-dontwarn org.unifiedpush.**
+
+# Native methods keep their names.
+-keepclasseswithmembernames class * { native <methods>; }
+
+# Optional TLS providers and annotation-only dependencies referenced by OkHttp, Tink and Guava.
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn org.checkerframework.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn kotlin.Unit

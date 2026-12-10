@@ -50,9 +50,10 @@ android {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
-   // Keep release behavior aligned with the verified Main APK until R8 rules are tested.
-   isMinifyEnabled = false
-   isShrinkResources = false
+   // R8 shrinks, optimizes and renames the DEX code (Play Console asks for obfuscation and
+   // optimization above 25%); the keep rules for JNI and reflective libraries live in proguard-rules.pro.
+   isMinifyEnabled = true
+   isShrinkResources = true
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
  }
