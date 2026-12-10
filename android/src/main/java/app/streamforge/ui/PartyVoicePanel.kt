@@ -526,33 +526,27 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         loading = false
     }
 
-    // Never auto-rejoin a persisted voice session after the app process has died.
-    // A failed WebRTC/native startup must not trap the user in a launch-crash loop.
-    // If the service is already alive, restore only the room UI; the service keeps owning audio.
+    // Restore the previous room when the user returns from another app page.
+    // The service owns the actual WebRTC engine, so this screen can be recreated safely.
     LaunchedEffect(Unit) {
-        if (PartyVoiceService.active.value) {
-            val savedId = prefs.getString("room_id", "").orEmpty()
-            val savedToken = prefs.getString("voice_token", "").orEmpty()
-            val savedServer = prefs.getString("server_url", "").orEmpty().trim().trimEnd('/')
-            if (savedServer.startsWith("https://")) serverUrl = savedServer
-            if (savedId.isNotBlank() && savedToken.isNotBlank()) {
-                val savedName = prefs.getString("room_name", "Voice Room") ?: "Voice Room"
-                val savedVisibility = prefs.getString("room_visibility", "public") ?: "public"
-                joined = VoiceRoom(
-                    savedId, savedName, savedVisibility, 1,
-                    listOf(VoiceMember(memberId, displayName.ifBlank { "You" })),
-                    savedToken, savedServer.ifBlank { serverUrl }
-                )
-            }
-        } else {
-            // A stale token/room from a process crash is not a valid active session.
-            prefs.edit()
-                .remove("room_id")
-                .remove("room_name")
-                .remove("room_visibility")
-                .remove("voice_token")
-                .apply()
-            joined = null
+        val savedId = prefs.getString("room_id", "").orEmpty()
+        val savedToken = prefs.getString("voice_token", "").orEmpty()
+        val savedServer = prefs.getString("server_url", "").orEmpty().trim().trimEnd('/')
+        if (savedServer.startsWith("https://")) serverUrl = savedServer
+        if (savedId.isNotBlank() && savedToken.isNotBlank()) {
+            val savedName = prefs.getString("room_name", "Voice Room") ?: "Voice Room"
+            val savedVisibility = prefs.getString("room_visibility", "public") ?: "public"
+            // Render the remembered room immediately. The audio service survives
+            // navigation, so waiting for a fresh room-list request only delays the UI.
+            val instantRoom = VoiceRoom(
+                savedId, savedName, savedVisibility, 1,
+                listOf(VoiceMember(memberId, displayName.ifBlank { "You" })),
+                savedToken, savedServer.ifBlank { serverUrl }
+            )
+            joined = instantRoom
+            if (!PartyVoiceService.active.value) startVoice(instantRoom)
+
+
         }
     }
 
