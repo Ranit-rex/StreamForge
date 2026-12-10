@@ -50,10 +50,10 @@ android {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
-   // R8 shrinks, optimizes and renames the DEX code (Play Console asks for obfuscation and
-   // optimization above 25%); the keep rules for JNI and reflective libraries live in proguard-rules.pro.
-   isMinifyEnabled = true
-   isShrinkResources = true
+   // Keep release behavior identical to the last stable Party voice build.
+   // R8 optimization is temporarily disabled while its WebRTC/JNI compatibility is verified.
+   isMinifyEnabled = false
+   isShrinkResources = false
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
  }
