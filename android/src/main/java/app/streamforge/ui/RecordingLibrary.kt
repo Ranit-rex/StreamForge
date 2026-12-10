@@ -99,7 +99,7 @@ fun RecordingLibrary() {
                 }
             }
         }
-        item {
+        run {
             Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(14.dp)) {
