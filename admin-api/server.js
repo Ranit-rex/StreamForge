@@ -716,13 +716,40 @@ async function handler(req,res) {
       const latest = new Map();
       for (const sample of samples) if (!latest.has(sample.server_id)) latest.set(sample.server_id, sample);
       const now = Date.now();
+      // Stored metrics alone made every server appear UNKNOWN when no collector
+      // had written a sample yet. Probe each configured Party endpoint so the
+      // dashboard reflects current reachability independently of metric history.
+      const liveChecks = await Promise.all(servers.map(async server => {
+        const endpoint = String(server.endpoint || "").replace(/\\/+$/, "");
+        if (!endpoint.startsWith("https://")) return [server.id, { health: "unknown", error: "No HTTPS endpoint configured" }];
+        const healthPath = server.id === "firebase-party-s4" ? "/health" : "/api/voice/health";
+        try {
+          const response = await fetch(endpoint + healthPath, {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(5000)
+          });
+          if (!response.ok) return [server.id, { health: "unhealthy", error: "Health endpoint HTTP " + response.status }];
+          const payload = await response.json().catch(() => ({}));
+          if (server.id === "firebase-party-s4" && payload.partyS4Configured === false) {
+            return [server.id, { health: "unhealthy", error: "Party S4 credentials are not configured" }];
+          }
+          return [server.id, { health: payload.ok === false ? "unhealthy" : "healthy", error: null }];
+        } catch (error) {
+          return [server.id, { health: "unknown", error: String(error.message || "Health probe timed out").slice(0, 120) }];
+        }
+      }));
+      const healthByServer = new Map(liveChecks);
       const hydrated = servers.map(server => {
         const sample = latest.get(server.id);
         const stamp = sample ? Date.parse(sample.captured_at) : 0;
         const fresh = stamp > 0 && now - stamp < 180000;
+        const live = healthByServer.get(server.id);
         return {
           ...server,
-          health: fresh ? "healthy" : "unknown",
+          health: live?.health || (fresh ? "healthy" : "unknown"),
+          healthSource: live ? "live_probe" : (fresh ? "stored_metric" : "unknown"),
+          healthError: live?.error || null,
+          healthCheckedAt: new Date(now).toISOString(),
           roomCount: sample && sample.active_rooms != null ? Number(sample.active_rooms) : -1,
           lastMetricAt: sample?.captured_at || null
         };
