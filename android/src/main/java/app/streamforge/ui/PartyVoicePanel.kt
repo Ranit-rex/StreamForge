@@ -801,6 +801,17 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                         }
                                         Spacer(Modifier.height(5.dp))
                                         Text(member.name + if (own) " (you)" else "", color = VoiceText, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        val meterLevel = if (own) voiceState.localLevel.coerceIn(0f, 1f) else if (active) 0.82f else 0.06f
+                                        Box(
+                                            Modifier.fillMaxWidth(0.82f).height(3.dp)
+                                                .background(Color(0xFFDCE2EA), CircleShape)
+                                        ) {
+                                            Box(
+                                                Modifier.fillMaxWidth(meterLevel.coerceAtLeast(if (active) 0.08f else 0f))
+                                                    .height(3.dp)
+                                                    .background(if (active) Color(0xFF36B879) else VoiceAccent, CircleShape)
+                                            )
+                                        }
                                         Text(if (muted) "Muted" else if (active) "Speaking" else "In voice", color = if (active) Color(0xFF287A58) else VoiceMuted, fontSize = 8.sp, maxLines = 1)
                                     }
                                 }
