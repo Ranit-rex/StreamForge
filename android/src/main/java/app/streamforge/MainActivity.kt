@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        app.streamforge.CrashDiagnostics.install(this)
+        app.streamforge.CrashDiagnostics.event(this, "MAIN_ACTIVITY_CREATE")
         FirebaseAuth.getInstance().addAuthStateListener(pushAuthListener)
         lifecycleScope.launch {
             StreamService.recordingPrepared.collect { prepared ->
