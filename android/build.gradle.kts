@@ -50,11 +50,12 @@ android {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
-   // Re-enable R8 for Play's DEX optimization thresholds. WebRTC/JNI and
-   // RootEncoder are explicitly preserved by proguard-rules.pro; hardware AEC/NS
-   // remain disabled to avoid the previous OEM AudioRecord startup crash.
-   isMinifyEnabled = true
-   isShrinkResources = true
+   // R8 minification/shrinking caused the Party runtime regression again.
+   // Keep the stable, unoptimized release until voice is verified on-device.
+   // Play's DEX optimization warning must be addressed after runtime compatibility
+   // is proven; do not trade a crashing/no-audio Party build for the score.
+   isMinifyEnabled = false
+   isShrinkResources = false
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
  }
