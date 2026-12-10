@@ -184,7 +184,10 @@ internal class PartyVoiceEngine(
                     }
                     audioSource = factory?.createAudioSource(audioConstraints)
                     localTrack = audioSource?.let { factory?.createAudioTrack("sf-party-mic", it) }
+                    // Keep the audio device module mute and RTP track state synchronized.
+                    audioModule?.setMicrophoneMute(!micEnabled)
                     localTrack?.setEnabled(micEnabled)
+                    Log.i(TAG, "Local microphone ready: track=" + (localTrack != null) + " enabled=" + micEnabled)
                     if (factory == null || audioModule == null || localTrack == null) {
                         throw IllegalStateException("WebRTC audio engine could not be created")
                     }
@@ -444,7 +447,11 @@ internal class PartyVoiceEngine(
 
     fun setMicEnabled(enabled: Boolean) {
         micEnabled = enabled
+        // Keep capture and RTP track state in sync after service/session restarts.
+        runCatching { audioModule?.setMicrophoneMute(!enabled) }
+            .onFailure { Log.w(TAG, "Could not update microphone capture mute", it) }
         localTrack?.setEnabled(enabled)
+        Log.i(TAG, "Microphone state changed: enabled=" + enabled + " capturing=" + micCapturing + " peers=" + peers.size)
         if (!enabled) {
             localSpeaking = false
             localLevel = 0f
@@ -558,9 +565,12 @@ internal class PartyVoiceEngine(
             }
             peers[peerId] = connection
             val track = localTrack
-            if (track == null || connection.addTrack(track, listOf("streamforge-party-audio")) == null) {
+            val audioSender = track?.let { connection.addTrack(it, listOf("streamforge-party-audio")) }
+            if (audioSender == null) {
                 Log.e(TAG, "Local microphone track attach failed for " + peerId)
                 publish("Microphone track could not be attached")
+            } else {
+                Log.i(TAG, "Local microphone RTP sender attached peer=" + peerId + " trackEnabled=" + track.enabled())
             }
             val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV))
             if (video != null) {
