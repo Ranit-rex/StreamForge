@@ -152,8 +152,27 @@ export class UserInbox {
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS receipts (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, created_at INTEGER NOT NULL, delivered_at INTEGER, read_at INTEGER, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS outgoing_receipts (message_id TEXT PRIMARY KEY, room_id TEXT NOT NULL, recipient_id TEXT NOT NULL, status INTEGER NOT NULL, updated_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS message_actions (message_id TEXT NOT NULL, actor_id TEXT NOT NULL, room_id TEXT NOT NULL, action TEXT NOT NULL, value TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY(message_id,actor_id,action))");
-      // Migrate ciphertext already queued before receipt tracking was introduced.
-      state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS inbox_meta (id INTEGER PRIMARY KEY CHECK(id=1), pending_count INTEGER NOT NULL DEFAULT 0)");
+      state.storage.sql.exec("CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      state.storage.sql.exec("INSERT OR IGNORE INTO inbox_meta(id,pending_count) VALUES(1,0)");
+      // Expiry lookups and cleanup must use indexes; full scans exhausted the free-tier DO row-read budget.
+      state.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_pending_expiry_created ON pending(expires_at,created_at)");
+      state.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_receipts_expiry ON receipts(expires_at)");
+      state.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_outgoing_receipts_expiry_updated ON outgoing_receipts(expires_at,updated_at DESC)");
+      state.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_message_actions_expiry_created ON message_actions(expires_at,created_at)");
+      // Backfill old queued messages once per inbox, not on every cold start.
+      const receiptMigration = state.storage.sql.exec("SELECT value FROM schema_meta WHERE key='receipt_backfill_v1'").toArray()[0];
+      if (!receiptMigration) {
+        state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) SELECT message_id,sender_id,room_id,CASE WHEN kind='direct_message' THEN room_id ELSE '' END,created_at,expires_at FROM pending");
+        state.storage.sql.exec("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('receipt_backfill_v1','done')");
+      }
+      // Keep queue capacity as a counter so each send does not COUNT-scan the inbox.
+      const countMigration = state.storage.sql.exec("SELECT value FROM schema_meta WHERE key='pending_count_v1'").toArray()[0];
+      if (!countMigration) {
+        const pendingCount = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending").one().total;
+        state.storage.sql.exec("UPDATE inbox_meta SET pending_count=? WHERE id=1", pendingCount);
+        state.storage.sql.exec("INSERT OR REPLACE INTO schema_meta(key,value) VALUES('pending_count_v1','done')");
+      }
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS push_subscriptions (instance TEXT PRIMARY KEY, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, updated_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS identity_key (id INTEGER PRIMARY KEY CHECK(id=1), public_key TEXT NOT NULL, updated_at INTEGER NOT NULL)");
     });
@@ -165,9 +184,9 @@ export class UserInbox {
       const client = pair[0], server = pair[1];
       this.state.acceptWebSocket(server);
       server.serializeAttachment({ profileId: url.searchParams.get("profileId") || "" });
-      const pending = this.state.storage.sql.exec("SELECT message_id, sender_id, room_id, kind, envelope, created_at, expires_at FROM pending WHERE expires_at > ? ORDER BY created_at LIMIT 100", Date.now()).toArray();
+      const pending = this.state.storage.sql.exec("SELECT message_id, sender_id, room_id, kind, envelope, created_at, expires_at FROM pending WHERE expires_at > ? ORDER BY expires_at, created_at LIMIT 100", Date.now()).toArray();
       for (const row of pending) server.send(JSON.stringify({ type: "envelope", ...row, envelope: JSON.parse(row.envelope) }));
-      const actions = this.state.storage.sql.exec("SELECT message_id,actor_id,room_id,action,value,created_at FROM message_actions WHERE expires_at>? ORDER BY created_at LIMIT 500", Date.now()).toArray();
+      const actions = this.state.storage.sql.exec("SELECT message_id,actor_id,room_id,action,value,created_at FROM message_actions WHERE expires_at>? ORDER BY expires_at, created_at LIMIT 500", Date.now()).toArray();
       for (const row of actions) server.send(JSON.stringify({ type: "message_action", ...row }));
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -197,7 +216,7 @@ export class UserInbox {
     }
     if (url.pathname === "/pending" && request.method === "GET") {
       const rows = this.state.storage.sql.exec(
-        "SELECT message_id,sender_id,room_id,kind,envelope,created_at,expires_at FROM pending WHERE expires_at > ? ORDER BY created_at LIMIT 100",
+        "SELECT message_id,sender_id,room_id,kind,envelope,created_at,expires_at FROM pending WHERE expires_at > ? ORDER BY expires_at,created_at LIMIT 100",
         Date.now()
       ).toArray();
       return json({ ok: true, items: rows.map(row => ({ ...row, envelope: JSON.parse(row.envelope) })) });
@@ -225,7 +244,7 @@ export class UserInbox {
     }
     if (url.pathname === "/receipts" && request.method === "GET") {
       const rows = this.state.storage.sql.exec(
-        "SELECT message_id,room_id,recipient_id,status,updated_at FROM outgoing_receipts WHERE expires_at>? ORDER BY updated_at DESC LIMIT 500",
+        "SELECT message_id,room_id,recipient_id,status,updated_at FROM outgoing_receipts WHERE expires_at>? ORDER BY expires_at,updated_at DESC LIMIT 500",
         Date.now()
       ).toArray();
       return json({ ok: true, items: rows });
@@ -263,13 +282,14 @@ export class UserInbox {
       const existingReceipt = this.state.storage.sql.exec("SELECT message_id FROM receipts WHERE message_id=?", String(body.messageId)).toArray()[0];
       const existingPending = this.state.storage.sql.exec("SELECT message_id FROM pending WHERE message_id=?", String(body.messageId)).toArray()[0];
       if (existingReceipt || existingPending) return json({ ok: true, duplicate: true, queued: Boolean(existingPending) });
-      const queue = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending").one();
+      const queue = this.state.storage.sql.exec("SELECT pending_count AS total FROM inbox_meta WHERE id=1").one();
       if (queue.total >= 1000) return json({ error: "INBOX_FULL" }, 429);
       const now = Date.now();
       const expiresAt = Math.min(Number(body.expiresAt) || now + MAX_TTL_MS, now + MAX_TTL_MS);
       if (expiresAt <= now) return json({ error: "MESSAGE_EXPIRED" }, 400);
       const recipientId = String(body.recipientId || body.roomId);
       this.state.storage.sql.exec("INSERT OR IGNORE INTO pending(message_id,sender_id,room_id,kind,envelope,created_at,expires_at) VALUES(?,?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, String(body.kind || "message"), encoded, now, expiresAt);
+      this.state.storage.sql.exec("UPDATE inbox_meta SET pending_count=pending_count+1 WHERE id=1");
       this.state.storage.sql.exec("INSERT OR IGNORE INTO receipts(message_id,sender_id,room_id,recipient_id,created_at,expires_at) VALUES(?,?,?,?,?,?)", body.messageId, body.senderId, body.roomId, recipientId, now, expiresAt);
       const sockets = this.state.getWebSockets();
       const packet = JSON.stringify({ type: "envelope", messageId: body.messageId, senderId: body.senderId, senderName: String(body.senderName || "CastDoo User").slice(0, 64), roomId: body.roomId, kind: body.kind || "message", envelope: body.envelope, createdAt: now, expiresAt });
@@ -364,11 +384,13 @@ export class UserInbox {
         const now = Date.now();
         if (data.read === true && !row.read_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=COALESCE(delivered_at,?),read_at=? WHERE message_id=?", now, now, data.messageId);
-          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          const removed = this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=? RETURNING message_id", data.messageId).toArray();
+          if (removed.length) this.state.storage.sql.exec("UPDATE inbox_meta SET pending_count=MAX(0,pending_count-1) WHERE id=1");
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "read" });
         } else if (!data.read && !row.delivered_at) {
           this.state.storage.sql.exec("UPDATE receipts SET delivered_at=? WHERE message_id=?", now, data.messageId);
-          this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=?", data.messageId);
+          const removed = this.state.storage.sql.exec("DELETE FROM pending WHERE message_id=? RETURNING message_id", data.messageId).toArray();
+          if (removed.length) this.state.storage.sql.exec("UPDATE inbox_meta SET pending_count=MAX(0,pending_count-1) WHERE id=1");
           await callDo(this.env.USER_INBOX.getByName(row.sender_id), "/receipt", { messageId: data.messageId, roomId: row.room_id, recipientId: profileId, status: "delivered" });
         }
       }
@@ -382,7 +404,9 @@ export class UserInbox {
   }
   async alarm() {
     const now = Date.now();
+    const expiredPending = this.state.storage.sql.exec("SELECT COUNT(*) AS total FROM pending WHERE expires_at <= ?", now).one().total;
     this.state.storage.sql.exec("DELETE FROM pending WHERE expires_at <= ?", now);
+    if (expiredPending > 0) this.state.storage.sql.exec("UPDATE inbox_meta SET pending_count=MAX(0,pending_count-?) WHERE id=1", expiredPending);
     this.state.storage.sql.exec("DELETE FROM receipts WHERE expires_at <= ?", now);
     this.state.storage.sql.exec("DELETE FROM outgoing_receipts WHERE expires_at <= ?", now);
     this.state.storage.sql.exec("DELETE FROM message_actions WHERE expires_at <= ?", now);
@@ -400,6 +424,7 @@ export class GroupRoom {
       if (!columns.includes("group_id")) state.storage.sql.exec("ALTER TABLE group_meta ADD COLUMN group_id TEXT");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS members (profile_id TEXT PRIMARY KEY, role TEXT NOT NULL, joined_at INTEGER NOT NULL)");
       state.storage.sql.exec("CREATE TABLE IF NOT EXISTS call_sessions (call_id TEXT PRIMARY KEY, caller_id TEXT NOT NULL, callee_id TEXT NOT NULL, caller_name TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)");
+      state.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_call_sessions_expiry ON call_sessions(expires_at)");
     });
   }
   async fetch(request) {
