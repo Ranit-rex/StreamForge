@@ -1306,6 +1306,35 @@ async function handler(req,res) {
         return send(res, error.status || 500, { error: error.status ? error.message : "Room control action failed." });
       }
     }
+    if (req.method === "GET" && url.pathname === "/api/admin/users") {
+      try {
+        const profiles = await infraSupabase("profiles", {
+          select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at",
+          order: "created_at.desc",
+          limit: "200"
+        });
+        return send(res, 200, {
+          users: (profiles || []).map(profile => ({
+            id: String(profile.id || ""),
+            publicId: String(profile.public_id || ""),
+            username: String(profile.username || ""),
+            displayName: String(profile.display_name || "CastDoo User"),
+            authProvider: String(profile.auth_provider || "unknown"),
+            authUserId: profile.auth_user_id || null,
+            firebaseUid: profile.firebase_uid || null,
+            isOnline: profile.is_online === true,
+            lastSeenAt: profile.last_seen_at || null,
+            createdAt: profile.created_at || null
+          })),
+          source: "supabase_profiles"
+        });
+      } catch (error) {
+        console.error("admin_users_list_failed", error.message);
+        return send(res, error.status || 502, {
+          error: error.status ? error.message : "Could not load CastDoo user profiles from Supabase."
+        });
+      }
+    }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(100).toArray();
       return send(res,200,{devices:devices.map(device=>({
