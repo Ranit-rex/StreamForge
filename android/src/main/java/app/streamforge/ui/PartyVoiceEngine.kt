@@ -925,8 +925,12 @@ internal class PartyVoiceEngine(
         return try {
             connection = URL(requestUrl).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.connectTimeout = 7000
-            connection.readTimeout = 7000
+            // ICE configuration is on the critical path before signaling. Keep
+            // relay lookup bounded so a sleeping/slow control endpoint cannot
+            // hold Party voice startup for 10-15 seconds; Google STUN is the
+            // safe fallback when TURN credentials are not returned promptly.
+            connection.connectTimeout = 2500
+            connection.readTimeout = 2500
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Authorization", "Bearer " + token)
             statusCode = connection.responseCode
