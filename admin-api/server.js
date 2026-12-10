@@ -90,6 +90,7 @@ async function database() {
       db.collection("admin_audit_logs").createIndex({ createdAt: -1 }),
       db.collection("push_devices").createIndex({ uid: 1, endpoint: 1 }, { unique: true, partialFilterExpression: { endpoint: { $type: "string" } } }),
       db.collection("push_devices").createIndex({ token: 1 }, { unique: true, partialFilterExpression: { token: { $type: "string" } } }),
+      db.collection("push_devices").createIndex({ uid: 1, installationId: 1 }, { unique: true, partialFilterExpression: { installationId: { $type: "string" } } }),
       db.collection("admin_devices").createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection("notifications").createIndex({ uid: 1, createdAt: -1 }),
       db.collection("app_users").createIndex({ lastSeenAt: -1 }),
@@ -173,6 +174,58 @@ async function insertInfraTelemetry(row) {
   });
   if (!response.ok) throw Object.assign(new Error("Infrastructure telemetry could not be stored."), { status: 502 });
 }
+let profileEmailCache = { expiresAt: 0, byProfileId: new Map() };
+async function resolveProfileEmails(profiles) {
+  if (Date.now() < profileEmailCache.expiresAt) return profileEmailCache.byProfileId;
+  const byProfileId = new Map();
+  if (SUPABASE_URL && SUPABASE_SERVICE_KEY) {
+    try {
+      const response = await fetch(SUPABASE_URL + "/auth/v1/admin/users?page=1&per_page=1000", {
+        headers: { apikey: SUPABASE_SERVICE_KEY, authorization: "Bearer " + SUPABASE_SERVICE_KEY, accept: "application/json" },
+        signal: AbortSignal.timeout(8000)
+      });
+      if (response.ok) {
+        const payload = await response.json();
+        const emails = new Map((Array.isArray(payload.users) ? payload.users : []).map(user => [String(user.id), String(user.email || "").trim()]));
+        for (const profile of profiles) {
+          if (String(profile.auth_provider || "").toLowerCase() === "supabase" && profile.auth_user_id) {
+            byProfileId.set(String(profile.id), emails.get(String(profile.auth_user_id)) || "");
+          }
+        }
+      }
+    } catch (error) { console.error("admin_users_supabase_email_lookup_failed", error.message); }
+  }
+  if (SERVICE_ACCOUNT) {
+    const firebaseProfiles = profiles.filter(profile => String(profile.auth_provider || "").toLowerCase() === "firebase" && profile.firebase_uid);
+    const resolved = await Promise.all(firebaseProfiles.map(async profile => {
+      try {
+        const user = await getAuth().getUser(String(profile.firebase_uid));
+        return [String(profile.id), String(user.email || "").trim()];
+      } catch { return [String(profile.id), ""]; }
+    }));
+    for (const [profileId, email] of resolved) byProfileId.set(profileId, email);
+  }
+  profileEmailCache = { expiresAt: Date.now() + 5 * 60 * 1000, byProfileId };
+  return byProfileId;
+}
+
+async function getPushDeviceStats(d) {
+  const filter = {
+    enabled: true,
+    $or: [
+      { transport: "fcm", token: { $type: "string" } },
+      { transport: "unifiedpush", endpoint: { $type: "string" }, "keys.p256dh": { $type: "string" }, "keys.auth": { $type: "string" } }
+    ]
+  };
+  const [tokens, users, installationIds, legacyTokens] = await Promise.all([
+    d.collection("push_devices").countDocuments(filter),
+    d.collection("push_devices").distinct("uid", { $and: [filter, { uid: { $type: "string" } }] }),
+    d.collection("push_devices").distinct("installationId", { $and: [filter, { installationId: { $type: "string", $ne: "" } }] }),
+    d.collection("push_devices").countDocuments({ $and: [filter, { $or: [{ installationId: { $exists: false } }, { installationId: null }, { installationId: "" }] }] })
+  ]);
+  return { registeredDevices: installationIds.length, registeredPushTokens: tokens, legacyPushTokens: legacyTokens, registeredUsers: users.length };
+}
+
 async function handler(req,res) {
   if (req.method === "OPTIONS") return send(res,204,{});
   const url = new URL(req.url,"http://localhost");
@@ -256,14 +309,22 @@ async function handler(req,res) {
       if (!identity?.uid) return send(res,SERVICE_ACCOUNT ? 401 : 503,{error:SERVICE_ACCOUNT ? "Sign in required" : "Firebase Admin credentials are missing on the server."});
       const input = await body(req);
       const token = String(input.token || "").trim();
+      const installationId = String(input.installationId || "").trim();
       if (token.length < 50 || token.length > 4096) return send(res,400,{error:"A valid Firebase Messaging token is required"});
+      if (!/^[a-zA-Z0-9_-]{16,128}$/.test(installationId)) return send(res,400,{error:"A valid CastDoo installation ID is required"});
       const d = await database();
       const now = new Date();
-      await d.collection("push_devices").updateOne(
-        {uid:identity.uid,endpoint:`fcm:${token}`},
-        {$set:{uid:identity.uid,endpoint:`fcm:${token}`,fcmToken:token,token,platform:"android",transport:"fcm",enabled:true,updatedAt:now,lastSeenAt:now},$setOnInsert:{createdAt:now}},
-        {upsert:true}
-      );
+      const deviceUpdate = {uid:identity.uid,installationId,endpoint:`fcm:${token}`,fcmToken:token,token,platform:"android",transport:"fcm",enabled:true,updatedAt:now,lastSeenAt:now};
+      const existingToken = await d.collection("push_devices").findOne({token});
+      if (existingToken) {
+        await d.collection("push_devices").updateOne({_id:existingToken._id},{$set:deviceUpdate});
+      } else {
+        await d.collection("push_devices").updateOne(
+          {uid:identity.uid,installationId},
+          {$set:deviceUpdate,$setOnInsert:{createdAt:now}},
+          {upsert:true}
+        );
+      }
       await d.collection("admin_events").insertOne({type:"push.fcm_device_registered",uid:identity.uid,platform:"android",createdAt:now});
       return send(res,200,{registered:true,transport:"FCM"});
     } catch(error) { return send(res,error.status||500,{error:error.status?error.message:"FCM device registration failed"}); }
@@ -962,14 +1023,17 @@ async function handler(req,res) {
       };
       const requests = mergedPerServer("request_count", "requests", "requestsReported");
       const errors = mergedPerServer("error_count", "errors", "errorsReported");
+      const unattributedTelemetry = recentTelemetry.filter(row => !row.server_id);
+      const unattributedRequests = sum(unattributedTelemetry, "request_count");
+      const unattributedErrors = sum(unattributedTelemetry, "error_count");
       const lat50 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p50_ms)).filter(v => Number.isFinite(v) && v >= 0);
       const lat95 = [...recentTelemetry, ...recentSamples].map(row => Number(row.latency_p95_ms)).filter(v => Number.isFinite(v) && v >= 0);
       const pollCount = sum(recentTelemetry, "room_poll_count");
       const pollSeconds = recentTelemetry.reduce((total, row) => total + Math.max(1, Number(row.poll_window_seconds) || 60), 0);
       const providerConnections = {
-        render: process.env.RENDER_API_KEY ? "API key configured · provider samples depend on collector" : "Add RENDER_API_KEY to enable Render metrics collection",
-        cloudflare1: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_1 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_1",
-        cloudflare2: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_2 ? "API token configured · provider samples depend on collector" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_2"
+        render: process.env.RENDER_API_KEY ? "API key configured · usage collector is not active" : "Add RENDER_API_KEY to enable Render metrics collection",
+        cloudflare1: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_1 ? "API token configured · usage collector is not active" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_1",
+        cloudflare2: process.env.CLOUDFLARE_API_TOKEN_ACCOUNT_2 ? "API token configured · usage collector is not active" : "Add CLOUDFLARE_API_TOKEN_ACCOUNT_2"
       };
       return send(res, 200, {
         status: samples.length || telemetry.length ? "Stored provider samples and app telemetry loaded" : "Waiting for provider samples and CastDoo app telemetry",
@@ -984,7 +1048,14 @@ async function handler(req,res) {
           errorRatePercent: requests > 0 ? Number((errors / requests * 100).toFixed(2)) : 0,
           cpuPercent: -1, ramPercent: -1, storagePercent: -1
         },
-        serverMetrics, providerConnections
+        serverMetrics,
+        telemetryCoverage: {
+          unattributedBatches: unattributedTelemetry.length,
+          unattributedRequests,
+          unattributedErrors,
+          note: "Android currently reports lobby-poll totals without a backend server ID. These are global app totals and are not assigned to individual servers."
+        },
+        providerConnections
       });
     } catch (error) { return infraError(res, error, "Could not load live infrastructure metrics"); }
   }
@@ -1013,12 +1084,7 @@ async function handler(req,res) {
       return send(res,200,release);
     }
     if (req.method === "GET" && url.pathname === "/api/push/status") {
-      const filter = {enabled:true,$or:[
-        {transport:"fcm",token:{$type:"string"}},
-        {transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"},"keys.auth":{$type:"string"}}
-      ]};
-      const registeredDevices = await d.collection("push_devices").countDocuments(filter);
-      const registeredUsers = await d.collection("push_devices").distinct("uid",{...filter,uid:{$type:"string"}});
+      const deviceStats = await getPushDeviceStats(d);
       let totalUsers = null;
       let totalUsersSource = "unavailable";
       if (SERVICE_ACCOUNT) {
@@ -1041,8 +1107,10 @@ async function handler(req,res) {
         firebaseAdminConfigured:Boolean(SERVICE_ACCOUNT),
         firebaseProject:SERVICE_ACCOUNT?.project_id || null,
         totalUsers,totalUsersSource,
-        registeredUsers:registeredUsers.length,
-        registeredDevices,
+        registeredUsers:deviceStats.registeredUsers,
+        registeredDevices:deviceStats.registeredDevices,
+        registeredPushTokens:deviceStats.registeredPushTokens,
+        legacyPushTokens:deviceStats.legacyPushTokens,
         unifiedPushDevices:await d.collection("push_devices").countDocuments({enabled:true,transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"},"keys.auth":{$type:"string"}}),
         transport:"FCM + UnifiedPush"
       });
@@ -1110,11 +1178,9 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/analytics/summary") {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [observedUsers,activeUsers24h,registeredDevices,registeredUsers,pushSent24h,pushFailed24h,reportsOpen,reports24h,hourlyRows] = await Promise.all([
+      const [observedUsers,activeUsers24h,pushSent24h,pushFailed24h,reportsOpen,reports24h,hourlyRows] = await Promise.all([
         d.collection("app_users").countDocuments(),
         d.collection("app_users").countDocuments({lastSeenAt:{$gte:since}}),
-        d.collection("push_devices").countDocuments({enabled:true,$or:[{transport:"fcm",token:{$type:"string"}},{transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"}}]}),
-        d.collection("push_devices").distinct("uid",{enabled:true,uid:{$type:"string"},$or:[{transport:"fcm",token:{$type:"string"}},{transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"}}]}),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$sent",0]}}}}]).toArray(),
         d.collection("notification_campaigns").aggregate([{$match:{createdAt:{$gte:since}}},{$group:{_id:null,total:{$sum:{$ifNull:["$failed",0]}}}}]).toArray(),
         d.collection("support_reports").countDocuments({status:"open"}),
@@ -1125,15 +1191,23 @@ async function handler(req,res) {
           {$sort:{_id:1}}
         ]).toArray()
       ]);
+      const pushDeviceStats = await getPushDeviceStats(d);
       let totalUsers = observedUsers;
       let totalUsersSource = "observed_app_sessions";
-      if (SERVICE_ACCOUNT) {
-        try {
-          const count = await getFirestore().collection("users").count().get();
-          totalUsers = count.data().count;
-          totalUsersSource = "firebase_registered_accounts";
-        } catch (error) {
-          console.error("analytics_firebase_user_count_failed",error.message);
+      try {
+        const profiles = await infraSupabase("profiles", { select: "id", limit: "1000" });
+        totalUsers = profiles.length;
+        totalUsersSource = "supabase_profiles_firebase_plus_supabase";
+      } catch (error) {
+        console.error("analytics_unified_user_count_failed",error.message);
+        if (SERVICE_ACCOUNT) {
+          try {
+            const count = await getFirestore().collection("users").count().get();
+            totalUsers = count.data().count;
+            totalUsersSource = "firebase_firestore_fallback";
+          } catch (firebaseError) {
+            console.error("analytics_firebase_user_count_failed",firebaseError.message);
+          }
         }
       }
       const counts = new Map(hourlyRows.map(row=>[row._id,row.events]));
@@ -1144,7 +1218,11 @@ async function handler(req,res) {
         return {hour:key,events:counts.get(key)||0};
       });
       return send(res,200,{
-        totalUsers,totalUsersSource,observedUsers,activeUsers24h,registeredDevices,registeredUsers:registeredUsers.length,
+        totalUsers,totalUsersSource,observedUsers,activeUsers24h,
+        registeredDevices:pushDeviceStats.registeredDevices,
+        registeredPushTokens:pushDeviceStats.registeredPushTokens,
+        legacyPushTokens:pushDeviceStats.legacyPushTokens,
+        registeredUsers:pushDeviceStats.registeredUsers,
         pushSent24h:pushSent24h[0]?.total||0,pushFailed24h:pushFailed24h[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
       });
@@ -1340,12 +1418,14 @@ async function handler(req,res) {
           order: "created_at.desc",
           limit: "200"
         });
+        const emailByProfileId = await resolveProfileEmails(profiles || []);
         return send(res, 200, {
           users: (profiles || []).map(profile => ({
             id: String(profile.id || ""),
             publicId: String(profile.public_id || ""),
             username: String(profile.username || ""),
             displayName: String(profile.display_name || "CastDoo User"),
+            email: emailByProfileId.get(String(profile.id)) || null,
             authProvider: String(profile.auth_provider || "unknown"),
             authUserId: profile.auth_user_id || null,
             firebaseUid: profile.firebase_uid || null,
