@@ -217,13 +217,14 @@ async function getPushDeviceStats(d) {
       { transport: "unifiedpush", endpoint: { $type: "string" }, "keys.p256dh": { $type: "string" }, "keys.auth": { $type: "string" } }
     ]
   };
-  const [tokens, users, installationIds, legacyTokens] = await Promise.all([
+  const [tokens, users, installationIds, legacyTokens, disabledTokens] = await Promise.all([
     d.collection("push_devices").countDocuments(filter),
     d.collection("push_devices").distinct("uid", { $and: [filter, { uid: { $type: "string" } }] }),
     d.collection("push_devices").distinct("installationId", { $and: [filter, { installationId: { $type: "string", $ne: "" } }] }),
-    d.collection("push_devices").countDocuments({ $and: [filter, { $or: [{ installationId: { $exists: false } }, { installationId: null }, { installationId: "" }] }] })
+    d.collection("push_devices").countDocuments({ $and: [filter, { $or: [{ installationId: { $exists: false } }, { installationId: null }, { installationId: "" }] }] }),
+    d.collection("push_devices").countDocuments({ enabled: false })
   ]);
-  return { registeredDevices: installationIds.length, registeredPushTokens: tokens, legacyPushTokens: legacyTokens, registeredUsers: users.length };
+  return { registeredDevices: installationIds.length, registeredPushTokens: tokens, legacyPushTokens: legacyTokens, disabledPushTokens: disabledTokens, registeredUsers: users.length };
 }
 
 async function handler(req,res) {
@@ -1111,6 +1112,7 @@ async function handler(req,res) {
         registeredDevices:deviceStats.registeredDevices,
         registeredPushTokens:deviceStats.registeredPushTokens,
         legacyPushTokens:deviceStats.legacyPushTokens,
+        disabledPushTokens:deviceStats.disabledPushTokens,
         unifiedPushDevices:await d.collection("push_devices").countDocuments({enabled:true,transport:"unifiedpush",endpoint:{$type:"string"},"keys.p256dh":{$type:"string"},"keys.auth":{$type:"string"}}),
         transport:"FCM + UnifiedPush"
       });
@@ -1222,6 +1224,7 @@ async function handler(req,res) {
         registeredDevices:pushDeviceStats.registeredDevices,
         registeredPushTokens:pushDeviceStats.registeredPushTokens,
         legacyPushTokens:pushDeviceStats.legacyPushTokens,
+        disabledPushTokens:pushDeviceStats.disabledPushTokens,
         registeredUsers:pushDeviceStats.registeredUsers,
         pushSent24h:pushSent24h[0]?.total||0,pushFailed24h:pushFailed24h[0]?.total||0,
         reportsOpen,reports24h,hourlyEvents
@@ -1443,12 +1446,39 @@ async function handler(req,res) {
       }
     }
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
-      const devices = await d.collection("push_devices").find({}).sort({updatedAt:-1}).limit(100).toArray();
-      return send(res,200,{devices:devices.map(device=>({
-        uid:device.uid,platform:device.platform||"android",transport:device.transport==="fcm"?"FCM":"UnifiedPush",
-        enabled:device.enabled===true,createdAt:device.createdAt||null,
+      const activeFilter = {
+        enabled: true,
+        $or: [
+          { transport: "fcm", token: { $type: "string" } },
+          { transport: "unifiedpush", endpoint: { $type: "string" }, "keys.p256dh": { $type: "string" }, "keys.auth": { $type: "string" } }
+        ]
+      };
+      const [rows, deviceStats] = await Promise.all([
+        d.collection("push_devices").find(activeFilter).sort({updatedAt:-1}).limit(200).toArray(),
+        getPushDeviceStats(d)
+      ]);
+      const seen = new Set();
+      const devices = rows.filter(device => {
+        const key = device.installationId
+          ? "install:" + String(device.installationId)
+          : "legacy-token:" + String(device.token || device.endpoint || device._id);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map(device => ({
+        uid:device.uid,installationId:device.installationId || null,
+        platform:device.platform||"android",transport:device.transport==="fcm"?"FCM":"UnifiedPush",
+        enabled:true,createdAt:device.createdAt||null,
         updatedAt:device.updatedAt||null,lastSeenAt:device.lastSeenAt||null
-      }))});
+      }));
+      return send(res,200,{
+        devices,
+        total:devices.length,
+        knownInstallations:deviceStats.registeredDevices,
+        activePushTokens:deviceStats.registeredPushTokens,
+        legacyActiveTokens:deviceStats.legacyPushTokens,
+        disabledTokens:deviceStats.disabledPushTokens
+      });
     }
     if (req.method === "GET" && url.pathname === "/api/admin/reports") {
       const reports = await d.collection("support_reports").find({}).sort({createdAt:-1}).limit(100).toArray();
