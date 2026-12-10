@@ -281,6 +281,16 @@ fun StreamForgeApp(
     val recordingStartedAt by StreamService.recordingStartedAt.collectAsState()
     val streamOutputSize = remember(selectedQuality, streamAspect) { outputDimensions(selectedQuality, streamAspect) }
 
+    // Friends load once when the app opens. After that only the refresh button reloads them.
+    LaunchedEffect(Unit) {
+        delay(1500)
+        if (!CastDooSocialCache.loaded) runCatching { castDooLoadSocial(context) }
+    }
+    LaunchedEffect(isRecording) { if (isRecording) CastDooActivity.record(context, "record") }
+    LaunchedEffect(isStreaming) { if (isStreaming) CastDooActivity.record(context, "live") }
+    val partyActive by PartyVoiceService.active.collectAsState()
+    LaunchedEffect(partyActive) { if (partyActive) CastDooActivity.record(context, "party") }
+
     LaunchedEffect(isRecording, isRecordingPaused, recordingStartedAt) {
         if (isRecording && !isRecordingPaused && recordingStartedAt > 0L) {
             while (isRecording && !isRecordingPaused) {

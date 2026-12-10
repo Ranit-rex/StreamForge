@@ -55,7 +55,7 @@ private val castDooSocialHttp = OkHttpClient.Builder()
     .build()
 private val castDooSocialJson = "application/json; charset=utf-8".toMediaType()
 
-private data class SocialProfile(
+internal data class SocialProfile(
     val id: String,
     val provider: String,
     val publicId: String,
@@ -71,7 +71,7 @@ private data class SocialProfile(
     }
 }
 
-private data class SocialRequest(
+internal data class SocialRequest(
     val id: String,
     val fromId: String,
     val toId: String,
@@ -131,6 +131,33 @@ private suspend fun castDooSocialToken(context: Context): String = withContext(D
     } else {
         throw IllegalStateException("Please sign in to use friends.")
     }
+}
+
+/**
+ * Friends, requests and profile are loaded once when the app opens and kept here. After that they
+ * only change when the person taps refresh or acts on a request, so nothing polls in the background.
+ */
+internal object CastDooSocialCache {
+    var loaded by mutableStateOf(false)
+    var myProfile by mutableStateOf<SocialProfile?>(null)
+    var friends by mutableStateOf(emptyList<SocialProfile>())
+    var requests by mutableStateOf(emptyList<SocialRequest>())
+    val incomingCount: Int get() = requests.count { it.status == "pending" && it.toId == myProfile?.id }
+    val outgoingCount: Int get() = requests.count { it.status == "pending" && it.fromId == myProfile?.id }
+}
+
+internal suspend fun castDooLoadSocial(context: Context) {
+    val profileResponse = castDooSocialCall(context, JSONObject().put("action", "sync_profile"))
+    val me = profileResponse.optJSONObject("profile")?.toSocialProfile()
+    val friendList = parseSocialProfiles(castDooSocialCall(context, JSONObject().put("action", "friends")).optJSONArray("friends"))
+    val requestList = parseSocialRequests(castDooSocialCall(context, JSONObject().put("action", "requests")).optJSONArray("requests"))
+    CastDooSocialCache.myProfile = me
+    CastDooSocialCache.friends = friendList
+    CastDooSocialCache.requests = requestList
+    CastDooSocialCache.loaded = true
+    CastDooChatBridge.friends = friendList.map { ChatContact(it.id, it.displayName) }
+    CastDooChatBridge.myProfileId = me?.id.orEmpty()
+    CastDooChatBridge.myDisplayName = me?.displayName.orEmpty()
 }
 
 internal suspend fun castDooSendFriendRequest(context: Context, targetProfileId: String): JSONObject {
@@ -258,9 +285,9 @@ fun CastDooFriendsSection() {
         context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
             .getString("active_provider", "").orEmpty()
     }
-    var myProfile by remember { mutableStateOf<SocialProfile?>(null) }
-    var friends by remember { mutableStateOf(emptyList<SocialProfile>()) }
-    var requests by remember { mutableStateOf(emptyList<SocialRequest>()) }
+    var myProfile by remember { mutableStateOf(CastDooSocialCache.myProfile) }
+    var friends by remember { mutableStateOf(CastDooSocialCache.friends) }
+    var requests by remember { mutableStateOf(CastDooSocialCache.requests) }
     var results by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -269,12 +296,10 @@ fun CastDooFriendsSection() {
     var showSearch by remember { mutableStateOf(false) }
 
     suspend fun refreshData() {
-        val profileResponse = castDooSocialCall(context, JSONObject().put("action", "sync_profile"))
-        myProfile = profileResponse.optJSONObject("profile")?.toSocialProfile()
-        val friendResponse = castDooSocialCall(context, JSONObject().put("action", "friends"))
-        friends = parseSocialProfiles(friendResponse.optJSONArray("friends"))
-        val requestResponse = castDooSocialCall(context, JSONObject().put("action", "requests"))
-        requests = parseSocialRequests(requestResponse.optJSONArray("requests"))
+        castDooLoadSocial(context)
+        myProfile = CastDooSocialCache.myProfile
+        friends = CastDooSocialCache.friends
+        requests = CastDooSocialCache.requests
     }
 
     fun refresh() {
@@ -291,7 +316,8 @@ fun CastDooFriendsSection() {
         }
     }
 
-    LaunchedEffect(activeProvider, networkAvailable) { if (networkAvailable) refresh() }
+    // Loaded once at app start; opening this screen again never reloads. Use the refresh button.
+    LaunchedEffect(activeProvider, networkAvailable) { if (networkAvailable && !CastDooSocialCache.loaded) refresh() }
 
     fun searchPeople() {
         val term = query.trim()
@@ -321,6 +347,7 @@ fun CastDooFriendsSection() {
             try {
                 castDooSocialCall(context, JSONObject().put("action", "send_request").put("to_profile_id", target.id))
                 feedback = "Friend request sent."
+                CastDooActivity.record(context, "friend")
                 results = results.filterNot { it.id == target.id }
                 refreshData()
             } catch (error: Exception) {
@@ -340,6 +367,7 @@ fun CastDooFriendsSection() {
                     .put("request_id", request.id)
                     .put("status", if (accept) "accepted" else "rejected"))
                 feedback = if (accept) "Friend added." else "Request declined."
+                if (accept) CastDooActivity.record(context, "friend")
                 refreshData()
             } catch (error: Exception) {
                 feedback = error.message ?: "Could not update request."

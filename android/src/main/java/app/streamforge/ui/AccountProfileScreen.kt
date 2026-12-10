@@ -309,7 +309,6 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CastDooPalette.Danger)
                 ) { Text("Sign out", fontWeight = FontWeight.SemiBold) }
             }
-            AccountProfileTab.Friends -> CastDooFriendsSection()
             AccountProfileTab.Recordings -> RecordingLibrary()
             AccountProfileTab.Settings -> {
                 var haptics by remember { mutableStateOf(CastDooFeedback.hapticsEnabled) }
@@ -364,7 +363,6 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
 
 private enum class AccountProfileTab(val label: String, val icon: ImageVector) {
     Profile("Profile", Icons.Outlined.Person),
-    Friends("Friends", Icons.Outlined.Groups),
     Recordings("Recordings", Icons.Outlined.VideoLibrary),
     Settings("Settings", Icons.Outlined.Tune)
 }

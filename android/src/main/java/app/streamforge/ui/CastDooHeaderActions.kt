@@ -107,6 +107,7 @@ fun CastDooHeaderActions(planLabel: String, photoUrl: String?, onMembership: () 
                 .castDooPress(cue = CastDooCue.Success) {
                     if (!claimed) {
                         streak = CastDooDailyStreak.claim(context)
+                        CastDooActivity.record(context, "streak")
                         claimed = true
                     }
                 }
