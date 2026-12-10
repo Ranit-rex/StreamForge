@@ -913,40 +913,71 @@ private fun AdminRooms(token: String) {
 @Composable
 private fun AdminDevices(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var status by remember { mutableStateOf("Loading registered devices…") }
-    var pushSetup by remember { mutableStateOf("Checking Firebase push configuration…") }
+    var status by remember { mutableStateOf("Loading CastDoo users…") }
+    var search by remember { mutableStateOf("") }
+
     LaunchedEffect(token) {
         while (true) {
-            adminRequest(token, "GET", "/api/admin/devices", JSONObject()) { ok, data ->
+            adminRequest(token, "GET", "/api/admin/users", JSONObject()) { ok, data ->
                 if (ok) {
-                    val array = data.optJSONArray("devices")
+                    val array = data.optJSONArray("users")
                     rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                    status = "${rows.size} device record(s) · refreshed " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-                } else status = data.optString("error", "Device list unavailable")
+                    status = "${rows.size} registered profile(s) · Supabase · refreshed " +
+                        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+                } else {
+                    status = data.optString("error", "User directory unavailable")
+                }
             }
-            adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
-                if (ok) {
-                    pushSetup = if (data.optBoolean("firebaseAdminConfigured")) {
-                        "Firebase Admin ready · FCM devices: ${data.optInt("fcmDevices", 0)} · Web Push: ${data.optInt("unifiedPushDevices", 0)}"
-                    } else {
-                        "Firebase Admin NOT CONFIGURED on Render · FCM registration and delivery will fail until service-account JSON is added."
-                    }
-                } else pushSetup = data.optString("error", "Push configuration status unavailable")
-            }
-            delay(20_000)
+            delay(30000)
         }
     }
+
+    val query = search.trim().lowercase()
+    val filtered = rows.filter { user ->
+        query.isBlank() ||
+            user.optString("publicId").lowercase().contains(query) ||
+            user.optString("username").lowercase().contains(query) ||
+            user.optString("displayName").lowercase().contains(query) ||
+            user.optString("authProvider").lowercase().contains(query) ||
+            user.optString("firebaseUid").lowercase().contains(query) ||
+            user.optString("authUserId").lowercase().contains(query)
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Registered devices", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text("Users", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFF9BAABD), fontSize = 12.sp)
-        Text(pushSetup, color = if (pushSetup.contains("NOT CONFIGURED")) Color(0xFFFFC56B) else Color(0xFF55D6A1), fontSize = 11.sp)
-        rows.forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("All profiles", rows.size.toString(), Modifier.weight(1f))
+            MetricTile("Online now", rows.count { it.optBoolean("isOnline") }.toString(), Modifier.weight(1f))
+        }
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = { Text("Search ID, username or name") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        filtered.forEach { user ->
+            val publicId = user.optString("publicId", "—")
+            val username = user.optString("username").ifBlank { "No username" }
+            val displayName = user.optString("displayName").ifBlank { "CastDoo User" }
+            val provider = user.optString("authProvider", "unknown").uppercase()
+            val online = user.optBoolean("isOnline")
             AdminCard(
-                row.optString("platform", "Android").uppercase() + " · " + if (row.optBoolean("enabled")) "Enabled" else "Disabled",
-                "User ${row.optString("uid", "—").take(12)} · ${row.optString("transport", "UnifiedPush")} · Updated ${row.optString("updatedAt", "—")}"
+                "$displayName · ${if (online) "ONLINE" else "OFFLINE"}",
+                "CastDoo ID: $publicId\n@$username · $provider\nJoined: " +
+                    user.optString("createdAt", "—").take(10) +
+                    "\nLast seen: " + user.optString("lastSeenAt", "—")
             )
         }
-        if (rows.isEmpty()) Text("No device token has reached the server yet. Open the signed-in CastDoo app with internet and Firebase Cloud Messaging enabled. This list refreshes every 20 seconds.", color = Color(0xFFFFC56B), fontSize = 12.sp)
+        if (filtered.isEmpty()) {
+            Text(
+                if (rows.isEmpty()) "No user profiles were returned by the Admin API. Check the API status above."
+                else "No users match this search.",
+                color = Color(0xFFFFC56B),
+                fontSize = 12.sp
+            )
+        }
     }
 }
 
