@@ -42,3 +42,10 @@
 -keep class app.streamforge.ui.PartyVoiceService { *; }
 -keep class app.streamforge.stream.StreamService { *; }
 -keep class app.streamforge.ui.CastDooGlobalCallOverlay { *; }
+
+# Party lobby/create/join Compose entry point: preserve generated callbacks during the R8 rollout.
+-keep class app.streamforge.ui.PartyVoicePanelKt { *; }
+-keep class app.streamforge.ui.PartyVoicePanelKt$* { *; }
+# Voice state models are shared across Compose and the long-lived foreground service.
+-keep class app.streamforge.ui.VoiceParticipant { *; }
+-keep class app.streamforge.ui.VoiceEngineState { *; }
