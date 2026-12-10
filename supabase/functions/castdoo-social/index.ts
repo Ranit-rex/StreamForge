@@ -48,6 +48,13 @@ async function profileFor(caller: Awaited<ReturnType<typeof verifyCaller>>) {
   if (error) throw error;
   if (caller.provider === "supabase") {
     if (!existing) throw new Error("PROFILE_NOT_READY");
+    const displayName = clean(existing.display_name, 60) || caller.displayName || clean(existing.username, 24) || "CastDoo User";
+    if (displayName !== existing.display_name) {
+      const { data, error: updateError } = await admin.from("profiles")
+        .update({ display_name: displayName }).eq("id", existing.id).select("*").single();
+      if (updateError) throw updateError;
+      return data;
+    }
     return existing;
   }
 
