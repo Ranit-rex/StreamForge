@@ -38,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -247,6 +249,13 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
     remember { CastDooProfileStyle.load(context); 0 }
     val paid = membershipPlan.lowercase() != "free"
     var note by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun syncPublicStyle() {
+        scope.launch {
+            runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
+                .onFailure { note = "Saved on this device. Public profile sync failed; try again when connected." }
+        }
+    }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(24.dp), color = CastDooPalette.Surface) {
             Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -263,7 +272,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                                     .border(if (on) 2.dp else 0.dp, if (on) CastDooPalette.Ink else Color.Transparent, RoundedCornerShape(12.dp))
                                     .clickable {
                                         if (locked) note = "${banner.name} is a paid banner. It unlocks with Plus or Studio."
-                                        else { CastDooProfileStyle.selectBanner(context, banner.id); note = "" }
+                                        else { CastDooProfileStyle.selectBanner(context, banner.id); note = ""; syncPublicStyle() }
                                     }
                             ) {
                                 ProfileBannerArt(banner, Modifier.fillMaxSize())
@@ -291,7 +300,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                                         .padding(3.dp).clip(CircleShape)
                                         .clickable {
                                             if (locked) note = "${item?.name} is a paid avatar. It unlocks with Plus or Studio."
-                                            else { CastDooProfileStyle.selectAvatar(context, item?.id ?: "photo"); note = "" }
+                                            else { CastDooProfileStyle.selectAvatar(context, item?.id ?: "photo"); note = ""; syncPublicStyle() }
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
