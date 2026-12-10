@@ -82,6 +82,7 @@ import java.util.UUID
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import com.google.firebase.auth.FirebaseAuth
+import app.streamforge.CrashDiagnostics
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
 private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
@@ -677,6 +678,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public rooms", color = VoiceText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable && !refreshingRooms) { Text("Refresh", color = VoiceMuted) }
+                        TextButton(onClick = { CrashDiagnostics.copyToClipboard(context) }) { Text("Copy logs", color = VoiceMuted) }
                         Button(onClick = { roomName = PARTY_NAME_PRESETS.random(); showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
                             Text("+ Create", color = VoiceAccent, fontWeight = FontWeight.SemiBold)
                         }
@@ -1137,13 +1139,24 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     showCreate = false
                     scope.launch {
                         loading = true
+                        var diagnosticStage = "create.begin"
+                        CrashDiagnostics.event(context, "PARTY_CREATE_START", "visibility=$visibility selectedServer=$selectedCreateServerId")
                         runCatching {
+                            diagnosticStage = "create.fetch_routing_policy"
+                            CrashDiagnostics.event(context, "PARTY_CREATE_STAGE", diagnosticStage)
                             val (ownerEndpoint, roomCode) = nextVoiceServerAndRoomCode(selectedCreateServerId.takeIf { isPlayHubOwner && it != "auto" })
+                            diagnosticStage = "create.build_request"
+                            CrashDiagnostics.event(context, "PARTY_CREATE_STAGE", "$diagnosticStage endpointHost=" + runCatching { java.net.URL(ownerEndpoint).host }.getOrDefault("unknown"))
                             val payload = JSONObject().put("roomId", roomCode).put("name", roomName).put("visibility", visibility).put("memberId", memberId).put("displayName", displayName.ifBlank { "Host" }).put("profileId", socialProfileId)
+                            diagnosticStage = "create.fetch_s4_auth"
                             val s4Token = if (roomCode.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
+                            diagnosticStage = "create.post_room"
+                            CrashDiagnostics.event(context, "PARTY_CREATE_STAGE", diagnosticStage)
                             val createJson = voiceRequest(ownerEndpoint, "/api/voice/rooms", "POST", payload, s4Token)
+                            diagnosticStage = "create.parse_room_response"
                             val room = parseVoiceRoom(createJson).copy(serverUrl = ownerEndpoint)
                             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
+                            CrashDiagnostics.event(context, "PARTY_CREATE_ROOM_CREATED", "roomCodePrefix=" + room.id.take(2))
                             // Register public Render rooms in Cloudflare's lightweight directory.
                             // The Discord monitor reads only Cloudflare, so it never wakes all Render nodes.
                             if (ownerEndpoint in RENDER_VOICE_POOL && room.visibility == "public") {
@@ -1171,12 +1184,20 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     }
                                 }
                             }
+                            diagnosticStage = "create.save_local_session"
                             serverUrl = ownerEndpoint
                             joined = room
                             prefs.edit().putString("display_name", displayName).putString("room_id", room.id).putString("room_name", room.name).putString("room_visibility", room.visibility).putString("server_url", ownerEndpoint).putString("voice_token", room.voiceToken).apply()
+                            diagnosticStage = "create.start_voice_foreground_service"
+                            CrashDiagnostics.event(context, "PARTY_CREATE_STAGE", diagnosticStage)
                             requestVoice(room)
+                            diagnosticStage = "create.track_analytics"
                             CastDooTestingAnalytics.track(context, "party_host")
-                        }.onFailure { error = it.message ?: "Room creation failed" }
+                            CrashDiagnostics.event(context, "PARTY_CREATE_SUCCESS", "voice service join requested")
+                        }.onFailure { failure ->
+                            CrashDiagnostics.failure(context, "PARTY_CREATE_FAILED stage=$diagnosticStage", failure)
+                            error = failure.message ?: "Room creation failed"
+                        }
                         loading = false
                     }
                 }, enabled = !loading) { Text("CREATE") }
