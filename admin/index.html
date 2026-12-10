@@ -15,12 +15,13 @@
  <div id="infraStatus" class="notice">Loading provider and app telemetry…</div>
  <div class="grid">
   <div class="stat"><small>Active rooms</small><div class="num" id="infraRooms">—</div></div>
-  <div class="stat"><small>API requests · 5 min</small><div class="num" id="infraRequests">—</div></div>
-  <div class="stat"><small>API errors · 5 min</small><div class="num" id="infraErrors">—</div></div>
+  <div class="stat"><small>App-reported requests · 5 min</small><div class="num" id="infraRequests">—</div></div>
+  <div class="stat"><small>App-reported errors · 5 min</small><div class="num" id="infraErrors">—</div></div>
   <div class="stat"><small>Room polls / min</small><div class="num" id="infraPolls">—</div></div>
   <div class="stat"><small>Latency p50 / p95</small><div class="num" id="infraLatency">—</div></div>
   <div class="stat"><small>Stream traffic · 5 min</small><div class="num" id="infraTraffic">—</div></div>
  </div>
+ <div id="infraCoverage" class="notice">App telemetry attribution is being checked…</div>
  <div class="panel" style="margin-top:14px"><h2>Provider connections</h2><div id="infraConnections" class="notice">Checking configured API tokens…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Server-by-server requests & health</h2><div id="infraServers" class="notice">Waiting for server samples…</div></div>
  <div class="panel" style="margin-top:14px"><h2>Traffic routing</h2><p>Weights must total 100%. Pause blocks new rooms; existing rooms continue.</p>
@@ -59,6 +60,8 @@ async function loadInfra(){
   $("infraLatency").textContent=(Number(x.latencyP50Ms)>=0?x.latencyP50Ms+" / ":"— / ")+(Number(x.latencyP95Ms)>=0?x.latencyP95Ms+" ms":"—");
   $("infraTraffic").textContent=n(x.streamBytes5m)+" B";
   $("infraStatus").textContent=(m.status||"Metrics loaded")+" · "+(m.sampleCount||0)+" samples · refreshed "+new Date(m.generatedAt||Date.now()).toLocaleTimeString();
+  const coverage=m.telemetryCoverage||{};
+  $("infraCoverage").textContent="Recent app batches without a server ID: "+Number(coverage.unattributedBatches||0)+" · Requests: "+Number(coverage.unattributedRequests||0)+" · Errors: "+Number(coverage.unattributedErrors||0)+". "+(coverage.note||"Per-server request totals require server-side request instrumentation.");
   const con=m.providerConnections||{};
   $("infraConnections").innerHTML=["render","cloudflare1","cloudflare2"].map(k=>'<div class="item"><b>'+esc(k==="cloudflare1"?"Cloudflare account 1":k==="cloudflare2"?"Cloudflare account 2":"Render")+'</b><small>'+esc(con[k]||"Not configured")+'</small></div>').join("");
   const stats=new Map((m.serverMetrics||[]).map(v=>[v.id,v]));
