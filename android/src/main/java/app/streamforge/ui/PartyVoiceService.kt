@@ -146,8 +146,7 @@ class PartyVoiceService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            when (intent?.action) {
+        when (intent?.action) {
             ACTION_JOIN -> {
                 val requestedEndpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
                 val requestedRoomId = intent.getStringExtra(EXTRA_ROOM_ID).orEmpty()
@@ -234,36 +233,9 @@ class PartyVoiceService : Service() {
                 }
             }
             ACTION_LEAVE -> leaveRoom()
-            // Android may recreate a START_STICKY service with a null intent.
-            // Do not silently restart an old microphone/WebRTC session.
-                null -> stopSelf(startId)
-            }
-        } catch (error: Throwable) {
-            // A foreground-service or WebRTC startup exception must fail the voice
-            // session gracefully instead of taking down the whole CastDoo process.
-            Log.e("PartyVoiceService", "Party voice startup/action failed", error)
-            runCatching { engine?.close() }
-            engine = null
-            engineEndpoint = ""
-            engineRoomId = ""
-            engineMemberId = ""
-            active.value = false
-            pendingShare = null
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .remove("room_id")
-                .remove("room_name")
-                .remove("room_visibility")
-                .remove("voice_token")
-                .apply()
-            state.value = VoiceEngineState(
-                micEnabled = false,
-                micCapturing = false,
-                status = "Voice startup failed: " + (error.message ?: error.javaClass.simpleName)
-            )
-            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-            stopSelf(startId)
+            null -> restoreSession()
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun startEngine(token: String) {
@@ -305,6 +277,24 @@ class PartyVoiceService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+    }
+
+    private fun restoreSession() {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        endpoint = prefs.getString("server_url", "https://streamforge-chat-api.onrender.com") ?: "https://streamforge-chat-api.onrender.com"
+        roomId = prefs.getString("room_id", "").orEmpty()
+        memberId = prefs.getString("member_id", "").orEmpty()
+        displayName = prefs.getString("display_name", "Guest") ?: "Guest"
+        roomName = prefs.getString("room_name", "Voice room") ?: "Voice room"
+        val savedToken = prefs.getString("voice_token", "").orEmpty()
+        if (roomId.isBlank() || memberId.isBlank() || endpoint.isBlank() || savedToken.isBlank()) {
+            stopSelf()
+            return
+        }
+        startForegroundNow()
+        // The authenticated signaling WebSocket validates both Party and private-call
+        // sessions. Do not send a duplicate HTTP join or call-status GET on service restore.
+        startEngine(savedToken)
     }
 
     private fun saveSession(token: String) {
