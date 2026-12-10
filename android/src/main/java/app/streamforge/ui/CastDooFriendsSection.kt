@@ -734,10 +734,15 @@ internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: Str
         } else {
             val profile = json.optJSONObject("profile") ?: return@use null
             JSONObject()
+                .put("profileId", profile.optString("id"))
                 .put("publicId", profile.optString("public_id"))
                 .put("displayName", profile.optString("display_name"))
                 .put("username", profile.optString("username"))
                 .put("photoUrl", profile.optString("avatar_url"))
+                .put("bannerId", profile.optString("banner_id"))
+                .put("avatarId", profile.optString("avatar_id"))
+                .put("followersCount", profile.optInt("followers_count", -1))
+                .put("followingCount", profile.optInt("following_count", -1))
         }
     }
 }
