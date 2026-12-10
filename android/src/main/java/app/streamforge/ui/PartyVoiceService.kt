@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import app.streamforge.CrashDiagnostics
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -141,11 +142,13 @@ class PartyVoiceService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashDiagnostics.event(this, "VOICE_SERVICE_CREATE")
         serviceInstance = this
         createChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        CrashDiagnostics.event(this, "VOICE_SERVICE_COMMAND", "action=" + (intent?.action ?: "null"))
         try {
             when (intent?.action) {
             ACTION_JOIN -> {
@@ -169,8 +172,11 @@ class PartyVoiceService : Service() {
                     roomName = requestedRoomName
                     micEnabled = true
                     speakerEnabled = true
+                    CrashDiagnostics.event(this, "VOICE_SERVICE_JOIN_VALIDATED", "endpointHost=" + runCatching { java.net.URL(requestedEndpoint).host }.getOrDefault("unknown"))
                     startForegroundNow()
+                    CrashDiagnostics.event(this, "VOICE_SERVICE_FOREGROUND_STARTED")
                     saveSession(token)
+                    CrashDiagnostics.event(this, "VOICE_SERVICE_SESSION_SAVED")
                     startEngine(token)
                 } else {
                     stopSelf(startId)
@@ -241,6 +247,7 @@ class PartyVoiceService : Service() {
         } catch (error: Throwable) {
             // A foreground-service or WebRTC startup exception must fail the voice
             // session gracefully instead of taking down the whole CastDoo process.
+            CrashDiagnostics.failure(this, "VOICE_SERVICE_ACTION_FAILED", error)
             Log.e("PartyVoiceService", "Party voice startup/action failed", error)
             runCatching { engine?.close() }
             engine = null
@@ -279,6 +286,7 @@ class PartyVoiceService : Service() {
         engineMemberId = memberId
         state.value = VoiceEngineState(micEnabled = micEnabled, speakerEnabled = speakerEnabled, status = "Starting microphone…")
         active.value = true
+        CrashDiagnostics.event(this, "VOICE_ENGINE_CONSTRUCT_START")
         val createdEngine = PartyVoiceEngine(this, endpoint, roomId, memberId, token, displayName) { next ->
             val previous = state.value
             state.value = next
@@ -289,7 +297,9 @@ class PartyVoiceService : Service() {
             }
         }
         engine = createdEngine
+        CrashDiagnostics.event(this, "VOICE_ENGINE_CONNECT_START")
         createdEngine.connect()
+        CrashDiagnostics.event(this, "VOICE_ENGINE_CONNECT_RETURNED")
         // Android's one-time projection grant may arrive before WebRTC is ready.
         pendingShare?.let { request ->
             pendingShare = null
