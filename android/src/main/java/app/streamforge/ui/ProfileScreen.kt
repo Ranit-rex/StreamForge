@@ -218,6 +218,9 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var showStyle by remember { mutableStateOf(false) }
     remember { CastDooProfileStyle.load(context); 0 }
     val styleBanner = CastDooProfileStyle.banner
+    LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
+        runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
+    }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
         if (uid == null) {
@@ -260,8 +263,8 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
 
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val planKey = membershipPlan.lowercase()
-        val followers = CastDooChatBridge.friends.size + CastDooSocialCache.incomingCount
-        val following = CastDooChatBridge.friends.size + CastDooSocialCache.outgoingCount
+        val friendCount = CastDooChatBridge.friends.size
+        val requestCount = CastDooSocialCache.incomingCount
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Creator profile", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Surface(
@@ -309,8 +312,8 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            CreatorStat("$followers", "Followers", Modifier.weight(1f).clickable { showConnections = true })
-            CreatorStat("$following", "Following", Modifier.weight(1f).clickable { showConnections = true })
+            CreatorStat("$friendCount", "Friends", Modifier.weight(1f).clickable { showConnections = true })
+            CreatorStat("$requestCount", "Requests", Modifier.weight(1f).clickable { showConnections = true })
             CreatorStat("$streakDays", "Streak", Modifier.weight(1f))
         }
         Text("Level " + CastDooActivity.level(CastDooActivity.xp(context)) + " · joined " + memberSince, color = ProfileMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 3.dp))
