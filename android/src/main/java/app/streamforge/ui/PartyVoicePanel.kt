@@ -513,7 +513,24 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             val body = JSONObject().put("roomId", id).put("memberId", memberId).put("displayName", displayName.ifBlank { "Guest" }).put("profileId", socialProfileId)
             val ownerEndpoint = findRoomOwner(id)
             val s4Token = if (id.startsWith("11")) CastDooChatNetwork.currentAccessToken(context) else null
-            val joinJson = voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
+            // A lobby snapshot can contain an old or stale endpoint during server
+            // rotation. Try the advertised owner first, then fall back to the
+            // deterministic room-code owner used by manual-code joins.
+            val joinJson = runCatching {
+                voiceRequest(ownerEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
+            }.recoverCatching { firstError ->
+                val firstDigit = id.firstOrNull()?.digitToIntOrNull()
+                val fallbackEndpoint = when {
+                    id.startsWith("10") -> CLOUDFLARE_SENTINEL_API
+                    id.startsWith("11") -> PARTY_CONTROL_API
+                    firstDigit != null && firstDigit in 1..7 -> RENDER_VOICE_POOL[firstDigit - 1]
+                    firstDigit == 8 -> CLOUDFLARE_CF1_API
+                    firstDigit == 9 -> CLOUDFLARE_CF2_API
+                    else -> ownerEndpoint
+                }
+                if (!fallbackEndpoint.startsWith("https://") || fallbackEndpoint == ownerEndpoint) throw firstError
+                voiceRequest(fallbackEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
+            }.getOrThrow()
             val room = parseVoiceRoom(joinJson)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
