@@ -344,10 +344,10 @@ fun StreamForgeApp(
                         .statusBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
-                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 16.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 10.dp }
+                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 14.dp },
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 6.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else 12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
                     StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 })
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(

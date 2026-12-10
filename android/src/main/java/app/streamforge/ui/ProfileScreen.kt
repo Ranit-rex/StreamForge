@@ -6,6 +6,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Tune
@@ -245,65 +247,88 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         }.onFailure { message = "Could not open sharing options." }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Top bar: handle on the left, pass and share on the right
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("@$publicId", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
-            Row(
-                Modifier.clip(RoundedCornerShape(50)).background(ProfileBlue.copy(alpha = .10f)).clickable { onOpenSubscription() }.padding(horizontal = 11.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = ProfileBlue, modifier = Modifier.size(15.dp))
-                Text(membershipPlan.replaceFirstChar { it.uppercase() }, color = ProfileBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Channel-style banner (YouTube, Discord) with the avatar hanging over its edge
+        val planKey = membershipPlan.lowercase()
+        val bannerColors = when (planKey) {
+            "plus" -> listOf(Color(0xFF1763C6), Color(0xFF8E7CE8))
+            "studio" -> listOf(CastDooPalette.AccentPink, Color(0xFF7C6BE0))
+            else -> listOf(Color(0xFF3D7BE8), CastDooPalette.AccentPink)
         }
-        // Avatar with story ring and three counts
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Box(Modifier.size(92.dp).clip(CircleShape).background(ringBrush).padding(3.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
-                        if (!avatarUrl.isNullOrBlank()) AsyncImage(model = avatarUrl, contentDescription = "Your creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                        else Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+        Box(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(20.dp))
+                    .background(Brush.linearGradient(bannerColors))
+            ) {
+                Box(Modifier.size(110.dp).offset(x = 230.dp, y = (-40).dp).clip(CircleShape).background(Color.White.copy(alpha = .10f)))
+                Box(Modifier.size(70.dp).offset(x = 20.dp, y = 44.dp).clip(CircleShape).background(Color.White.copy(alpha = .08f)))
+                Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = .22f)).clickable { onOpenSubscription() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text(membershipPlan.replaceFirstChar { it.uppercase() }, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(16.dp))
                     }
                 }
             }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
-                CreatorStat(value = "${CastDooChatBridge.friends.size}", label = "Friends")
-                CreatorStat(value = "$streakDays", label = "Day streak")
-                CreatorStat(value = memberSince, label = "Joined")
+            Box(Modifier.align(Alignment.BottomStart).offset(x = 14.dp, y = 34.dp).size(84.dp).clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(ringBrush).padding(2.5.dp)) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                        if (!avatarUrl.isNullOrBlank()) AsyncImage(model = avatarUrl, contentDescription = "Your creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                        else Text(displayName.trim().firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                // Online dot, Discord style
+                Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF2FA878)))
+                }
             }
         }
-        // Name and bio
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            Text(if (membershipPlan == "free") "Creator on CastDoo" else "${membershipPlan.replaceFirstChar { it.uppercase() }} member on CastDoo", color = ProfileMuted, fontSize = 13.sp)
+        Spacer(Modifier.height(30.dp))
+        // Name, handle and badges
+        Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            Text("@$publicId  ·  ${CastDooChatBridge.friends.size} friends  ·  joined $memberSince", color = ProfileMuted, fontSize = 12.sp, maxLines = 1)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ProfileBadge(if (planKey == "free") "Creator" else "${membershipPlan.replaceFirstChar { it.uppercase() }} member", bannerColors.first())
+                if (streakDays > 0) ProfileBadge("$streakDays day streak", Color(0xFFE8754A))
+                if (CastDooChatBridge.friends.isNotEmpty()) ProfileBadge("${CastDooChatBridge.friends.size} friends", CastDooPalette.Success)
+            }
         }
-        // Action buttons
+        // Actions
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            ProfileActionButton("Edit profile", Modifier.weight(1f)) { editName = displayName; showEdit = true }
-            ProfileActionButton("Share profile", Modifier.weight(1f)) { shareProfile() }
-            ProfileActionButton("Copy ID", Modifier.weight(.7f)) {
+            Box(
+                Modifier.weight(1.4f).height(38.dp).clip(RoundedCornerShape(50)).background(Brush.linearGradient(bannerColors))
+                    .clickable { editName = displayName; showEdit = true },
+                contentAlignment = Alignment.Center
+            ) { Text("Edit profile", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            ProfileActionButton("Share", Modifier.weight(1f)) { shareProfile() }
+            ProfileActionButton("Copy ID", Modifier.weight(1f)) {
                 val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
                 manager?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo ID", publicId))
                 message = "Creator ID copied."
             }
         }
         // Friends as story circles
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Column(Modifier.clickable { tab = ProfileTab.Friends }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Box(Modifier.size(58.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
-                    Text("+", color = ProfileBlue, fontSize = 26.sp, fontWeight = FontWeight.Light)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.clickable { tab = ProfileTab.Friends }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(Modifier.size(50.dp).clip(CircleShape).background(ProfileCardAlt), contentAlignment = Alignment.Center) {
+                    Text("+", color = ProfileBlue, fontSize = 24.sp, fontWeight = FontWeight.Light)
                 }
-                Text("Add", color = CastDooPalette.Text, fontSize = 11.sp)
+                Text("Add", color = CastDooPalette.Text, fontSize = 10.sp)
             }
             CastDooChatBridge.friends.take(15).forEach { friend ->
-                Column(Modifier.width(62.dp).clickable { tab = ProfileTab.Friends }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(58.dp).clip(CircleShape).background(ringBrush).padding(2.dp), contentAlignment = Alignment.Center) {
+                Column(Modifier.width(54.dp).clickable { tab = ProfileTab.Friends }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(50.dp).clip(CircleShape).background(ringBrush).padding(2.dp), contentAlignment = Alignment.Center) {
                         Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                            Text(friend.name.trim().firstOrNull()?.uppercase() ?: "?", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(friend.name.trim().firstOrNull()?.uppercase() ?: "?", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Text(friend.name, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(friend.name, color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
@@ -337,9 +362,17 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
 }
 
 @Composable
+private fun ProfileBadge(label: String, color: Color) {
+    Text(
+        label, color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = .13f)).padding(horizontal = 9.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
 private fun ProfileActionButton(label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.height(36.dp).clip(RoundedCornerShape(10.dp)).background(ProfileCardAlt).clickable(onClick = onClick),
+        modifier.height(38.dp).clip(RoundedCornerShape(50)).background(ProfileCardAlt).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Text(label, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
