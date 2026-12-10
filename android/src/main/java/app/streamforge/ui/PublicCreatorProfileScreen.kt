@@ -3,6 +3,10 @@ package app.streamforge.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,28 +55,29 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val scope = rememberCoroutineScope()
+    var friendNote by remember(profileId) { mutableStateOf("") }
+    var sending by remember(profileId) { mutableStateOf(false) }
+    val alreadyFriend = CastDooChatBridge.friends.any { it.id == resolvedId || it.id == profileId }
+    val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Creator", color = CastDooPalette.Text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                Text("CastDoo creator profile", color = CastDooPalette.Muted, fontSize = 12.sp)
-            }
+            Text("@${username.ifBlank { resolvedId }}", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Back") }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Box(
-                Modifier.size(96.dp).clip(CircleShape).background(CastDooPalette.LavenderTint).padding(3.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.SurfaceRaised), contentAlignment = Alignment.Center) {
-                    if (avatar.isNotBlank()) AsyncImage(model = avatar, contentDescription = "$name's creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Outlined.Person, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(42.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Box(Modifier.size(92.dp).clip(CircleShape).background(ringBrush).padding(3.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.SurfaceRaised), contentAlignment = Alignment.Center) {
+                        if (avatar.isNotBlank()) AsyncImage(model = avatar, contentDescription = "$name's creator photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                        else Icon(Icons.Outlined.Person, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(40.dp))
+                    }
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(name, color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2)
-                Text("@${username.ifBlank { resolvedId }}", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Text("Creator on CastDoo", color = CastDooPalette.Muted, fontSize = 12.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                Text("Creator on CastDoo", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
@@ -81,29 +86,50 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 Text(error, Modifier.padding(14.dp), color = CastDooPalette.Danger, fontSize = 12.sp)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    val link = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(resolvedId)}"
-                    runCatching {
-                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "$name on CastDoo")
-                            putExtra(Intent.EXTRA_TEXT, "View $name's creator profile on CastDoo: $link")
-                        }, "Share creator profile"))
-                    }
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Share profile") }
-            OutlinedButton(
-                onClick = {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo creator ID", resolvedId))
-                },
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) { Text("Copy ID") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier.weight(1.3f).height(36.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (alreadyFriend) CastDooPalette.SurfaceRaised else CastDooPalette.Accent)
+                    .clickable(enabled = !alreadyFriend && !sending && resolvedId.isNotBlank()) {
+                        sending = true
+                        scope.launch {
+                            friendNote = try {
+                                castDooSendFriendRequest(context, resolvedId)
+                                "Friend request sent."
+                            } catch (e: Exception) {
+                                e.localizedMessage ?: "Could not send the request."
+                            }
+                            sending = false
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(if (alreadyFriend) "Friends" else if (sending) "Sending" else "Add friend", color = if (alreadyFriend) CastDooPalette.Text else Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Box(
+                Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(CastDooPalette.SurfaceRaised)
+                    .clickable {
+                        val link = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(resolvedId)}"
+                        runCatching {
+                            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_SUBJECT, "$name on CastDoo")
+                                putExtra(Intent.EXTRA_TEXT, "View $name's creator profile on CastDoo: $link")
+                            }, "Share creator profile"))
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("Share profile", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+            Box(
+                Modifier.weight(.7f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(CastDooPalette.SurfaceRaised)
+                    .clickable {
+                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo creator ID", resolvedId))
+                        friendNote = "Creator ID copied."
+                    },
+                contentAlignment = Alignment.Center
+            ) { Text("Copy ID", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
+        if (friendNote.isNotBlank()) Text(friendNote, color = CastDooPalette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }

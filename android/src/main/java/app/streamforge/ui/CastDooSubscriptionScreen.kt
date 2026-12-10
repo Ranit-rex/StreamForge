@@ -2,6 +2,15 @@ package app.streamforge.ui
 
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -50,7 +59,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 Text("This preview checkout saves a demo entitlement on this device.")
                 Text("No payment method, Google Play transaction or automatic renewal is involved.", color = CastDooPalette.Muted, fontSize = 12.sp)
                 Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp)) {
-                    Text("DEMO MODE · NO CHARGE", Modifier.padding(12.dp), color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold)
+                    Text("Demo mode, no charge", Modifier.padding(12.dp), color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold)
                 }
             }
         },
@@ -82,76 +91,90 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         dismissButton = { TextButton(onClick = { manage = false }) { Text("Close") } }
     )
 
+    val gradients = mapOf(
+        "free" to (Color(0xFF53668A) to Color(0xFF8EA2C4)),
+        "plus" to (Color(0xFF1763C6) to Color(0xFF8E7CE8)),
+        "studio" to (Color(0xFFD96A9D) to Color(0xFF7C6BE0))
+    )
+    val target = gradients[chosen.id] ?: gradients.getValue("plus")
+    val from by animateColorAsState(target.first, tween(420), label = "pass-from")
+    val to by animateColorAsState(target.second, tween(420), label = "pass-to")
+    val isCurrent = chosen.id == activePlan
+
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (onBack != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Back") }
-            Text("Subscriptions", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = CastDooPalette.Text)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.Outlined.ChevronLeft, contentDescription = "Back") }
+            Column(Modifier.weight(1f)) {
+                Text("Membership", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = CastDooPalette.Text)
+                Text(
+                    if (activePlan == "free") "You're on Free" else "You're on " + active.name + (if (expiry > System.currentTimeMillis()) " until " + java.text.SimpleDateFormat("dd MMM", java.util.Locale.getDefault()).format(java.util.Date(expiry)) else ""),
+                    color = CastDooPalette.Muted, fontSize = 13.sp
+                )
+            }
         }
-        Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+        // The pass: one bold object that changes colour with the plan you are looking at.
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                .background(Brush.linearGradient(listOf(from, to)))
+        ) {
+            Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text("CASTDOO MEMBERSHIP", color = Color.White.copy(alpha = .72f), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("CastDoo pass", color = Color.White.copy(alpha = .85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Surface(color = Color.White.copy(alpha = .12f), shape = RoundedCornerShape(50)) {
-                        Text("DEMO", Modifier.padding(horizontal = 10.dp, vertical = 5.dp), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    }
+                    if (isCurrent) Text("Your plan", Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = .22f)).padding(horizontal = 10.dp, vertical = 4.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    else if (chosen.popular) Text("Most picked", Modifier.clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = .22f)).padding(horizontal = 10.dp, vertical = 4.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Create more. Stream your way.", color = Color.White, fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-                Text("Choose the CastDoo experience that fits your creator journey. Plans and checkout are in preview mode.", color = Color.White.copy(alpha = .72f), fontSize = 13.sp, lineHeight = 19.sp)
-                Text("✓  No payment required for this demo", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("YOUR CURRENT PLAN", color = CastDooPalette.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(active.name, color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Surface(color = CastDooPalette.SuccessSurface, shape = RoundedCornerShape(50.dp)) {
-                        Text(if (activePlan == "free") "Active" else "Demo active", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = CastDooPalette.Success, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                Spacer(Modifier.height(18.dp))
+                Text(chosen.name, color = Color.White, fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.Black)
+                Text(chosen.tagline, color = Color.White.copy(alpha = .9f), fontSize = 14.sp)
+                Spacer(Modifier.height(14.dp))
+                Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+                    drawLine(Color.White.copy(alpha = .55f), Offset(0f, 1f), Offset(size.width, 1f), strokeWidth = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 12f)))
                 }
-                Text(if (expiry > System.currentTimeMillis()) "Demo access ends " + java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(expiry)) else "No paid subscription is active.", color = CastDooPalette.Muted, fontSize = 12.sp)
-                if (activePlan != "free") TextButton(onClick = { manage = true }, contentPadding = PaddingValues(0.dp)) { Text("Manage demo plan") }
-            }
-        }
-        Text("Choose your plan", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        castDooDemoPlans.forEach { plan ->
-            val isSelected = selected == plan.id
-            Surface(
-                color = CastDooPalette.Surface,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) plan.accent else CastDooPalette.Rule),
-                modifier = Modifier.fillMaxWidth().clickable { selected = plan.id }
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(plan.name, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                if (plan.popular) Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(50.dp)) {
-                                    Text("POPULAR", Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Text(plan.tagline, color = CastDooPalette.Muted, fontSize = 12.sp)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(if (plan.id == "free") "Free" else "Price coming later", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text(if (plan.id == "free") "Always free" else "Monthly plan", color = CastDooPalette.Muted, fontSize = 10.sp)
-                        }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(if (chosen.id == "free") "Free" else "Price coming later", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(if (chosen.id == "free") "Always free" else "Monthly plan", color = Color.White.copy(alpha = .8f), fontSize = 12.sp)
                     }
-                    HorizontalDivider(color = CastDooPalette.Rule)
-                    plan.features.forEach { feature ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = plan.accent, modifier = Modifier.size(17.dp))
-                            Text(feature, color = CastDooPalette.Text, fontSize = 12.sp)
-                        }
-                    }
-                    if (isSelected) Text("Selected", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(chosen.features.size.toString() + " perks", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
+
+        // Plan switcher
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CastDooPalette.SurfaceRaised).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            castDooDemoPlans.forEach { plan ->
+                val on = plan.id == selected
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .background(if (on) CastDooPalette.Surface else Color.Transparent)
+                        .clickable { selected = plan.id }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(plan.name, color = if (on) plan.accent.let { if (plan.id == "free") CastDooPalette.Text else it } else CastDooPalette.Muted, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Center)
+                }
+            }
+        }
+
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("What you get", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                chosen.features.forEach { feature ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = target.first, modifier = Modifier.size(19.dp))
+                        Text(feature, color = CastDooPalette.Text, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+
         Button(
             onClick = {
                 if (selected == "free") {
@@ -161,19 +184,18 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 } else if (selected == activePlan) message = "This demo plan is already active."
                 else checkout = true
             },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) { Text(if (selected == activePlan) "Current plan" else if (selected == "free") "Switch to Free" else "Continue with " + chosen.name) }
-        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Outlined.Lock, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Purchase page preview", color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    Text("The checkout layout and plan management are ready for review. Google Play subscriptions, live prices, receipt validation and renewals will be connected after product setup.", color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
-                }
-            }
+            enabled = !(selected == activePlan),
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(18.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = target.first, contentColor = Color.White)
+        ) { Text(if (selected == activePlan) "This is your plan" else if (selected == "free") "Switch to Free" else "Try " + chosen.name + " demo", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+        if (activePlan != "free") TextButton(onClick = { manage = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Manage demo plan") }
+
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(16.dp))
+            Text("Demo only. No payment is taken. Google Play billing, live prices and renewals connect after product setup.", color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
         }
-        if (message.isNotBlank()) Text(message, color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        if (message.isNotBlank()) Text(message, color = CastDooPalette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(10.dp))
     }
 }

@@ -1212,23 +1212,8 @@ fun SceneStudio(
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Source", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                Box(Modifier.fillMaxWidth(.82f).align(Alignment.CenterHorizontally)) {
-                    StudioPreviewSurface(
-                        outputAspectRatio = 16f / 9f,
-                        previewReady = previewReady,
-                        isStreaming = isStreaming,
-                        sourceMonitorOnly = true,
-                        onPrepare = onPreparePreview,
-                        onStop = onStopStudioPreview,
-                        onChangeSource = onChangeCaptureSource,
-                        compact = true
-                    )
-                }
-            }
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Scene editor", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("Scene", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     if (scene.layers.any { it.kind == "video" }) SceneVideoPlaybackModeSelector()
                     TextButton(onClick = { undoEdit() }, enabled = canUndo, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(24.dp)) {
@@ -1243,12 +1228,27 @@ fun SceneStudio(
                 }
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val canvasRatio = outputAspectRatio.coerceIn(0.45f, 2.4f)
-                            val canvasContainerWidth = minOf(maxWidth * .82f, 320.dp * canvasRatio)
+                            val canvasContainerWidth = minOf(maxWidth, 440.dp * canvasRatio)
                             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.width(canvasContainerWidth).align(Alignment.Center)) {
                             Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(canvasRatio).background(CastDooPalette.Ink)) {
-                                    SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true, outputAspectRatio = outputAspectRatio)
+                                    // One display: the live capture while a preview or session is running,
+                                    // otherwise the scene drawn from its layers. Editing handles sit on top.
+                                    if (previewReady || isStreaming) {
+                                        StudioPreviewSurface(
+                                            outputAspectRatio = outputAspectRatio,
+                                            previewReady = previewReady,
+                                            isStreaming = isStreaming,
+                                            sourceMonitorOnly = true,
+                                            onPrepare = onPreparePreview,
+                                            onStop = onStopStudioPreview,
+                                            onChangeSource = onChangeCaptureSource,
+                                            compact = true
+                                        )
+                                    } else {
+                                        SceneCompositionPreview(Modifier.fillMaxSize(), editorMode = true, outputAspectRatio = outputAspectRatio)
+                                    }
                                     Canvas(
                                         Modifier.fillMaxSize()
                                             .pointerInput(index) {

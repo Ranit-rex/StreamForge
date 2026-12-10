@@ -1204,40 +1204,14 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 26.sp, animated = true)
             Text("$greeting, $name", color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
         }
-        Surface(
-            color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(13.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-            modifier = Modifier.clickable(onClick = onSubscription)
-        ) {
-            Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = "Subscription", tint = CastDooPalette.Accent, modifier = Modifier.size(16.dp))
-                Text(planName, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
         val firebasePhoto = FirebaseAuth.getInstance().currentUser?.photoUrl?.toString()
         val supabasePhoto = readCastDooSupabaseProfile(context)?.optString("avatar_url")?.takeIf { it.isNotBlank() }
-        val accountPhoto = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto
-        Surface(
-            color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(13.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-            modifier = Modifier.clickable(onClick = onProfile)
-        ) {
-            Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                if (!accountPhoto.isNullOrBlank()) {
-                    AsyncImage(
-                        model = accountPhoto,
-                        contentDescription = "Account profile",
-                        modifier = Modifier.size(26.dp).clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Icon(Icons.Outlined.AccountCircle, contentDescription = "Account", tint = CastDooPalette.Accent, modifier = Modifier.size(26.dp))
-                }
-                Text("Profile", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        CastDooHeaderActions(
+            planLabel = planLabel,
+            photoUrl = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto,
+            onMembership = onSubscription,
+            onProfile = onProfile
+        )
     }
 }
 @Composable
