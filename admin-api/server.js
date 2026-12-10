@@ -720,7 +720,7 @@ async function handler(req,res) {
       // had written a sample yet. Probe each configured Party endpoint so the
       // dashboard reflects current reachability independently of metric history.
       const liveChecks = await Promise.all(servers.map(async server => {
-        const endpoint = String(server.endpoint || "").replace(/\\/+$/, "");
+        const endpoint = String(server.endpoint || "").replace(/\/+$/, "");
         if (!endpoint.startsWith("https://")) return [server.id, { health: "unknown", error: "No HTTPS endpoint configured" }];
         const healthPath = server.id === "firebase-party-s4" ? "/health" : "/api/voice/health";
         try {
