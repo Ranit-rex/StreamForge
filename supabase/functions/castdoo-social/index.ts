@@ -1,0 +1,461 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { createRemoteJWKSet, decodeJwt, jwtVerify } from "npm:jose@5";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
+const FIREBASE_PROJECT_ID = "castdoo";
+const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const firebaseJwks = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
+const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const publicAuth = ANON_KEY ? createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+};
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const clean = (v: unknown, max = 80) => typeof v === "string" ? v.trim().slice(0, max) : "";
+const makeId = (length: number) => Array.from({length}, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
+
+async function verifyCaller(req: Request) {
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) throw new Error("AUTH_REQUIRED");
+  let payload: Record<string, unknown>;
+  try { payload = decodeJwt(token) as Record<string, unknown>; } catch { throw new Error("INVALID_TOKEN"); }
+  const issuer = String(payload.iss ?? "");
+  if (issuer === `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) {
+    const verified = await jwtVerify(token, firebaseJwks, {
+      issuer: `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`,
+      audience: FIREBASE_PROJECT_ID,
+      algorithms: ["RS256"],
+    });
+    const uid = String(verified.payload.sub ?? "");
+    if (!uid) throw new Error("INVALID_TOKEN");
+    return { provider: "firebase" as const, subject: uid, displayName: clean(verified.payload.name, 60), accessToken: token };
+  }
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) throw new Error("INVALID_TOKEN");
+  return { provider: "supabase" as const, subject: data.user.id, displayName: clean(data.user.user_metadata?.display_name ?? data.user.user_metadata?.name, 60), accessToken: token };
+}
+
+async function profileFor(caller: Awaited<ReturnType<typeof verifyCaller>>) {
+  const column = caller.provider === "firebase" ? "firebase_uid" : "auth_user_id";
+  const { data: existing, error } = await admin.from("profiles").select("*").eq(column, caller.subject).maybeSingle();
+  if (error) throw error;
+  if (caller.provider === "supabase") {
+    if (!existing) throw new Error("PROFILE_NOT_READY");
+    return existing;
+  }
+
+  // Read the Firebase user's own Firestore profile using their verified ID token.
+  // This preserves the existing six-character Firebase CastDoo ID without trusting client input.
+  const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/users/${encodeURIComponent(caller.subject)}`;
+  const firestoreResponse = await fetch(firestoreUrl, { headers: { Authorization: `Bearer ${caller.accessToken}` } });
+  if (!firestoreResponse.ok) throw new Error("FIREBASE_PROFILE_NOT_READY");
+  const firestoreDoc = await firestoreResponse.json();
+  const fields = firestoreDoc.fields ?? {};
+  const publicId = clean(fields.publicId?.stringValue, 6).toUpperCase();
+  if (!/^[A-Z0-9]{5,6}$/.test(publicId)) throw new Error("FIREBASE_PROFILE_NOT_READY");
+  const displayName = clean(fields.displayName?.stringValue, 60) || clean(fields.display_name?.stringValue, 60) || clean(fields.name?.stringValue, 60) || clean(fields.username?.stringValue, 60) || caller.displayName || "CastDoo User";
+  const avatarUrl = clean(fields.photoUrl?.stringValue, 2048) || clean(fields.avatar_url?.stringValue, 2048) || clean(fields.avatarUrl?.stringValue, 2048) || null;
+
+  if (existing) {
+    const patch = { public_id: publicId, display_name: displayName, avatar_url: avatarUrl };
+    if (existing.public_id === publicId && existing.display_name === displayName && existing.avatar_url === avatarUrl) return existing;
+    const { data, error: updateError } = await admin.from("profiles").update(patch).eq("id", existing.id).select("*").single();
+    if (updateError) throw updateError;
+    return data;
+  }
+
+  const { data, error: insertError } = await admin.from("profiles").insert({
+    auth_provider: "firebase",
+    firebase_uid: caller.subject,
+    public_id: publicId,
+    display_name: displayName,
+    avatar_url: avatarUrl,
+  }).select("*").single();
+  if (insertError) {
+    if (insertError.code === "23505") throw new Error("FIREBASE_PROFILE_ID_CONFLICT");
+    throw insertError;
+  }
+  return data;
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function requestIp(req: Request) {
+  return req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-real-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+}
+async function verifyTurnstile(token: string, remoteIp: string | null) {
+  const secret = Deno.env.get("TURNSTILE_SECRET_KEY");
+  if (!secret) return;
+  if (!token) throw new Error("CAPTCHA_REQUIRED");
+  const body = new URLSearchParams({ secret, response: token });
+  if (remoteIp) body.set("remoteip", remoteIp);
+  const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body });
+  const result = await response.json();
+  if (!result.success) throw new Error("CAPTCHA_FAILED");
+}
+async function createSignupChallenge(input: Record<string, unknown>, req: Request) {
+  const deviceId = clean(input.device_id, 80);
+  if (deviceId.length < 16) throw new Error("DEVICE_ID_REQUIRED");
+  const ipHash = await sha256Hex(requestIp(req));
+  const deviceHash = await sha256Hex(deviceId);
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [ipChallenges, deviceChallenges] = await Promise.all([
+    admin.from("signup_challenges").select("nonce").eq("ip_hash", ipHash).gte("created_at", hourAgo).limit(11),
+    admin.from("signup_challenges").select("nonce").eq("device_hash", deviceHash).gte("created_at", dayAgo).limit(21),
+  ]);
+  if (ipChallenges.error) throw ipChallenges.error;
+  if (deviceChallenges.error) throw deviceChallenges.error;
+  if ((ipChallenges.data?.length ?? 0) >= 10 || (deviceChallenges.data?.length ?? 0) >= 20) throw new Error("RATE_LIMITED");
+  await admin.from("signup_challenges").delete().lt("created_at", dayAgo);
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const nonce = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const { error } = await admin.from("signup_challenges").insert({ nonce, ip_hash: ipHash, device_hash: deviceHash });
+  if (error) throw error;
+  return { nonce, difficulty: 16, expires_in: 300, captcha: Deno.env.get("TURNSTILE_SECRET_KEY") ? "turnstile_required" : "proof_of_work" };
+}
+async function verifySignupChallenge(input: Record<string, unknown>, req: Request) {
+  const nonce = clean(input.challenge_nonce, 80);
+  const proof = clean(input.proof, 20);
+  const deviceId = clean(input.device_id, 80);
+  if (!nonce || !proof || deviceId.length < 16) throw new Error("CHALLENGE_REQUIRED");
+  const ipHash = await sha256Hex(requestIp(req));
+  const deviceHash = await sha256Hex(deviceId);
+  const { data: challenge, error } = await admin.from("signup_challenges")
+    .select("nonce,ip_hash,device_hash,created_at,used_at").eq("nonce", nonce).maybeSingle();
+  if (error) throw error;
+  if (!challenge || challenge.used_at || challenge.ip_hash !== ipHash || challenge.device_hash !== deviceHash ||
+      Date.now() - new Date(challenge.created_at).getTime() > 5 * 60 * 1000) throw new Error("CHALLENGE_INVALID");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(nonce + ":" + deviceId + ":" + proof)));
+  if (digest[0] !== 0 || digest[1] !== 0) throw new Error("CHALLENGE_INVALID");
+  const { data: consumed, error: consumeError } = await admin.from("signup_challenges")
+    .update({ used_at: new Date().toISOString() }).eq("nonce", nonce).is("used_at", null).select("nonce").maybeSingle();
+  if (consumeError) throw consumeError;
+  if (!consumed) throw new Error("CHALLENGE_INVALID");
+  const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [ipAttempts, deviceAttempts] = await Promise.all([
+    admin.from("signup_attempts").select("id").eq("ip_hash", ipHash).gte("created_at", hourAgo).limit(6),
+    admin.from("signup_attempts").select("id").eq("device_hash", deviceHash).gte("created_at", dayAgo).limit(4),
+  ]);
+  if (ipAttempts.error) throw ipAttempts.error;
+  if (deviceAttempts.error) throw deviceAttempts.error;
+  if ((ipAttempts.data?.length ?? 0) >= 5 || (deviceAttempts.data?.length ?? 0) >= 3) throw new Error("RATE_LIMITED");
+  const { error: attemptError } = await admin.from("signup_attempts").insert({ ip_hash: ipHash, device_hash: deviceHash });
+  if (attemptError) throw attemptError;
+}
+
+async function signup(input: Record<string, unknown>, req: Request) {
+  if (!publicAuth) throw new Error("AUTH_CLIENT_NOT_CONFIGURED");
+  const email = clean(input.email, 254).toLowerCase();
+  const username = clean(input.username, 24);
+  const password = typeof input.password === "string" ? input.password : "";
+  const displayName = clean(input.display_name, 60) || username;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("INVALID_EMAIL");
+  if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username)) throw new Error("INVALID_USERNAME");
+  if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) throw new Error("WEAK_PASSWORD");
+  await verifySignupChallenge(input, req);
+  await verifyTurnstile(clean(input.captcha_token, 4096), requestIp(req));
+  const { data: usernameTaken, error: usernameError } = await admin.from("profiles").select("id").ilike("username", username).limit(1);
+  if (usernameError) throw usernameError;
+  if (usernameTaken?.length) throw new Error("USERNAME_TAKEN");
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    email, password, email_confirm: true, user_metadata: { display_name: displayName },
+  });
+  if (createError || !created.user) throw createError ?? new Error("SIGNUP_FAILED");
+  const { error: updateError } = await admin.from("profiles").update({ username, display_name: displayName }).eq("auth_user_id", created.user.id);
+  if (updateError) throw updateError;
+  const { data: signed, error: signError } = await publicAuth.auth.signInWithPassword({ email, password });
+  if (signError || !signed.session) throw signError ?? new Error("SIGNIN_AFTER_SIGNUP_FAILED");
+  const { data: profile } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,created_at").eq("auth_user_id", created.user.id).single();
+  return { session: signed.session, user: signed.user, profile };
+}
+
+async function login(input: Record<string, unknown>) {
+  if (!publicAuth) throw new Error("AUTH_CLIENT_NOT_CONFIGURED");
+  const identifier = clean(input.identifier, 254);
+  const password = typeof input.password === "string" ? input.password : "";
+  if (!identifier || !password) throw new Error("CREDENTIALS_REQUIRED");
+  let email = identifier.toLowerCase();
+  if (!identifier.includes("@")) {
+    const { data: profile, error } = await admin.from("profiles").select("auth_user_id").ilike("username", identifier).eq("auth_provider", "supabase").maybeSingle();
+    if (error || !profile?.auth_user_id) throw new Error("INVALID_CREDENTIALS");
+    const { data: userData, error: userError } = await admin.auth.admin.getUserById(profile.auth_user_id);
+    if (userError || !userData.user?.email) throw new Error("INVALID_CREDENTIALS");
+    email = userData.user.email;
+  }
+  const { data, error } = await publicAuth.auth.signInWithPassword({ email, password });
+  if (error || !data.session) throw new Error("INVALID_CREDENTIALS");
+  const { data: profile } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,created_at").eq("auth_user_id", data.user.id).single();
+  return { session: data.session, user: data.user, profile };
+}
+
+async function runSocial(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
+  const me = await profileFor(caller);
+  if (action === "sync_profile") {
+    const allowedBanners = new Set(["castdoo","sunrise","ocean","aurora","dusk","mint","berry","graphite","neon","galaxy","gold","holo"]);
+    const allowedAvatars = new Set(["photo","robo","kitty","ghosty","foxy","pandy","alien","astro","ninja","octo"]);
+    const patch: Record<string, string> = {};
+    if (Object.prototype.hasOwnProperty.call(input, "banner_id")) {
+      const bannerId = clean(input.banner_id, 24);
+      if (!allowedBanners.has(bannerId)) throw new Error("INVALID_PROFILE_STYLE");
+      patch.banner_id = bannerId;
+    }
+    if (Object.prototype.hasOwnProperty.call(input, "avatar_id")) {
+      const avatarId = clean(input.avatar_id, 24);
+      if (!allowedAvatars.has(avatarId)) throw new Error("INVALID_PROFILE_STYLE");
+      patch.avatar_id = avatarId;
+    }
+    let profile = me;
+    if (Object.keys(patch).length) {
+      const { data, error } = await admin.from("profiles").update(patch).eq("id", me.id).select("*").single();
+      if (error) throw error;
+      profile = data;
+    }
+    return { profile: {
+      id: profile.id, auth_provider: profile.auth_provider, public_id: profile.public_id,
+      username: profile.username, display_name: profile.display_name,
+      banner_id: profile.banner_id ?? "castdoo", avatar_id: profile.avatar_id ?? "photo"
+    } };
+  }
+
+  if (action === "search") {
+    const term = clean(input.query, 64);
+    if (term.length < 2) throw new Error("SEARCH_TOO_SHORT");
+    let query = admin.from("profiles").select("id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id").neq("id", me.id).limit(20);
+    if (/^[A-Z0-9]{5,7}$/i.test(term)) query = query.eq("public_id", term.toUpperCase());
+    else if (term.startsWith("@") && /^[a-zA-Z0-9_.]{3,24}$/.test(term.slice(1))) query = query.ilike("username", term.slice(1));
+    else query = query.ilike("display_name", `%${term.replace(/[%_,()]/g, "")}%`);
+    const { data, error } = await query;
+    if (error) throw error;
+    return { profiles: data ?? [] };
+  }
+
+  if (action === "send_request") {
+    const target = clean(input.to_profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_RECIPIENT");
+    const { data: recipient, error: recipientError } = await admin.from("profiles").select("id").eq("id", target).maybeSingle();
+    if (recipientError) throw recipientError;
+    if (!recipient) throw new Error("INVALID_RECIPIENT");
+    const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id").or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1);
+    if (blockError) throw blockError;
+    if (blocked?.length) throw new Error("USER_BLOCKED");
+    const { data: friend, error: friendError } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${target}),and(profile_low_id.eq.${target},profile_high_id.eq.${me.id})`).limit(1);
+    if (friendError) throw friendError;
+    if (friend?.length) throw new Error("ALREADY_FRIENDS");
+    const { data: pending, error: pendingError } = await admin.from("friend_requests").select("id,from_profile_id,to_profile_id").eq("status", "pending").or(`and(from_profile_id.eq.${me.id},to_profile_id.eq.${target}),and(from_profile_id.eq.${target},to_profile_id.eq.${me.id})`).limit(1);
+    if (pendingError) throw pendingError;
+    if (pending?.length) throw new Error(pending[0].from_profile_id === me.id ? "REQUEST_ALREADY_SENT" : "INCOMING_REQUEST_EXISTS");
+    const { data: currentFriends, error: countError } = await admin.from("friendships").select("id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`);
+    if (countError) throw countError;
+    if ((currentFriends?.length ?? 0) >= 15) throw new Error("FRIEND_LIMIT_REACHED");
+    const { data, error } = await admin.from("friend_requests").insert({ from_profile_id: me.id, to_profile_id: target, status: "pending" }).select().single();
+    if (error?.code === "23505") throw new Error("REQUEST_ALREADY_SENT");
+    if (error) throw error;
+    return { request: data };
+  }
+
+  if (action === "respond_request") {
+    const requestId = clean(input.request_id, 36);
+    const status = input.status === "accepted" ? "accepted" : input.status === "rejected" ? "rejected" : "";
+    if (!requestId || !status) throw new Error("INVALID_RESPONSE");
+    if (status === "accepted") {
+      const { data: currentFriends, error: countError } = await admin.from("friendships").select("id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`);
+      if (countError) throw countError;
+      if ((currentFriends?.length ?? 0) >= 15) throw new Error("FRIEND_LIMIT_REACHED");
+    }
+    const { data, error } = await admin.from("friend_requests").update({ status, updated_at: new Date().toISOString() }).eq("id", requestId).eq("to_profile_id", me.id).eq("status", "pending").select().single();
+    if (error || !data) throw new Error("REQUEST_NOT_FOUND");
+    return { request: data };
+  }
+
+  if (action === "requests") {
+    const { data, error } = await admin.from("friend_requests").select("id,from_profile_id,to_profile_id,status,created_at,profiles_from:profiles!friend_requests_from_profile_id_fkey(id,auth_provider,public_id,username,display_name,avatar_url,banner_id,avatar_id),profiles_to:profiles!friend_requests_to_profile_id_fkey(id,auth_provider,public_id,username,display_name,avatar_url,banner_id,avatar_id)").or(`from_profile_id.eq.${me.id},to_profile_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(100);
+    if (error) throw error;
+    return { requests: data ?? [] };
+  }
+
+  if (action === "friends") {
+    const { data: links, error } = await admin.from("friendships").select("profile_low_id,profile_high_id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`).limit(500);
+    if (error) throw error;
+    const ids = (links ?? []).map((f: any) => f.profile_low_id === me.id ? f.profile_high_id : f.profile_low_id);
+    if (!ids.length) return { friends: [] };
+    const { data, error: profileError } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id").in("id", ids);
+    if (profileError) throw profileError;
+    return { friends: data ?? [] };
+  }
+
+  if (action === "remove_friend") {
+    const target = clean(input.profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_TARGET");
+    const [low, high] = me.id < target ? [me.id, target] : [target, me.id];
+    const { data, error } = await admin.from("friendships").delete().eq("profile_low_id", low).eq("profile_high_id", high).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("FRIENDSHIP_NOT_FOUND");
+    return { removed: true };
+  }
+
+  if (action === "cancel_request") {
+    const requestId = clean(input.request_id, 36);
+    if (!requestId) throw new Error("INVALID_RESPONSE");
+    const { data, error } = await admin.from("friend_requests").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("id", requestId).eq("from_profile_id", me.id).eq("status", "pending").select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("REQUEST_NOT_FOUND");
+    return { cancelled: true };
+  }
+
+  if (action === "send_message") {
+    const target = clean(input.to_profile_id, 36);
+    const body = clean(input.body, 8000);
+    if (!target || !body || target === me.id) throw new Error("INVALID_MESSAGE");
+    const { data: blocked } = await admin.from("profile_blocks").select("blocker_profile_id").or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1);
+    if (blocked?.length) throw new Error("USER_BLOCKED");
+    const { data: friend } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${target}),and(profile_low_id.eq.${target},profile_high_id.eq.${me.id})`).limit(1);
+    if (!friend?.length) throw new Error("NOT_FRIENDS");
+    const { data, error } = await admin.from("direct_messages").insert({ sender_profile_id: me.id, recipient_profile_id: target, body }).select().single();
+    if (error) throw error;
+    return { message: data };
+  }
+
+  if (action === "messages") {
+    const other = clean(input.other_profile_id, 36);
+    if (!other || other === me.id) throw new Error("INVALID_CONVERSATION");
+    const { data: friend } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${other}),and(profile_low_id.eq.${other},profile_high_id.eq.${me.id})`).limit(1);
+    if (!friend?.length) throw new Error("NOT_FRIENDS");
+    const [a,b] = await Promise.all([
+      admin.from("direct_messages").select("*").eq("sender_profile_id", me.id).eq("recipient_profile_id", other).order("created_at", {ascending:false}).limit(50),
+      admin.from("direct_messages").select("*").eq("sender_profile_id", other).eq("recipient_profile_id", me.id).order("created_at", {ascending:false}).limit(50),
+    ]);
+    if (a.error) throw a.error;
+    if (b.error) throw b.error;
+    const messages = [...(a.data ?? []), ...(b.data ?? [])].sort((x,y) => new Date(x.created_at).getTime()-new Date(y.created_at).getTime()).slice(-50);
+    await admin.from("direct_messages").update({read_at:new Date().toISOString()}).eq("sender_profile_id", other).eq("recipient_profile_id", me.id).is("read_at", null);
+    return { messages };
+  }
+
+  if (action === "presence") {
+    const status = ["online","away","offline"].includes(String(input.status)) ? String(input.status) : "online";
+    const { data, error } = await admin.from("user_presence").upsert({ profile_id: me.id, status, last_seen_at: new Date().toISOString() }).select().single();
+    if (error) throw error;
+    return { presence: data };
+  }
+
+  if (action === "report") {
+    const target = clean(input.target_profile_id, 36);
+    const reason = clean(input.reason, 80);
+    const details = clean(input.details, 1000);
+    const source = clean(input.source, 40);
+    const targetName = clean(input.target_name, 80);
+    if (!target || target === me.id || !reason) throw new Error("INVALID_REPORT");
+    const { data: recipient, error: recipientError } = await admin.from("profiles").select("id").eq("id", target).maybeSingle();
+    if (recipientError) throw recipientError;
+    if (!recipient) throw new Error("INVALID_TARGET");
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const { data: recent, error: rateError } = await admin.from("user_reports").select("id").eq("reporter_profile_id", me.id).gte("created_at", since).limit(6);
+    if (rateError) throw rateError;
+    if ((recent?.length ?? 0) >= 5) throw new Error("REPORT_RATE_LIMITED");
+    const { data, error } = await admin.from("user_reports").insert({
+      reporter_profile_id: me.id, target_profile_id: target, target_name: targetName,
+      source, reason, details
+    }).select("id,status,created_at").single();
+    if (error) throw error;
+    return { report: data, message: "Report submitted." };
+  }
+
+  if (action === "is_blocked") {
+    const target = clean(input.profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_TARGET");
+    const { data, error } = await admin.from("profile_blocks").select("blocked_profile_id")
+      .eq("blocker_profile_id", me.id).eq("blocked_profile_id", target).maybeSingle();
+    if (error) throw error;
+    return { blocked: Boolean(data) };
+  }
+
+  if (action === "unblock") {
+    const target = clean(input.profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_TARGET");
+    const { data, error } = await admin.from("profile_blocks").delete()
+      .eq("blocker_profile_id", me.id).eq("blocked_profile_id", target)
+      .select("blocker_profile_id").maybeSingle();
+    if (error) throw error;
+    return { unblocked: Boolean(data) };
+  }
+
+  if (action === "block") {
+    const target = clean(input.profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_TARGET");
+    const { data, error } = await admin.from("profile_blocks").upsert({ blocker_profile_id: me.id, blocked_profile_id: target }).select().single();
+    if (error) throw error;
+    const [profileLow, profileHigh] = [me.id, target].sort();
+    const { error: friendshipError } = await admin.from("friendships").delete()
+      .eq("profile_low_id", profileLow).eq("profile_high_id", profileHigh);
+    if (friendshipError) throw friendshipError;
+    const { error: sentRequestError } = await admin.from("friend_requests").delete()
+      .eq("from_profile_id", me.id).eq("to_profile_id", target);
+    if (sentRequestError) throw sentRequestError;
+    const { error: receivedRequestError } = await admin.from("friend_requests").delete()
+      .eq("from_profile_id", target).eq("to_profile_id", me.id);
+    if (receivedRequestError) throw receivedRequestError;
+    return { block: data, friendshipRemoved: true };
+  }
+
+  throw new Error("UNKNOWN_ACTION");
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  try {
+    const input = await req.json() as Record<string, unknown>;
+    const action = clean(input.action, 40);
+    if (action === "challenge") return json(await createSignupChallenge(input, req));
+    if (action === "signup") return json(await signup(input, req), 201);
+    if (action === "login") return json(await login(input), 200);
+    if (action === "creator_profile") {
+      const publicId = clean(input.public_id, 7).toUpperCase();
+      if (!/^[A-Z0-9]{5,7}$/.test(publicId)) throw new Error("INVALID_CREATOR_ID");
+      const { data, error } = await admin.from("profiles")
+        .select("id,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,created_at")
+        .eq("public_id", publicId)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("CREATOR_NOT_FOUND");
+      const { data: friendships, error: friendshipError } = await admin.from("friendships")
+        .select("id")
+        .or(`profile_low_id.eq.${data.id},profile_high_id.eq.${data.id}`)
+        .limit(500);
+      if (friendshipError) throw friendshipError;
+      return json({ profile: { ...data, friends_count: friendships?.length ?? 0 } });
+    }
+    const caller = await verifyCaller(req);
+    return json(await runSocial(action, input, caller));
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "INTERNAL_ERROR";
+    const known: Record<string, [number,string]> = {
+      AUTH_REQUIRED:[401,"Sign in required"], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
+      CHALLENGE_REQUIRED:[400,"Complete the signup security check"], CHALLENGE_INVALID:[400,"Signup security check expired; retry"],
+      DEVICE_ID_REQUIRED:[400,"Device registration is required"], RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
+      CAPTCHA_FAILED:[400,"Robot check failed"], INVALID_EMAIL:[400,"Enter a valid email"], INVALID_USERNAME:[400,"Username must be 3–24 letters, numbers, dots or underscores"],
+      WEAK_PASSWORD:[400,"Password needs 8+ characters, uppercase, lowercase and a number"], USERNAME_TAKEN:[409,"Username is already taken"],
+      INVALID_CREDENTIALS:[401,"Invalid login details"], CREDENTIALS_REQUIRED:[400,"Enter username/email and password"],
+      SEARCH_TOO_SHORT:[400,"Enter at least 2 characters"], INVALID_CREATOR_ID:[400,"Invalid CastDoo creator ID"], INVALID_PROFILE_STYLE:[400,"Invalid creator profile style"], CREATOR_NOT_FOUND:[404,"This creator profile could not be found"], INVALID_RECIPIENT:[400,"Invalid friend"], USER_BLOCKED:[403,"This interaction is unavailable"],
+      ALREADY_FRIENDS:[409,"You are already friends"], REQUEST_ALREADY_SENT:[409,"Friend request already sent"], INCOMING_REQUEST_EXISTS:[409,"This user has already sent you a request"], FRIEND_LIMIT_REACHED:[409,"Friend limit reached. Remove a friend first."], FRIENDSHIP_NOT_FOUND:[404,"Friendship not found"], FIREBASE_PROFILE_NOT_READY:[409,"Firebase profile is not ready"], FIREBASE_PROFILE_ID_CONFLICT:[409,"Your Firebase CastDoo ID is already linked to another profile"], INVALID_RESPONSE:[400,"Invalid response"], REQUEST_NOT_FOUND:[404,"Friend request not found"],
+      INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"You can message friends only"], INVALID_CONVERSATION:[400,"Invalid conversation"],
+      INVALID_TARGET:[400,"Invalid user"], INVALID_REPORT:[400,"Select a valid user and report reason"], REPORT_RATE_LIMITED:[429,"Too many reports. Try again later."], UNKNOWN_ACTION:[400,"Unknown action"], ID_ALLOCATION_FAILED:[500,"Could not allocate a CastDoo ID"],
+    };
+    const [status,message] = known[code] ?? [500,"Request failed"];
+    console.error("castdoo-social error", code);
+    return json({ error: code, message }, status);
+  }
+});
