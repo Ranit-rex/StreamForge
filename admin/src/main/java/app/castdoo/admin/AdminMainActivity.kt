@@ -360,6 +360,7 @@ private fun PushComposer(token: String) {
     var resultText by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var registeredDevices by remember { mutableIntStateOf(-1) }
+    var registeredPushTokens by remember { mutableIntStateOf(-1) }
     var pushConfigured by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Checking registered devices…") }
     var resultColor by remember { mutableStateOf(Color(0xFF55D6A1)) }
@@ -368,9 +369,10 @@ private fun PushComposer(token: String) {
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
                 if (ok) {
                     registeredDevices = data.optInt("registeredDevices", 0)
+                    registeredPushTokens = data.optInt("registeredPushTokens", 0)
                     pushConfigured = data.optBoolean("configured", false)
                     val firebaseReady = data.optBoolean("firebaseAdminConfigured")
-                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Known installs: $registeredDevices · Push tokens: ${data.optInt("registeredPushTokens", 0)} · Legacy tokens: ${data.optInt("legacyPushTokens", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
+                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Known installs: $registeredDevices · Push tokens: ${data.optInt("registeredPushTokens", 0)} · Legacy tokens: ${data.optInt("legacyPushTokens", 0)} · Disabled tokens: ${data.optInt("disabledPushTokens", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
                 } else statusMessage = data.optString("error", "Could not check push status")
             }
             delay(20_000)
@@ -378,7 +380,7 @@ private fun PushComposer(token: String) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Send push notification", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(statusMessage, color = if (pushConfigured && registeredDevices > 0) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 12.sp)
+        Text(statusMessage, color = if (pushConfigured && registeredPushTokens > 0) Color(0xFF55D6A1) else Color(0xFFFFC56B), fontSize = 12.sp)
         Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFF9BAABD), fontSize = 11.sp)
         OutlinedTextField(title, { title = it }, label = { Text("Notification title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(body, { body = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
@@ -675,6 +677,7 @@ private fun AdminAnalytics(token: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile("Push tokens", summary.optInt("registeredPushTokens", 0).toString(), Modifier.weight(1f))
             MetricTile("Legacy tokens", summary.optInt("legacyPushTokens", 0).toString(), Modifier.weight(1f))
+            MetricTile("Disabled tokens", summary.optInt("disabledPushTokens", 0).toString(), Modifier.weight(1f))
         }
     }
 }
