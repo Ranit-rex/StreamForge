@@ -165,6 +165,27 @@ internal suspend fun castDooSendFriendRequest(context: Context, targetProfileId:
     return castDooSocialCall(context, JSONObject().put("action", "send_request").put("to_profile_id", targetProfileId))
 }
 
+/** Search creator profiles through the existing authenticated social-search endpoint. */
+internal suspend fun castDooSearchCreatorProfiles(context: Context, query: String): List<SocialProfile> {
+    val term = query.trim()
+    if (term.length < 2) return emptyList()
+    val response = castDooSocialCall(context, JSONObject().put("action", "search").put("query", term))
+    val normalized = term.removePrefix("@").lowercase()
+    return parseSocialProfiles(response.optJSONArray("profiles"))
+        .filter { it.publicId.isNotBlank() }
+        .distinctBy { it.id }
+        .sortedBy { profile ->
+            when {
+                profile.publicId.equals(term, ignoreCase = true) -> 0
+                profile.username.equals(normalized, ignoreCase = true) -> 1
+                profile.displayName.equals(term, ignoreCase = true) -> 2
+                profile.username.startsWith(normalized, ignoreCase = true) -> 3
+                profile.displayName.startsWith(term, ignoreCase = true) -> 4
+                else -> 5
+            }
+        }
+}
+
 private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()

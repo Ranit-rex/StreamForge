@@ -22,6 +22,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.ui.graphics.Brush
@@ -67,7 +69,7 @@ private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
-fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}) {
+fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}, onOpenCreatorProfile: (String) -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -212,6 +214,10 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     )
 
     var tab by remember { mutableStateOf(ProfileTab.Videos) }
+    var creatorQuery by remember { mutableStateOf("") }
+    var creatorResults by remember { mutableStateOf(emptyList<SocialProfile>()) }
+    var creatorSearchBusy by remember { mutableStateOf(false) }
+    var creatorSearchMessage by remember { mutableStateOf("") }
     var showConnections by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
     remember { CastDooProfileStyle.load(context); 0 }
@@ -242,6 +248,30 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     val streakDays = remember { CastDooDailyStreak.streak(context) }
     val memberSince = createdAt.takeIf { it != "—" }?.takeLast(4) ?: "New"
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
+
+    // Debounced creator discovery uses the same server-backed search as Add Friend.
+    LaunchedEffect(creatorQuery) {
+        val term = creatorQuery.trim()
+        if (term.length < 2) {
+            creatorResults = emptyList()
+            creatorSearchBusy = false
+            creatorSearchMessage = ""
+        } else {
+            kotlinx.coroutines.delay(320)
+            creatorSearchBusy = true
+            creatorSearchMessage = ""
+            try {
+                creatorResults = castDooSearchCreatorProfiles(context, term)
+                if (creatorResults.isEmpty()) creatorSearchMessage = "No creators found. Try an ID, name or @username."
+            } catch (error: Exception) {
+                creatorResults = emptyList()
+                creatorSearchMessage = error.localizedMessage ?: "Creator search is temporarily unavailable."
+            } finally {
+                creatorSearchBusy = false
+            }
+        }
+    }
+
     fun shareProfile() {
         val creatorLink = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(publicId)}"
         runCatching {
@@ -257,30 +287,105 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         val planKey = membershipPlan.lowercase()
         val followers = CastDooChatBridge.friends.size + CastDooSocialCache.incomingCount
         val following = CastDooChatBridge.friends.size + CastDooSocialCache.outgoingCount
-        // Cover strip carries the handle and the two quick actions, so the page below stays clean
-        Box(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(20.dp))) {
-            ProfileBannerArt(styleBanner, Modifier.fillMaxSize())
-            Row(Modifier.fillMaxSize().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("@$publicId", Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { showStyle = true }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Tune, contentDescription = "Profile style", tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Box(Modifier.size(34.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(18.dp))
+        // Larger cover banner with the avatar attached across its lower edge.
+        Box(Modifier.fillMaxWidth().padding(bottom = 42.dp)) {
+            Box(Modifier.fillMaxWidth().height(128.dp).clip(RoundedCornerShape(20.dp))) {
+                ProfileBannerArt(styleBanner, Modifier.fillMaxSize())
+                Row(
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 16.dp, end = 10.dp, top = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("@$publicId", Modifier.weight(1f), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { showStyle = true }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Tune, contentDescription = "Profile style", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
                 }
             }
-        }
-        // Avatar on the left, counts on the right
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(88.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
+            Box(
+                Modifier.align(Alignment.BottomStart).offset(y = 42.dp).size(88.dp)
+                    .clip(CircleShape).background(ringBrush).padding(3.dp)
+            ) {
                 Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
                     CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 30)
                 }
             }
+        }
+        // Stats align beside the avatar, keeping the cover and avatar visually connected.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(100.dp))
             Row(Modifier.weight(1f)) {
                 CreatorStat("$followers", "Followers", Modifier.weight(1f).clickable { showConnections = true })
                 CreatorStat("$following", "Following", Modifier.weight(1f).clickable { showConnections = true })
                 CreatorStat("$streakDays", "Streak", Modifier.weight(1f))
+            }
+        }
+        // Instagram-style creator discovery: live matches become tappable public profiles.
+        Surface(
+            color = ProfileCard,
+            shape = RoundedCornerShape(17.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.padding(start = 13.dp, end = 5.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = ProfileMuted, modifier = Modifier.size(20.dp))
+                TextField(
+                    value = creatorQuery,
+                    onValueChange = { creatorQuery = it.take(64) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("Search creators by ID, name or @username", fontSize = 13.sp, color = ProfileMuted) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrect = false),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = ProfileBlue
+                    )
+                )
+                if (creatorQuery.isNotEmpty()) {
+                    IconButton(onClick = { creatorQuery = "" }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear creator search", tint = ProfileMuted)
+                    }
+                }
+            }
+        }
+        if (creatorQuery.trim().length >= 2) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Creator recommendations", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (creatorSearchBusy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = ProfileBlue)
+            }
+            if (creatorResults.isNotEmpty()) {
+                Surface(color = ProfileCard, shape = RoundedCornerShape(17.dp), border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
+                    Column {
+                        creatorResults.take(8).forEachIndexed { index, person ->
+                            if (index > 0) HorizontalDivider(color = CastDooPalette.Rule)
+                            Row(
+                                Modifier.fillMaxWidth().clickable { onOpenCreatorProfile(person.publicId) }.padding(horizontal = 13.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(Modifier.size(44.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+                                    if (person.avatarUrl.startsWith("https://")) {
+                                        AsyncImage(person.avatarUrl, contentDescription = "Creator profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                                    } else Text(person.displayName.firstOrNull()?.uppercase() ?: "C", color = ProfileBlue, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(person.displayName, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("@${person.username.ifBlank { person.publicId }}  ·  ID ${person.publicId}", color = ProfileMuted, fontSize = 11.sp, maxLines = 1)
+                                }
+                                Icon(Icons.Outlined.Person, contentDescription = "Open creator profile", tint = ProfileBlue, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+                }
+            } else if (creatorSearchMessage.isNotBlank()) {
+                Text(creatorSearchMessage, color = ProfileMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
         Column(Modifier.padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {

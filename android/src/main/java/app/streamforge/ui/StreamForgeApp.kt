@@ -419,7 +419,7 @@ fun StreamForgeApp(
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
-                        18 -> if (selectedCreatorId.isBlank()) CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }) else CastDooPublicCreatorProfile(profileId = selectedCreatorId, onBack = { selectedCreatorId = ""; selectedTab = 18 })
+                        18 -> if (selectedCreatorId.isBlank()) CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 18 }) else CastDooPublicCreatorProfile(profileId = selectedCreatorId, onBack = { selectedCreatorId = ""; selectedTab = 18 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
