@@ -322,6 +322,7 @@ class PartyVoiceService : Service() {
         val oldEndpoint = endpoint
         val oldRoomId = roomId
         val oldMemberId = memberId
+        val oldVoiceToken = getSharedPreferences(PREFS, MODE_PRIVATE).getString("voice_token", "").orEmpty()
         endpoint = ""
         roomId = ""
         memberId = ""
@@ -353,7 +354,10 @@ class PartyVoiceService : Service() {
                         connection.readTimeout = 5000
                         connection.doOutput = true
                         connection.setRequestProperty("Content-Type", "application/json")
-                        val payload = JSONObject().put("roomId", oldRoomId).put("memberId", oldMemberId)
+                        val payload = JSONObject()
+                            .put("roomId", oldRoomId)
+                            .put("memberId", oldMemberId)
+                            .put("voiceToken", oldVoiceToken)
                         connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                         statusCode = connection.responseCode
                     } finally {
