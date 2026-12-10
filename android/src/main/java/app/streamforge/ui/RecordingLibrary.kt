@@ -112,7 +112,7 @@ fun RecordingLibrary() {
                 }
             }
         }
-        if (files.isEmpty() && !loading) item {
+        if (files.isEmpty() && !loading) {
             Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Outlined.FolderOpen, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(34.dp))
