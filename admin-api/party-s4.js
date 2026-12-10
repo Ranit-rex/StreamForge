@@ -208,7 +208,10 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       const memberId = cleanMember(input.memberId);
       const room = await loadRoom(roomId);
       const member = room?.members?.[memberId];
-      if (!identity?.id || !member || member.accountId !== String(identity.id)) {
+      const suppliedVoiceToken = String(input.voiceToken || "");
+      const tokenMatches = Boolean(member && suppliedVoiceToken && member.voiceToken === suppliedVoiceToken);
+      const accountMatches = Boolean(identity?.id && member && member.accountId === String(identity.id));
+      if (!member || (!tokenMatches && !accountMatches)) {
         return json(res, 403, { error: "You cannot leave this Party room as that member." });
       }
       await removeMember(roomId, memberId);
