@@ -488,9 +488,14 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             }
             serverReady = result.isSuccess
             if (result.isSuccess) {
+                // Always replace the lobby snapshot, including an empty snapshot.
+                // A room removed on its owner server must not survive in the phone's old UI state.
                 rooms = result.getOrThrow().distinctBy { it.id }
                 error = ""
-            } else if (rooms.isEmpty()) {
+            } else {
+                // Never leave stale, non-joinable cards visible when the authoritative
+                // room directory cannot be refreshed.
+                rooms = emptyList()
                 error = "Public rooms are temporarily unavailable. Retrying automatically…"
             }
             val provider = when {
@@ -539,7 +544,22 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             requestVoice(room)
             CastDooTestingAnalytics.track(context, "party_join")
             roomIdInput = ""
-        }.onFailure { error = it.message ?: "Could not join room" }
+        }.onFailure { failure ->
+            val failureMessage = failure.message ?: "Could not join room"
+            val roomNoLongerExists = failureMessage.contains("not found", true) ||
+                failureMessage.contains("expired", true) ||
+                failureMessage.contains("no longer exists", true)
+            if (roomNoLongerExists) {
+                rooms = rooms.filterNot { it.id == id }
+                error = "That room has already closed. The room list has been refreshed."
+                scope.launch {
+                    delay(250)
+                    refreshRooms()
+                }
+            } else {
+                error = failureMessage
+            }
+        }
         loading = false
     }
 
@@ -598,7 +618,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     continue
                 }
                 refreshRooms()
-                delay(60_000)
+                delay(20_000)
             }
         } else {
             while (joined != null) {
