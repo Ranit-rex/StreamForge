@@ -6,6 +6,7 @@
 -renamesourcefileattribute SourceFile
 
 # WebRTC calls back into Java by name from native code.
+# Preserve JNI entry points, AudioDeviceModule callbacks and native-backed media types.
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
