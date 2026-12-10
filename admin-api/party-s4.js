@@ -15,6 +15,7 @@ const json = (res, status, value) => {
     "access-control-allow-origin": "*"
   });
   res.end(JSON.stringify(value));
+  return true;
 };
 
 function cleanMember(memberId) {
