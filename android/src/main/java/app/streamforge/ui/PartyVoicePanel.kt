@@ -874,7 +874,13 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             showRoomCode = false
                             showRemoteScreen = false
                             prefs.edit().remove("room_id").remove("voice_token").remove("room_name").apply()
-                            scope.launch { refreshRooms() }
+                            scope.launch {
+                                // The service performs the authenticated leave on its own
+                                // worker thread. Let the owner server commit deletion before
+                                // fetching the next authoritative lobby snapshot.
+                                delay(1_500)
+                                refreshRooms()
+                            }
                         }
                     }
                 }
