@@ -661,18 +661,34 @@ internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact
 }
 
 
-/** Public creator lookup by CastDoo ID; returns only the social directory's public fields. */
-internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: String): JSONObject? {
-    val response = castDooSocialCall(
-        context,
-        JSONObject().put("action", "search").put("query", publicId.trim())
-    )
-    val match = parseSocialProfiles(response.optJSONArray("profiles"))
-        .firstOrNull { it.publicId.equals(publicId.trim(), ignoreCase = true) }
-        ?: return null
-    return JSONObject()
-        .put("publicId", match.publicId)
-        .put("displayName", match.displayName)
-        .put("username", match.username)
-        .put("photoUrl", match.avatarUrl)
+/** Public creator lookup by CastDoo ID. This endpoint intentionally works without a signed-in session. */
+internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: String): JSONObject? = withContext(Dispatchers.IO) {
+    val normalizedId = publicId.trim().uppercase()
+    if (!Regex("^[A-Z0-9]{5,7}$").matches(normalizedId)) return@withContext null
+    val payload = JSONObject()
+        .put("action", "creator_profile")
+        .put("public_id", normalizedId)
+    val request = Request.Builder()
+        .url(CASTDOO_SOCIAL_URL)
+        .addHeader("apikey", CASTDOO_SOCIAL_KEY)
+        .addHeader("Content-Type", "application/json")
+        .post(payload.toString().toRequestBody(castDooSocialJson))
+        .build()
+    castDooSocialHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        if (response.code == 404 || json.optString("error") == "CREATOR_NOT_FOUND") {
+            null
+        } else if (!response.isSuccessful) {
+            val message = json.optString("message").ifBlank { json.optString("error") }.ifBlank { "Creator profile service unavailable." }
+            throw IllegalStateException(message)
+        } else {
+            val profile = json.optJSONObject("profile") ?: return@use null
+            JSONObject()
+                .put("publicId", profile.optString("public_id"))
+                .put("displayName", profile.optString("display_name"))
+                .put("username", profile.optString("username"))
+                .put("photoUrl", profile.optString("avatar_url"))
+        }
+    }
 }
