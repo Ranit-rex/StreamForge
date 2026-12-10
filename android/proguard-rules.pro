@@ -32,3 +32,13 @@
 -dontwarn org.checkerframework.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn kotlin.Unit
+
+
+# Controlled R8 rollout: preserve Android entry points and stateful media services.
+# Other app implementation code remains eligible for shrinking/obfuscation.
+-keep class app.streamforge.MainActivity { *; }
+-keep class app.streamforge.ui.PartyVoiceEngine { *; }
+-keep class app.streamforge.ui.PartyVoiceEngine$* { *; }
+-keep class app.streamforge.ui.PartyVoiceService { *; }
+-keep class app.streamforge.stream.StreamService { *; }
+-keep class app.streamforge.ui.CastDooGlobalCallOverlay { *; }
