@@ -578,7 +578,7 @@ internal class PartyVoiceEngine(
             // Screen-share renegotiation can be requested while the initial audio
             // offer/answer is still in flight. Retry as soon as the peer returns to
             // STABLE instead of silently losing the video negotiation.
-                state == PeerConnection.SignalingState.STABLE &&
+            if (state == PeerConnection.SignalingState.STABLE &&
                 pendingVideoRenegotiations.remove(peerId)
             ) {
                 thread(name = "sf-party-video-renegotiate") {
