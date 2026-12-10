@@ -50,11 +50,10 @@ android {
   getByName("debug") { signingConfig = signingConfigs.getByName("debug") }
   getByName("release") {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
-   // R8 minification/shrinking caused the Party runtime regression again.
-   // Keep the stable, unoptimized release until voice is verified on-device.
-   // Play's DEX optimization warning must be addressed after runtime compatibility
-   // is proven; do not trade a crashing/no-audio Party build for the score.
-   isMinifyEnabled = false
+   // Controlled R8 pass: keep Party/WebRTC/streaming runtime entry points intact
+   // while allowing the remaining app code to be obfuscated and reduced.
+   // Resource shrinking stays disabled until device-level regression tests pass.
+   isMinifyEnabled = true
    isShrinkResources = false
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
