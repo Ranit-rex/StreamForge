@@ -80,7 +80,7 @@ private val PlusViolet = Color(0xFF8E7CE8)
  * the app every day. The pass chip shows the plan colour; Free invites an upgrade.
  */
 @Composable
-fun CastDooHeaderActions(planLabel: String, photoUrl: String?, onMembership: () -> Unit, onProfile: () -> Unit) {
+fun CastDooHeaderActions(planLabel: String, photoUrl: String?, onMembership: () -> Unit, onProfile: () -> Unit, onActivity: () -> Unit = {}) {
     val context = LocalContext.current
     val fancy = remember { CastDooPerformance.animationsEnabled(context) }
     var streak by remember { mutableIntStateOf(CastDooDailyStreak.streak(context)) }
@@ -110,6 +110,7 @@ fun CastDooHeaderActions(planLabel: String, photoUrl: String?, onMembership: () 
                         CastDooActivity.record(context, "streak")
                         claimed = true
                     }
+                    onActivity()
                 }
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
@@ -146,10 +147,7 @@ fun CastDooHeaderActions(planLabel: String, photoUrl: String?, onMembership: () 
             contentAlignment = Alignment.Center
         ) {
             Box(Modifier.size(35.dp).clip(CircleShape).background(CastDooPalette.Surface), contentAlignment = Alignment.Center) {
-                if (!photoUrl.isNullOrBlank()) AsyncImage(
-                    model = photoUrl, contentDescription = "Account profile",
-                    modifier = Modifier.size(35.dp).clip(CircleShape), contentScale = ContentScale.Crop
-                ) else Icon(Icons.Outlined.AccountCircle, contentDescription = "Account profile", tint = CastDooPalette.Accent, modifier = Modifier.size(30.dp))
+                CastDooAvatar(photoUrl, "C", Modifier.size(35.dp), 16)
             }
         }
     }

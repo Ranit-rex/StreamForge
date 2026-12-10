@@ -359,7 +359,7 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 })
+                    StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
@@ -417,6 +417,7 @@ fun StreamForgeApp(
                         9 -> PartyVoicePanel(Modifier.weight(1f))
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
+                        20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
                         18 -> if (selectedCreatorId.isBlank()) CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }) else CastDooPublicCreatorProfile(profileId = selectedCreatorId, onBack = { selectedCreatorId = ""; selectedTab = 18 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
@@ -1194,7 +1195,7 @@ private fun RecordingDashboard(
 }
 
 @Composable
-private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onSubscription: () -> Unit) {
+private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onSubscription: () -> Unit, onActivity: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
     var planLabel by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
@@ -1220,7 +1221,8 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             planLabel = planLabel,
             photoUrl = firebasePhoto?.takeIf { it.isNotBlank() } ?: supabasePhoto,
             onMembership = onSubscription,
-            onProfile = onProfile
+            onProfile = onProfile,
+            onActivity = onActivity
         )
     }
 }

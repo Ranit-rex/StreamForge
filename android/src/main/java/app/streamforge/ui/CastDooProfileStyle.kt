@@ -51,9 +51,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 
 internal data class ProfileBanner(val id: String, val name: String, val colors: List<Color>, val pattern: Int, val free: Boolean)
-internal data class ProfileIcon(val id: String, val name: String, val icon: ImageVector, val color: Color, val free: Boolean)
 
 /** Free styles are open to everyone. The rest are shown locked and open up with a paid plan. */
 internal val profileBanners = listOf(
@@ -71,29 +76,91 @@ internal val profileBanners = listOf(
     ProfileBanner("holo", "Holo", listOf(Color(0xFF8EF5E3), Color(0xFFF58EDF)), 1, false)
 )
 
-internal val profileIcons = listOf(
-    ProfileIcon("mic", "Mic", Icons.Outlined.MicNone, Color(0xFF3D7BE8), true),
-    ProfileIcon("game", "Gamer", Icons.Outlined.SportsEsports, Color(0xFF7C6BE0), true),
-    ProfileIcon("music", "Music", Icons.Outlined.MusicNote, Color(0xFFD96A9D), true),
-    ProfileIcon("star", "Star", Icons.Outlined.Star, Color(0xFFF2B94B), true),
-    ProfileIcon("bolt", "Bolt", Icons.Outlined.Bolt, Color(0xFFE8754A), true),
-    ProfileIcon("heart", "Heart", Icons.Outlined.Favorite, Color(0xFFD6598F), true),
-    ProfileIcon("rocket", "Rocket", Icons.Outlined.RocketLaunch, Color(0xFF1763C6), false),
-    ProfileIcon("movie", "Cinema", Icons.Outlined.Movie, Color(0xFF2FA878), false),
-    ProfileIcon("pets", "Buddy", Icons.Outlined.Pets, Color(0xFFB03A6C), false)
+internal data class ProfileAvatar(val id: String, val name: String, val bg: List<Color>, val free: Boolean, val art: DrawScope.() -> Unit)
+
+private val AvInk = Color(0xFF2A2F4A)
+private fun DrawScope.pt(x: Float, y: Float) = Offset(x * size.width, y * size.height)
+private fun DrawScope.u(v: Float) = v * size.minDimension
+private fun DrawScope.tri(a: Offset, b: Offset, c: Offset, color: Color) {
+    val p = Path(); p.moveTo(a.x, a.y); p.lineTo(b.x, b.y); p.lineTo(c.x, c.y); p.close(); drawPath(p, color)
+}
+private fun DrawScope.eyes(y: Float = .5f, gap: Float = .12f, r: Float = .035f, color: Color = AvInk) {
+    drawCircle(color, u(r), pt(.5f - gap, y)); drawCircle(color, u(r), pt(.5f + gap, y))
+}
+
+/** Little characters drawn in code, so there are no image files to ship. */
+internal val profileAvatars = listOf(
+    ProfileAvatar("robo", "Robo", listOf(Color(0xFF58B4E8), Color(0xFF3D7BE8)), true) {
+        drawRoundRect(Color(0xFFEFF3FB), pt(.2f, .3f), Size(u(.6f), u(.46f)), CornerRadius(u(.09f)))
+        drawLine(Color(0xFFEFF3FB), pt(.5f, .3f), pt(.5f, .18f), strokeWidth = u(.03f))
+        drawCircle(Color(0xFFD96A9D), u(.045f), pt(.5f, .16f))
+        drawCircle(Color(0xFF3D7BE8), u(.065f), pt(.37f, .5f)); drawCircle(Color(0xFF3D7BE8), u(.065f), pt(.63f, .5f))
+        drawLine(AvInk, pt(.4f, .66f), pt(.6f, .66f), strokeWidth = u(.03f))
+    },
+    ProfileAvatar("kitty", "Kitty", listOf(Color(0xFFF5C6D8), Color(0xFFD96A9D)), true) {
+        tri(pt(.24f, .42f), pt(.27f, .14f), pt(.46f, .3f), Color(0xFFFFF3E8)); tri(pt(.76f, .42f), pt(.73f, .14f), pt(.54f, .3f), Color(0xFFFFF3E8))
+        drawCircle(Color(0xFFFFF3E8), u(.28f), pt(.5f, .56f))
+        eyes(.54f, .11f, .04f)
+        drawCircle(Color(0xFFD96A9D), u(.03f), pt(.5f, .64f))
+        drawLine(AvInk.copy(alpha = .5f), pt(.22f, .62f), pt(.36f, .64f), strokeWidth = u(.012f)); drawLine(AvInk.copy(alpha = .5f), pt(.78f, .62f), pt(.64f, .64f), strokeWidth = u(.012f))
+    },
+    ProfileAvatar("ghosty", "Ghosty", listOf(Color(0xFF7C6BE0), Color(0xFF3D7BE8)), true) {
+        drawCircle(Color.White, u(.26f), pt(.5f, .44f))
+        drawRect(Color.White, pt(.24f, .44f), Size(u(.52f), u(.3f)))
+        drawCircle(Color.White, u(.087f), pt(.33f, .74f)); drawCircle(Color.White, u(.087f), pt(.5f, .74f)); drawCircle(Color.White, u(.087f), pt(.67f, .74f))
+        eyes(.44f, .1f, .04f); drawCircle(AvInk, u(.03f), pt(.5f, .56f))
+    },
+    ProfileAvatar("foxy", "Foxy", listOf(Color(0xFFFFD9A8), Color(0xFFE8754A)), true) {
+        tri(pt(.22f, .44f), pt(.26f, .12f), pt(.46f, .32f), Color(0xFFE8754A)); tri(pt(.78f, .44f), pt(.74f, .12f), pt(.54f, .32f), Color(0xFFE8754A))
+        drawCircle(Color(0xFFE8754A), u(.28f), pt(.5f, .55f))
+        drawCircle(Color(0xFFFFF3E8), u(.14f), pt(.4f, .68f)); drawCircle(Color(0xFFFFF3E8), u(.14f), pt(.6f, .68f))
+        eyes(.5f, .12f, .035f); drawCircle(AvInk, u(.04f), pt(.5f, .7f))
+    },
+    ProfileAvatar("pandy", "Pandy", listOf(Color(0xFFBFE8D2), Color(0xFF2FA878)), true) {
+        drawCircle(AvInk, u(.1f), pt(.27f, .28f)); drawCircle(AvInk, u(.1f), pt(.73f, .28f))
+        drawCircle(Color.White, u(.29f), pt(.5f, .53f))
+        drawCircle(AvInk, u(.075f), pt(.38f, .5f)); drawCircle(AvInk, u(.075f), pt(.62f, .5f))
+        drawCircle(Color.White, u(.022f), pt(.39f, .49f)); drawCircle(Color.White, u(.022f), pt(.61f, .49f))
+        drawCircle(AvInk, u(.035f), pt(.5f, .64f))
+    },
+    ProfileAvatar("alien", "Zorp", listOf(Color(0xFF1B1F4B), Color(0xFF7C6BE0)), true) {
+        drawOval(Color(0xFF7DDC9A), pt(.22f, .2f), Size(u(.56f), u(.62f)))
+        drawOval(AvInk, pt(.29f, .4f), Size(u(.16f), u(.24f))); drawOval(AvInk, pt(.55f, .4f), Size(u(.16f), u(.24f)))
+        drawCircle(Color.White, u(.02f), pt(.34f, .46f)); drawCircle(Color.White, u(.02f), pt(.6f, .46f))
+        drawLine(AvInk, pt(.44f, .72f), pt(.56f, .72f), strokeWidth = u(.025f))
+    },
+    ProfileAvatar("astro", "Astro", listOf(Color(0xFF1B1F4B), Color(0xFF3D7BE8)), false) {
+        drawCircle(Color(0xFFEFF3FB), u(.3f), pt(.5f, .5f))
+        drawRoundRect(Color(0xFF22305E), pt(.28f, .38f), Size(u(.44f), u(.26f)), CornerRadius(u(.12f)))
+        drawCircle(Color.White.copy(alpha = .75f), u(.03f), pt(.4f, .45f))
+        drawCircle(Color(0xFFD96A9D), u(.03f), pt(.5f, .82f))
+    },
+    ProfileAvatar("ninja", "Ninja", listOf(Color(0xFFF5C6D8), Color(0xFFB03A6C)), false) {
+        drawCircle(AvInk, u(.3f), pt(.5f, .52f))
+        drawRoundRect(Color(0xFFFFD9B8), pt(.24f, .44f), Size(u(.52f), u(.18f)), CornerRadius(u(.08f)))
+        eyes(.53f, .11f, .03f)
+        drawLine(Color(0xFFD6598F), pt(.2f, .36f), pt(.8f, .36f), strokeWidth = u(.045f))
+        drawLine(Color(0xFFD6598F), pt(.78f, .36f), pt(.92f, .46f), strokeWidth = u(.03f))
+    },
+    ProfileAvatar("octo", "Octo", listOf(Color(0xFFB8E2F5), Color(0xFF1763C6)), false) {
+        drawCircle(Color(0xFFF58EDF), u(.27f), pt(.5f, .4f))
+        drawCircle(Color(0xFFF58EDF), u(.075f), pt(.29f, .7f)); drawCircle(Color(0xFFF58EDF), u(.075f), pt(.43f, .75f))
+        drawCircle(Color(0xFFF58EDF), u(.075f), pt(.57f, .75f)); drawCircle(Color(0xFFF58EDF), u(.075f), pt(.71f, .7f))
+        eyes(.42f, .1f, .04f); drawLine(AvInk, pt(.45f, .54f), pt(.55f, .54f), strokeWidth = u(.02f))
+    }
 )
 
 internal object CastDooProfileStyle {
     private const val PREFS = "castdoo_profile_style"
     var bannerId by mutableStateOf("castdoo")
-    var iconId by mutableStateOf("mic")
+    var avatarId by mutableStateOf("photo")
     private var loaded = false
 
     fun load(context: Context) {
         if (loaded) return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         bannerId = prefs.getString("banner", "castdoo") ?: "castdoo"
-        iconId = prefs.getString("icon", "mic") ?: "mic"
+        avatarId = prefs.getString("avatar", "photo") ?: "photo"
         loaded = true
     }
 
@@ -102,13 +169,14 @@ internal object CastDooProfileStyle {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("banner", id).apply()
     }
 
-    fun selectIcon(context: Context, id: String) {
-        iconId = id
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("icon", id).apply()
+    fun selectAvatar(context: Context, id: String) {
+        avatarId = id
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("avatar", id).apply()
     }
 
     val banner: ProfileBanner get() = profileBanners.firstOrNull { it.id == bannerId } ?: profileBanners.first()
-    val icon: ProfileIcon get() = profileIcons.firstOrNull { it.id == iconId } ?: profileIcons.first()
+    /** Null means use the account photo (Google or CastDoo). */
+    val avatar: ProfileAvatar? get() = profileAvatars.firstOrNull { it.id == avatarId }
 }
 
 /** Banner art: the gradient plus one soft pattern, drawn without any image files. */
@@ -154,6 +222,26 @@ internal fun ProfileBannerArt(banner: ProfileBanner, modifier: Modifier = Modifi
 }
 
 @Composable
+internal fun ProfileAvatarArt(avatar: ProfileAvatar, modifier: Modifier = Modifier) {
+    Box(modifier.clip(CircleShape).background(Brush.linearGradient(avatar.bg))) {
+        Canvas(Modifier.fillMaxSize()) { avatar.art(this) }
+    }
+}
+
+/** One avatar everywhere: a chosen character wins, otherwise the account photo, otherwise the first letter. */
+@Composable
+internal fun CastDooAvatar(photoUrl: String?, name: String, modifier: Modifier = Modifier, letterSize: Int = 22) {
+    val context = LocalContext.current
+    remember { CastDooProfileStyle.load(context); 0 }
+    val avatar = CastDooProfileStyle.avatar
+    Box(modifier.clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+        if (avatar != null) ProfileAvatarArt(avatar, Modifier.fillMaxSize())
+        else if (!photoUrl.isNullOrBlank()) AsyncImage(model = photoUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = letterSize.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     remember { CastDooProfileStyle.load(context); 0 }
@@ -188,26 +276,35 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                         repeat(3 - rowItems.size) { Box(Modifier.weight(1f)) }
                     }
                 }
-                Text("Icon (shown when you have no photo)", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                profileIcons.chunked(5).forEach { rowItems ->
+                Text("Avatar", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("Pick a character, or keep your own photo. A character replaces your Google photo in CastDoo only.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                val options: List<ProfileAvatar?> = listOf<ProfileAvatar?>(null) + profileAvatars
+                options.chunked(4).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         rowItems.forEach { item ->
-                            val locked = !item.free && !paid
-                            val on = CastDooProfileStyle.iconId == item.id
-                            Box(
-                                Modifier.weight(1f).height(48.dp).clip(CircleShape)
-                                    .background(item.color.copy(alpha = if (locked) .10f else .18f))
-                                    .border(if (on) 2.dp else 0.dp, if (on) item.color else Color.Transparent, CircleShape)
-                                    .clickable {
-                                        if (locked) note = "${item.name} is a paid icon. It unlocks with Plus or Studio."
-                                        else { CastDooProfileStyle.selectIcon(context, item.id); note = "" }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(if (locked) Icons.Outlined.Lock else item.icon, contentDescription = item.name, tint = if (locked) CastDooPalette.Muted else item.color, modifier = Modifier.size(22.dp))
+                            val locked = item != null && !item.free && !paid
+                            val on = if (item == null) CastDooProfileStyle.avatar == null else CastDooProfileStyle.avatarId == item.id
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(
+                                    Modifier.size(58.dp).clip(CircleShape)
+                                        .border(if (on) 2.5.dp else 0.dp, if (on) CastDooPalette.Ink else Color.Transparent, CircleShape)
+                                        .padding(3.dp).clip(CircleShape)
+                                        .clickable {
+                                            if (locked) note = "${item?.name} is a paid avatar. It unlocks with Plus or Studio."
+                                            else { CastDooProfileStyle.selectAvatar(context, item?.id ?: "photo"); note = "" }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (item == null) Box(Modifier.fillMaxSize().background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) { Text("Photo", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                    else ProfileAvatarArt(item, Modifier.fillMaxSize())
+                                    if (locked) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Lock, contentDescription = "Locked", tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                Text(item?.name ?: "My photo", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
                             }
                         }
-                        repeat(5 - rowItems.size) { Box(Modifier.weight(1f)) }
+                        repeat(4 - rowItems.size) { Box(Modifier.weight(1f)) }
                     }
                 }
                 if (note.isNotBlank()) Text(note, color = CastDooPalette.Accent, fontSize = 12.sp)

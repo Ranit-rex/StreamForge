@@ -3,6 +3,7 @@ package app.streamforge.ui
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -209,5 +210,61 @@ private fun ActivityCard(title: String, content: @Composable () -> Unit) {
     ) {
         Text(title, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         content()
+    }
+}
+
+/** Its own page: a week of flames on top, then level, quests, badges and the recent feed. */
+@Composable
+internal fun CastDooActivityScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    @Suppress("UNUSED_VARIABLE") val tick = CastDooActivity.version.intValue
+    val claimed = remember { androidx.compose.runtime.mutableStateOf(CastDooDailyStreak.claimedToday(context)) }
+    val streak = remember(claimed.value) { CastDooDailyStreak.streak(context) }
+    val letters = "SMTWTFS"
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(CastDooPalette.SurfaceRaised).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center
+            ) { Text("‹", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold) }
+            Text("Activity", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        // The week: lit circles are days the flame was kept
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(CastDooPalette.PeachTint).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (streak == 0) "Start your flame" else "$streak day flame", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(if (claimed.value) "Kept for today. Come back tomorrow." else "Claim today to keep it going.", color = CastDooPalette.Muted, fontSize = 12.sp)
+                }
+                if (!claimed.value) Box(
+                    Modifier.clip(RoundedCornerShape(50)).background(Brush.linearGradient(listOf(Color(0xFFE8754A), Color(0xFFD96A9D))))
+                        .clickable {
+                            CastDooDailyStreak.claim(context)
+                            CastDooActivity.record(context, "streak")
+                            claimed.value = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) { Text("Claim", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                for (i in 6 downTo 0) {
+                    val lit = if (claimed.value) i < streak else i >= 1 && i - 1 < streak
+                    val dow = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -i) }.get(java.util.Calendar.DAY_OF_WEEK)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(if (lit) Color(0xFFE8754A) else Color.White.copy(alpha = .7f))
+                                .border(if (i == 0) 2.dp else 0.dp, if (i == 0) CastDooPalette.Text else Color.Transparent, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) { if (lit) Text("✓", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+                        Text(letters[dow - 1].toString(), color = CastDooPalette.Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        CastDooActivityTab()
     }
 }
