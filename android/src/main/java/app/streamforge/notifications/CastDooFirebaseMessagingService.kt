@@ -20,11 +20,21 @@ import app.streamforge.MainActivity
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 
 private const val CASTDOO_ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
 private const val CHANNEL_ID = "castdoo_admin_updates"
 
 object CastDooFcmRegistration {
+    private fun installationId(context: Context): String {
+        val prefs = context.getSharedPreferences("castdoo_push_identity", Context.MODE_PRIVATE)
+        val existing = prefs.getString("installation_id", null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString("installation_id", created).apply()
+        return created
+    }
+
     fun register(context: Context) {
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) {
@@ -53,7 +63,10 @@ object CastDooFcmRegistration {
                     setRequestProperty("Content-Type", "application/json")
                     doOutput = true
                 }
-                val payload = JSONObject().put("token", token).put("platform", "android")
+                val payload = JSONObject()
+                    .put("token", token)
+                    .put("platform", "android")
+                    .put("installationId", installationId(context))
                 connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 if (code !in 200..299) {
