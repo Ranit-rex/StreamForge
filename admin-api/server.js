@@ -1368,7 +1368,11 @@ async function handler(req,res) {
     return send(res,error.status||500,{error:error.status?error.message:"Admin API error. Check service logs."});
   }
 }
-const server = http.createServer((req,res)=>handler(req,res).catch(e=>send(res,500,{error:"Internal server error"})));
+const server = http.createServer((req,res)=>handler(req,res).catch(error=>{
+  console.error("request_handler_error", error);
+  if (!res.headersSent) send(res,500,{error:"Internal server error"});
+  else if (!res.writableEnded) res.end();
+}));
 partyS4Transport?.attach(server);
 server.listen(PORT,"0.0.0.0",()=>console.log("StreamForge Admin API listening on",PORT));
 process.on("SIGTERM",async()=>{if(client) await client.close();process.exit(0);});
