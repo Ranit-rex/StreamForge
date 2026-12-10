@@ -131,6 +131,7 @@ internal class PartyVoiceEngine(
     @Volatile private var screenShareStatus = ""
     @Volatile private var audioSource: org.webrtc.AudioSource? = null
     @Volatile private var localTrack: AudioTrack? = null
+    @Volatile private var localMicMonitor: PeerConnection? = null
     @Volatile private var iceServers: List<PeerConnection.IceServer> = emptyList()
 
     private val lock = Any()
@@ -145,11 +146,8 @@ internal class PartyVoiceEngine(
                     )
                     iceServers = fetchIceServers()
                     audioModule = JavaAudioDeviceModule.builder(app)
-                        // Avoid OEM hardware AEC/NS implementations that can crash
-                        // inside native AudioRecord startup on some Android devices.
-                        // WebRTC's software audio processing remains enabled below.
-                        .setUseHardwareAcousticEchoCanceler(false)
-                        .setUseHardwareNoiseSuppressor(false)
+                        .setUseHardwareAcousticEchoCanceler(true)
+                        .setUseHardwareNoiseSuppressor(true)
                         .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
                             override fun onWebRtcAudioRecordStart() {
                                 micCapturing = true
@@ -184,14 +182,12 @@ internal class PartyVoiceEngine(
                     }
                     audioSource = factory?.createAudioSource(audioConstraints)
                     localTrack = audioSource?.let { factory?.createAudioTrack("sf-party-mic", it) }
-                    // Keep the audio device module mute and RTP track state synchronized.
-                    audioModule?.setMicrophoneMute(!micEnabled)
                     localTrack?.setEnabled(micEnabled)
-                    Log.i(TAG, "Local microphone ready: track=" + (localTrack != null) + " enabled=" + micEnabled)
                     if (factory == null || audioModule == null || localTrack == null) {
                         throw IllegalStateException("WebRTC audio engine could not be created")
                     }
                     applyAudioRoute(speakerEnabled)
+                    startLocalMicMonitor()
                     openSignalingSocket()
                     // A user may confirm Android's capture dialog before WebRTC finishes
                     // booting. Drain that queued request only after the factory/EGL are ready.
@@ -447,11 +443,7 @@ internal class PartyVoiceEngine(
 
     fun setMicEnabled(enabled: Boolean) {
         micEnabled = enabled
-        // Keep capture and RTP track state in sync after service/session restarts.
-        runCatching { audioModule?.setMicrophoneMute(!enabled) }
-            .onFailure { Log.w(TAG, "Could not update microphone capture mute", it) }
         localTrack?.setEnabled(enabled)
-        Log.i(TAG, "Microphone state changed: enabled=" + enabled + " capturing=" + micCapturing + " peers=" + peers.size)
         if (!enabled) {
             localSpeaking = false
             localLevel = 0f
@@ -565,12 +557,9 @@ internal class PartyVoiceEngine(
             }
             peers[peerId] = connection
             val track = localTrack
-            val audioSender = track?.let { connection.addTrack(it, listOf("streamforge-party-audio")) }
-            if (audioSender == null) {
+            if (track == null || connection.addTrack(track, listOf("streamforge-party-audio")) == null) {
                 Log.e(TAG, "Local microphone track attach failed for " + peerId)
                 publish("Microphone track could not be attached")
-            } else {
-                Log.i(TAG, "Local microphone RTP sender attached peer=" + peerId + " trackEnabled=" + track.enabled())
             }
             val video = connection.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO, RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV))
             if (video != null) {
@@ -582,13 +571,54 @@ internal class PartyVoiceEngine(
         }
     }
 
+    /**
+     * Keep WebRTC's own AudioRecord capture alive even in a one-person room.
+     * This local-only sender has no remote description and never sends media to
+     * the network; it exists so real microphone samples and the speaking meter
+     * are active before the first friend joins.
+     */
+    private fun startLocalMicMonitor() {
+        val currentFactory = factory ?: return
+        val track = localTrack ?: return
+        val config = PeerConnection.RTCConfiguration(iceServers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            iceTransportsType = PeerConnection.IceTransportsType.ALL
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        }
+        val monitor = currentFactory.createPeerConnection(config, observer(LOCAL_MIC_MONITOR_ID)) ?: run {
+            publish("Microphone meter unavailable · retrying capture")
+            return
+        }
+        if (monitor.addTrack(track, listOf("streamforge-local-mic-monitor")) == null) {
+            monitor.close()
+            publish("Microphone monitor could not attach the local track")
+            return
+        }
+        localMicMonitor = monitor
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+        }
+        monitor.createOffer(object : SdpObserverAdapter("create local mic monitor offer") {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null || closed) return
+                monitor.setLocalDescription(object : SdpObserverAdapter("set local mic monitor offer") {
+                    override fun onSetSuccess() {
+                        if (!closed) publish("Microphone track armed · opening capture")
+                    }
+                }, description)
+            }
+        }, constraints)
+    }
+
     private fun observer(peerId: String) = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {
             Log.d(TAG, "peer=" + peerId + " signaling=" + state)
             // Screen-share renegotiation can be requested while the initial audio
             // offer/answer is still in flight. Retry as soon as the peer returns to
             // STABLE instead of silently losing the video negotiation.
-            if (state == PeerConnection.SignalingState.STABLE &&
+            if (peerId != LOCAL_MIC_MONITOR_ID &&
+                state == PeerConnection.SignalingState.STABLE &&
                 pendingVideoRenegotiations.remove(peerId)
             ) {
                 thread(name = "sf-party-video-renegotiate") {
@@ -600,6 +630,7 @@ internal class PartyVoiceEngine(
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             Log.i(TAG, "peer=" + peerId + " ICE=" + state)
+            if (peerId == LOCAL_MIC_MONITOR_ID) return
             updateMediaState()
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
@@ -628,6 +659,7 @@ internal class PartyVoiceEngine(
         }
 
         override fun onIceCandidate(candidate: IceCandidate) {
+            if (peerId == LOCAL_MIC_MONITOR_ID) return
             send(JSONObject().put("type", "ice").put("to", peerId).put(
                 "candidate",
                 JSONObject().put("sdpMid", candidate.sdpMid)
@@ -800,6 +832,7 @@ internal class PartyVoiceEngine(
      * airplane-mode or Wi-Fi/mobile hand-off.
      */
     private fun recoverPeer(peerId: String, recreateIfFailed: Boolean) {
+        if (closed || peerId.isBlank() || peerId == LOCAL_MIC_MONITOR_ID) return
         if (!recoveringPeers.add(peerId)) return
         thread(name = "sf-party-ice-recover") {
             try {
@@ -1015,6 +1048,8 @@ internal class PartyVoiceEngine(
         stopScreenShareInternal()
         runCatching { audioModule?.setMicrophoneMute(true) }
         runCatching { localTrack?.setEnabled(false) }
+        runCatching { localMicMonitor?.close() }
+        localMicMonitor = null
         runCatching { localTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         runCatching { factory?.dispose() }
@@ -1044,6 +1079,8 @@ internal class PartyVoiceEngine(
             socket = null
             peers.values.forEach { pc -> runCatching { pc.close() } }
             peers.clear()
+            runCatching { localMicMonitor?.close() }
+            localMicMonitor = null
             remoteTracks.clear()
             remoteVideoTracks.forEach { (peerId, track) ->
                 remoteVideoFrameSinks.remove(peerId)?.let { sink -> runCatching { track.removeSink(sink) } }
@@ -1083,6 +1120,7 @@ internal class PartyVoiceEngine(
 
     private companion object {
         const val TAG = "StreamForgeVoice"
+        const val LOCAL_MIC_MONITOR_ID = "__local_mic_monitor__"
         val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
