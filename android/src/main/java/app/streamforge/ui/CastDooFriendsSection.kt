@@ -61,7 +61,9 @@ internal data class SocialProfile(
     val publicId: String,
     val username: String,
     val displayName: String,
-    val avatarUrl: String
+    val avatarUrl: String,
+    val bannerId: String = "castdoo",
+    val avatarId: String = "photo"
 ) {
     val providerLabel: String get() = if (provider == "firebase") "FIREBASE" else "SUPABASE"
     val secondary: String get() = buildString {
@@ -86,7 +88,9 @@ private fun JSONObject.toSocialProfile(): SocialProfile = SocialProfile(
     publicId = optString("public_id"),
     username = optString("username"),
     displayName = optString("display_name").ifBlank { optString("username") }.ifBlank { "CastDoo User" },
-    avatarUrl = optString("avatar_url")
+    avatarUrl = optString("avatar_url"),
+    bannerId = optString("banner_id").ifBlank { "castdoo" },
+    avatarId = optString("avatar_id").ifBlank { "photo" }
 )
 
 private fun parseSocialProfiles(array: JSONArray?): List<SocialProfile> {
@@ -144,6 +148,10 @@ internal object CastDooSocialCache {
     var requests by mutableStateOf(emptyList<SocialRequest>())
     val incomingCount: Int get() = requests.count { it.status == "pending" && it.toId == myProfile?.id }
     val outgoingCount: Int get() = requests.count { it.status == "pending" && it.fromId == myProfile?.id }
+}
+
+internal suspend fun castDooSyncProfileStyle(context: Context, bannerId: String, avatarId: String) {
+    castDooSocialCall(context, JSONObject().put("action", "sync_profile").put("banner_id", bannerId).put("avatar_id", avatarId))
 }
 
 internal suspend fun castDooLoadSocial(context: Context) {
@@ -742,7 +750,8 @@ internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: Str
                 .put("bannerId", profile.optString("banner_id"))
                 .put("avatarId", profile.optString("avatar_id"))
                 .put("followersCount", profile.optInt("followers_count", -1))
-                .put("followingCount", profile.optInt("following_count", -1))
+                .put("bio", profile.optString("bio"))
+                .put("friendsCount", profile.optInt("friends_count", 0))
         }
     }
 }
