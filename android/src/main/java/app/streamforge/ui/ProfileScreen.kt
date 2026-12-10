@@ -127,7 +127,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
         if (user == null) {
             loading = false
-            displayName = supabaseName ?: "CastDoo User"
+            displayName = supabaseName ?: supabaseProfile?.optString("full_name")?.takeIf { it.isNotBlank() } ?: supabaseProfile?.optString("email")?.substringBefore("@")?.takeIf { it.isNotBlank() } ?: "CastDoo User"
             publicId = supabasePublicId ?: "Unavailable"
             return@LaunchedEffect
         }
