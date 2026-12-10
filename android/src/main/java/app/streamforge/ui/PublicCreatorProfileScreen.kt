@@ -125,10 +125,11 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(Modifier.size(48.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                                if (person.avatarUrl.startsWith("https://")) {
-                                    AsyncImage(person.avatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                } else {
-                                    Text(person.displayName.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                val searchAvatar = profileAvatars.firstOrNull { it.id == person.avatarId }
+                                when {
+                                    searchAvatar != null -> ProfileAvatarArt(searchAvatar, Modifier.fillMaxSize())
+                                    person.avatarUrl.startsWith("https://") -> AsyncImage(person.avatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    else -> Text(person.displayName.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -156,8 +157,8 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     var resolvedId by remember(profileId) { mutableStateOf(profileId) }
     var username by remember(profileId) { mutableStateOf("") }
     var socialProfileId by remember(profileId) { mutableStateOf("") }
-    var followers by remember(profileId) { mutableIntStateOf(-1) }
-    var following by remember(profileId) { mutableIntStateOf(-1) }
+    var friends by remember(profileId) { mutableIntStateOf(-1) }
+    var bio by remember(profileId) { mutableStateOf("") }
     var error by remember(profileId) { mutableStateOf("") }
     var feedback by remember(profileId) { mutableStateOf("") }
     var sending by remember(profileId) { mutableStateOf(false) }
@@ -178,8 +179,8 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 resolvedId = result.optString("publicId").ifBlank { profileId }
                 username = result.optString("username")
                 socialProfileId = result.optString("profileId")
-                followers = result.optInt("followersCount", -1)
-                following = result.optInt("followingCount", -1)
+                friends = result.optInt("friendsCount", -1)
+                bio = result.optString("bio")
             }
         } catch (e: Exception) {
             error = e.localizedMessage ?: "Could not load this creator profile."
@@ -236,9 +237,9 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            CreatorPublicStat(if (followers >= 0) followers.toString() else "—", "Followers")
-            CreatorPublicStat(if (following >= 0) following.toString() else "—", "Following")
+            CreatorPublicStat(if (friends >= 0) friends.toString() else "—", "Friends")
             CreatorPublicStat("—", "Posts")
+            CreatorPublicStat("—", "Live")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
@@ -295,7 +296,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             "Live" -> CreatorPublicEmpty("Live", "Live streams and replays will appear here.")
             else -> Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("About", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text("Creator on CastDoo", color = CastDooPalette.Muted, fontSize = 13.sp)
+                Text(bio.ifBlank { "Creator on CastDoo" }, color = CastDooPalette.Muted, fontSize = 13.sp)
                 Text("Creator ID · " + resolvedId, color = CastDooPalette.Muted, fontSize = 12.sp)
             }
         }
