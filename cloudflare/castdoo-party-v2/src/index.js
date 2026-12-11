@@ -11,7 +11,7 @@ const validRoomCode = (env, value) => {
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
-const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute", "screen-share"]);
+const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute"]);
 
 const PARTY_CONTROL_URL = "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control";
 
