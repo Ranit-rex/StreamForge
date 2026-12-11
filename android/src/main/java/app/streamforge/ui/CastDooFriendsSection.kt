@@ -478,7 +478,7 @@ fun CastDooConnectionsSection() {
         } else FriendList {
             visibleProfiles.forEachIndexed { index, person ->
                 if (index > 0) HorizontalDivider(Modifier.padding(start = 72.dp), color = CastDooPalette.Rule)
-                FriendRow(person) {
+                FriendRow(person, onClick = { CastDooChatBridge.openCreatorProfileId = person.publicId }) {
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         CastDooUserSafetyActions(person.id, person.displayName, "social_connections")
                         FriendPill(if (person.isFollowing) "Following" else "Follow", filled = !person.isFollowing, enabled = !busy) {
@@ -535,7 +535,7 @@ private fun FriendPill(
 }
 
 @Composable
-private fun FriendRow(profile: SocialProfile, trailing: @Composable () -> Unit) {
+private fun FriendRow(profile: SocialProfile, onClick: () -> Unit, trailing: @Composable () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
