@@ -2,15 +2,18 @@ package app.streamforge.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.app.Activity
-import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +88,8 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import com.google.firebase.auth.FirebaseAuth
 import app.streamforge.CrashDiagnostics
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
 private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
@@ -135,7 +142,14 @@ private val PARTY_NAME_PRESETS = listOf(
     "Clutch Zone", "The Hangout Hub", "Next Match", "Power Up Room", "Side Quest Squad",
     "Blue Screen Social", "The Play Deck", "Checkpoint Cafe", "Boss Level Lounge", "Squad Station"
 )
-private data class VoiceMember(val id: String, val name: String, val muted: Boolean = false, val profileId: String = "")
+private data class VoiceMember(
+    val id: String,
+    val name: String,
+    val muted: Boolean = false,
+    val profileId: String = "",
+    val handRaised: Boolean = false,
+    val speaker: Boolean = false
+)
 
 private data class VoiceRoom(
     val id: String,
@@ -145,7 +159,9 @@ private data class VoiceRoom(
     val members: List<VoiceMember>,
     val voiceToken: String = "",
     val serverUrl: String = "",
-    val hostMemberId: String = ""
+    val hostMemberId: String = "",
+    val handQueue: List<VoiceMember> = emptyList(),
+    val speakers: List<VoiceMember> = emptyList()
 )
 
 private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null, authorizationToken: String? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -182,13 +198,23 @@ private fun parseVoiceRoom(json: JSONObject): VoiceRoom {
     val parsedMembers = mutableListOf<VoiceMember>()
     if (members != null) for (i in 0 until members.length()) {
         val item = members.optJSONObject(i) ?: continue
-        parsedMembers.add(VoiceMember(item.optString("memberId"), item.optString("displayName", "Guest"), item.optBoolean("muted"), item.optString("profileId")))
+        parsedMembers.add(VoiceMember(
+            item.optString("memberId"), item.optString("displayName", "Guest"),
+            item.optBoolean("muted"), item.optString("profileId"),
+            item.optBoolean("handRaised"), item.optBoolean("speaker")
+        ))
     }
     val you = json.optJSONObject("you") ?: JSONObject()
     return VoiceRoom(
         room.optString("roomId"), room.optString("name", "Voice Room"),
         room.optString("visibility", "public"), room.optInt("memberCount", parsedMembers.size),
-        parsedMembers, you.optString("voiceToken"), hostMemberId = room.optString("hostMemberId")
+        parsedMembers, you.optString("voiceToken"), hostMemberId = room.optString("hostMemberId"),
+        handQueue = room.optJSONArray("handQueue")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { VoiceMember(it.optString("memberId"), it.optString("displayName", "Guest"), handRaised = true) } }
+        }.orEmpty(),
+        speakers = room.optJSONArray("speakers")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { VoiceMember(it.optString("memberId"), it.optString("displayName", "Guest"), speaker = true) } }
+        }.orEmpty()
     )
 }
 
@@ -275,14 +301,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var selectedCreateServerId by remember { mutableStateOf("auto") }
     var serverMenuExpanded by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
+    var showInviteDialog by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
     var memberActionBusy by remember { mutableStateOf(false) }
-    var showScreenQuality by remember { mutableStateOf(false) }
-    var showRemoteScreen by remember { mutableStateOf(false) }
-    var remoteScreenFullscreen by remember { mutableStateOf(false) }
-    var screenQuality by remember { mutableStateOf(720) }
-    var requestingScreenShare by remember { mutableStateOf(false) }
 
     fun startVoice(room: VoiceRoom) {
         val roomServer = room.serverUrl.ifBlank { serverUrl }
@@ -310,30 +332,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             error = "Microphone permission is required for voice chat"
         }
         pendingVoiceRoom = null
-    }
-
-    val screenSharePermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        requestingScreenShare = false
-        val permissionData = result.data
-        if (result.resultCode == Activity.RESULT_OK && permissionData != null) {
-            val metrics = context.resources.displayMetrics
-            // Scale the longer edge to the selected quality while preserving the
-            // actual display aspect ratio. Never clamp width and height separately:
-            // that distorts portrait captures and produces cropped/black video.
-            val sourceWidth = metrics.widthPixels.coerceAtLeast(2)
-            val sourceHeight = metrics.heightPixels.coerceAtLeast(2)
-            val scale = screenQuality.toFloat() / maxOf(sourceWidth, sourceHeight)
-            val width = ((sourceWidth * scale).toInt().coerceAtLeast(2) / 2) * 2
-            val height = ((sourceHeight * scale).toInt().coerceAtLeast(2) / 2) * 2
-            PartyVoiceService.startScreenShare(context, permissionData, width, height, 30)
-        } else {
-            // Surface the actual Android activity result instead of assuming the user cancelled.
-            error = if (permissionData == null) {
-                "Android returned no screen-capture data (result code: " + result.resultCode + ")."
-            } else {
-                "Android did not grant screen capture (result code: " + result.resultCode + ")."
-            }
-        }
     }
 
     fun requestVoice(room: VoiceRoom) {
@@ -536,7 +534,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 if (!fallbackEndpoint.startsWith("https://") || fallbackEndpoint == ownerEndpoint) throw firstError
                 voiceRequest(fallbackEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
             }.getOrThrow()
-            val room = parseVoiceRoom(joinJson)
+            val room = parseVoiceRoom(joinJson).copy(serverUrl = ownerEndpoint)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
             joined = room
@@ -561,6 +559,14 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             }
         }
         loading = false
+    }
+
+    LaunchedEffect(CastDooChatBridge.openPartyRoomId) {
+        val inviteRoom = CastDooChatBridge.openPartyRoomId
+        if (inviteRoom.isNotBlank()) {
+            joinRoom(inviteRoom)
+            if (CastDooChatBridge.openPartyRoomId == inviteRoom) CastDooChatBridge.openPartyRoomId = ""
+        }
     }
 
     // Never auto-rejoin a persisted voice session after the app process has died.
@@ -622,7 +628,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             }
         } else {
             while (joined != null) {
-                delay(60_000)
+                delay(5_000)
                 if (!networkAvailable) continue
                 val room = joined ?: break
                 runCatching {
@@ -727,64 +733,28 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             val room = joined!!
             Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!networkAvailable) CastDooOfflineBanner("Party connection lost", "Reconnect to the internet. Voice and room updates will recover when your connection returns.")
-                Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            PartyMark(Modifier.size(46.dp))
-                            Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
-                                Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) Color(0xFF287A58) else VoiceMuted, fontSize = 10.sp, maxLines = 1)
-                            }
-                            Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
-                                Text("${room.count}/6", color = Color(0xFF287A58), fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("ROOM CODE", color = VoiceMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(if (showRoomCode) room.id else "••••••", color = VoiceText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
-                            }
-                            TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = VoiceAccent) }
-                        }
-                    }
-                }
-
-                if (voiceState.screenSharing || voiceState.remoteScreenActive || voiceState.remoteScreenTrack != null || voiceState.screenShareStatus.isNotBlank()) {
-                    val localIsSharing = voiceState.screenSharing || (!voiceState.remoteScreenActive && voiceState.screenShareStatus.isNotBlank())
-                    val displayedTrack = if (localIsSharing) voiceState.localScreenTrack else voiceState.remoteScreenTrack
-                    Surface(
-                        color = VoiceCard,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth().then(if (displayedTrack != null) Modifier.clickable {
-                            remoteScreenFullscreen = false
-                            showRemoteScreen = true
-                        } else Modifier)
+                Surface(color = VoiceCard, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Surface(color = Color(0xFFF7E3E8), shape = CircleShape) {
-                                    Text("LIVE", color = VoiceText, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (localIsSharing) "Your screen" else "${voiceState.remoteScreenOwner ?: "A member"}'s screen", color = VoiceText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (displayedTrack != null) "Tap to open full screen" else voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = VoiceMuted, fontSize = 10.sp)
-                                }
-                                if (displayedTrack != null) PartyGlyph("expand", Modifier.size(20.dp), VoiceText)
+                        PartyMark(Modifier.size(32.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (voiceState.connected) "Connected · ${room.visibility}" else voiceState.status, color = if (voiceState.connected) Color(0xFF287A58) else VoiceMuted, fontSize = 9.sp, maxLines = 1)
+                        }
+                        Surface(color = VoiceRaised, shape = RoundedCornerShape(9.dp), modifier = Modifier.clickable { showRoomCode = !showRoomCode }) {
+                            Text(if (showRoomCode) room.id else "ID ······", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp))
+                        }
+                        Surface(color = VoiceAccent, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(width = 66.dp, height = 34.dp).clickable { showInviteDialog = true }) {
+                            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                PartyGlyph("share", Modifier.size(13.dp), Color.White)
+                                Text("Share", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
-                            if (displayedTrack != null && !showRemoteScreen) {
-                                PartyScreenVideo(displayedTrack, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                            } else if (displayedTrack != null) {
-                                Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Screen open in viewer", color = VoiceMuted, fontSize = 10.sp) }
-                                }
-                            } else {
-                                Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        PartyGlyph("screen", Modifier.size(34.dp), VoiceAccent)
-                                        Text(voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = VoiceText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
+                        }
+                        Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
+                            Text("${room.count}/6", color = Color(0xFF287A58), fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp))
                         }
                     }
                 }
@@ -792,17 +762,54 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val memberMetadata = room.members.associateBy { it.id }
                 val liveMembers = voiceState.participants.map { participant ->
                     val metadata = memberMetadata[participant.id]
-                    VoiceMember(participant.id, participant.name, participant.muted, metadata?.profileId.orEmpty())
+                    VoiceMember(participant.id, participant.name, participant.muted, metadata?.profileId.orEmpty(), metadata?.handRaised == true, metadata?.speaker == true)
                 }
                 val displayMembers = liveMembers.ifEmpty {
                     room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
                 }
+                var handStatusOverride by remember(room.id) { mutableStateOf<Boolean?>(null) }
+                var handRequestBusy by remember(room.id) { mutableStateOf(false) }
+                val ownHandRaised = handStatusOverride ?: (room.members.firstOrNull { it.id == memberId }?.handRaised == true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("People here", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text("Tap a member for volume and mute controls.", color = VoiceMuted, fontSize = 10.sp)
                     }
                     Text("${displayMembers.size} / 6", color = VoiceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (room.handQueue.isNotEmpty() && room.hostMemberId == memberId) {
+                    Surface(color = VoiceCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Speaker requests · ${room.handQueue.size}", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            room.handQueue.forEach { requester ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(requester.name, color = VoiceText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                    JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                                        .put("voiceToken", room.voiceToken).put("action", "promote")
+                                                        .put("targetMemberId", requester.id))
+                                            }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
+                                                .onFailure { error = it.message ?: "Could not promote speaker." }
+                                        }
+                                    }) { Text("Make speaker", color = VoiceAccent, fontSize = 11.sp) }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                    JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                                        .put("voiceToken", room.voiceToken).put("action", "reject-hand")
+                                                        .put("targetMemberId", requester.id))
+                                            }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
+                                                .onFailure { error = it.message ?: "Could not reject request." }
+                                        }
+                                    }) { Text("Reject", color = VoiceMuted, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -865,8 +872,26 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
                             PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled)
                         }
-                        PartyDockButton("Share", active = voiceState.screenSharing, glyph = "screen") {
-                            showScreenQuality = true
+                        PartyDockButton(if (handRequestBusy) "Sending…" else if (ownHandRaised) "Lower hand" else "Raise hand", active = ownHandRaised, glyph = "hand") {
+                            if (!handRequestBusy) scope.launch {
+                                val nextRaised = !ownHandRaised
+                                handRequestBusy = true
+                                runCatching {
+                                    val (response, activeEndpoint) = voiceRequestAcross(
+                                        room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/hand", "POST",
+                                        JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                            .put("voiceToken", room.voiceToken).put("raised", nextRaised)
+                                    )
+                                    response to activeEndpoint
+                                }.onSuccess { (result, activeEndpoint) ->
+                                    handStatusOverride = null
+                                    joined = parseVoiceRoom(result).copy(voiceToken = room.voiceToken, serverUrl = activeEndpoint)
+                                    error = ""
+                                }.onFailure { failure ->
+                                    error = failure.message ?: "Raise hand is not available on this Party server yet."
+                                }
+                                handRequestBusy = false
+                            }
                         }
                         PartyDockButton("Speaker", active = voiceState.speakerEnabled, glyph = "speaker") {
                             PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled)
@@ -875,7 +900,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             PartyVoiceService.leave(context)
                             joined = null
                             showRoomCode = false
-                            showRemoteScreen = false
                             prefs.edit().remove("room_id").remove("voice_token").remove("room_name").apply()
                             scope.launch {
                                 // The service performs the authenticated leave on its own
@@ -891,97 +915,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         }
         if (joined == null && error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
         if (joined == null) Text("Rooms and live connection state are temporary. A server restart clears them.", color = VoiceMuted, fontSize = 10.sp)
-    }
-
-    if (showRemoteScreen) {
-        val remoteTrack = if (voiceState.screenSharing) voiceState.localScreenTrack else voiceState.remoteScreenTrack
-        Dialog(
-            onDismissRequest = {
-                showRemoteScreen = false
-                remoteScreenFullscreen = false
-            },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                color = VoiceBg,
-                shape = if (remoteScreenFullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
-                modifier = if (remoteScreenFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp)
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(if (remoteScreenFullscreen) 12.dp else 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(if (voiceState.screenSharing) "YOUR SCREEN" else "${voiceState.remoteScreenOwner ?: "PARTY MEMBER"}'S SCREEN", color = VoiceText, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                            Text("● LIVE · PARTY VOICE", color = Color(0xFFB0384A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(onClick = { remoteScreenFullscreen = !remoteScreenFullscreen }) {
-                            Text(if (remoteScreenFullscreen) "EXIT ZOOM" else "⛶ ZOOM")
-                        }
-                        TextButton(onClick = {
-                            showRemoteScreen = false
-                            remoteScreenFullscreen = false
-                        }) { Text("CLOSE") }
-                    }
-                    if (remoteTrack != null) {
-                        PartyScreenVideo(
-                            remoteTrack,
-                            Modifier.fillMaxWidth().weight(1f),
-                            useSourceAspectRatio = false
-                        )
-                    } else {
-                        Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("▣", color = Color(0xFF287A58), fontSize = 38.sp)
-                                Text("Connecting to screen…", color = VoiceText, fontWeight = FontWeight.Bold)
-                                Text("The preview will switch to live video as soon as the stream arrives.", color = VoiceMuted, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    Text("Full phone screen stays visible · use FULL for edge-to-edge mode", color = VoiceMuted, fontSize = 9.sp)
-                }
-            }
-        }
-    }
-
-    if (showScreenQuality) {
-        AlertDialog(
-            onDismissRequest = { showScreenQuality = false },
-            title = { Text(if (voiceState.screenSharing) "Your screen is live" else "Start screen share") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("SCREEN SHARE QUALITY", fontSize = 9.sp, fontWeight = FontWeight.Black, color = VoiceMuted)
-                    listOf(480, 720, 1080).forEach { quality ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = screenQuality == quality, onClick = { screenQuality = quality }, enabled = !voiceState.screenSharing)
-                            Text("${quality}p · 30 FPS", color = if (voiceState.screenSharing) VoiceMuted else Color.Unspecified)
-                        }
-                    }
-                    Text(if (voiceState.screenSharing) "Your screen is being shared with everyone in this voice room." else "Choose quality, then start. Android will ask you to confirm screen capture.", color = VoiceMuted, fontSize = 10.sp)
-                }
-            },
-            confirmButton = {
-                if (voiceState.screenSharing) {
-                    Button(onClick = {
-                        PartyVoiceService.stopScreenShare(context)
-                        showScreenQuality = false
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB94150))) { Text("■ STOP SHARE") }
-                } else {
-                    Button(onClick = {
-                        if (!requestingScreenShare) {
-                            requestingScreenShare = true
-                            showScreenQuality = false
-                            val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                            screenSharePermission.launch(manager.createScreenCaptureIntent())
-                        }
-                    }, enabled = !requestingScreenShare, colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
-                        Text(if (requestingScreenShare) "WAITING FOR ANDROID…" else "▣ START SCREEN SHARE")
-                    }
-                }
-            },
-            dismissButton = { TextButton(onClick = { showScreenQuality = false }) { Text("CANCEL") } }
-        )
     }
 
     if (selectedMember != null) {
@@ -1032,6 +965,25 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)
                         ) { Text(if (memberActionBusy) "Please wait…" else if (member.muted) "Unmute member" else "Mute member") }
+                        if (member.speaker && member.id != currentRoom.hostMemberId) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        memberActionBusy = true
+                                        runCatching {
+                                            voiceRequest(currentRoom.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                JSONObject().put("roomId", currentRoom.id).put("memberId", memberId)
+                                                    .put("voiceToken", currentRoom.voiceToken).put("action", "remove-speaker")
+                                                    .put("targetMemberId", member.id))
+                                        }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = currentRoom.voiceToken, serverUrl = currentRoom.serverUrl) }
+                                            .onFailure { error = it.message ?: "Could not remove speaker." }
+                                        memberActionBusy = false
+                                    }
+                                },
+                                enabled = !memberActionBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Remove speaker role", color = VoiceAccent) }
+                        }
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
@@ -1211,6 +1163,100 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("CANCEL") } }
         )
     }
+    if (showInviteDialog) {
+        joined?.let { activeRoom ->
+            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, profileId = socialProfileId.ifBlank { CastDooChatBridge.myProfileId }, senderName = displayName, onDismiss = { showInviteDialog = false })
+        }
+    }
+}
+
+
+@Composable
+private fun PartyInviteDialog(roomId: String, roomName: String, profileId: String, senderName: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val inviteUrl = remember(roomId) { "castdoo://studio/party/" + Uri.encode(roomId) }
+    var qrBitmap by remember(inviteUrl) { mutableStateOf<Bitmap?>(null) }
+    var contacts by remember { mutableStateOf(CastDooChatBridge.contacts) }
+    var senderProfileId by remember { mutableStateOf(profileId) }
+    var sentTo by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var inviteStatus by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (!CastDooChatBridge.messageContactsLoaded || contacts.isEmpty()) {
+            runCatching { loadCastDooChatContacts(context) }
+                .onSuccess { contacts = it; senderProfileId = CastDooChatBridge.myProfileId.ifBlank { profileId } }
+                .onFailure { inviteStatus = "Friend list unavailable. You can still share the link." }
+        }
+    }
+    LaunchedEffect(inviteUrl) {
+        qrBitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                val matrix = QRCodeWriter().encode(inviteUrl, BarcodeFormat.QR_CODE, 480, 480)
+                Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888).apply {
+                    for (y in 0 until 480) for (x in 0 until 480) {
+                        setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Invite to $roomName") },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                qrBitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Party invite QR code", modifier = Modifier.size(210.dp)) }
+                    ?: Text("Preparing QR code…", color = VoiceMuted)
+                Text("Scan to open this Party directly in CastDoo.", color = VoiceMuted, fontSize = 12.sp)
+                Text("Room code: $roomId", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(inviteUrl, color = VoiceMuted, fontSize = 10.sp, maxLines = 2)
+                if (senderProfileId.isNotBlank()) {
+                    Text("Invite friends directly", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (contacts.isEmpty()) {
+                        Text("No eligible DM contacts yet.", color = VoiceMuted, fontSize = 11.sp)
+                    } else {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            contacts.forEach { friend ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(friend.name, color = VoiceText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    TextButton(
+                                        enabled = friend.id !in sentTo,
+                                        onClick = {
+                                            val message = "Hey! Join my CastDoo Party: $roomName\nRoom code: $roomId\n$inviteUrl"
+                                            CastDooChatNetwork.sendMessageInBackground(
+                                                context, friend.id, false, listOf(senderProfileId, friend.id), senderProfileId,
+                                                UUID.randomUUID().toString(), message, senderName,
+                                                onSuccess = { sentTo = sentTo + friend.id; inviteStatus = "Invite sent to ${friend.name}." },
+                                                onFailure = { inviteStatus = it }
+                                            )
+                                        }
+                                    ) { Text(if (friend.id in sentTo) "Sent" else "Invite", color = VoiceAccent, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (inviteStatus.isNotBlank()) Text(inviteStatus, color = VoiceMuted, fontSize = 10.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Join my CastDoo Party")
+                    putExtra(Intent.EXTRA_TEXT, "Join my CastDoo Party: $roomName\nRoom code: $roomId\n$inviteUrl")
+                }, "Invite to CastDoo"))
+            }) { Text("Share invite") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo Party invite", inviteUrl))
+                }) { Text("Copy link") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
 }
 
 
@@ -1294,6 +1340,12 @@ private fun PartyGlyph(kind: String, modifier: Modifier = Modifier, color: Color
                     lineTo(w * .06f, h * .50f); lineTo(w * .39f, h * .39f); close()
                 }
                 drawPath(p, color)
+            }
+            "share" -> {
+                val nodes = listOf(Offset(w * .25f, h * .50f), Offset(w * .72f, h * .24f), Offset(w * .72f, h * .76f))
+                drawLine(color, nodes[0], nodes[1], stroke.width)
+                drawLine(color, nodes[0], nodes[2], stroke.width)
+                nodes.forEach { drawCircle(color, radius = w * .13f, center = it) }
             }
         }
     }

@@ -219,6 +219,10 @@ fun StreamForgeApp(
             CastDooChatBridge.openCreatorProfileId = ""
         }
     }
+    val partyInviteDeepLink = CastDooChatBridge.openPartyRoomId
+    LaunchedEffect(partyInviteDeepLink) {
+        if (partyInviteDeepLink.isNotBlank()) selectedTab = 9
+    }
     val chatNotificationRoom = CastDooChatBridge.pendingRoomId
     LaunchedEffect(chatNotificationRoom) { if (chatNotificationRoom.isNotBlank()) selectedTab = 14 }
     val incomingPrivateCall = CastDooChatBridge.pendingCallId

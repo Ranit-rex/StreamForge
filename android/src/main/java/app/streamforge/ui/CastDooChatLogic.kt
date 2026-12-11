@@ -73,6 +73,7 @@ internal object CastDooChatBridge {
     var refreshChats by mutableIntStateOf(0)
     var openWith by mutableStateOf<ChatContact?>(null)
     var openCreatorProfileId by mutableStateOf("")
+    var openPartyRoomId by mutableStateOf("")
     var unread by mutableIntStateOf(0)
 }
 

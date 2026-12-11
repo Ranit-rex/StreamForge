@@ -11,7 +11,7 @@ const validRoomCode = (env, value) => {
 const ROOM_TTL_MS = 3 * 60 * 60 * 1000;
 const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
-const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute", "screen-share"]);
+const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute"]);
 
 const PARTY_CONTROL_URL = "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control";
 
@@ -66,13 +66,16 @@ export class PartyRoom {
       CREATE TABLE IF NOT EXISTS members (
         member_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, joined_at INTEGER NOT NULL,
         muted INTEGER NOT NULL DEFAULT 0, screen_sharing INTEGER NOT NULL DEFAULT 0,
-        voice_token TEXT NOT NULL, disconnected_at INTEGER
+        voice_token TEXT NOT NULL, disconnected_at INTEGER,
+        hand_raised INTEGER NOT NULL DEFAULT 0, speaker INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS chat (
         id INTEGER PRIMARY KEY AUTOINCREMENT, member_id TEXT NOT NULL,
         display_name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL
       );
     `);
+    try { this.sql.exec("ALTER TABLE members ADD COLUMN hand_raised INTEGER NOT NULL DEFAULT 0"); } catch {}
+    try { this.sql.exec("ALTER TABLE members ADD COLUMN speaker INTEGER NOT NULL DEFAULT 0"); } catch {}
   }
 
   room() { return this.sql.exec("SELECT * FROM room LIMIT 1").toArray()[0] || null; }
@@ -88,8 +91,15 @@ export class PartyRoom {
       screenOwner: room.screen_owner || null,
       members: members.map(m => ({
         memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at,
-        muted: Boolean(m.muted), screenSharing: Boolean(m.screen_sharing),
-        role: m.member_id === room.host_member_id ? "host" : "member"
+        muted: Boolean(m.muted), screenSharing: false,
+        handRaised: Boolean(m.hand_raised), speaker: Boolean(m.speaker) || m.member_id === room.host_member_id,
+        role: m.member_id === room.host_member_id ? "host" : (m.speaker ? "speaker" : "member")
+      })),
+      handQueue: members.filter(m => Boolean(m.hand_raised)).map(m => ({
+        memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at
+      })),
+      speakers: members.filter(m => Boolean(m.speaker) || m.member_id === room.host_member_id).map(m => ({
+        memberId: m.member_id, displayName: m.display_name
       }))
     };
   }
@@ -178,6 +188,18 @@ export class PartyRoom {
       await this.removeMember(String(body.memberId || ""));
       return json(200, { ok: true, roomClosed: !this.room() });
     }
+    if (request.method === "POST" && url.pathname === "/hand") {
+      const body = await request.json();
+      const memberId = String(body.memberId || "");
+      const member = this.members().find(m => m.member_id === memberId);
+      if (!member || member.voice_token !== String(body.voiceToken || "")) return json(403, { error: "Join this room before changing your hand status." });
+      const raised = Boolean(body.raised);
+      this.sql.exec("UPDATE members SET hand_raised=? WHERE member_id=?", raised ? 1 : 0, memberId);
+      const room = this.publicRoom();
+      this.broadcast({ type: "speaker-queue", handQueue: room.handQueue, speakers: room.speakers });
+      await this.syncDirectory();
+      return json(200, { ok: true, room });
+    }
     if (request.method === "POST" && url.pathname === "/control") return this.control(request);
     if ((request.method === "GET" || request.method === "POST") && url.pathname === "/chat") return this.chat(request);
     return json(404, { error: "Not found." });
@@ -202,6 +224,15 @@ export class PartyRoom {
         this.sql.exec("UPDATE members SET muted=? WHERE member_id=?", action === "mute" ? 1 : 0, target);
         this.broadcast({ type: "mute", memberId: target, active: action === "mute" });
       }
+    } else if (action === "promote" || action === "reject-hand" || action === "remove-speaker") {
+      const target = String(body.targetMemberId || "");
+      const exists = this.members().some(m => m.member_id === target);
+      if (!target || !exists || target === room.host_member_id) return json(400, { error: "Choose a valid room member." });
+      if (action === "promote") this.sql.exec("UPDATE members SET speaker=1,hand_raised=0 WHERE member_id=?", target);
+      if (action === "reject-hand") this.sql.exec("UPDATE members SET hand_raised=0 WHERE member_id=?", target);
+      if (action === "remove-speaker") this.sql.exec("UPDATE members SET speaker=0 WHERE member_id=?", target);
+      const updated = this.publicRoom();
+      this.broadcast({ type: "speaker-queue", handQueue: updated.handQueue, speakers: updated.speakers });
     } else {
       return json(400, { error: "Unknown host action." });
     }
@@ -252,7 +283,7 @@ export class PartyRoom {
     const memberMap = new Map(this.members().map(m => [m.member_id, m]));
     server.send(JSON.stringify({ type: "ready", selfId: memberId, peers: peers.map(p => {
       const m = memberMap.get(p.memberId);
-      return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: Boolean(m?.screen_sharing) };
+      return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: false };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
     return new Response(null, { status: 101, webSocket: client });
@@ -271,19 +302,9 @@ export class PartyRoom {
     try { data = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); } catch { return; }
     const actor = ws.deserializeAttachment();
     if (!actor?.memberId || !SIGNAL_TYPES.has(data.type)) return;
-    if (["speaking", "mute", "screen-share"].includes(data.type)) {
+    if (["speaking", "mute"].includes(data.type)) {
       const active = Boolean(data.active);
-      const room = this.room();
       if (data.type === "mute") this.sql.exec("UPDATE members SET muted=? WHERE member_id=?", active ? 1 : 0, actor.memberId);
-      if (data.type === "screen-share") {
-        const owner = room?.screen_owner || "";
-        if (active && owner && owner !== actor.memberId) {
-          try { ws.send(JSON.stringify({ type: "screen-share-denied", reason: "Another member is already sharing." })); } catch {}
-          return;
-        }
-        this.sql.exec("UPDATE room SET screen_owner=?,updated_at=? WHERE room_id=?", active ? actor.memberId : (owner === actor.memberId ? null : owner), Date.now(), room.room_id);
-        this.sql.exec("UPDATE members SET screen_sharing=? WHERE member_id=?", active ? 1 : 0, actor.memberId);
-      }
       this.broadcast({ type: data.type, memberId: actor.memberId, displayName: actor.displayName, active }, actor.memberId);
       return;
     }
@@ -480,6 +501,14 @@ export default {
       if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       return stub.fetch("https://room.internal/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    }
+    if (url.pathname === "/api/voice/rooms/hand" && request.method === "POST") {
+      const body = await request.json();
+      const roomId = String(body.roomId || "");
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
+      return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/hand", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+      });
     }
     if (url.pathname === "/api/voice/rooms/control" && request.method === "POST") {
       const body = await request.json();

@@ -189,7 +189,24 @@ internal suspend fun castDooUpdateProfile(context: Context, displayName: String?
 
 internal suspend fun castDooSuggestedCreatorProfiles(context: Context): List<SocialProfile> {
     val response = castDooSocialCall(context, JSONObject().put("action", "suggestions"))
-    return parseSocialProfiles(response.optJSONArray("profiles"))
+    val me = CastDooSocialCache.myProfile
+    val candidates = parseSocialProfiles(response.optJSONArray("profiles"))
+        .filter { it.id.isNotBlank() && it.id != me?.id }
+        .distinctBy { it.id }
+    if (candidates.isEmpty()) return emptyList()
+
+    // Prefer one or two people with a related handle/name, then mix in fresh
+    // discovery picks so the same popular accounts do not dominate every visit.
+    val myTerms = (me?.username.orEmpty() + " " + me?.displayName.orEmpty())
+        .lowercase().split(Regex("[^a-z0-9]+"))
+        .filter { it.length >= 2 }.distinct()
+    val related = candidates.filter { person ->
+        val identity = (person.username + " " + person.displayName).lowercase()
+        myTerms.any { term -> identity.contains(term) }
+    }.shuffled().take(2)
+    val selectedIds = related.mapTo(mutableSetOf()) { it.id }
+    val discovery = candidates.filterNot { it.id in selectedIds }.shuffled()
+    return (related + discovery).distinctBy { it.id }.take(3)
 }
 
 /** Search creator profiles through the existing authenticated social-search endpoint. */
@@ -347,8 +364,7 @@ fun CastDooConnectionsSection() {
         myProfile = CastDooSocialCache.myProfile
     }
     suspend fun loadSuggestions() {
-        val response = castDooSocialCall(context, JSONObject().put("action", "suggestions"))
-        suggestions = parseSocialProfiles(response.optJSONArray("profiles"))
+        suggestions = castDooSuggestedCreatorProfiles(context)
     }
     suspend fun loadConnections(kind: String) {
         val profiles = castDooLoadConnections(context, kind)

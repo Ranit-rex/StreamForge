@@ -24,13 +24,17 @@ function cleanMember(memberId) {
 }
 
 function publicRoom(roomId, room) {
+  const hostMemberId = String(room?.hostMemberId || "");
   const members = Object.entries(room?.members || {}).map(([memberId, member]) => ({
     memberId,
     displayName: String(member.displayName || "Guest"),
     profileId: String(member.profileId || ""),
     joinedAt: Number(member.joinedAt || 0),
     muted: Boolean(member.muted),
-    screenSharing: Boolean(member.screenSharing)
+    screenSharing: false,
+    handRaised: Boolean(member.handRaised),
+    speaker: Boolean(member.speaker) || memberId === hostMemberId,
+    role: memberId === hostMemberId ? "host" : (member.speaker ? "speaker" : "member")
   })).sort((a, b) => a.joinedAt - b.joinedAt);
   return {
     roomId,
@@ -38,10 +42,12 @@ function publicRoom(roomId, room) {
     visibility: room?.visibility === "private" ? "private" : "public",
     memberCount: members.length,
     maxMembers: MAX_MEMBERS,
-    hostMemberId: String(room?.hostMemberId || ""),
+    hostMemberId,
     createdAt: Number(room?.createdAt || 0),
     updatedAt: Number(room?.updatedAt || 0),
-    members
+    members,
+    handQueue: members.filter(member => member.handRaised).map(({ memberId, displayName, joinedAt }) => ({ memberId, displayName, joinedAt })),
+    speakers: members.filter(member => member.speaker).map(({ memberId, displayName }) => ({ memberId, displayName }))
   };
 }
 
@@ -116,7 +122,7 @@ export function createPartyS4Transport(app, adminControlToken = "") {
           displayName: String(input.displayName || "Host").trim().slice(0, 24) || "Host",
           profileId: String(input.profileId || "").slice(0, 80),
           accountId: String(identity.id),
-          joinedAt: now, muted: false, screenSharing: false, voiceToken
+          joinedAt: now, muted: false, screenSharing: false, handRaised: false, speaker: false, voiceToken
         }
       },
       presence: {}, signals: {}
@@ -217,6 +223,22 @@ export function createPartyS4Transport(app, adminControlToken = "") {
       await removeMember(roomId, memberId);
       return json(res, 200, { ok: true });
     }
+    if (req.method === "POST" && path === "/api/voice/rooms/hand") {
+      const input = await readBody(req);
+      const roomId = String(input.roomId || "");
+      const memberId = cleanMember(input.memberId);
+      const room = await loadRoom(roomId);
+      const member = room?.members?.[memberId];
+      if (!member || member.voiceToken !== String(input.voiceToken || "")) {
+        return json(res, 403, { error: "Join this room before changing your hand status." });
+      }
+      const raised = Boolean(input.raised);
+      await roomRef(roomId).child("members").child(memberId).update({ handRaised: raised });
+      const updated = await loadRoom(roomId);
+      const publicUpdated = publicRoom(roomId, updated);
+      broadcast(roomId, { type: "speaker-queue", handQueue: publicUpdated.handQueue, speakers: publicUpdated.speakers });
+      return json(res, 200, { ok: true, room: publicUpdated });
+    }
     if (req.method === "POST" && path === "/api/voice/rooms/control") {
       const input = await readBody(req);
       const roomId = String(input.roomId || "");
@@ -235,6 +257,13 @@ export function createPartyS4Transport(app, adminControlToken = "") {
         const muted = action === "mute";
         await roomRef(roomId).child("members").child(targetId).update({ muted, updatedAt: Date.now() });
         broadcast(roomId, { type: "mute", memberId: targetId, active: muted });
+      } else if (action === "promote" || action === "reject-hand" || action === "remove-speaker") {
+        if (action === "promote") await roomRef(roomId).child("members").child(targetId).update({ speaker: true, handRaised: false });
+        if (action === "reject-hand") await roomRef(roomId).child("members").child(targetId).update({ handRaised: false });
+        if (action === "remove-speaker") await roomRef(roomId).child("members").child(targetId).update({ speaker: false });
+        const updated = await loadRoom(roomId);
+        const publicUpdated = publicRoom(roomId, updated);
+        broadcast(roomId, { type: "speaker-queue", handQueue: publicUpdated.handQueue, speakers: publicUpdated.speakers });
       } else return json(res, 400, { error: "Unknown host action." });
       const updated = await loadRoom(roomId);
       return json(res, 200, { ok: true, room: updated ? publicRoom(roomId, updated) : null });

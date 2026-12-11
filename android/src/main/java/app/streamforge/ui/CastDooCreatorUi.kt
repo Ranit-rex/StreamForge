@@ -321,10 +321,8 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
 internal fun CastDooProfileShareDialog(profileName: String, publicId: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val safeId = publicId.trim().uppercase()
-    val webUrl = "https://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId)
-    val fallbackUrl = Uri.encode("https://play.google.com/store/apps/details?id=com.castdoo.app")
-    val launchUrl = "intent://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId) +
-        "#Intent;scheme=https;package=com.castdoo.app;S.browser_fallback_url=" + fallbackUrl + ";end"
+    // Share the app URI itself. Do not route profile shares through Playovia website.
+    val launchUrl = "castdoo://studio/creator/" + Uri.encode(safeId)
     var qrBitmap by remember(launchUrl) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(launchUrl) {
         qrBitmap = withContext(Dispatchers.Default) {
@@ -348,8 +346,8 @@ internal fun CastDooProfileShareDialog(profileName: String, publicId: String, on
                 } else {
                     CircularProgressIndicator(color = CastDooPalette.Accent)
                 }
-                Text("Scan this QR code to open the profile in CastDoo. If the app is not installed, it opens the Play Store.", color = CastDooPalette.Muted, fontSize = 12.sp)
-                Text(webUrl, color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 2)
+                Text("Scan to open this creator profile directly in CastDoo.", color = CastDooPalette.Muted, fontSize = 12.sp)
+                Text(launchUrl, color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 2)
             }
         },
         confirmButton = {
@@ -358,7 +356,7 @@ internal fun CastDooProfileShareDialog(profileName: String, publicId: String, on
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "$profileName on CastDoo")
-                        putExtra(Intent.EXTRA_TEXT, "$profileName on CastDoo\\n$launchUrl\\n$webUrl")
+                        putExtra(Intent.EXTRA_TEXT, "$profileName on CastDoo\n$launchUrl")
                     }, "Share CastDoo profile"))
                 }
             }) { Text("Share") }
