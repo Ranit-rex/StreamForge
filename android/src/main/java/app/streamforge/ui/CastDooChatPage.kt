@@ -99,6 +99,7 @@ import org.json.JSONObject
 import android.util.Base64
 import android.widget.Toast
 import okhttp3.WebSocket
+import coil.compose.AsyncImage
 
 private val CHAT_REPLIES = listOf("Haha nice", "Going live in 10, join in?", "Send me the scene when it's ready", "On my way", "Sounds good", "Can you share the stream link?", "Let me check and tell you")
 private val QUICK_REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🔥")
@@ -1499,9 +1500,14 @@ private fun ChatRoom(
             } else {
                 Row(Modifier.fillMaxWidth().height(64.dp).padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     HeaderIcon(Icons.Default.ArrowBack, "Back to chats") { leave() }
-                    Avatar(convo.name, 40, group = convo.isGroup)
+                    Avatar(convo.name, 40, group = convo.isGroup, profile = CastDooChatBridge.contacts.firstOrNull { it.id == convo.id })
                     Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f).castDooPress(cue = CastDooCue.Tap) { infoOpen = true; keyboard?.hide() }) {
+                    Column(Modifier.weight(1f).castDooPress(cue = CastDooCue.Tap) {
+                        val chatContact = CastDooChatBridge.contacts.firstOrNull { it.id == convo.id }
+                        if (!convo.isGroup && !chatContact?.publicId.isNullOrBlank()) CastDooChatBridge.openCreatorProfileId = chatContact!!.publicId
+                        else infoOpen = true
+                        keyboard?.hide()
+                    }) {
                         Text(convo.name, color = Chat.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             if (isTyping) "typing…" else if (starredOnly) "Starred messages" else if (convo.isGroup) "${convo.members.size} members" else if (chatReady) "End-to-end encrypted" else "Private chat",
@@ -1557,7 +1563,7 @@ private fun ChatRoom(
         Box(Modifier.weight(1f).fillMaxWidth().background(wallBrush)) {
             if (rows.isEmpty()) {
                 Column(Modifier.fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Avatar(convo.name, 72, group = convo.isGroup)
+                    Avatar(convo.name, 72, group = convo.isGroup, profile = CastDooChatBridge.contacts.firstOrNull { it.id == convo.id })
                     Spacer(Modifier.height(14.dp))
                     Text(if (starredOnly) "No starred messages" else "Say hi to ${convo.name}", color = Chat.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
