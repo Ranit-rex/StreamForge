@@ -1497,7 +1497,14 @@ async function handler(req,res) {
           });
         }
 
-        const users = [...usersByIdentity.values()].slice(0, 1000);
+        const users = [...usersByIdentity.values()].slice(0, 1000).map(user => ({
+          ...user,
+          // Backward-compatible field names consumed by existing Admin APK builds.
+          id: user.profileId || user.uid,
+          publicId: user.supabaseId || "",
+          authUserId: user.supabaseAuthUid || "",
+          isOnline: user.online === true
+        }));
         return send(res, 200, {
           users, count: users.length,
           providers: {
@@ -1614,6 +1621,7 @@ async function handler(req,res) {
         devices,
         total:devices.length,
         knownInstallations:deviceStats.registeredDevices,
+        registeredAccounts:deviceStats.registeredUsers,
         activePushTokens:deviceStats.registeredPushTokens,
         legacyActiveTokens:deviceStats.legacyPushTokens,
         disabledTokens:deviceStats.disabledPushTokens
