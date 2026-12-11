@@ -154,7 +154,7 @@ class CastDooUnifiedPushService : PushService() {
                             when (kind) {
                                 "direct_message" -> {
                                     val plain = CastDooChatCrypto.decryptFor(this, profileId, envelope)
-                                    val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                                    val contact = CastDooChatBridge.contacts.firstOrNull { it.id == senderId }
                                         ?: ChatContact(senderId, "CastDoo User")
                                     convos = receiveMessage(ensureConvo(convos, contact), senderId, plain, createdAt, false, messageId)
                                 }
@@ -219,7 +219,7 @@ class CastDooUnifiedPushService : PushService() {
                 when (kind) {
                     "direct_message" -> {
                         val plain = CastDooChatCrypto.decryptFor(this, profileId, envelope)
-                        val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                        val contact = CastDooChatBridge.contacts.firstOrNull { it.id == senderId }
                             ?: ChatContact(senderId, "CastDoo User")
                         convos = receiveMessage(ensureConvo(convos, contact), senderId, plain, createdAt, false, messageId)
                     }
@@ -276,7 +276,7 @@ class CastDooUnifiedPushService : PushService() {
         val senderId = data.optString("senderId").ifBlank { data.optString("callerId") }
         val senderName = data.optString("senderName").ifBlank { data.optString("callerName") }
         val resolvedSenderName = senderName.takeUnless { it.isBlank() || it == "CastDoo User" }
-            ?: CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name
+            ?: CastDooChatBridge.contacts.firstOrNull { it.id == senderId }?.name
             ?: "CastDoo User"
         val title = data.optString("title").takeUnless { it.isBlank() || it == "CastDoo User" }
             ?: resolvedSenderName.ifBlank { "CastDoo" }
