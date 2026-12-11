@@ -149,7 +149,7 @@ private suspend fun castDooSocialToken(context: Context): String = withContext(D
         getCastDooSupabaseAccessToken(context)
             ?: throw IllegalStateException("Your session expired. Please sign in again.")
     } else {
-        throw IllegalStateException("Please sign in to use friends.")
+        throw IllegalStateException("Please sign in to use social features.")
     }
 }
 
@@ -254,7 +254,7 @@ private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JS
         val raw = response.body?.string().orEmpty()
         val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
         if (!response.isSuccessful) {
-            val message = json.optString("message").ifBlank { json.optString("error") }.ifBlank { "Friends service unavailable." }
+            val message = json.optString("message").ifBlank { json.optString("error") }.ifBlank { "Social service unavailable." }
             throw IllegalStateException(message)
         }
         json
