@@ -65,6 +65,18 @@ import java.util.Locale
 private val CommunityBlue = Color(0xFF246FE5)
 private val CommunityPink = Color(0xFFD96A9D)
 
+private val DiscordCanvas = Color(0xFF313338)
+private val DiscordHeader = Color(0xFF2B2D31)
+private val DiscordPanel = Color(0xFF2B2D31)
+private val DiscordRail = Color(0xFF1E1F22)
+private val DiscordInput = Color(0xFF383A40)
+private val DiscordActive = Color(0xFF404249)
+private val DiscordDivider = Color(0xFF25262A)
+private val DiscordText = Color(0xFFF2F3F5)
+private val DiscordMuted = Color(0xFFB5BAC1)
+private val DiscordBlue = Color(0xFF5865F2)
+private val DiscordGreen = Color(0xFF23A559)
+
 @Composable
 fun CastDooDiscoveryPrototype() {
     val context = LocalContext.current
@@ -89,6 +101,7 @@ fun CastDooDiscoveryPrototype() {
     var joinedVoice by remember { mutableStateOf(false) }
     var showServerMenu by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(false) }
     var showPinnedOnly by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
@@ -115,121 +128,85 @@ fun CastDooDiscoveryPrototype() {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
-        verticalArrangement = Arrangement.spacedBy(0.dp)
-    ) {
-        if (server != null) {
-            Row(
-                Modifier.fillMaxWidth().background(CastDooPalette.LightSurface).padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(CastDooPalette.BlueTint),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Outlined.Groups, null, tint = CommunityBlue, modifier = Modifier.size(21.dp))
-                }
-                Column(
-                    Modifier.weight(1f).clickable { showServerMenu = true }.padding(start = 9.dp),
-                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                ) {
-                    Text(server.name, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Community server  ·  ${server.members.size} members", color = CastDooPalette.Muted, fontSize = 10.sp)
-                }
-                IconButton(onClick = { dialog = "search" }) {
-                    Icon(Icons.Outlined.Search, "Search messages", tint = CastDooPalette.Muted)
-                }
-                Box {
-                    IconButton(onClick = { showServerMenu = true }) {
-                        Icon(Icons.Outlined.ExpandMore, "Server menu", tint = CastDooPalette.Text)
-                    }
-                    DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
-                        state.servers.forEach { item ->
-                            DropdownMenuItem(
-                                text = { Text(item.name, fontWeight = if (item.id == server.id) FontWeight.Bold else FontWeight.Normal) },
-                                onClick = {
-                                    selectedServerId = item.id
-                                    selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
-                                    threadRootId = null
-                                    showPinnedOnly = false
-                                    replyToId = null
-                                    showServerMenu = false
-                                }
-                            )
-                        }
-                        DropdownMenuItem(text = { Text("Create a server") }, onClick = { showServerMenu = false; dialog = "create-server"; serverName = ""; serverDescription = "" })
-                        DropdownMenuItem(text = { Text("Join with invite") }, onClick = { showServerMenu = false; dialog = "join"; inviteText = "" })
-                        DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; dialog = "invite" })
-                        DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; dialog = "members" })
-                        DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; dialog = "settings" })
-                        DropdownMenuItem(text = { Text(if (server.muted) "Unmute server" else "Mute server") }, onClick = { showServerMenu = false; updateServer(server.copy(muted = !server.muted)) })
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Preview mode · changes saved on this device", color = CastDooPalette.Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                Text("Live sync coming later", color = CastDooPalette.Muted, fontSize = 10.sp)
-            }
-            if (channel != null) {
+    Box(Modifier.fillMaxSize().background(DiscordCanvas)) {
+        if (server != null && channel != null) {
+            Column(Modifier.fillMaxSize().background(DiscordCanvas)) {
                 Row(
-                    Modifier.fillMaxWidth().background(CastDooPalette.LightSurfaceRaised).padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    Modifier.fillMaxWidth().background(DiscordHeader).padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { showChannelPicker = true }) {
-                        Icon(Icons.Outlined.ExpandMore, "Open channel list", tint = CastDooPalette.Text)
+                    IconButton(onClick = { drawerOpen = true }) {
+                        Icon(Icons.Outlined.ExpandMore, "Open server and channel list", tint = DiscordText, modifier = Modifier.size(24.dp))
                     }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            val channelIcon = when (channel.kind) {
-                                "VOICE", "STAGE" -> Icons.Outlined.Videocam
-                                "ANNOUNCEMENT" -> Icons.Outlined.Campaign
-                                "FORUM" -> Icons.Outlined.Forum
-                                else -> Icons.Outlined.Tag
-                            }
-                            Icon(channelIcon, null, tint = CommunityBlue, modifier = Modifier.size(16.dp))
-                            Text(channel.name, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(Modifier.weight(1f).clickable { drawerOpen = true }.padding(start = 3.dp)) {
+                        Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Tap to browse channels", color = DiscordMuted, fontSize = 10.sp)
+                    }
+                    IconButton(onClick = { dialog = "search" }) {
+                        Icon(Icons.Outlined.Search, "Search", tint = DiscordMuted)
+                    }
+                    IconButton(onClick = { dialog = "members" }) {
+                        Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted)
+                    }
+                    Box {
+                        IconButton(onClick = { showServerMenu = true }) {
+                            Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted)
                         }
-                        Text(channel.topic.ifBlank { channel.category.lowercase().replaceFirstChar { it.uppercase() } + " channel" }, color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
+                        DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
+                            DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; dialog = "invite" })
+                            DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; dialog = "members" })
+                            DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; dialog = "settings" })
+                            DropdownMenuItem(text = { Text(if (server.muted) "Unmute server" else "Mute server") }, onClick = { showServerMenu = false; updateServer(server.copy(muted = !server.muted)) })
+                        }
                     }
-                    FilterChip(selected = showPinnedOnly, onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, label = { Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Pinned") })
-                    IconButton(onClick = { dialog = "members" }) { Icon(Icons.Outlined.Groups, "Members", tint = CastDooPalette.Muted) }
                 }
 
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            (if (channel.kind == "VOICE") "◉ " else if (channel.kind == "STAGE") "◉ " else "# ") + channel.name,
-                            color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold
-                        )
-                        Text(channel.topic.ifBlank { channel.category.lowercase().replaceFirstChar { it.uppercase() } + " channel" }, color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
+                Row(
+                    Modifier.fillMaxWidth().background(DiscordCanvas).padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val channelIcon = when (channel.kind) {
+                        "VOICE", "STAGE" -> Icons.Outlined.Videocam
+                        "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                        "FORUM" -> Icons.Outlined.Forum
+                        else -> Icons.Outlined.Tag
                     }
-                    FilterChip(selected = showPinnedOnly, onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, label = { Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Pinned") })
-                    IconButton(onClick = { dialog = "members" }) { Icon(Icons.Outlined.Groups, "Members", tint = CastDooPalette.Muted) }
+                    Icon(channelIcon, null, tint = DiscordMuted, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(channel.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+                    if (showPinnedOnly) Text("Pinned", color = DiscordBlue, fontSize = 11.sp)
+                    IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.PushPin, "Toggle pinned messages", tint = if (showPinnedOnly) DiscordBlue else DiscordMuted, modifier = Modifier.size(18.dp))
+                    }
                 }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
+
                 if (isVoice) {
-                    VoiceChannelPreview(channel = channel, joined = joinedVoice, onJoin = { joinedVoice = !joinedVoice })
+                    Box(Modifier.weight(1f).fillMaxWidth().background(DiscordCanvas).padding(14.dp)) {
+                        VoiceChannelPreview(channel = channel, joined = joinedVoice, onJoin = { joinedVoice = !joinedVoice })
+                    }
                 } else {
                     if (threadRootId != null) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Thread view", color = CommunityBlue, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { threadRootId = null }) { Text("Back to channel") }
+                        Row(
+                            Modifier.fillMaxWidth().background(DiscordPanel).padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Thread", color = DiscordText, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { threadRootId = null }) { Text("Back to channel", color = DiscordBlue) }
                         }
                     }
                     LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CastDooPalette.LightSurface).padding(horizontal = 9.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                        reverseLayout = false
+                        modifier = Modifier.weight(1f).fillMaxWidth().background(DiscordCanvas).padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (visibleMessages.isEmpty()) {
                             item {
-                                Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Icon(Icons.Outlined.Forum, null, tint = CastDooPalette.Accent, modifier = Modifier.size(32.dp))
-                                    Text(if (showPinnedOnly) "No pinned messages yet" else "This is the beginning of #${channel.name}", color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                    Text("Say hello and start the conversation.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                Column(Modifier.fillMaxWidth().padding(top = 42.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(54.dp).clip(CircleShape).background(DiscordPanel), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Tag, null, tint = DiscordText, modifier = Modifier.size(27.dp))
+                                    }
+                                    Text("Welcome to #${channel.name}!", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("This is the beginning of this channel. Say hello and start the conversation.", color = DiscordMuted, fontSize = 13.sp, lineHeight = 19.sp)
                                 }
                             }
                         }
@@ -255,50 +232,147 @@ fun CastDooDiscoveryPrototype() {
                     }
                     if (replyToId != null) {
                         val target = channel.messages.firstOrNull { it.id == replyToId }
-                        Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(10.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Replying to ${target?.authorName ?: "message"}", color = CastDooPalette.Text, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { replyToId = null }, modifier = Modifier.size(25.dp)) { Icon(Icons.Outlined.Close, null, tint = CastDooPalette.Muted, modifier = Modifier.size(15.dp)) }
-                            }
+                        Row(Modifier.fillMaxWidth().background(DiscordPanel).padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Replying to ${target?.authorName ?: "message"}", color = DiscordMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { replyToId = null }, modifier = Modifier.size(26.dp)) { Icon(Icons.Outlined.Close, null, tint = DiscordMuted, modifier = Modifier.size(15.dp)) }
                         }
                     }
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(CastDooPalette.LightSurface).padding(horizontal = 7.dp, vertical = 5.dp),
+                        Modifier.fillMaxWidth().background(DiscordCanvas).padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { scope.launch { snackbar.showSnackbar("Attachments are reserved for the connected server phase.") } }, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.AttachFile, "Attach", tint = CastDooPalette.Muted, modifier = Modifier.size(19.dp)) }
-                        BasicTextField(
-                            value = messageText,
-                            onValueChange = { messageText = it.take(4000) },
-                            modifier = Modifier.weight(1f).padding(horizontal = 7.dp, vertical = 9.dp),
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = CastDooPalette.Text, fontSize = 13.sp),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(CommunityBlue),
-                            decorationBox = { inner ->
-                                if (messageText.isBlank()) Text("Message #${channel.name}", color = CastDooPalette.Muted, fontSize = 12.sp)
-                                inner()
+                        Row(
+                            Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(DiscordInput).padding(horizontal = 4.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { scope.launch { snackbar.showSnackbar("Attachments will be enabled with server connection.") } }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Outlined.Add, "Add attachment", tint = DiscordMuted)
                             }
-                        )
-                        IconButton(onClick = { messageText += if (messageText.isEmpty()) "👋 " else " 👋 " }, modifier = Modifier.size(34.dp)) { Text("☺", color = CommunityPink, fontSize = 19.sp) }
+                            BasicTextField(
+                                value = messageText,
+                                onValueChange = { messageText = it.take(4000) },
+                                modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 10.dp),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = DiscordText, fontSize = 14.sp),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(DiscordBlue),
+                                decorationBox = { inner ->
+                                    if (messageText.isBlank()) Text("Message #${channel.name}", color = DiscordMuted, fontSize = 13.sp)
+                                    inner()
+                                }
+                            )
+                            IconButton(onClick = { messageText += if (messageText.isEmpty()) "👋 " else " 👋 " }, modifier = Modifier.size(34.dp)) {
+                                Text("☺", color = DiscordMuted, fontSize = 20.sp)
+                            }
+                        }
+                        Spacer(Modifier.width(7.dp))
                         IconButton(
                             onClick = {
                                 val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", messageText, System.currentTimeMillis(), replyToId)
                                 updateServer(next); messageText = ""; replyToId = null
                             },
                             enabled = messageText.isNotBlank() && CastDooCommunityLogic.canPost(channel, server, state.currentUserId),
-                            modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) CommunityBlue else CastDooPalette.LightSurfaceRaised)
-                        ) { Icon(Icons.Outlined.Send, "Send message", tint = if (messageText.isNotBlank()) Color.White else CastDooPalette.Muted, modifier = Modifier.size(17.dp)) }
+                            modifier = Modifier.size(40.dp).clip(CircleShape).background(if (messageText.isNotBlank()) DiscordBlue else DiscordPanel)
+                        ) {
+                            Icon(Icons.Outlined.Send, "Send message", tint = if (messageText.isNotBlank()) Color.White else DiscordMuted, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
             }
         } else {
-            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Your community list is empty", color = CastDooPalette.Text, fontWeight = FontWeight.Bold)
-                Text("Create a space or join one with an invite code.", color = CastDooPalette.Muted, fontSize = 12.sp)
-                Button(onClick = { dialog = "create-server" }) { Text("Create a community") }
+            Column(Modifier.fillMaxSize().background(DiscordCanvas).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text("Your servers", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Create a server or join one with an invite link.", color = DiscordMuted, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = { dialog = "create-server" }) { Text("Create server") }
+                TextButton(onClick = { dialog = "join"; inviteText = "" }) { Text("Join a server", color = DiscordBlue) }
             }
         }
 
-        androidx.compose.material3.SnackbarHost(hostState = snackbar)
+        if (drawerOpen && server != null) {
+            Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .58f))) {
+                Row(Modifier.width(318.dp).fillMaxHeight()) {
+                    Column(
+                        Modifier.width(66.dp).fillMaxHeight().background(DiscordRail).padding(vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        state.servers.forEach { item ->
+                            val selected = item.id == server.id
+                            Box(
+                                Modifier.size(46.dp).clip(if (selected) RoundedCornerShape(14.dp) else CircleShape)
+                                    .background(if (selected) DiscordBlue else DiscordPanel)
+                                    .clickable {
+                                        selectedServerId = item.id
+                                        selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
+                                        threadRootId = null; showPinnedOnly = false; replyToId = null
+                                        joinedVoice = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(item.name.take(1).uppercase(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { dialog = "create-server"; serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Add, "Create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
+                        }
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { dialog = "join"; inviteText = "" }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Groups, "Join server", tint = DiscordGreen, modifier = Modifier.size(21.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
+                        Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { showServerMenu = true }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
+                            IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Close, "Close channel list", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
+                        }
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp)) {
+                            server.channels.groupBy { it.category.uppercase() }.forEach { (category, channels) ->
+                                Row(Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 4.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(category.ifBlank { "CHANNELS" }, color = DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(15.dp).clickable { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = category })
+                                }
+                                channels.forEach { item ->
+                                    val active = item.id == channel.id
+                                    val icon = when (item.kind) {
+                                        "VOICE", "STAGE" -> Icons.Outlined.Videocam
+                                        "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                                        "FORUM" -> Icons.Outlined.Forum
+                                        else -> Icons.Outlined.Tag
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                                            .background(if (active) DiscordActive else Color.Transparent)
+                                            .clickable {
+                                                selectedChannelId = item.id
+                                                threadRootId = null; showPinnedOnly = false; replyToId = null
+                                                joinedVoice = false; drawerOpen = false
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    ) {
+                                        Icon(icon, null, tint = if (active) DiscordText else DiscordMuted, modifier = Modifier.size(17.dp))
+                                        Text(item.name, color = if (active) DiscordText else DiscordMuted, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().background(DiscordRail).padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(DiscordBlue), contentAlignment = Alignment.Center) {
+                                Text("Y", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 7.dp)) {
+                                Text("You", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Online", color = DiscordGreen, fontSize = 10.sp)
+                            }
+                            IconButton(onClick = { dialog = "settings" }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "User settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
+                        }
+                    }
+                }
+                Spacer(Modifier.fillMaxSize().clickable { drawerOpen = false })
+            }
+        }
+        androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
     when (dialog) {
@@ -505,18 +579,18 @@ fun CastDooDiscoveryPrototype() {
 
 @Composable
 private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJoin: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CastDooPalette.LightSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(66.dp).clip(CircleShape).background(CastDooPalette.MintTint), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Videocam, null, tint = CastDooPalette.Success, modifier = Modifier.size(30.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DiscordPanel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(66.dp).clip(CircleShape).background(DiscordActive), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Videocam, null, tint = DiscordGreen, modifier = Modifier.size(30.dp))
         }
-        Text(channel.name, color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Text("Voice room preview", color = CastDooPalette.Muted, fontSize = 12.sp)
-        Text("Audio connection is not enabled in this test build.", color = CastDooPalette.Warning, fontSize = 11.sp)
+        Text(channel.name, color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text("Voice room preview", color = DiscordMuted, fontSize = 12.sp)
+        Text("Audio connection is not enabled in this test build.", color = DiscordMuted, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("You", "Mira", "Aarav").forEachIndexed { index, name ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (index == 0 && joined) CastDooPalette.MintTint else CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                        Text(name.take(1), color = CommunityBlue, fontWeight = FontWeight.Bold)
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (index == 0 && joined) CastDooPalette.MintTint else DiscordActive), contentAlignment = Alignment.Center) {
+                        Text(name.take(1), color = DiscordBlue, fontWeight = FontWeight.Bold)
                     }
                     Text(if (index == 0 && !joined) "You" else name, color = CastDooPalette.Muted, fontSize = 10.sp)
                 }
@@ -542,13 +616,13 @@ private fun CommunityMessageRow(
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(30.dp).clip(CircleShape).background(if (isMine) CastDooPalette.PinkTint else CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                Text(message.authorName.take(1).uppercase(), color = if (isMine) CommunityPink else CommunityBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(30.dp).clip(CircleShape).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
+                Text(message.authorName.take(1).uppercase(), color = if (isMine) DiscordBlue else DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(message.authorName, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = CastDooPalette.Muted, fontSize = 9.sp)
+                    Text(message.authorName, color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 9.sp)
                     if (message.edited) Text("edited", color = CastDooPalette.Muted, fontSize = 9.sp)
                     if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = CommunityPink, modifier = Modifier.size(12.dp))
                 }
