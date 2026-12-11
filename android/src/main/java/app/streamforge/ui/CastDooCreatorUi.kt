@@ -321,10 +321,10 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
 internal fun CastDooProfileShareDialog(profileName: String, publicId: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val safeId = publicId.trim().uppercase()
+    // Share a normal HTTPS App Link. Android routes it directly into CastDoo
+    // after playovia.xyz is verified with Digital Asset Links.
     val webUrl = "https://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId)
-    val fallbackUrl = Uri.encode("https://play.google.com/store/apps/details?id=com.castdoo.app")
-    val launchUrl = "intent://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId) +
-        "#Intent;scheme=https;package=com.castdoo.app;S.browser_fallback_url=" + fallbackUrl + ";end"
+    val launchUrl = webUrl
     var qrBitmap by remember(launchUrl) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(launchUrl) {
         qrBitmap = withContext(Dispatchers.Default) {
