@@ -26,9 +26,11 @@ class CastDooCommunityLogicTest {
 
     @Test fun inviteJoinsExistingLocalServerOnly() {
         val state = logic.demoState()
-        val joined = logic.joinByInvite(state, " cast-creator ")
+        val first = state.servers.first()
+        val notJoined = state.copy(servers = state.servers.map { if (it.id == first.id) it.copy(members = it.members.filterNot { member -> member.id == state.currentUserId }) else it })
+        val joined = logic.joinByInvite(notJoined, " cast-creator ")
         assertTrue(joined.servers.first().members.any { it.id == state.currentUserId })
-        assertEquals(state, logic.joinByInvite(state, "NOT-A-REAL-CODE"))
+        assertEquals(notJoined, logic.joinByInvite(notJoined, "NOT-A-REAL-CODE"))
     }
 
     @Test fun sendReplyEditDeleteAndPinRespectOwnership() {
