@@ -733,27 +733,28 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             val room = joined!!
             Column(modifier = Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!networkAvailable) CastDooOfflineBanner("Party connection lost", "Reconnect to the internet. Voice and room updates will recover when your connection returns.")
-                Surface(color = VoiceCard, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            PartyMark(Modifier.size(46.dp))
-                            Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1)
-                                Text(if (voiceState.connected) "Connected · ${room.visibility} room" else voiceState.status, color = if (voiceState.connected) Color(0xFF287A58) else VoiceMuted, fontSize = 10.sp, maxLines = 1)
-                            }
-                            Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
-                                Text("${room.count}/6", color = Color(0xFF287A58), fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                Surface(color = VoiceCard, shape = RoundedCornerShape(17.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PartyMark(Modifier.size(32.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(room.name, color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (voiceState.connected) "Connected · ${room.visibility}" else voiceState.status, color = if (voiceState.connected) Color(0xFF287A58) else VoiceMuted, fontSize = 9.sp, maxLines = 1)
+                        }
+                        Surface(color = VoiceRaised, shape = RoundedCornerShape(9.dp), modifier = Modifier.clickable { showRoomCode = !showRoomCode }) {
+                            Text(if (showRoomCode) room.id else "ID ······", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp))
+                        }
+                        Surface(color = VoiceAccent, shape = RoundedCornerShape(10.dp), modifier = Modifier.size(width = 66.dp, height = 34.dp).clickable { showInviteDialog = true }) {
+                            Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                PartyGlyph("share", Modifier.size(13.dp), Color.White)
+                                Text("Share", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("ROOM CODE", color = VoiceMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(if (showRoomCode) room.id else "••••••", color = VoiceText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
-                            }
-                            TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = VoiceAccent) }
-                        }
-                        OutlinedButton(onClick = { showInviteDialog = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Invite people · QR code", color = VoiceAccent)
+                        Surface(color = Color(0xFFDDEFE6), shape = CircleShape) {
+                            Text("${room.count}/6", color = Color(0xFF287A58), fontWeight = FontWeight.Bold, fontSize = 10.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp))
                         }
                     }
                 }
@@ -766,7 +767,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val displayMembers = liveMembers.ifEmpty {
                     room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
                 }
-                val ownHandRaised = room.members.firstOrNull { it.id == memberId }?.handRaised == true
+                var handStatusOverride by remember(room.id) { mutableStateOf<Boolean?>(null) }
+                var handRequestBusy by remember(room.id) { mutableStateOf(false) }
+                val ownHandRaised = handStatusOverride ?: (room.members.firstOrNull { it.id == memberId }?.handRaised == true)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("People here", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
@@ -869,14 +872,25 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
                             PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled)
                         }
-                        PartyDockButton(if (ownHandRaised) "Lower hand" else "Raise hand", active = ownHandRaised, glyph = "hand") {
-                            scope.launch {
+                        PartyDockButton(if (handRequestBusy) "Sending…" else if (ownHandRaised) "Lower hand" else "Raise hand", active = ownHandRaised, glyph = "hand") {
+                            if (!handRequestBusy) scope.launch {
+                                val nextRaised = !ownHandRaised
+                                handRequestBusy = true
                                 runCatching {
-                                    voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/hand", "POST",
+                                    val (response, activeEndpoint) = voiceRequestAcross(
+                                        room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/hand", "POST",
                                         JSONObject().put("roomId", room.id).put("memberId", memberId)
-                                            .put("voiceToken", room.voiceToken).put("raised", !ownHandRaised))
-                                }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
-                                    .onFailure { error = it.message ?: "Could not update your hand." }
+                                            .put("voiceToken", room.voiceToken).put("raised", nextRaised)
+                                    )
+                                    response to activeEndpoint
+                                }.onSuccess { (result, activeEndpoint) ->
+                                    handStatusOverride = nextRaised
+                                    joined = parseVoiceRoom(result).copy(voiceToken = room.voiceToken, serverUrl = activeEndpoint)
+                                    error = ""
+                                }.onFailure { failure ->
+                                    error = failure.message ?: "Raise hand is not available on this Party server yet."
+                                }
+                                handRequestBusy = false
                             }
                         }
                         PartyDockButton("Speaker", active = voiceState.speakerEnabled, glyph = "speaker") {
@@ -1160,7 +1174,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
 @Composable
 private fun PartyInviteDialog(roomId: String, roomName: String, profileId: String, senderName: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val inviteUrl = remember(roomId) { "https://playovia.xyz/castdoo/party/?code=" + Uri.encode(roomId) }
+    val inviteUrl = remember(roomId) { "castdoo://studio/party/" + Uri.encode(roomId) }
     var qrBitmap by remember(inviteUrl) { mutableStateOf<Bitmap?>(null) }
     var contacts by remember { mutableStateOf(CastDooChatBridge.contacts) }
     var senderProfileId by remember { mutableStateOf(profileId) }
@@ -1192,7 +1206,7 @@ private fun PartyInviteDialog(roomId: String, roomName: String, profileId: Strin
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 qrBitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Party invite QR code", modifier = Modifier.size(210.dp)) }
                     ?: Text("Preparing QR code…", color = VoiceMuted)
-                Text("Scan to open CastDoo and join this room.", color = VoiceMuted, fontSize = 12.sp)
+                Text("Scan to open this Party directly in CastDoo.", color = VoiceMuted, fontSize = 12.sp)
                 Text("Room code: $roomId", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(inviteUrl, color = VoiceMuted, fontSize = 10.sp, maxLines = 2)
                 if (senderProfileId.isNotBlank()) {
