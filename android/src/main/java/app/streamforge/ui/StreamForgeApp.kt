@@ -211,6 +211,14 @@ fun StreamForgeApp(
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
     val chatRequest = CastDooChatBridge.openWith
     LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 14 }
+    val creatorDeepLink = CastDooChatBridge.openCreatorProfileId
+    LaunchedEffect(creatorDeepLink) {
+        if (creatorDeepLink.isNotBlank()) {
+            selectedCreatorId = creatorDeepLink
+            selectedTab = 22
+            CastDooChatBridge.openCreatorProfileId = ""
+        }
+    }
     val chatNotificationRoom = CastDooChatBridge.pendingRoomId
     LaunchedEffect(chatNotificationRoom) { if (chatNotificationRoom.isNotBlank()) selectedTab = 14 }
     val incomingPrivateCall = CastDooChatBridge.pendingCallId
