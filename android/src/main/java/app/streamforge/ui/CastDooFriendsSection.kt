@@ -162,8 +162,9 @@ internal object CastDooSocialCache {
     var myProfile by mutableStateOf<SocialProfile?>(null)
     var friends by mutableStateOf(emptyList<SocialProfile>())
     var requests by mutableStateOf(emptyList<SocialRequest>())
-    val incomingCount: Int get() = requests.count { it.status == "pending" && it.toId == myProfile?.id }
-    val outgoingCount: Int get() = requests.count { it.status == "pending" && it.fromId == myProfile?.id }
+    var initialConnectionsTab by mutableStateOf("Suggested")
+    val incomingCount: Int get() = 0
+    val outgoingCount: Int get() = 0
 }
 
 internal suspend fun castDooSyncProfileStyle(context: Context, bannerId: String, avatarId: String) {
@@ -357,7 +358,7 @@ fun CastDooFriendsSection() {
     var suggestions by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var results by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var query by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf("Suggested") }
+    var tab by remember { mutableStateOf(CastDooSocialCache.initialConnectionsTab) }
     var busy by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
