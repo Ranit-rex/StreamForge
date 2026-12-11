@@ -702,7 +702,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Avatar(person.name, 40)
+                        Avatar(person.name, 40, profile = person)
                         Text(person.name, color = Chat.text, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
                         Checkbox(checked = checked, onCheckedChange = { value ->
                             if (value) selectedCallInvitees.add(person.id) else selectedCallInvitees.remove(person.id)
@@ -889,7 +889,7 @@ private fun ChatList(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     contacts.forEach { person ->
                         Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; contactSearch = ""; onStart(person) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                            Avatar(person.name, 44)
+                            Avatar(person.name, 44, profile = person)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(person.name, color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 Text("Start private chat", color = Chat.muted, fontSize = 11.sp)
@@ -926,7 +926,7 @@ private fun ChatList(
                     Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
                         if (on) selectedGroupMembers.remove(person.id) else selectedGroupMembers.add(person.id)
                     }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Avatar(person.name, 42)
+                        Avatar(person.name, 42, profile = person)
                         Text(person.name, Modifier.weight(1f), color = Chat.text, fontSize = 15.sp)
                         Box(Modifier.size(24.dp).clip(CircleShape).background(if (on) Chat.accent else Chat.raised), contentAlignment = Alignment.Center) {
                             if (on) Icon(Icons.Outlined.Check, contentDescription = "Selected", tint = Chat.onAccent, modifier = Modifier.size(15.dp))
@@ -999,7 +999,7 @@ private fun ChatList(
                             Modifier.fillMaxWidth().pointerInput(c.id) { detectTapGestures(onTap = { onOpen(c.id) }, onLongPress = { menuFor = c.id }) }.padding(vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Avatar(c.name, 54, group = c.isGroup)
+                            Avatar(c.name, 54, group = c.isGroup, profile = CastDooChatBridge.contacts.firstOrNull { it.id == c.id })
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(c.name, Modifier.weight(1f, fill = false), color = Chat.text, fontSize = 16.sp, fontWeight = if (c.unread > 0) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1187,7 +1187,7 @@ private fun ChatRoom(
                         forwardId = 0L; selected = null
                         Toast.makeText(context, "Forwarded to ${c.name}", Toast.LENGTH_SHORT).show()
                     }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Avatar(c.name, 42, group = c.isGroup); Text(c.name, color = Chat.text, fontSize = 15.sp)
+                        Avatar(c.name, 42, group = c.isGroup, profile = CastDooChatBridge.contacts.firstOrNull { it.id == c.id }); Text(c.name, color = Chat.text, fontSize = 15.sp)
                     }
                 }
             }
@@ -1274,7 +1274,7 @@ private fun ChatRoom(
     if (infoOpen) ChatSheet("Chat info", onDismiss = { infoOpen = false }) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Avatar(convo.name, 60, group = convo.isGroup)
+                Avatar(convo.name, 60, group = convo.isGroup, profile = CastDooChatBridge.contacts.firstOrNull { it.id == convo.id })
                 Column {
                     Text(convo.name, color = Chat.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (convo.isGroup) "${convo.members.size} members" else "Private chat", color = Chat.muted, fontSize = 13.sp)
@@ -1418,7 +1418,7 @@ private fun ChatRoom(
                     Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) {
                         if (checked) selectedGroupAdds.remove(person.id) else selectedGroupAdds.add(person.id)
                     }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Avatar(person.name, 38)
+                        Avatar(person.name, 38, profile = person)
                         Text(person.name, Modifier.weight(1f), color = Chat.text, fontSize = 14.sp)
                         Checkbox(checked = checked, onCheckedChange = { value ->
                             if (value) selectedGroupAdds.add(person.id) else selectedGroupAdds.remove(person.id)
@@ -1598,7 +1598,7 @@ private fun ChatRoom(
                             val previousFromSameSender = (rows.getOrNull(index - 1) as? ChatEntry)?.takeIf { !it.mine && it.senderId == row.senderId }
                             if (previousFromSameSender == null) {
                                 Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 5.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Avatar(row.senderName, 22)
+                                    Avatar(row.senderName, 22, profile = CastDooChatBridge.contacts.firstOrNull { it.id == row.senderId })
                                     Text(row.senderName, color = Chat.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
