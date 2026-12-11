@@ -218,7 +218,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                 val payload = runCatching { JSONObject(plain) }.getOrNull()
                 val image = if (payload?.optString("type") == "image") saveIncomingChatImage(context, payload.optString("data")) else ""
-                val messageText = if (image.isNotBlank()) "" else plain
+                val messageText = if (image.isNotBlank()) payload?.optString("caption").orEmpty() else plain
                 val contact = CastDooChatBridge.contacts.firstOrNull { it.id == senderId } ?: ChatContact(senderId, senderName)
                 updateDurably { receiveMessage(ensureConvo(it, contact), senderId, messageText, createdAt, openId == senderId, messageId, senderId, senderName, image) }
             }
@@ -1091,6 +1091,14 @@ private fun ChatRoom(
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     var text by remember(convo.id) { mutableStateOf(convo.draft) }
+    var selectedImagePath by remember(convo.id) { mutableStateOf("") }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { savePickedChatImage(context, uri) }
+                .onSuccess { selectedImagePath = it }
+                .onFailure { Toast.makeText(context, it.message ?: "Could not attach image.", Toast.LENGTH_LONG).show() }
+        }
+    }
     var selected by remember { mutableStateOf<Long?>(null) }
     var replyTo by remember { mutableStateOf(0L) }
     var editing by remember { mutableStateOf(0L) }
@@ -1612,9 +1620,21 @@ private fun ChatRoom(
                     }
                 }
             }
+            if (selectedImagePath.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ChatImage(selectedImagePath)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { selectedImagePath = "" }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove attached image", tint = Chat.muted)
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(color = Chat.surface, shape = RoundedCornerShape(26.dp), modifier = Modifier.weight(1f)) {
                     Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { imagePicker.launch("image/*") }, enabled = editing == 0L) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Attach image", tint = Chat.muted)
+                        }
                         IconButton(onClick = { emojiOpen = !emojiOpen; if (emojiOpen) keyboard?.hide() }) { Icon(Icons.Outlined.EmojiEmotions, contentDescription = "Emoji", tint = if (emojiOpen) Chat.accent else Chat.muted) }
                         BasicTextField(
                             value = text, onValueChange = { text = it.take(CHAT_MAX_LENGTH) }, maxLines = 5,
@@ -1625,15 +1645,23 @@ private fun ChatRoom(
                         )
                     }
                 }
-                val ready = text.isNotBlank() && chatReady
+                val ready = (text.isNotBlank() || selectedImagePath.isNotBlank()) && chatReady
                 Surface(
                     onClick = {
                         val now = System.currentTimeMillis()
                         if (editing != 0L) { onChange { editMessage(it, convo.id, editing, text) }; editing = 0L }
                         else {
                             val remoteId = java.util.UUID.randomUUID().toString()
-                            onChange { sendMessage(it, convo.id, text, now, replyTo, remoteId = remoteId) }
-                            onSent(text, remoteId)
+                            val attachment = selectedImagePath
+                            val outgoing = if (attachment.isNotBlank()) {
+                                val bytes = File(attachment).readBytes()
+                                JSONObject().put("type", "image")
+                                    .put("caption", text.trim())
+                                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)).toString()
+                            } else text
+                            onChange { sendMessage(it, convo.id, text, now, replyTo, image = attachment, remoteId = remoteId) }
+                            onSent(outgoing, remoteId)
+                            selectedImagePath = ""
                         }
                         text = ""; replyTo = 0L
                         CastDooFeedback.perform(context, CastDooCue.Tap)
@@ -1641,7 +1669,7 @@ private fun ChatRoom(
                     enabled = ready, color = Color.Transparent, shape = CircleShape
                 ) {
                     Box(
-                        Modifier.size(48.dp).background(if (ready) Brush.linearGradient(listOf(Chat.accent, CastDooPalette.AccentAlt)) else Brush.linearGradient(listOf(Chat.raised, Chat.raised)), CircleShape),
+                        Modifier.size(48.dp).background(if (ready) Chat.accent else Chat.raised, CircleShape),
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = if (ready) Chat.onAccent else Chat.muted, modifier = Modifier.size(20.dp)) }
                 }
