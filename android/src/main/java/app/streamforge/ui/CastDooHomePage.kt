@@ -208,7 +208,7 @@ internal fun CastDooHomePage(
 
         // Community cards
         SectionTitle("Hang out")
-        val friendsNow = CastDooChatBridge.friends
+        val friendsNow = CastDooChatBridge.contacts
         val cards = listOf(
             Triple("Party room" to "Talk live with up to 8 friends", 9, listOf(Color(0xFF1F9D74), Color(0xFF58D0A3))),
             Triple("Friends chat" to "Messages, calls and shared clips", 14, listOf(Color(0xFFD96A9D), Color(0xFFF5A0C4))),
@@ -282,7 +282,7 @@ internal fun CastDooHomePage(
         }
 
         // Friends with story rings
-        val friends = CastDooChatBridge.friends
+        val friends = CastDooChatBridge.contacts
         SectionTitle("Friends")
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(56.dp).castDooEntrance(0).castDooPress(cue = CastDooCue.Tap) { onNavigate(18) }) {
