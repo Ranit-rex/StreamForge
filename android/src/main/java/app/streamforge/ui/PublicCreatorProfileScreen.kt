@@ -219,13 +219,12 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share creator profile", tint = CastDooPalette.Accent)
             }
         }
-        Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(18.dp))) {
                 ProfileBannerArt(banner, Modifier.fillMaxSize())
-                Text("@" + username.ifBlank { resolvedId }, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(
-                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
