@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.app.Activity
-import android.media.projection.MediaProjectionManager
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -278,11 +277,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
     var memberActionBusy by remember { mutableStateOf(false) }
-    var showScreenQuality by remember { mutableStateOf(false) }
-    var showRemoteScreen by remember { mutableStateOf(false) }
-    var remoteScreenFullscreen by remember { mutableStateOf(false) }
-    var screenQuality by remember { mutableStateOf(720) }
-    var requestingScreenShare by remember { mutableStateOf(false) }
 
     fun startVoice(room: VoiceRoom) {
         val roomServer = room.serverUrl.ifBlank { serverUrl }
@@ -310,30 +304,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             error = "Microphone permission is required for voice chat"
         }
         pendingVoiceRoom = null
-    }
-
-    val screenSharePermission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        requestingScreenShare = false
-        val permissionData = result.data
-        if (result.resultCode == Activity.RESULT_OK && permissionData != null) {
-            val metrics = context.resources.displayMetrics
-            // Scale the longer edge to the selected quality while preserving the
-            // actual display aspect ratio. Never clamp width and height separately:
-            // that distorts portrait captures and produces cropped/black video.
-            val sourceWidth = metrics.widthPixels.coerceAtLeast(2)
-            val sourceHeight = metrics.heightPixels.coerceAtLeast(2)
-            val scale = screenQuality.toFloat() / maxOf(sourceWidth, sourceHeight)
-            val width = ((sourceWidth * scale).toInt().coerceAtLeast(2) / 2) * 2
-            val height = ((sourceHeight * scale).toInt().coerceAtLeast(2) / 2) * 2
-            PartyVoiceService.startScreenShare(context, permissionData, width, height, 30)
-        } else {
-            // Surface the actual Android activity result instead of assuming the user cancelled.
-            error = if (permissionData == null) {
-                "Android returned no screen-capture data (result code: " + result.resultCode + ")."
-            } else {
-                "Android did not grant screen capture (result code: " + result.resultCode + ")."
-            }
-        }
     }
 
     fun requestVoice(room: VoiceRoom) {
@@ -749,46 +719,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     }
                 }
 
-                if (voiceState.screenSharing || voiceState.remoteScreenActive || voiceState.remoteScreenTrack != null || voiceState.screenShareStatus.isNotBlank()) {
-                    val localIsSharing = voiceState.screenSharing || (!voiceState.remoteScreenActive && voiceState.screenShareStatus.isNotBlank())
-                    val displayedTrack = if (localIsSharing) voiceState.localScreenTrack else voiceState.remoteScreenTrack
-                    Surface(
-                        color = VoiceCard,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth().then(if (displayedTrack != null) Modifier.clickable {
-                            remoteScreenFullscreen = false
-                            showRemoteScreen = true
-                        } else Modifier)
-                    ) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Surface(color = Color(0xFFF7E3E8), shape = CircleShape) {
-                                    Text("LIVE", color = VoiceText, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
-                                }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(if (localIsSharing) "Your screen" else "${voiceState.remoteScreenOwner ?: "A member"}'s screen", color = VoiceText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (displayedTrack != null) "Tap to open full screen" else voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = VoiceMuted, fontSize = 10.sp)
-                                }
-                                if (displayedTrack != null) PartyGlyph("expand", Modifier.size(20.dp), VoiceText)
-                            }
-                            if (displayedTrack != null && !showRemoteScreen) {
-                                PartyScreenVideo(displayedTrack, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                            } else if (displayedTrack != null) {
-                                Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Screen open in viewer", color = VoiceMuted, fontSize = 10.sp) }
-                                }
-                            } else {
-                                Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
-                                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                                        PartyGlyph("screen", Modifier.size(34.dp), VoiceAccent)
-                                        Text(voiceState.screenShareStatus.ifBlank { "Waiting for screen video…" }, color = VoiceText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 val memberMetadata = room.members.associateBy { it.id }
                 val liveMembers = voiceState.participants.map { participant ->
                     val metadata = memberMetadata[participant.id]
@@ -865,9 +795,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
                             PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled)
                         }
-                        PartyDockButton("Share", active = voiceState.screenSharing, glyph = "screen") {
-                            showScreenQuality = true
-                        }
                         PartyDockButton("Speaker", active = voiceState.speakerEnabled, glyph = "speaker") {
                             PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled)
                         }
@@ -891,97 +818,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         }
         if (joined == null && error.isNotBlank()) Text(error, color = Color(0xFFB0384A), fontSize = 11.sp)
         if (joined == null) Text("Rooms and live connection state are temporary. A server restart clears them.", color = VoiceMuted, fontSize = 10.sp)
-    }
-
-    if (showRemoteScreen) {
-        val remoteTrack = if (voiceState.screenSharing) voiceState.localScreenTrack else voiceState.remoteScreenTrack
-        Dialog(
-            onDismissRequest = {
-                showRemoteScreen = false
-                remoteScreenFullscreen = false
-            },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                color = VoiceBg,
-                shape = if (remoteScreenFullscreen) RoundedCornerShape(0.dp) else RoundedCornerShape(20.dp),
-                modifier = if (remoteScreenFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 24.dp)
-            ) {
-                Column(
-                    Modifier.fillMaxSize().padding(if (remoteScreenFullscreen) 12.dp else 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(if (voiceState.screenSharing) "YOUR SCREEN" else "${voiceState.remoteScreenOwner ?: "PARTY MEMBER"}'S SCREEN", color = VoiceText, fontWeight = FontWeight.Black, fontSize = 12.sp)
-                            Text("● LIVE · PARTY VOICE", color = Color(0xFFB0384A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                        TextButton(onClick = { remoteScreenFullscreen = !remoteScreenFullscreen }) {
-                            Text(if (remoteScreenFullscreen) "EXIT ZOOM" else "⛶ ZOOM")
-                        }
-                        TextButton(onClick = {
-                            showRemoteScreen = false
-                            remoteScreenFullscreen = false
-                        }) { Text("CLOSE") }
-                    }
-                    if (remoteTrack != null) {
-                        PartyScreenVideo(
-                            remoteTrack,
-                            Modifier.fillMaxWidth().weight(1f),
-                            useSourceAspectRatio = false
-                        )
-                    } else {
-                        Surface(color = VoiceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("▣", color = Color(0xFF287A58), fontSize = 38.sp)
-                                Text("Connecting to screen…", color = VoiceText, fontWeight = FontWeight.Bold)
-                                Text("The preview will switch to live video as soon as the stream arrives.", color = VoiceMuted, fontSize = 10.sp)
-                            }
-                        }
-                    }
-                    Text("Full phone screen stays visible · use FULL for edge-to-edge mode", color = VoiceMuted, fontSize = 9.sp)
-                }
-            }
-        }
-    }
-
-    if (showScreenQuality) {
-        AlertDialog(
-            onDismissRequest = { showScreenQuality = false },
-            title = { Text(if (voiceState.screenSharing) "Your screen is live" else "Start screen share") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("SCREEN SHARE QUALITY", fontSize = 9.sp, fontWeight = FontWeight.Black, color = VoiceMuted)
-                    listOf(480, 720, 1080).forEach { quality ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = screenQuality == quality, onClick = { screenQuality = quality }, enabled = !voiceState.screenSharing)
-                            Text("${quality}p · 30 FPS", color = if (voiceState.screenSharing) VoiceMuted else Color.Unspecified)
-                        }
-                    }
-                    Text(if (voiceState.screenSharing) "Your screen is being shared with everyone in this voice room." else "Choose quality, then start. Android will ask you to confirm screen capture.", color = VoiceMuted, fontSize = 10.sp)
-                }
-            },
-            confirmButton = {
-                if (voiceState.screenSharing) {
-                    Button(onClick = {
-                        PartyVoiceService.stopScreenShare(context)
-                        showScreenQuality = false
-                    }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB94150))) { Text("■ STOP SHARE") }
-                } else {
-                    Button(onClick = {
-                        if (!requestingScreenShare) {
-                            requestingScreenShare = true
-                            showScreenQuality = false
-                            val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                            screenSharePermission.launch(manager.createScreenCaptureIntent())
-                        }
-                    }, enabled = !requestingScreenShare, colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)) {
-                        Text(if (requestingScreenShare) "WAITING FOR ANDROID…" else "▣ START SCREEN SHARE")
-                    }
-                }
-            },
-            dismissButton = { TextButton(onClick = { showScreenQuality = false }) { Text("CANCEL") } }
-        )
     }
 
     if (selectedMember != null) {
