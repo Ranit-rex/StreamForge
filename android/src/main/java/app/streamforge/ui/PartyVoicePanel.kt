@@ -204,8 +204,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     val useSupabaseIdentity = activeProvider == "supabase" ||
         (activeProvider.isBlank() && firebaseUser == null && storedSupabaseProfile != null)
     val supabaseProfile = if (useSupabaseIdentity) storedSupabaseProfile else null
-    val isPlayHubOwner = firebaseUser?.email.equals("mranit66@gmail.com", ignoreCase = true) ||
-        supabaseProfile?.optString("email").equals("mranit66@gmail.com", ignoreCase = true)
+    val isPlayHubOwner = castDooIsOwner(context)
     val supabaseUsername = supabaseProfile?.optString("username")?.takeIf { it.isNotBlank() }
     val supabaseDisplayName = supabaseUsername
         ?: supabaseProfile?.optString("display_name")?.takeIf { it.isNotBlank() }
@@ -678,7 +677,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Public rooms", color = VoiceText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = { scope.launch { refreshRooms() } }, enabled = networkAvailable && !refreshingRooms) { Text("Refresh", color = VoiceMuted) }
-                        TextButton(onClick = { CrashDiagnostics.copyToClipboard(context) }) { Text("Copy logs", color = VoiceMuted) }
+                        if (isPlayHubOwner) {
+                            TextButton(onClick = { CrashDiagnostics.copyToClipboard(context) }) { Text("Copy logs", color = VoiceMuted) }
+                        }
                         Button(onClick = { roomName = PARTY_NAME_PRESETS.random(); showCreate = true }, enabled = networkAvailable, shape = RoundedCornerShape(13.dp), colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1E5EA))) {
                             Text("+ Create", color = VoiceAccent, fontWeight = FontWeight.SemiBold)
                         }
