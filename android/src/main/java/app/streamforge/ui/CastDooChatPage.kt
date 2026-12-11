@@ -288,18 +288,18 @@ fun CastDooChatPage(onHome: () -> Unit) {
             return@LaunchedEffect
         }
         if (connection == "No internet access") connection = "Reconnecting securely…"
-        if (profileId.isBlank()) {
-            connection = "Resolving your CastDoo profile…"
-            try {
-                val resolved = CastDooChatNetwork.registerIdentity(context)
-                if (resolved.isNotBlank()) {
-                    CastDooChatBridge.myProfileId = resolved
-                    profileId = resolved
-                    connection = "Starting secure chat…"
-                }
-            } catch (error: Exception) {
-                connection = error.message ?: "Sign in to use chat"
+        try {
+            val resolved = CastDooChatNetwork.registerIdentity(context)
+            if (resolved.isBlank()) throw IllegalStateException("CastDoo profile is not ready.")
+            if (resolved != profileId) {
+                CastDooChatBridge.myProfileId = resolved
+                profileId = resolved
+                connection = "Starting secure chat…"
+                return@LaunchedEffect
             }
+            CastDooChatBridge.myProfileId = resolved
+        } catch (error: Exception) {
+            connection = error.message ?: "Sign in to use chat"
             return@LaunchedEffect
         }
         val pollingJob = launch {
@@ -332,7 +332,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
                     callbackScope.launch {
                         val type = packet.optString("type")
-                        if (type == "envelope") {
+                        if (type == "legacy_envelope_ignored") {
                             val kind = packet.optString("kind")
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
                             val senderId = packet.optString("senderId").ifBlank { packet.optString("sender_id") }
@@ -365,7 +365,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
                                         val current = convos.firstOrNull { it.id == roomId }
                                         val group = current ?: runCatching {
-                                            val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
+                                            val meta = CastDooChatNetwork.groupInfo(context, roomId)
                                             val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                             val members = (0 until memberArray.length()).map { memberArray.optString(it) }
                                             ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members, ownerId = meta.optString("owner_id"))
@@ -393,7 +393,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             } catch (error: Exception) {
                                 android.util.Log.w("CastDooChat", "Could not decrypt incoming message", error)
                             }
-                        } else if (type == "message_action") {
+                        } else if (type == "legacy_message_action_ignored") {
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
                             val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
                             val action = packet.optString("action")
@@ -424,7 +424,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                 }
                                 if (!applied) android.util.Log.w("CastDooChat", "Message action arrived before its message or could not be saved: $messageId")
                             }
-                        } else if (type == "delivered" || type == "read") {
+                        } else if (type == "legacy_receipt_ignored") {
                             val roomId = packet.optString("roomId").ifBlank { packet.optString("room_id") }
                             val messageId = packet.optString("messageId").ifBlank { packet.optString("message_id") }
                             if (roomId.isNotBlank()) update {
