@@ -248,7 +248,7 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
                 if (dmChanged) {
                     castDooSetDmEnabled(context, dmEnabled)
                     CastDooChatBridge.messageContactsLoaded = false
-                    CastDooChatBridge.friends = emptyList()
+                    CastDooChatBridge.contacts = emptyList()
                 }
                 if (nameChanged && user != null &&
                     context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE).getString("active_provider", "") == "google") {
@@ -332,7 +332,7 @@ internal fun CastDooProfileShareDialog(profileName: String, publicId: String, on
                 val matrix = QRCodeWriter().encode(launchUrl, BarcodeFormat.QR_CODE, 512, 512)
                 Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
                     for (y in 0 until 512) for (x in 0 until 512) {
-                        setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                        setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
                     }
                 }
             }.getOrNull()
