@@ -137,7 +137,7 @@ internal fun CastDooGlobalCallOverlay() {
                             .edit().putString("profile_id", profileId).apply()
                     }
                     val now = System.currentTimeMillis()
-                    if (CastDooChatBridge.friends.isEmpty() && now - lastContactsWarmAt >= 300_000L) {
+                    if (CastDooChatBridge.contacts.isEmpty() && now - lastContactsWarmAt >= 300_000L) {
                         lastContactsWarmAt = now
                         scope.launch(Dispatchers.IO) {
                             runCatching { loadCastDooChatContacts(context) }
@@ -160,7 +160,7 @@ internal fun CastDooGlobalCallOverlay() {
                                                     val targetId = if (kind == "group_message") roomId else senderId
                                                     val envelope = packet.optJSONObject("envelope") ?: JSONObject()
                                                     val message = CastDooChatCrypto.decryptFor(context, profileId, envelope)
-                                                    val fallback = CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "CastDoo User"
+                                                    val fallback = CastDooChatBridge.contacts.firstOrNull { it.id == senderId }?.name ?: "CastDoo User"
                                                     val sender = packet.optString("senderName").takeUnless { it.isBlank() || it == "CastDoo User" } ?: fallback
                                                     val label = if (kind == "group_message") "$sender · Group message" else sender
                                                     incomingMessage = Triple(targetId, label, message)
@@ -249,7 +249,7 @@ internal fun CastDooGlobalCallOverlay() {
     val incomingId = CastDooChatBridge.pendingCallId
     val incomingAction = CastDooChatBridge.pendingCallAction
     val callerName = CastDooChatBridge.pendingCallFromName.takeUnless { it.isBlank() || it == "CastDoo User" }
-        ?: CastDooChatBridge.friends.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
+        ?: CastDooChatBridge.contacts.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
         ?: "CastDoo User"
 
     LaunchedEffect(incomingId, incomingAction, CastDooChatBridge.chatPageActive) {
