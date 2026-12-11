@@ -197,13 +197,12 @@ internal suspend fun castDooSuggestedCreatorProfiles(context: Context): List<Soc
 
     // Prefer one or two people with a related handle/name, then mix in fresh
     // discovery picks so the same popular accounts do not dominate every visit.
-    val myTerms = listOf(me?.username.orEmpty(), me?.displayName.orEmpty())
-        .map { it.trim().lowercase() }
-        .filter { it.length >= 2 }
+    val myTerms = (me?.username.orEmpty() + " " + me?.displayName.orEmpty())
+        .lowercase().split(Regex("[^a-z0-9]+"))
+        .filter { it.length >= 2 }.distinct()
     val related = candidates.filter { person ->
-        val username = person.username.lowercase()
-        val name = person.displayName.lowercase()
-        myTerms.any { term -> username.contains(term) || name.contains(term) || term.contains(username) && username.length >= 3 }
+        val identity = (person.username + " " + person.displayName).lowercase()
+        myTerms.any { term -> identity.contains(term) }
     }.shuffled().take(2)
     val selectedIds = related.mapTo(mutableSetOf()) { it.id }
     val discovery = candidates.filterNot { it.id in selectedIds }.shuffled()
