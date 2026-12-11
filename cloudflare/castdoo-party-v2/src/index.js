@@ -66,13 +66,16 @@ export class PartyRoom {
       CREATE TABLE IF NOT EXISTS members (
         member_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, joined_at INTEGER NOT NULL,
         muted INTEGER NOT NULL DEFAULT 0, screen_sharing INTEGER NOT NULL DEFAULT 0,
-        voice_token TEXT NOT NULL, disconnected_at INTEGER
+        voice_token TEXT NOT NULL, disconnected_at INTEGER,
+        hand_raised INTEGER NOT NULL DEFAULT 0, speaker INTEGER NOT NULL DEFAULT 0
       );
       CREATE TABLE IF NOT EXISTS chat (
         id INTEGER PRIMARY KEY AUTOINCREMENT, member_id TEXT NOT NULL,
         display_name TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL
       );
     `);
+    try { this.sql.exec("ALTER TABLE members ADD COLUMN hand_raised INTEGER NOT NULL DEFAULT 0"); } catch {}
+    try { this.sql.exec("ALTER TABLE members ADD COLUMN speaker INTEGER NOT NULL DEFAULT 0"); } catch {}
   }
 
   room() { return this.sql.exec("SELECT * FROM room LIMIT 1").toArray()[0] || null; }
@@ -88,8 +91,15 @@ export class PartyRoom {
       screenOwner: room.screen_owner || null,
       members: members.map(m => ({
         memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at,
-        muted: Boolean(m.muted), screenSharing: Boolean(m.screen_sharing),
-        role: m.member_id === room.host_member_id ? "host" : "member"
+        muted: Boolean(m.muted), screenSharing: false,
+        handRaised: Boolean(m.hand_raised), speaker: Boolean(m.speaker) || m.member_id === room.host_member_id,
+        role: m.member_id === room.host_member_id ? "host" : (m.speaker ? "speaker" : "member")
+      })),
+      handQueue: members.filter(m => Boolean(m.hand_raised)).map(m => ({
+        memberId: m.member_id, displayName: m.display_name, joinedAt: m.joined_at
+      })),
+      speakers: members.filter(m => Boolean(m.speaker) || m.member_id === room.host_member_id).map(m => ({
+        memberId: m.member_id, displayName: m.display_name
       }))
     };
   }
@@ -178,6 +188,18 @@ export class PartyRoom {
       await this.removeMember(String(body.memberId || ""));
       return json(200, { ok: true, roomClosed: !this.room() });
     }
+    if (request.method === "POST" && url.pathname === "/hand") {
+      const body = await request.json();
+      const memberId = String(body.memberId || "");
+      const member = this.members().find(m => m.member_id === memberId);
+      if (!member || member.voice_token !== String(body.voiceToken || "")) return json(403, { error: "Join this room before changing your hand status." });
+      const raised = Boolean(body.raised);
+      this.sql.exec("UPDATE members SET hand_raised=? WHERE member_id=?", raised ? 1 : 0, memberId);
+      const room = this.publicRoom();
+      this.broadcast({ type: "speaker-queue", handQueue: room.handQueue, speakers: room.speakers });
+      await this.syncDirectory();
+      return json(200, { ok: true, room });
+    }
     if (request.method === "POST" && url.pathname === "/control") return this.control(request);
     if ((request.method === "GET" || request.method === "POST") && url.pathname === "/chat") return this.chat(request);
     return json(404, { error: "Not found." });
@@ -202,6 +224,15 @@ export class PartyRoom {
         this.sql.exec("UPDATE members SET muted=? WHERE member_id=?", action === "mute" ? 1 : 0, target);
         this.broadcast({ type: "mute", memberId: target, active: action === "mute" });
       }
+    } else if (action === "promote" || action === "reject-hand" || action === "remove-speaker") {
+      const target = String(body.targetMemberId || "");
+      const exists = this.members().some(m => m.member_id === target);
+      if (!target || !exists || target === room.host_member_id) return json(400, { error: "Choose a valid room member." });
+      if (action === "promote") this.sql.exec("UPDATE members SET speaker=1,hand_raised=0 WHERE member_id=?", target);
+      if (action === "reject-hand") this.sql.exec("UPDATE members SET hand_raised=0 WHERE member_id=?", target);
+      if (action === "remove-speaker") this.sql.exec("UPDATE members SET speaker=0 WHERE member_id=?", target);
+      const updated = this.publicRoom();
+      this.broadcast({ type: "speaker-queue", handQueue: updated.handQueue, speakers: updated.speakers });
     } else {
       return json(400, { error: "Unknown host action." });
     }
