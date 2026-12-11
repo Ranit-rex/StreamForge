@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
@@ -532,7 +533,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 if (!fallbackEndpoint.startsWith("https://") || fallbackEndpoint == ownerEndpoint) throw firstError
                 voiceRequest(fallbackEndpoint, "/api/voice/rooms/join", "POST", body, s4Token)
             }.getOrThrow()
-            val room = parseVoiceRoom(joinJson)
+            val room = parseVoiceRoom(joinJson).copy(serverUrl = ownerEndpoint)
             if (room.voiceToken.isBlank()) throw IllegalStateException("Voice security token missing. Update the voice server.")
             serverUrl = ownerEndpoint
             joined = room
@@ -750,16 +751,8 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             }
                             TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = VoiceAccent) }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { showInviteDialog = true }, modifier = Modifier.weight(1f)) {
-                                Text("Invite people", color = VoiceAccent)
-                            }
-                            OutlinedButton(onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                val inviteUrl = "https://playovia.xyz/castdoo/party/?code=" + room.id
-                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo Party invite", inviteUrl))
-                                showInviteDialog = true
-                            }) { Text("QR / Copy", color = VoiceAccent) }
+                        OutlinedButton(onClick = { showInviteDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Invite people · QR code", color = VoiceAccent)
                         }
                     }
                 }
