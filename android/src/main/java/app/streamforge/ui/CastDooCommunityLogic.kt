@@ -45,6 +45,7 @@ data class CommunityServer(
     val bannerUrl: String = "",
     val accentHex: String = "#246FE5",
     val backgroundHex: String = "#E0EAF7",
+    val borderHex: String = "#BDCEE3",
     val customRoles: List<String> = listOf("Owner", "Moderator", "Creator", "Member"),
     val categories: List<String> = emptyList(),
     val rolePermissions: Map<String, List<String>> = emptyMap(),
@@ -215,7 +216,7 @@ object CastDooCommunityLogic {
             val s = JSONObject().put("id", server.id).put("name", server.name).put("description", server.description)
                  .put("inviteCode", server.inviteCode).put("muted", server.muted)
                 .put("logoUrl", server.logoUrl).put("bannerUrl", server.bannerUrl)
-                .put("accentHex", server.accentHex).put("backgroundHex", server.backgroundHex)
+                .put("accentHex", server.accentHex).put("backgroundHex", server.backgroundHex).put("borderHex", server.borderHex)
                 .put("customRoles", JSONArray(server.customRoles))
                 .put("categories", JSONArray((server.categories + server.channels.map { it.category }).distinct()))
             val permissions = JSONObject()
@@ -274,7 +275,7 @@ object CastDooCommunityLogic {
                     s.optString("id"), s.optString("name"), s.optString("description"), s.optString("inviteCode"),
                     channels, members, s.optBoolean("muted"),
                     s.optString("logoUrl"), s.optString("bannerUrl"), s.optString("accentHex", "#246FE5"),
-                    s.optString("backgroundHex", "#E0EAF7"),
+                    s.optString("backgroundHex", "#E0EAF7"), s.optString("borderHex", "#BDCEE3"),
                     (s.optJSONArray("customRoles") ?: JSONArray(listOf("Owner", "Moderator", "Creator", "Member"))).let { a -> (0 until a.length()).map { a.optString(it) } },
                     (s.optJSONArray("categories") ?: JSONArray()).let { a -> (0 until a.length()).map { a.optString(it) } },
                     (s.optJSONObject("rolePermissions") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key ->
