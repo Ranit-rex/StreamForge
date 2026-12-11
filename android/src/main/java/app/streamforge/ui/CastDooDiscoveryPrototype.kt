@@ -89,7 +89,7 @@ fun CastDooDiscoveryPrototype() {
     var joinedVoice by remember { mutableStateOf(false) }
     var showServerMenu by remember { mutableStateOf(false) }
     var showPinnedOnly by remember { mutableStateOf(false) }
-    var showMembers by remember { mutableStateOf(false) }
+    var showMembers by remember { mutableStateOf(false) }\n    var memberRoleMenuFor by remember { mutableStateOf("") }
     val snackbar = androidx.compose.material3.rememberSnackbarHostState()
     val scope = rememberCoroutineScope()
 
@@ -287,7 +287,7 @@ fun CastDooDiscoveryPrototype() {
                                 val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", messageText, System.currentTimeMillis(), replyToId)
                                 updateServer(next); messageText = ""; replyToId = null
                             },
-                            enabled = messageText.isNotBlank(),
+                            enabled = messageText.isNotBlank() && CastDooCommunityLogic.canPost(channel, server, state.currentUserId),
                             modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) CommunityBlue else CastDooPalette.LightSurfaceRaised)
                         ) { Icon(Icons.Outlined.Send, "Send message", tint = if (messageText.isNotBlank()) Color.White else CastDooPalette.Muted, modifier = Modifier.size(17.dp)) }
                     }
@@ -391,7 +391,22 @@ fun CastDooDiscoveryPrototype() {
                                 Text(member.name, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 Text(if (member.online) "Online" else "Offline", color = CastDooPalette.Muted, fontSize = 10.sp)
                             }
-                            Text(member.role, color = if (member.role == "Owner") CommunityPink else CommunityBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Box {
+                                Text(member.role + if (state.currentUserId == server?.members?.firstOrNull { it.role == "Owner" }?.id && member.role != "Owner") "  ▾" else "",
+                                    color = if (member.role == "Owner") CommunityPink else CommunityBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable {
+                                        if (state.currentUserId == server?.members?.firstOrNull { it.role == "Owner" }?.id && member.role != "Owner") memberRoleMenuFor = member.id
+                                    }.padding(4.dp))
+                                DropdownMenu(expanded = memberRoleMenuFor == member.id, onDismissRequest = { memberRoleMenuFor = "" }) {
+                                    listOf("Moderator", "Creator", "Member").forEach { role ->
+                                        DropdownMenuItem(text = { Text(role) }, onClick = {
+                                            val current = server
+                                            if (current != null) updateServer(CastDooCommunityLogic.setMemberRole(current, state.currentUserId, member.id, role))
+                                            memberRoleMenuFor = ""
+                                        })
+                                    }
+                                }
+                            }
                         }
                     }
                     Text("Role editing is previewed through the server settings in this build.", color = CastDooPalette.Muted, fontSize = 10.sp)
