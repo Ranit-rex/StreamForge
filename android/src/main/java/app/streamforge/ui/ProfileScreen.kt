@@ -291,7 +291,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     Text("Followers and following", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     TextButton(onClick = { showConnections = false }) { Text("Close") }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { CastDooFriendsSection() }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { CastDooConnectionsSection() }
             }
         }
     }
