@@ -65,7 +65,7 @@ object CrashDiagnostics {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val trace = runCatching { exit.traceInputStream?.use { it.readBytes().take(48_000).toByteArray() } }.getOrNull()
                     if (trace != null && trace.isNotEmpty()) {
-                        val printable = trace.toString(Charsets.UTF_8).filter { it == '\\n' || it == '\\r' || it == '\\t' || it >= ' ' }
+                        val printable = trace.toString(Charsets.UTF_8).filter { it.code in 9..13 || it >= ' ' }
                         record(context, "PREVIOUS_PROCESS_TRACE", printable.take(12_000).ifBlank { "trace_bytes=${trace.size} binary_or_nontext_trace" })
                     }
                 }
