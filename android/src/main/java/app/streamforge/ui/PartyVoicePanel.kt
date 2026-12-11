@@ -134,7 +134,14 @@ private val PARTY_NAME_PRESETS = listOf(
     "Clutch Zone", "The Hangout Hub", "Next Match", "Power Up Room", "Side Quest Squad",
     "Blue Screen Social", "The Play Deck", "Checkpoint Cafe", "Boss Level Lounge", "Squad Station"
 )
-private data class VoiceMember(val id: String, val name: String, val muted: Boolean = false, val profileId: String = "")
+private data class VoiceMember(
+    val id: String,
+    val name: String,
+    val muted: Boolean = false,
+    val profileId: String = "",
+    val handRaised: Boolean = false,
+    val speaker: Boolean = false
+)
 
 private data class VoiceRoom(
     val id: String,
@@ -144,7 +151,9 @@ private data class VoiceRoom(
     val members: List<VoiceMember>,
     val voiceToken: String = "",
     val serverUrl: String = "",
-    val hostMemberId: String = ""
+    val hostMemberId: String = "",
+    val handQueue: List<VoiceMember> = emptyList(),
+    val speakers: List<VoiceMember> = emptyList()
 )
 
 private suspend fun voiceRequest(baseUrl: String, path: String, method: String = "GET", payload: JSONObject? = null, authorizationToken: String? = null): JSONObject = withContext(Dispatchers.IO) {
@@ -181,13 +190,23 @@ private fun parseVoiceRoom(json: JSONObject): VoiceRoom {
     val parsedMembers = mutableListOf<VoiceMember>()
     if (members != null) for (i in 0 until members.length()) {
         val item = members.optJSONObject(i) ?: continue
-        parsedMembers.add(VoiceMember(item.optString("memberId"), item.optString("displayName", "Guest"), item.optBoolean("muted"), item.optString("profileId")))
+        parsedMembers.add(VoiceMember(
+            item.optString("memberId"), item.optString("displayName", "Guest"),
+            item.optBoolean("muted"), item.optString("profileId"),
+            item.optBoolean("handRaised"), item.optBoolean("speaker")
+        ))
     }
     val you = json.optJSONObject("you") ?: JSONObject()
     return VoiceRoom(
         room.optString("roomId"), room.optString("name", "Voice Room"),
         room.optString("visibility", "public"), room.optInt("memberCount", parsedMembers.size),
-        parsedMembers, you.optString("voiceToken"), hostMemberId = room.optString("hostMemberId")
+        parsedMembers, you.optString("voiceToken"), hostMemberId = room.optString("hostMemberId"),
+        handQueue = room.optJSONArray("handQueue")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { VoiceMember(it.optString("memberId"), it.optString("displayName", "Guest"), handRaised = true) } }
+        }.orEmpty(),
+        speakers = room.optJSONArray("speakers")?.let { array ->
+            (0 until array.length()).mapNotNull { index -> array.optJSONObject(index)?.let { VoiceMember(it.optString("memberId"), it.optString("displayName", "Guest"), speaker = true) } }
+        }.orEmpty()
     )
 }
 
@@ -592,7 +611,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             }
         } else {
             while (joined != null) {
-                delay(60_000)
+                delay(5_000)
                 if (!networkAvailable) continue
                 val room = joined ?: break
                 runCatching {
