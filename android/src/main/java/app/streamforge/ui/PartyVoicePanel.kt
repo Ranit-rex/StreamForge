@@ -1207,7 +1207,7 @@ private fun PartyInviteDialog(roomId: String, roomName: String, profileId: Strin
                                     TextButton(
                                         enabled = friend.id !in sentTo,
                                         onClick = {
-                                            val message = "Hey! Join my CastDoo Party: $roomName\\nRoom code: $roomId\\n$inviteUrl"
+                                            val message = "Hey! Join my CastDoo Party: $roomName\nRoom code: $roomId\n$inviteUrl"
                                             CastDooChatNetwork.sendMessageInBackground(
                                                 context, friend.id, false, listOf(senderProfileId, friend.id), senderProfileId,
                                                 UUID.randomUUID().toString(), message, senderName,
