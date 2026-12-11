@@ -146,7 +146,13 @@ async function handle(req: Request) {
       const { error: insertError } = await db.from("castdoo_chat_group_members").upsert(members.map(profile_id => ({ group_id: groupId, profile_id })));
       if (insertError) throw insertError;
     }
-    return { ok: true };
+    const [{ data: allMembers, error: membersError }, { data: meta, error: metaError }] = await Promise.all([
+      db.from("castdoo_chat_group_members").select("profile_id").eq("group_id", groupId),
+      db.from("castdoo_chat_groups").select("owner_profile_id,name").eq("id", groupId).single(),
+    ]);
+    if (membersError) throw membersError;
+    if (metaError) throw metaError;
+    return { ok: true, members: (allMembers ?? []).map(row => row.profile_id), owner_id: meta.owner_profile_id, name: meta.name };
   }
   if (action === "remove_group_member") {
     const groupId = clean(input.groupId, 36);
@@ -156,6 +162,19 @@ async function handle(req: Request) {
     if (!group || (group.owner_profile_id !== me.id && target !== me.id)) fail("GROUP_FORBIDDEN");
     const { error: deleteError } = await db.from("castdoo_chat_group_members").delete().eq("group_id", groupId).eq("profile_id", target);
     if (deleteError) throw deleteError;
+    await db.from("castdoo_chat_ephemeral_messages").delete().eq("conversation_id", groupId).eq("recipient_profile_id", target);
+    await db.from("castdoo_chat_ephemeral_actions").delete().eq("conversation_id", groupId).eq("recipient_profile_id", target);
+    if (group.owner_profile_id === target) {
+      const { data: nextOwner, error: ownerError } = await db.from("castdoo_chat_group_members").select("profile_id").eq("group_id", groupId).order("joined_at").limit(1).maybeSingle();
+      if (ownerError) throw ownerError;
+      if (nextOwner) {
+        const { error: transferError } = await db.from("castdoo_chat_groups").update({ owner_profile_id: nextOwner.profile_id }).eq("id", groupId);
+        if (transferError) throw transferError;
+      } else {
+        const { error: deleteGroupError } = await db.from("castdoo_chat_groups").delete().eq("id", groupId);
+        if (deleteGroupError) throw deleteGroupError;
+      }
+    }
     return { ok: true };
   }
   if (action === "send_group") {
@@ -178,8 +197,6 @@ async function handle(req: Request) {
   }
   if (action === "pending") {
     const now = new Date().toISOString();
-    await db.from("castdoo_chat_ephemeral_messages").delete().lte("expires_at", now);
-    await db.from("castdoo_chat_ephemeral_actions").delete().lte("expires_at", now);
     const [messages, actions] = await Promise.all([
       db.from("castdoo_chat_ephemeral_messages").select("id,message_id,conversation_id,kind,sender_profile_id,recipient_profile_id,sender_name,envelope,created_at,expires_at,deleted_at")
         .eq("recipient_profile_id", me.id).is("delivered_at", null).is("deleted_at", null).gt("expires_at", now).order("created_at").limit(100),
