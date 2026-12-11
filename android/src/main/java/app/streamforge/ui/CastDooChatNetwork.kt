@@ -241,6 +241,9 @@ internal object CastDooChatNetwork {
         return data.getString("groupId")
     }
 
+    suspend fun groupInfo(context: Context, groupId: String): JSONObject =
+        chatAction(context, "group_info", JSONObject().put("groupId", groupId))
+
     suspend fun addGroupMembers(context: Context, groupId: String, members: List<String>): JSONObject {
         return chatAction(context, "add_group_members", JSONObject()
             .put("groupId", groupId).put("members", JSONArray(members.distinct().filter { it.isNotBlank() })))
