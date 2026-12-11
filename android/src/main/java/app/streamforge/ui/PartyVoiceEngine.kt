@@ -152,9 +152,13 @@ internal class PartyVoiceEngine(
                     iceServers = fetchIceServers()
                     stage = "webrtc.create_audio_device_module"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
+                    // Avoid vendor DSP implementations on affected Android devices.
+                    // WebRTC's software echo/noise processing remains enabled by the
+                    // audio MediaConstraints below; this keeps voice startup away from
+                    // OEM hardware AEC/NS native paths that can trigger SIGTRAPs.
                     audioModule = JavaAudioDeviceModule.builder(app)
-                        .setUseHardwareAcousticEchoCanceler(true)
-                        .setUseHardwareNoiseSuppressor(true)
+                        .setUseHardwareAcousticEchoCanceler(false)
+                        .setUseHardwareNoiseSuppressor(false)
                         .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
                             override fun onWebRtcAudioRecordStart() {
                                 CrashDiagnostics.event(app, "WEBRTC_AUDIO_RECORD_START")
