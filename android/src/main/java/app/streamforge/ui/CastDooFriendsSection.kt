@@ -365,7 +365,6 @@ fun CastDooConnectionsSection() {
         myProfile = CastDooSocialCache.myProfile
     }
     suspend fun loadSuggestions() {
-        val response = castDooSocialCall(context, JSONObject().put("action", "suggestions"))
         suggestions = castDooSuggestedCreatorProfiles(context)
     }
     suspend fun loadConnections(kind: String) {
