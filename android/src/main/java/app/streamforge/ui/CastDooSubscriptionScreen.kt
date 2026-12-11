@@ -1,5 +1,6 @@
 package app.streamforge.ui
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -26,6 +28,14 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(Unit) {
+        context.getSharedPreferences("castdoo_demo_subscription", Context.MODE_PRIVATE).edit()
+            .putString("active_plan", "free")
+            .putLong("expires_at", 0L)
+            .putBoolean("demo_entitlement", false)
+            .apply()
+    }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
