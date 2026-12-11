@@ -884,7 +884,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                     )
                                     response to activeEndpoint
                                 }.onSuccess { (result, activeEndpoint) ->
-                                    handStatusOverride = nextRaised
+                                    handStatusOverride = null
                                     joined = parseVoiceRoom(result).copy(voiceToken = room.voiceToken, serverUrl = activeEndpoint)
                                     error = ""
                                 }.onFailure { failure ->
@@ -1340,6 +1340,12 @@ private fun PartyGlyph(kind: String, modifier: Modifier = Modifier, color: Color
                     lineTo(w * .06f, h * .50f); lineTo(w * .39f, h * .39f); close()
                 }
                 drawPath(p, color)
+            }
+            "share" -> {
+                val nodes = listOf(Offset(w * .25f, h * .50f), Offset(w * .72f, h * .24f), Offset(w * .72f, h * .76f))
+                drawLine(color, nodes[0], nodes[1], stroke.width)
+                drawLine(color, nodes[0], nodes[2], stroke.width)
+                nodes.forEach { drawCircle(color, radius = w * .13f, center = it) }
             }
         }
     }
