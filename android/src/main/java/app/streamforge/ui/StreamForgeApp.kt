@@ -1322,7 +1322,7 @@ private fun SettingsPanel(
                     ?: error("Could not open the selected destination.")
                 output.bufferedWriter(Charsets.UTF_8).use { it.write(diagnosticsReport) }
             }.onSuccess {
-                diagnosticsStatus = "Crash report saved. You can now attach the TXT file in ChatGPT."
+                diagnosticsStatus = "Saved. Attach this TXT file in ChatGPT so the crash trace can be inspected."
             }.onFailure {
                 diagnosticsStatus = "Export failed: " + (it.message ?: it.javaClass.simpleName)
             }
@@ -1509,7 +1509,7 @@ private fun SettingsPanel(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Export crash report")
+                Text("Save crash report (.txt)")
             }
             Text(diagnosticsStatus, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
