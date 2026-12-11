@@ -247,7 +247,7 @@ internal fun CastDooAvatar(photoUrl: String?, name: String, modifier: Modifier =
 internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     remember { CastDooProfileStyle.load(context); 0 }
-    val paid = membershipPlan.lowercase() != "free"
+    val paid = true
     var note by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun syncPublicStyle() {
@@ -271,7 +271,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                                 Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(12.dp))
                                     .border(if (on) 2.dp else 0.dp, if (on) CastDooPalette.Ink else Color.Transparent, RoundedCornerShape(12.dp))
                                     .clickable {
-                                        if (locked) note = "${banner.name} is a paid banner. It unlocks with Plus or Studio."
+                                        if (locked) note = "${banner.name} is available for free."
                                         else { CastDooProfileStyle.selectBanner(context, banner.id); note = ""; syncPublicStyle() }
                                     }
                             ) {
@@ -299,7 +299,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                                         .border(if (on) 2.5.dp else 0.dp, if (on) CastDooPalette.Ink else Color.Transparent, CircleShape)
                                         .padding(3.dp).clip(CircleShape)
                                         .clickable {
-                                            if (locked) note = "${item?.name} is a paid avatar. It unlocks with Plus or Studio."
+                                            if (locked) note = "${item?.name} is available for free."
                                             else { CastDooProfileStyle.selectAvatar(context, item?.id ?: "photo"); note = ""; syncPublicStyle() }
                                         },
                                     contentAlignment = Alignment.Center
@@ -317,7 +317,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                     }
                 }
                 if (note.isNotBlank()) Text(note, color = CastDooPalette.Accent, fontSize = 12.sp)
-                else Text("More banners and icons are coming. Some will be paid.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                else Text("All banners and avatars are free for now. More styles are coming.", color = CastDooPalette.Muted, fontSize = 11.sp)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onDismiss) { Text("Done") } }
             }
         }
