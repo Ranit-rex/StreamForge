@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -1150,17 +1151,27 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     }
     if (showInviteDialog) {
         joined?.let { activeRoom ->
-            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, onDismiss = { showInviteDialog = false })
+            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, profileId = socialProfileId, senderName = displayName, onDismiss = { showInviteDialog = false })
         }
     }
 }
 
 
 @Composable
-private fun PartyInviteDialog(roomId: String, roomName: String, onDismiss: () -> Unit) {
+private fun PartyInviteDialog(roomId: String, roomName: String, profileId: String, senderName: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val inviteUrl = remember(roomId) { "https://playovia.xyz/castdoo/party/?code=" + Uri.encode(roomId) }
     var qrBitmap by remember(inviteUrl) { mutableStateOf<Bitmap?>(null) }
+    var contacts by remember { mutableStateOf(CastDooChatBridge.contacts) }
+    var sentTo by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var inviteStatus by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        if (!CastDooChatBridge.messageContactsLoaded || contacts.isEmpty()) {
+            runCatching { loadCastDooChatContacts(context) }
+                .onSuccess { contacts = it }
+                .onFailure { inviteStatus = "Friend list unavailable. You can still share the link." }
+        }
+    }
     LaunchedEffect(inviteUrl) {
         qrBitmap = withContext(Dispatchers.Default) {
             runCatching {
@@ -1183,6 +1194,33 @@ private fun PartyInviteDialog(roomId: String, roomName: String, onDismiss: () ->
                 Text("Scan to open CastDoo and join this room.", color = VoiceMuted, fontSize = 12.sp)
                 Text("Room code: $roomId", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(inviteUrl, color = VoiceMuted, fontSize = 10.sp, maxLines = 2)
+                if (profileId.isNotBlank()) {
+                    Text("Invite friends directly", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (contacts.isEmpty()) {
+                        Text("No eligible DM contacts yet.", color = VoiceMuted, fontSize = 11.sp)
+                    } else {
+                        Column(Modifier.fillMaxWidth().heightIn(max = 150.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            contacts.forEach { friend ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(friend.name, color = VoiceText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    TextButton(
+                                        enabled = friend.id !in sentTo,
+                                        onClick = {
+                                            val message = "Hey! Join my CastDoo Party: $roomName\\nRoom code: $roomId\\n$inviteUrl"
+                                            CastDooChatNetwork.sendMessageInBackground(
+                                                context, friend.id, false, listOf(profileId, friend.id), profileId,
+                                                UUID.randomUUID().toString(), message, senderName,
+                                                onSuccess = { sentTo = sentTo + friend.id; inviteStatus = "Invite sent to ${friend.name}." },
+                                                onFailure = { inviteStatus = it }
+                                            )
+                                        }
+                                    ) { Text(if (friend.id in sentTo) "Sent" else "Invite", color = VoiceAccent, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (inviteStatus.isNotBlank()) Text(inviteStatus, color = VoiceMuted, fontSize = 10.sp)
             }
         },
         confirmButton = {
