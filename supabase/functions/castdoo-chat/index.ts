@@ -82,7 +82,7 @@ async function queueMessage(input: Record<string, unknown>, sender: {id:string;n
     sender_profile_id: sender.id, recipient_profile_id: recipient,
     sender_name: clean(input.senderName, 64) || sender.name,
     envelope, expires_at: expiresAt, delivered_at: null, deleted_at: null,
-  }, { onConflict: "message_id,recipient_profile_id" });
+  }, { onConflict: "message_id,recipient_profile_id", ignoreDuplicates: true });
   if (error) throw error;
 }
 
@@ -202,7 +202,7 @@ async function handle(req: Request) {
     const actionType = input.actionType === "delete_for_everyone" ? "delete_for_everyone" : "reaction";
     const value = clean(input.value, 16);
     const { data: rows, error } = await db.from("castdoo_chat_ephemeral_messages")
-      .select("sender_profile_id,recipient_profile_id,conversation_id,deleted_at")
+      .select("sender_profile_id,recipient_profile_id,conversation_id,deleted_at,expires_at")
       .eq("message_id", messageId).gt("expires_at", new Date().toISOString()).limit(100);
     if (error) throw error;
     const own = (rows ?? []).find(row => row.sender_profile_id === me.id || row.recipient_profile_id === me.id);
@@ -212,11 +212,20 @@ async function handle(req: Request) {
       const { error: updateError } = await db.from("castdoo_chat_ephemeral_messages").update({ deleted_at: new Date().toISOString() }).eq("message_id", messageId);
       if (updateError) throw updateError;
     }
-    const targets = [...new Set((rows ?? []).map(row => row.sender_profile_id === me.id ? row.recipient_profile_id : row.sender_profile_id).filter(id => id !== me.id))];
+    let targets: string[] = [];
+    const { data: group } = await db.from("castdoo_chat_groups").select("id").eq("id", own.conversation_id).maybeSingle();
+    if (group) {
+      const { data: members, error: memberError } = await db.from("castdoo_chat_group_members").select("profile_id").eq("group_id", own.conversation_id);
+      if (memberError) throw memberError;
+      targets = [...new Set((members ?? []).map(row => row.profile_id).filter(id => id !== me.id))];
+    } else {
+      targets = [...new Set((rows ?? []).map(row => row.sender_profile_id === me.id ? row.recipient_profile_id : row.sender_profile_id).filter(id => id !== me.id))];
+    }
+    const messageExpiry = Math.min(...(rows ?? []).map(row => new Date(row.expires_at).getTime()).filter(Number.isFinite));
+    const actionExpiry = new Date(Math.min(messageExpiry || Date.now(), Date.now() + 24 * 60 * 60 * 1000)).toISOString();
     const writes = targets.map(recipient_profile_id => ({
       message_id: messageId, conversation_id: own.conversation_id, actor_profile_id: me.id,
-      recipient_profile_id, action: actionType, value,
-      expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      recipient_profile_id, action: actionType, value, expires_at: actionExpiry,
     }));
     if (writes.length) {
       const { error: actionError } = await db.from("castdoo_chat_ephemeral_actions").insert(writes);
