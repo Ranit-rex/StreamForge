@@ -88,6 +88,7 @@ fun CastDooDiscoveryPrototype() {
     var threadRootId by remember { mutableStateOf<Long?>(null) }
     var joinedVoice by remember { mutableStateOf(false) }
     var showServerMenu by remember { mutableStateOf(false) }
+    var showChannelPicker by remember { mutableStateOf(false) }
     var showPinnedOnly by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
@@ -115,62 +116,50 @@ fun CastDooDiscoveryPrototype() {
     }
 
     Column(
-        Modifier.fillMaxSize().background(CastDooPalette.LightBackground).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxSize().background(CastDooPalette.LightBackground),
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Communities", color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text("Find your people. Build your space.", color = CastDooPalette.Muted, fontSize = 11.sp)
-            }
-            IconButton(onClick = { dialog = "search" }) { Icon(Icons.Outlined.Search, "Search community", tint = CastDooPalette.Text) }
-            IconButton(onClick = { dialog = "join"; inviteText = "" }) { Icon(Icons.Outlined.Add, "Join server", tint = CommunityBlue) }
-            IconButton(onClick = { dialog = "create-server"; serverName = ""; serverDescription = "" }) { Icon(Icons.Outlined.Groups, "Create server", tint = CommunityBlue) }
-        }
-
-        Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(Icons.Outlined.Info, null, tint = CommunityBlue, modifier = Modifier.size(16.dp))
-                Text("LOCAL TEST MODE  •  Changes save on this device. Live sync and voice transport come later.", color = CastDooPalette.Text, fontSize = 10.sp, lineHeight = 14.sp)
-            }
-        }
-
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            server?.let { }
-            state.servers.forEach { item ->
-                val selected = item.id == server?.id
-                Surface(
-                    color = if (selected) CommunityBlue else CastDooPalette.LightSurface,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.height(42.dp).clickable {
-                        selectedServerId = item.id
-                        selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
-                        threadRootId = null; showPinnedOnly = false; replyToId = null
-                    }
-                ) {
-                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(24.dp).clip(RoundedCornerShape(8.dp)).background(if (selected) Color.White.copy(alpha = .18f) else CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                            Text(item.name.take(1).uppercase(), color = if (selected) Color.White else CommunityBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Text(item.name, color = if (selected) Color.White else CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    }
-                }
-            }
-            Surface(color = CastDooPalette.MintTint, shape = RoundedCornerShape(14.dp), modifier = Modifier.size(42.dp).clickable { dialog = "create-server"; serverName = ""; serverDescription = "" }) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Add, "Create community", tint = CastDooPalette.Success) }
-            }
-        }
-
         if (server != null) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(server.name, color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(server.description.ifBlank { "Your community space" }, color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.fillMaxWidth().background(CastDooPalette.LightSurface).padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(CastDooPalette.BlueTint),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Outlined.Groups, null, tint = CommunityBlue, modifier = Modifier.size(21.dp))
                 }
-                Text("${server.members.size} members", color = CastDooPalette.Muted, fontSize = 10.sp)
+                Column(
+                    Modifier.weight(1f).clickable { showServerMenu = true }.padding(start = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(server.name, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Community server  ·  ${server.members.size} members", color = CastDooPalette.Muted, fontSize = 10.sp)
+                }
+                IconButton(onClick = { dialog = "search" }) {
+                    Icon(Icons.Outlined.Search, "Search messages", tint = CastDooPalette.Muted)
+                }
                 Box {
-                    IconButton(onClick = { showServerMenu = true }) { Icon(Icons.Outlined.MoreVert, "Server menu", tint = CastDooPalette.Text) }
+                    IconButton(onClick = { showServerMenu = true }) {
+                        Icon(Icons.Outlined.ExpandMore, "Server menu", tint = CastDooPalette.Text)
+                    }
                     DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
+                        state.servers.forEach { item ->
+                            DropdownMenuItem(
+                                text = { Text(item.name, fontWeight = if (item.id == server.id) FontWeight.Bold else FontWeight.Normal) },
+                                onClick = {
+                                    selectedServerId = item.id
+                                    selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
+                                    threadRootId = null
+                                    showPinnedOnly = false
+                                    replyToId = null
+                                    showServerMenu = false
+                                }
+                            )
+                        }
+                        DropdownMenuItem(text = { Text("Create a server") }, onClick = { showServerMenu = false; dialog = "create-server"; serverName = ""; serverDescription = "" })
+                        DropdownMenuItem(text = { Text("Join with invite") }, onClick = { showServerMenu = false; dialog = "join"; inviteText = "" })
                         DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; dialog = "invite" })
                         DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; dialog = "members" })
                         DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; dialog = "settings" })
@@ -178,36 +167,38 @@ fun CastDooDiscoveryPrototype() {
                     }
                 }
             }
-
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                server.channels.forEach { item ->
-                    val selected = item.id == channel?.id
-                    val icon = when (item.kind) {
-                        "VOICE", "STAGE" -> Icons.Outlined.Videocam
-                        "ANNOUNCEMENT" -> Icons.Outlined.Campaign
-                        "FORUM" -> Icons.Outlined.Forum
-                        else -> Icons.Outlined.Tag
-                    }
-                    Surface(
-                        color = if (selected) CastDooPalette.BlueTint else CastDooPalette.LightSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.clickable { selectedChannelId = item.id; threadRootId = null; showPinnedOnly = false; replyToId = null; joinedVoice = false }
-                    ) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Icon(icon, null, tint = if (selected) CommunityBlue else CastDooPalette.Muted, modifier = Modifier.size(14.dp))
-                            Text(item.name, color = if (selected) CommunityBlue else CastDooPalette.Text, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                        }
-                    }
-                }
-                Surface(color = CastDooPalette.MintTint, shape = RoundedCornerShape(10.dp), modifier = Modifier.clickable { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }) {
-                    Row(Modifier.padding(horizontal = 9.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Add, null, tint = CastDooPalette.Success, modifier = Modifier.size(14.dp))
-                        Text("Channel", color = CastDooPalette.Success, fontSize = 11.sp)
-                    }
-                }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Preview mode · changes saved on this device", color = CastDooPalette.Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
+                Text("Live sync coming later", color = CastDooPalette.Muted, fontSize = 10.sp)
             }
-
             if (channel != null) {
+                Row(
+                    Modifier.fillMaxWidth().background(CastDooPalette.LightSurfaceRaised).padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { showChannelPicker = true }) {
+                        Icon(Icons.Outlined.ExpandMore, "Open channel list", tint = CastDooPalette.Text)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            val channelIcon = when (channel.kind) {
+                                "VOICE", "STAGE" -> Icons.Outlined.Videocam
+                                "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                                "FORUM" -> Icons.Outlined.Forum
+                                else -> Icons.Outlined.Tag
+                            }
+                            Icon(channelIcon, null, tint = CommunityBlue, modifier = Modifier.size(16.dp))
+                            Text(channel.name, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(channel.topic.ifBlank { channel.category.lowercase().replaceFirstChar { it.uppercase() } + " channel" }, color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
+                    }
+                    FilterChip(selected = showPinnedOnly, onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, label = { Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text("Pinned") })
+                    IconButton(onClick = { dialog = "members" }) { Icon(Icons.Outlined.Groups, "Members", tint = CastDooPalette.Muted) }
+                }
+
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -311,6 +302,49 @@ fun CastDooDiscoveryPrototype() {
     }
 
     when (dialog) {
+        "channels" -> AlertDialog(
+            onDismissRequest = { dialog = "" },
+            title = { Text(server?.name ?: "Channels") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    server?.channels?.forEach { item ->
+                        val icon = when (item.kind) {
+                            "VOICE", "STAGE" -> Icons.Outlined.Videocam
+                            "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                            "FORUM" -> Icons.Outlined.Forum
+                            else -> Icons.Outlined.Tag
+                        }
+                        Surface(
+                            color = if (item.id == channel?.id) CastDooPalette.BlueTint else Color.Transparent,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                selectedChannelId = item.id
+                                threadRootId = null
+                                showPinnedOnly = false
+                                replyToId = null
+                                joinedVoice = false
+                                dialog = ""
+                            }
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Icon(icon, null, tint = if (item.id == channel?.id) CommunityBlue else CastDooPalette.Muted, modifier = Modifier.size(17.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = if (item.id == channel?.id) FontWeight.Bold else FontWeight.Medium)
+                                    Text(item.category.lowercase().replaceFirstChar { it.uppercase() }, color = CastDooPalette.Muted, fontSize = 10.sp)
+                                }
+                                if (item.id == channel?.id) Icon(Icons.Outlined.Check, null, tint = CommunityBlue, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    TextButton(onClick = { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }) {
+                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Create channel")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } }
+        )
         "create-server" -> AlertDialog(
             onDismissRequest = { dialog = "" },
             title = { Text("Create a community") },
