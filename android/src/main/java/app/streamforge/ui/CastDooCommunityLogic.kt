@@ -47,7 +47,8 @@ data class CommunityServer(
     val backgroundHex: String = "#E0EAF7",
     val customRoles: List<String> = listOf("Owner", "Moderator", "Creator", "Member"),
     val categories: List<String> = emptyList(),
-    val rolePermissions: Map<String, List<String>> = emptyMap()
+    val rolePermissions: Map<String, List<String>> = emptyMap(),
+    val featureSettings: Map<String, Boolean> = emptyMap()
 )
 
 data class CommunityState(val servers: List<CommunityServer>, val currentUserId: String = "local-user")
@@ -220,6 +221,7 @@ object CastDooCommunityLogic {
             val permissions = JSONObject()
             server.rolePermissions.forEach { (role, values) -> permissions.put(role, JSONArray(values)) }
             s.put("rolePermissions", permissions)
+            val features = JSONObject(); server.featureSettings.forEach { (key, enabled) -> features.put(key, enabled) }; s.put("featureSettings", features)
             val members = JSONArray()
             server.members.forEach { members.put(JSONObject().put("id", it.id).put("name", it.name).put("role", it.role).put("online", it.online)) }
             val channels = JSONArray()
@@ -277,7 +279,8 @@ object CastDooCommunityLogic {
                     (s.optJSONArray("categories") ?: JSONArray()).let { a -> (0 until a.length()).map { a.optString(it) } },
                     (s.optJSONObject("rolePermissions") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key ->
                         val a = obj.optJSONArray(key) ?: JSONArray(); (0 until a.length()).map { a.optString(it) }
-                    } }
+                    } },
+                    (s.optJSONObject("featureSettings") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key -> obj.optBoolean(key) } }
                 )
             }.filter { it.id.isNotBlank() }
             if (servers.isEmpty()) demoState() else CommunityState(servers, root.optString("currentUserId", "local-user"))
