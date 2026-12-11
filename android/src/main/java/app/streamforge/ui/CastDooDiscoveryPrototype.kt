@@ -466,17 +466,17 @@ fun CastDooDiscoveryPrototype() {
                                 "Profile" -> {
                                     OutlinedTextField(value = server.name, onValueChange = { updateServer(server.copy(name = it.take(32))) }, label = { Text("Server name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.description, onValueChange = { updateServer(server.copy(description = it.take(240))) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                                    OutlinedTextField(value = serverLogo, onValueChange = { serverLogo = it.take(300) }, label = { Text("Logo image URL (preview only)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    OutlinedTextField(value = serverBanner, onValueChange = { serverBanner = it.take(500) }, label = { Text("Banner / background URL (preview only)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Server logo URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Server banner / background URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     Text("Image upload and cloud hosting will be connected with the server backend.", color = DiscordMuted, fontSize = 11.sp)
                                 }
                                 "Appearance" -> {
-                                    OutlinedTextField(value = serverAccentHex, onValueChange = { serverAccentHex = it.take(7) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    OutlinedTextField(value = serverBackgroundHex, onValueChange = { serverBackgroundHex = it.take(7) }, label = { Text("Server background (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.accentHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(accentHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.backgroundHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(backgroundHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Server background (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         listOf("#246FE5", "#D96A9D", "#219653", "#7B61D1").forEach { hex ->
                                             val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
-                                            Box(Modifier.size(36.dp).clip(CircleShape).background(swatch).border(2.dp, DiscordDivider, CircleShape).clickable { serverAccentHex = hex })
+                                            Box(Modifier.size(36.dp).clip(CircleShape).background(swatch).border(2.dp, DiscordDivider, CircleShape).clickable { updateServer(server.copy(accentHex = hex)) })
                                         }
                                     }
                                     Text("Preview colors are scoped to this server. Text contrast stays on accessible light/dark text tokens.", color = DiscordMuted, fontSize = 11.sp)
@@ -484,12 +484,12 @@ fun CastDooDiscoveryPrototype() {
                                 "Roles" -> {
                                     Text("Create custom roles and manage the role list. Permission enforcement is still local-preview only.", color = DiscordMuted, fontSize = 12.sp)
                                     OutlinedTextField(value = customRoleName, onValueChange = { customRoleName = it.take(24) }, label = { Text("New role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    Button(onClick = { val clean = customRoleName.trim(); if (clean.isNotBlank() && customRoles.none { it.equals(clean, true) }) { customRoles = customRoles + clean; customRoleName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
-                                    customRoles.forEach { role ->
+                                    Button(onClick = { val clean = customRoleName.trim(); if (clean.isNotBlank() && server.customRoles.none { it.equals(clean, true) }) { updateServer(server.copy(customRoles = server.customRoles + clean)); customRoleName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
+                                    server.customRoles.forEach { role ->
                                         Surface(color = DiscordPanel, shape = RoundedCornerShape(10.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Text(role, color = DiscordText, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                                if (role !in listOf("Owner", "Moderator", "Creator", "Member")) TextButton(onClick = { customRoles = customRoles - role }) { Text("Remove", color = Color(0xFFB42318)) }
+                                                if (role !in listOf("Owner", "Moderator", "Creator", "Member")) TextButton(onClick = { updateServer(server.copy(customRoles = server.customRoles - role, rolePermissions = server.rolePermissions - role)) }) { Text("Remove", color = Color(0xFFB42318)) }
                                             }
                                         }
                                     }
