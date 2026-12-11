@@ -187,6 +187,19 @@ object CastDooCommunityLogic {
         return server.channels.flatMap { channel -> channel.messages.filter { !it.deleted && it.text.contains(q, true) }.map { channel to it } }
     }
 
+    fun canManageServer(server: CommunityServer, actorId: String): Boolean =
+        server.members.any { it.id == actorId && it.role == "Owner" }
+
+    fun canPost(channel: CommunityChannel, server: CommunityServer, actorId: String): Boolean =
+        channel.kind != "ANNOUNCEMENT" || server.members.any { it.id == actorId && it.role in listOf("Owner", "Moderator") }
+
+    fun setMemberRole(server: CommunityServer, actorId: String, memberId: String, role: String): CommunityServer {
+        if (!canManageServer(server, actorId) || role !in listOf("Moderator", "Creator", "Member")) return server
+        return server.copy(members = server.members.map { member ->
+            if (member.id == memberId && member.role != "Owner") member.copy(role = role) else member
+        })
+    }
+
     fun encode(state: CommunityState): String {
         val root = JSONObject().put("currentUserId", state.currentUserId)
         val servers = JSONArray()
