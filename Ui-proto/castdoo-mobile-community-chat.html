@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F0F2F6">
+<title>CastDoo — Mobile community chat prototype</title>
+<style>
+:root{--canvas:#F0F2F6;--surface:#F8F7FA;--raised:#EAEDF4;--ink:#292A32;--muted:#696B76;--rule:#DADCE4;--primary:#7865C9;--blue:#587FA8;--green:#28765D;--danger:#B34E5A;--shadow:0 8px 28px rgba(36,39,52,.07);--r:20px}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#e4e7ee;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input{font:inherit}button{cursor:pointer}
+#app{width:100%;max-width:430px;min-height:100dvh;margin:0 auto;background:var(--canvas);position:relative;overflow:hidden;box-shadow:0 0 50px rgba(28,31,45,.12);display:flex;flex-direction:column}
+.status{height:34px;padding:8px 22px 0;display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#555967;flex:none}
+.top{padding:12px 18px 10px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none}
+.brand{display:flex;align-items:center;gap:10px}.mark{width:34px;height:34px;border-radius:12px;background:var(--primary);color:white;display:grid;place-items:center;font-size:19px;font-weight:800;box-shadow:0 4px 10px #7865c933}.brandname{font-size:18px;font-weight:800;letter-spacing:-.5px}.subbrand{font-size:11px;color:var(--muted);margin-top:1px}
+.top-actions{display:flex;gap:8px}.iconbtn{width:40px;height:40px;border:1px solid var(--rule);background:var(--surface);border-radius:14px;display:grid;place-items:center;color:#5d6070}.iconbtn svg{width:19px;height:19px}
+main{flex:1;overflow:auto;padding:5px 16px 108px;scrollbar-width:none}main::-webkit-scrollbar{display:none}
+.eyebrow{font-size:11px;letter-spacing:1.15px;text-transform:uppercase;color:var(--muted);font-weight:800}
+h1{font-size:26px;line-height:1.15;letter-spacing:-.8px;margin:4px 0 4px}h2{font-size:18px;letter-spacing:-.3px;margin:0}p{margin:0}
+.intro{display:flex;justify-content:space-between;align-items:flex-end;margin:8px 2px 16px}.intro p{font-size:13px;color:var(--muted);margin-top:5px}
+.status-pill{display:flex;align-items:center;gap:6px;background:#e4efe9;color:var(--green);padding:7px 10px;border-radius:99px;font-size:11px;font-weight:800;white-space:nowrap}.dot{width:7px;height:7px;background:#32936c;border-radius:50%}
+.feature{background:var(--surface);border:1px solid var(--rule);border-radius:22px;padding:15px;margin-bottom:16px;box-shadow:var(--shadow)}
+.feature-top{display:flex;justify-content:space-between;align-items:center}.feature-title{font-size:15px;font-weight:800}.feature-note{font-size:12px;color:var(--muted);margin-top:4px}.feature-stat{background:#eeebf8;color:var(--primary);padding:8px 10px;border-radius:12px;font-size:12px;font-weight:800}
+.roomstrip{display:flex;gap:8px;overflow:auto;margin:13px 0 0;padding-bottom:2px;scrollbar-width:none}.roomstrip::-webkit-scrollbar{display:none}
+.roomchip{border:1px solid var(--rule);background:#fff;border-radius:99px;padding:9px 13px;color:#626574;font-size:12px;font-weight:700;white-space:nowrap}.roomchip.active{background:var(--primary);border-color:var(--primary);color:white}
+.sectionhead{display:flex;align-items:center;justify-content:space-between;margin:20px 2px 10px}.sectionhead button{border:0;background:none;color:var(--primary);font-weight:800;font-size:12px}
+.thread{background:var(--surface);border:1px solid var(--rule);border-radius:19px;padding:13px 13px 12px;margin-bottom:10px}
+.thread-head{display:flex;align-items:center;gap:10px}.avatar{width:38px;height:38px;border-radius:14px;display:grid;place-items:center;font-size:15px;font-weight:800;flex:none;background:#e4e1f2;color:#6553ad}.avatar.blue{background:#e1eaf2;color:#466b91}.avatar.peach{background:#f3e7df;color:#9a6548}.avatar.mint{background:#e1eee8;color:#39735d}.who{font-size:13px;font-weight:800}.meta{font-size:11px;color:var(--muted);margin-top:2px}.msg{font-size:14px;line-height:1.48;margin:10px 0 0 48px;color:#414451}.thread-foot{display:flex;gap:8px;margin:10px 0 0 48px}.reaction{background:var(--raised);border:0;border-radius:99px;padding:5px 9px;font-size:11px;color:#5b5e6b}.reaction:active{transform:scale(.97)}
+.replyline{margin:10px 0 0 48px;padding-left:10px;border-left:2px solid #c9c1e9;color:var(--muted);font-size:11px}
+.notice{display:flex;align-items:center;gap:10px;background:#ece9f6;border:1px solid #dcd5f0;border-radius:16px;padding:11px 12px;margin:12px 0 15px}.notice-icon{width:30px;height:30px;border-radius:10px;background:#ddd6f1;color:var(--primary);display:grid;place-items:center}.notice strong{font-size:12px}.notice span{font-size:11px;color:#6b6680;display:block;margin-top:2px}
+.chat-head{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:13px;display:flex;align-items:center;justify-content:space-between;margin:6px 0 12px}.room-ident{display:flex;gap:10px;align-items:center}.room-symbol{width:42px;height:42px;border-radius:15px;background:#e8e4f4;color:var(--primary);display:grid;place-items:center;font-weight:900;font-size:18px}.room-name{font-size:15px;font-weight:800}.room-desc{font-size:11px;color:var(--muted);margin-top:3px}.people{display:flex;align-items:center}.people .mini{width:25px;height:25px;border:2px solid var(--surface);border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:800;margin-left:-6px;background:#e1eaf2;color:#496887}.people .mini:first-child{margin-left:0}
+.chatfeed{padding:2px 1px 8px}.dayline{display:flex;align-items:center;gap:10px;color:#898b96;font-size:10px;font-weight:800;letter-spacing:.8px;margin:16px 0}.dayline:before,.dayline:after{content:"";height:1px;background:var(--rule);flex:1}
+.bubble-row{display:flex;gap:9px;margin:13px 0;align-items:flex-start}.bubble-row.mine{flex-direction:row-reverse}.bubble-row .avatar{width:32px;height:32px;border-radius:12px;font-size:12px}.bubble-wrap{max-width:82%}.bubble-meta{font-size:11px;color:var(--muted);margin:1px 0 5px}.bubble-meta b{color:var(--ink);font-size:12px;margin-right:5px}.bubble{background:var(--surface);border:1px solid var(--rule);padding:10px 12px;border-radius:5px 16px 16px 16px;font-size:13px;line-height:1.45;box-shadow:0 2px 8px rgba(40,42,52,.025)}.mine .bubble{background:#e9e5f5;border-color:#d8d1ed;border-radius:16px 5px 16px 16px}.bubble-time{font-size:10px;color:#9294a0;margin-top:4px}
+.composer-wrap{position:sticky;bottom:0;padding:10px 0 6px;background:linear-gradient(transparent,var(--canvas) 18%)}.composer{background:var(--surface);border:1px solid #d5d3df;border-radius:18px;padding:7px;display:flex;align-items:center;gap:8px;box-shadow:var(--shadow)}.composer input{min-width:0;flex:1;border:0;outline:0;background:transparent;color:var(--ink);font-size:13px}.composer input::placeholder{color:#9698a3}.send{width:39px;height:39px;border:0;border-radius:13px;background:var(--primary);color:white;display:grid;place-items:center}.send svg{width:18px;height:18px}.plus{border:0;background:var(--raised);color:#666979;width:36px;height:36px;border-radius:12px;font-size:20px}
+.delivery-note{text-align:center;color:#8b8d98;font-size:10px;margin-top:7px}
+.bottomnav{position:absolute;bottom:0;left:0;right:0;padding:9px 8px calc(9px + env(safe-area-inset-bottom));background:rgba(248,247,250,.96);border-top:1px solid var(--rule);display:grid;grid-template-columns:repeat(5,1fr);backdrop-filter:blur(14px)}
+.navitem{border:0;background:transparent;color:#858793;display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 0;font-size:10px;font-weight:700}.navitem svg{width:21px;height:21px}.navitem.active{color:var(--primary)}.navitem.active .navicon{background:#e9e5f5;border-radius:12px;padding:5px;width:36px;height:29px;display:grid;place-items:center}.navicon{width:36px;height:29px;display:grid;place-items:center}
+.screen{display:none}.screen.active{display:block}
+.listcard{display:flex;align-items:center;gap:12px;padding:13px;background:var(--surface);border:1px solid var(--rule);border-radius:18px;margin-bottom:9px}.listcard .avatar{width:46px;height:46px}.listtext{flex:1;min-width:0}.listtext strong{font-size:14px}.listtext p{font-size:11px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.unread{background:var(--primary);color:#fff;border-radius:99px;padding:4px 7px;font-size:10px;font-weight:800}
+.partyhero{background:#292a32;color:#fff;border-radius:24px;padding:19px;margin:10px 0 16px}.partyhero .eyebrow{color:#c2bdd9}.partyhero h2{font-size:22px;margin:8px 0}.partyhero p{font-size:12px;color:#d2d2dc;line-height:1.5}.join{background:var(--primary);color:#fff;border:0;border-radius:13px;padding:12px 16px;font-size:13px;font-weight:800;margin-top:16px;width:100%}
+.member-row{display:flex;align-items:center;justify-content:space-between;padding:12px 2px;border-bottom:1px solid var(--rule);font-size:13px}.member-left{display:flex;align-items:center;gap:10px}.smallmuted{font-size:11px;color:var(--muted)}
+.sheetback{position:absolute;inset:0;background:#17192355;display:none;align-items:flex-end;z-index:10}.sheetback.open{display:flex}.sheet{background:var(--surface);width:100%;border-radius:24px 24px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #17192322}.sheetgrab{height:4px;width:38px;border-radius:99px;background:#d3d4dc;margin:0 auto 17px}.sheet h2{margin-bottom:5px}.sheet p{font-size:12px;color:var(--muted);margin-bottom:14px}.sheetopt{display:flex;align-items:center;gap:10px;width:100%;padding:13px 10px;border:0;border-radius:13px;background:transparent;text-align:left;color:var(--ink);font-weight:700}.sheetopt.selected{background:#ece9f6;color:var(--primary)}
+.toast{position:absolute;bottom:90px;left:18px;right:18px;background:#292a32;color:#fff;border-radius:14px;padding:12px 14px;font-size:12px;display:none;z-index:20;box-shadow:var(--shadow)}.toast.show{display:block}
+@media(min-width:600px){body{padding:24px 0}#app{min-height:850px;height:850px;border-radius:28px}.bottomnav{border-radius:0 0 28px 28px}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="status"><span>9:41</span><span>●  ▮▮▮  ▰</span></div>
+  <header class="top">
+    <div class="brand"><div class="mark">C</div><div><div class="brandname">CastDoo</div><div class="subbrand">Your people, in one place</div></div></div>
+    <div class="top-actions">
+      <button class="iconbtn" aria-label="Search" onclick="toast('Search is a prototype interaction')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg></button>
+      <button class="iconbtn" aria-label="Notifications" onclick="toast('You are all caught up')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section class="screen active" id="chatScreen">
+      <div class="intro"><div><div class="eyebrow">Your community space</div><h1>The Commons</h1><p>Pick up where your people are talking.</p></div><div class="status-pill"><i class="dot"></i> 18 here</div></div>
+      <div class="feature">
+        <div class="feature-top"><div><div class="feature-title">Your circles</div><div class="feature-note">Small spaces, shared interests</div></div><div class="feature-stat">3 active</div></div>
+        <div class="roomstrip">
+          <button class="roomchip active" onclick="setRoom('Campfire')">✦ Campfire</button>
+          <button class="roomchip" onclick="setRoom('Game night')">Game night</button>
+          <button class="roomchip" onclick="setRoom('Creator lab')">Creator lab</button>
+          <button class="roomchip" onclick="setRoom('After hours')">After hours</button>
+        </div>
+      </div>
+      <div class="chat-head">
+        <div class="room-ident"><div class="room-symbol">✳</div><div><div class="room-name" id="roomTitle">Campfire</div><div class="room-desc">A relaxed room for everyone</div></div></div>
+        <button class="iconbtn" style="width:36px;height:36px" onclick="openSheet()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 10 4 4 4-4"/></svg></button>
+      </div>
+      <div class="people" style="margin:0 2px 8px"><div class="people"><span class="mini">R</span><span class="mini" style="background:#f3e7df;color:#9a6548">N</span><span class="mini" style="background:#e1eee8;color:#39735d">S</span><span class="mini">+6</span></div><span class="smallmuted" style="margin-left:9px">9 members around</span></div>
+      <div class="notice"><div class="notice-icon">✦</div><div><strong>Messages travel light</strong><span>Live delivery · Local chat history · No permanent message archive</span></div></div>
+      <div class="chatfeed" id="feed">
+        <div class="dayline">TODAY · 3:18 PM</div>
+        <div class="bubble-row"><div class="avatar">N</div><div class="bubble-wrap"><div class="bubble-meta"><b>Nova</b> 3:18 PM</div><div class="bubble">Anyone up for a quick co-op session after dinner?</div><div class="bubble-time">Delivered to 8 people</div></div></div>
+        <div class="bubble-row"><div class="avatar blue">K</div><div class="bubble-wrap"><div class="bubble-meta"><b>Kai</b> 3:19 PM</div><div class="bubble">I'm in. I'll bring the chaotic energy 😄</div><div class="bubble-time">Delivered to 8 people</div></div></div>
+        <div class="bubble-row mine"><div class="avatar peach">Y</div><div class="bubble-wrap"><div class="bubble-meta" style="text-align:right"><b>You</b> 3:20 PM</div><div class="bubble">Count me in. Let's make it a party.</div><div class="bubble-time" style="text-align:right">✓✓ Delivered</div></div></div>
+        <div class="bubble-row"><div class="avatar mint">M</div><div class="bubble-wrap"><div class="bubble-meta"><b>Mira</b> 3:21 PM</div><div class="bubble">I opened a voice hangout. Drop in whenever 🎧</div><div class="bubble-time">Delivered to 8 people</div></div></div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer"><button class="plus" onclick="toast('Attachments are not enabled in this preview')">＋</button><input id="messageInput" placeholder="Say something to the circle…" onkeydown="if(event.key==='Enter')sendMessage()"><button class="send" onclick="sendMessage()" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m4 4 17 8-17 8 3-8-3-8Z"/><path d="M7 12h14"/></svg></button></div>
+        <div class="delivery-note" id="deliveryNote">Your message stays on your device after delivery</div>
+      </div>
+    </section>
+    <section class="screen" id="spacesScreen">
+      <div class="intro"><div><div class="eyebrow">Find your people</div><h1>Spaces</h1><p>Join a shared interest or start a new one.</p></div><button class="iconbtn" onclick="toast('Create space flow — prototype')">＋</button></div>
+      <div class="feature"><div class="feature-title">A space is more than a chat</div><div class="feature-note">It can have topic rooms, a live hangout and its own community rules.</div></div>
+      <div class="listcard"><div class="avatar">🎮</div><div class="listtext"><strong>Late Night Players</strong><p>Co-op games · 128 members · 14 here now</p></div><span class="unread">Join</span></div>
+      <div class="listcard"><div class="avatar blue">🎨</div><div class="listtext"><strong>Creator Workshop</strong><p>Streaming setups · 64 members · 7 here now</p></div><span class="unread">Join</span></div>
+      <div class="listcard"><div class="avatar mint">☕</div><div class="listtext"><strong>Slow Mornings</strong><p>Music, talk and daily check-ins · 42 members</p></div><span class="unread">Join</span></div>
+      <div class="sectionhead"><h2>Your spaces</h2><button onclick="toast('All spaces are shown in this demo')">View all</button></div>
+      <div class="listcard"><div class="avatar peach">✳</div><div class="listtext"><strong>CastDoo Commons</strong><p>Campfire, Game night, Creator lab</p></div><span class="smallmuted">Open</span></div>
+    </section>
+    <section class="screen" id="partyScreen">
+      <div class="intro"><div><div class="eyebrow">Live together</div><h1>Party</h1><p>Drop into a voice hangout without leaving chat.</p></div><div class="status-pill"><i class="dot"></i> 3 live</div></div>
+      <div class="partyhero"><div class="eyebrow">HAPPENING NOW</div><h2>Campfire voice</h2><p>Nova is sharing a game plan. Join the conversation or just listen in.</p><div style="display:flex;gap:8px;margin-top:18px"><span class="mini">N</span><span class="mini" style="background:#e1eaf2;color:#466b91">K</span><span class="mini" style="background:#e1eee8;color:#39735d">M</span><span style="font-size:11px;color:#d2d2dc;align-self:center">3 people talking</span></div><button class="join" onclick="toast('Joined voice preview — no microphone is connected')">Join hangout</button></div>
+      <div class="sectionhead"><h2>Open hangouts</h2><button onclick="toast('Create hangout — prototype')">＋ Start one</button></div>
+      <div class="listcard"><div class="avatar">🎧</div><div class="listtext"><strong>Music while we work</strong><p>6 listening · Creator lab</p></div><span class="unread">Join</span></div>
+      <div class="listcard"><div class="avatar blue">🎮</div><div class="listtext"><strong>Squad lobby</strong><p>2 playing · Game night</p></div><span class="unread">Join</span></div>
+      <div class="notice"><div class="notice-icon">↗</div><div><strong>Built around your existing Party service</strong><span>Room discovery and voice signaling stay separate from message delivery.</span></div></div>
+    </section>
+    <section class="screen" id="studioScreen">
+      <div class="intro"><div><div class="eyebrow">Create and connect</div><h1>Studio</h1><p>Your broadcast tools stay right where they are.</p></div><div class="status-pill"><i class="dot"></i> Ready</div></div>
+      <div class="feature"><div class="eyebrow">BROADCAST WORKSPACE</div><h2 style="margin:8px 0">Go live when you're ready</h2><div class="feature-note">This prototype keeps the existing CastDoo Studio destination intact.</div><button class="join" onclick="toast('Studio action is not connected in this UI preview')">Open Studio</button></div>
+      <div class="sectionhead"><h2>Quick access</h2></div>
+      <div class="listcard"><div class="avatar">▣</div><div class="listtext"><strong>Scenes</strong><p>Switch layouts and sources</p></div><span>›</span></div>
+      <div class="listcard"><div class="avatar blue">◉</div><div class="listtext"><strong>Recordings</strong><p>Your local recording library</p></div><span>›</span></div>
+    </section>
+    <section class="screen" id="moreScreen">
+      <div class="intro"><div><div class="eyebrow">Your CastDoo</div><h1>More</h1><p>Account, preferences and support.</p></div></div>
+      <div class="listcard"><div class="avatar">R</div><div class="listtext"><strong>RanitXD</strong><p>CastDoo ID · XBZODI9</p></div><span>›</span></div>
+      <div class="listcard"><div class="avatar blue">⚙</div><div class="listtext"><strong>Preferences</strong><p>Notifications, privacy and appearance</p></div><span>›</span></div>
+      <div class="listcard"><div class="avatar mint">?</div><div class="listtext"><strong>Help and safety</strong><p>Report a problem or manage blocked users</p></div><span>›</span></div>
+      <div class="notice"><div class="notice-icon">⌁</div><div><strong>Local-first conversations</strong><span>Chat history belongs to this device. Clearing app data can remove it.</span></div></div>
+    </section>
+  </main>
+  <nav class="bottomnav">
+    <button class="navitem" data-screen="studioScreen" onclick="go('studioScreen',this)"><span class="navicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="m10 8 5 2.5-5 2.5zM8 21h8"/></svg></span>Studio</button>
+    <button class="navitem" data-screen="spacesScreen" onclick="go('spacesScreen',this)"><span class="navicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="9" r="5"/><circle cx="16.5" cy="15.5" r="4.5"/><path d="M4 19c1.5-2 3.2-3 5-3"/></svg></span>Spaces</button>
+    <button class="navitem" data-screen="partyScreen" onclick="go('partyScreen',this)"><span class="navicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 10v4m4-8v12m4-15v18m4-13v8m4-6v4"/></svg></span>Party</button>
+    <button class="navitem active" data-screen="chatScreen" onclick="go('chatScreen',this)"><span class="navicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h8M8 14h5"/></svg></span>Chat</button>
+    <button class="navitem" data-screen="moreScreen" onclick="go('moreScreen',this)"><span class="navicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>More</button>
+  </nav>
+  <div class="sheetback" id="sheetback" onclick="if(event.target===this)closeSheet()"><div class="sheet"><div class="sheetgrab"></div><h2>Choose a circle</h2><p>Switch the conversation without leaving the chat area.</p><button class="sheetopt selected" onclick="setRoom('Campfire');closeSheet()">✳　Campfire <span class="smallmuted">· 9 here</span></button><button class="sheetopt" onclick="setRoom('Game night');closeSheet()">🎮　Game night <span class="smallmuted">· 14 here</span></button><button class="sheetopt" onclick="setRoom('Creator lab');closeSheet()">◈　Creator lab <span class="smallmuted">· 7 here</span></button><button class="sheetopt" onclick="setRoom('After hours');closeSheet()">☾　After hours <span class="smallmuted">· 3 here</span></button></div></div>
+  <div class="toast" id="toast"></div>
+</div>
+<script>
+function go(id,btn){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById(id).classList.add('active');document.querySelectorAll('.navitem').forEach(n=>n.classList.toggle('active',n===btn));}
+function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.classList.remove('show'),2300)}
+function openSheet(){document.getElementById('sheetback').classList.add('open')}
+function closeSheet(){document.getElementById('sheetback').classList.remove('open')}
+function setRoom(name){document.getElementById('roomTitle').textContent=name;document.querySelectorAll('.roomchip').forEach(b=>b.classList.toggle('active',b.textContent.includes(name)));document.querySelectorAll('.sheetopt').forEach(b=>b.classList.toggle('selected',b.textContent.includes(name)));toast('Switched to '+name)}
+function sendMessage(){const input=document.getElementById('messageInput');const value=input.value.trim();if(!value)return;const feed=document.getElementById('feed');const row=document.createElement('div');row.className='bubble-row mine';row.innerHTML='<div class="avatar peach">Y</div><div class="bubble-wrap"><div class="bubble-meta" style="text-align:right"><b>You</b> now</div><div class="bubble"></div><div class="bubble-time" style="text-align:right">✓✓ Delivered · demo only</div></div>';row.querySelector('.bubble').textContent=value;feed.appendChild(row);input.value='';feed.scrollIntoView({behavior:'smooth',block:'end'});document.getElementById('deliveryNote').textContent='Preview message added locally — not sent to a server';}
+</script>
+</body>
+</html>
