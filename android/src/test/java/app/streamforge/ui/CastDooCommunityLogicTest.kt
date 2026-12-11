@@ -76,7 +76,7 @@ class CastDooCommunityLogicTest {
         val original = server()
         val announcement = original.channels.first { it.kind == "ANNOUNCEMENT" }
         val blocked = logic.sendMessage(original, announcement.id, "aarav", "Aarav Das", "Should not post", 100L)
-        assertTrue(blocked.channels.first { it.id == announcement.id }.messages.isEmpty())
+        assertEquals(announcement.messages, blocked.channels.first { it.id == announcement.id }.messages)
         val allowed = logic.sendMessage(original, announcement.id, "local-user", "You", "Official update", 101L)
         assertEquals("Official update", allowed.channels.first { it.id == announcement.id }.messages.last().text)
     }
