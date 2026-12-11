@@ -83,6 +83,30 @@ class CastDooCommunityLogicTest {
         assertEquals("Official update", allowed.channels.first { it.id == announcement.id }.messages.last().text)
     }
 
+    @Test fun serverBrandingRolesCategoriesAndPermissionsRoundTrip() {
+        val original = server().copy(
+            logoUrl = "https://example.com/logo.png",
+            bannerUrl = "https://example.com/banner.png",
+            accentHex = "#D96A9D",
+            backgroundHex = "#E0EAF7",
+            customRoles = listOf("Owner", "Moderator", "Creator", "Member", "VIP"),
+            categories = listOf("GENERAL", "EVENTS"),
+            rolePermissions = mapOf("VIP" to listOf("Send messages", "Create threads")),
+            featureSettings = mapOf("Spam protection" to true, "Mobile push" to false)
+        )
+        val decoded = logic.decode(logic.encode(CommunityState(listOf(original)))).servers.first()
+        assertEquals(original.logoUrl, decoded.logoUrl)
+        assertEquals(original.bannerUrl, decoded.bannerUrl)
+        assertEquals(original.accentHex, decoded.accentHex)
+        assertEquals(original.backgroundHex, decoded.backgroundHex)
+        assertEquals(original.customRoles, decoded.customRoles)
+        assertTrue(decoded.categories.contains("EVENTS"))
+        assertEquals(original.rolePermissions, decoded.rolePermissions)
+        assertEquals(original.featureSettings, decoded.featureSettings)
+        val assigned = logic.setMemberRole(original, "local-user", "aarav", "VIP")
+        assertEquals("VIP", assigned.members.first { it.id == "aarav" }.role)
+    }
+
     @Test fun stateRoundTripsAndMalformedStateFallsBack() {
         val state = logic.demoState()
         val decoded = logic.decode(logic.encode(state))
