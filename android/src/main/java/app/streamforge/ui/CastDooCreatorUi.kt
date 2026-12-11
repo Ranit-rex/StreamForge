@@ -358,7 +358,7 @@ internal fun CastDooProfileShareDialog(profileName: String, publicId: String, on
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "$profileName on CastDoo")
-                        putExtra(Intent.EXTRA_TEXT, "$profileName on CastDoo\\n$launchUrl\\n$webUrl")
+                        putExtra(Intent.EXTRA_TEXT, "$profileName on CastDoo\n$launchUrl")
                     }, "Share CastDoo profile"))
                 }
             }) { Text("Share") }
