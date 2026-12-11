@@ -97,9 +97,17 @@ function cleanRooms() {
   }
 }
 function publicRoom(room) {
+  const members = room.members || [];
   return { roomId: room.roomId, name: room.name, visibility: room.visibility,
-    memberCount: room.members.length, maxMembers: MAX_ROOM_MEMBERS, hostMemberId: room.hostMemberId || "",
-    members: room.members.map(({ memberId, displayName, joinedAt, muted, screenSharing, profileId }) => ({ memberId, displayName, profileId: profileId || "", joinedAt, muted: Boolean(muted), screenSharing: Boolean(screenSharing), role: memberId === room.hostMemberId ? "host" : "member" })) };
+    memberCount: members.length, maxMembers: MAX_ROOM_MEMBERS, hostMemberId: room.hostMemberId || "",
+    members: members.map(({ memberId, displayName, joinedAt, muted, screenSharing, profileId, handRaised, speaker }) => ({
+      memberId, displayName, profileId: profileId || "", joinedAt, muted: Boolean(muted),
+      screenSharing: false, handRaised: Boolean(handRaised), speaker: Boolean(speaker) || memberId === room.hostMemberId,
+      role: memberId === room.hostMemberId ? "host" : (speaker ? "speaker" : "member")
+    })),
+    handQueue: members.filter(member => Boolean(member.handRaised)).map(({ memberId, displayName, joinedAt }) => ({ memberId, displayName, joinedAt })),
+    speakers: members.filter(member => Boolean(member.speaker) || member.memberId === room.hostMemberId).map(({ memberId, displayName }) => ({ memberId, displayName }))
+  };
 }
 async function readJson(req) {
   let raw = "";
@@ -219,7 +227,7 @@ const server = http.createServer(async (req, res) => {
         const displayName = String(body.displayName || "Host").trim().slice(0, 24) || "Host";
         if (!memberId) return send(res, 400, { error: "Member ID is required" });
         const room = { roomId, name, visibility, hostMemberId: memberId, createdAt: Date.now(), updatedAt: Date.now(),
-          members: [{ memberId, displayName, profileId: String(body.profileId || "").slice(0, 80), joinedAt: Date.now(), muted: false, screenSharing: false, voiceToken: randomBytes(24).toString("base64url") }] };
+          members: [{ memberId, displayName, profileId: String(body.profileId || "").slice(0, 80), joinedAt: Date.now(), muted: false, screenSharing: false, handRaised: false, speaker: false, voiceToken: randomBytes(24).toString("base64url") }] };
         voiceRooms.set(roomId, room);
         return send(res, 201, { room: publicRoom(room), you: { memberId, voiceToken: room.members[0].voiceToken } });
       }
@@ -239,6 +247,22 @@ const server = http.createServer(async (req, res) => {
         room.updatedAt = Date.now();
         return send(res, 200, { room: publicRoom(room), you: { memberId, voiceToken: room.members.find(m => m.memberId === memberId).voiceToken } });
       }
+      if (req.method === "POST" && url.pathname === "/api/voice/rooms/hand") {
+        const body = await readJson(req);
+        const room = voiceRooms.get(String(body.roomId || ""));
+        const member = room?.members.find(item => item.memberId === String(body.memberId || ""));
+        if (!room || !member || !member.voiceToken || member.voiceToken !== String(body.voiceToken || "")) {
+          return send(res, 403, { error: "Join this room before changing your hand status." });
+        }
+        member.handRaised = Boolean(body.raised);
+        room.updatedAt = Date.now();
+        for (const peer of voiceSockets.get(room.roomId)?.values() || []) {
+          if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify({
+            type: "speaker-queue", handQueue: publicRoom(room).handQueue, speakers: publicRoom(room).speakers
+          }));
+        }
+        return send(res, 200, { ok: true, room: publicRoom(room) });
+      }
       if (req.method === "POST" && url.pathname === "/api/voice/rooms/control") {
         const body = await readJson(req);
         const room = voiceRooms.get(String(body.roomId || ""));
@@ -255,6 +279,14 @@ const server = http.createServer(async (req, res) => {
           target.muted = action === "mute";
           for (const peer of voiceSockets.get(room.roomId)?.values() || []) {
             if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify({ type: "mute", memberId: targetId, active: target.muted }));
+          }
+        } else if (action === "promote" || action === "reject-hand" || action === "remove-speaker") {
+          if (action === "promote") { target.speaker = true; target.handRaised = false; }
+          if (action === "reject-hand") target.handRaised = false;
+          if (action === "remove-speaker") target.speaker = false;
+          const updatedQueue = publicRoom(room);
+          for (const peer of voiceSockets.get(room.roomId)?.values() || []) {
+            if (peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify({ type: "speaker-queue", handQueue: updatedQueue.handQueue, speakers: updatedQueue.speakers }));
           }
         } else return send(res, 400, { error: "Unknown host action." });
         const updated = voiceRooms.get(room.roomId);
