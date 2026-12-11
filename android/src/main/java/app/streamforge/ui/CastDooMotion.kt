@@ -95,6 +95,7 @@ object CastDooFeedback {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var initialised = false
 
+    @Synchronized
     fun init(context: Context) {
         if (initialised) return
         initialised = true
@@ -110,8 +111,8 @@ object CastDooFeedback {
                 app.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
         }.getOrNull()
-        // Pre-build the sounds off the UI thread so the first tap is instant.
-        worker.execute { CastDooCue.values().forEach { runCatching { trackFor(it) } } }
+        // Build each short-lived UI sound only when requested. Eagerly creating
+        // every AudioTrack on the first tap can overlap with Party/WebRTC startup.
     }
 
     fun setPreferences(context: Context, haptics: Boolean, sounds: Boolean) {
