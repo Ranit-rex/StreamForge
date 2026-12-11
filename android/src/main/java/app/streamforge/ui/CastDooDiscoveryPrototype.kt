@@ -35,13 +35,10 @@ import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Videocam
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -346,7 +343,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
                         Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { showServerMenu = true }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
+                            IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
                             IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Close, "Close channel list", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
@@ -573,6 +570,21 @@ IconButton(onClick = { openFlow("server-menu") }) {
                     }
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (flowPage) {
+                            "server-menu" -> {
+                                val actions = listOf("Invite people" to "invite", "Members and roles" to "members", "Server settings" to "settings", (if (server?.muted == true) "Unmute server" else "Mute server") to "mute")
+                                actions.forEach { (label, action) ->
+                                    Surface(Modifier.fillMaxWidth().clickable {
+                                        when (action) {
+                                            "invite" -> flowPage = "invite"
+                                            "members" -> flowPage = "members"
+                                            "settings" -> { flowPage = null; settingsPage = "Overview" }
+                                            "mute" -> { server?.let { updateServer(it.copy(muted = !it.muted)) }; flowPage = null }
+                                        }
+                                    }, color = DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
+                                        Text(label, color = DiscordText, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(15.dp))
+                                    }
+                                }
+                            }
                             "create-server" -> {
                                 Text("Start a new community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 OutlinedTextField(value = serverName, onValueChange = { serverName = it.take(32) }, label = { Text("Community name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
