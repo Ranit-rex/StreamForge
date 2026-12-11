@@ -278,7 +278,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             }
         }
         Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
-            Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(18.dp))) {
+            Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(18.dp))) {
                 ProfileBannerArt(styleBanner, Modifier.fillMaxSize())
                 Row(
                     Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 14.dp, end = 10.dp, top = 10.dp),
@@ -294,23 +294,23 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     }
                 }
             }
-            Box(
-                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).size(96.dp)
-                    .clip(CircleShape).background(ringBrush).padding(3.dp)
+            Row(
+                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
-                    CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 32)
+                Box(Modifier.size(96.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
+                        CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 32)
+                    }
                 }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("@" + publicId, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
+                }
+                if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
             }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Spacer(Modifier.width(104.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("@" + publicId, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
-            }
-            if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             CreatorStat("$friendCount", "Friends", Modifier.weight(1f).clickable { showConnections = true })
