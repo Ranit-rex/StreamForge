@@ -663,7 +663,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Jump into a room", color = VoiceText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                            Text("Join friends with a code or start your own.", color = VoiceMuted, fontSize = 11.sp)
+                            Text("Join people with a code or start your own.", color = VoiceMuted, fontSize = 11.sp)
                         }
                         PartyGlyph("spark", Modifier.size(28.dp), VoiceAccent)
                     }
@@ -1053,19 +1053,24 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         ) { Text("Remove from party", color = Color(0xFFB94150)) }
                     }
                     if (member.profileId.isNotBlank()) {
+                        var followingMember by remember(member.profileId) { mutableStateOf(false) }
                         TextButton(
                             onClick = {
                                 scope.launch {
                                     memberActionBusy = true
-                                    runCatching { castDooSendFriendRequest(context, member.profileId) }
-                                        .onSuccess { error = "Friend request sent to ${member.name}." }
-                                        .onFailure { error = it.message ?: "Could not send friend request." }
+                                    runCatching { castDooFollowUser(context, member.profileId, true) }
+                                        .onSuccess {
+                                            followingMember = true
+                                            CastDooChatBridge.messageContactsLoaded = false
+                                            error = "Following ${member.name} on CastDoo."
+                                        }
+                                        .onFailure { error = it.message ?: "Could not follow this account." }
                                     memberActionBusy = false
                                 }
                             },
-                            enabled = !memberActionBusy,
+                            enabled = !memberActionBusy && !followingMember,
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Send friend request", color = VoiceAccent) }
+                        ) { Text(if (followingMember) "Following on CastDoo" else "Follow on CastDoo", color = VoiceAccent) }
                         CastDooUserSafetyActions(member.profileId, member.name, "voice_party")
                     } else {
                         Text("Profile actions are unavailable for this older room member.", color = VoiceMuted, fontSize = 10.sp)
