@@ -50,7 +50,7 @@ internal const val CHAT_MAX_LENGTH = 2000
 
 /** Shared between the Friends list, the app header and the chat page. */
 internal object CastDooChatBridge {
-    var friends by mutableStateOf<List<ChatContact>>(emptyList())
+    var contacts by mutableStateOf<List<ChatContact>>(emptyList())
     var messageContactsLoaded by mutableStateOf(false)
     var myProfileId by mutableStateOf("")
     var myDisplayName by mutableStateOf("")
