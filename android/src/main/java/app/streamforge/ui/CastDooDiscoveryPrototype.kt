@@ -13,7 +13,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
@@ -21,6 +24,8 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Forum
@@ -166,7 +171,7 @@ fun CastDooDiscoveryPrototype() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { drawerOpen = true }) {
-                        Icon(Icons.Outlined.Menu, "Open server and channel list", tint = DiscordText, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Outlined.ChevronRight, "Open servers and channels", tint = DiscordBlue, modifier = Modifier.size(27.dp))
                     }
                     Column(Modifier.weight(1f).clickable { drawerOpen = true }.padding(start = 3.dp)) {
                         Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -350,7 +355,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                         Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
-                            IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Close, "Close channel list", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
+                            IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = DiscordBlue, modifier = Modifier.size(22.dp)) }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp)) {
@@ -746,22 +751,73 @@ private fun CommunityMessageRow(
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(message.authorName, color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Surface(color = DiscordActive, shape = RoundedCornerShape(6.dp)) {
+                        Text(message.authorName, color = DiscordBlue, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    }
                     Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 9.sp)
                     if (message.edited) Text("edited", color = DiscordMuted, fontSize = 9.sp)
                     if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = DiscordBlue, modifier = Modifier.size(12.dp))
                 }
                 if (message.replyTo != null) Text("↳ Reply", color = DiscordBlue, fontSize = 9.sp)
-                Text(if (message.deleted) "This message was deleted" else message.text, color = if (message.deleted) DiscordMuted else DiscordText, fontSize = 14.sp, lineHeight = 20.sp)
+                if (message.deleted) {
+                    Text("This message was deleted", color = DiscordMuted, fontSize = 14.sp, lineHeight = 20.sp)
+                } else {
+                    val urlMatches = remember(message.id, message.text) { Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE).findAll(message.text).toList() }
+                    val annotated = remember(message.id, message.text) {
+                        buildAnnotatedString {
+                            var cursor = 0
+                            urlMatches.forEach { match ->
+                                append(message.text.substring(cursor, match.range.first))
+                                val url = match.value.trimEnd('.', ',', ')', ']', '!', '?')
+                                pushStringAnnotation(tag = "URL", annotation = url)
+                                pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF1769D2), fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
+                                append(url)
+                                pop()
+                                pop()
+                                cursor = match.range.last + 1
+                            }
+                            if (cursor < message.text.length) append(message.text.substring(cursor))
+                        }
+                    }
+                    ClickableText(text = annotated, style = MaterialTheme.typography.bodyMedium.copy(color = DiscordText, fontSize = 14.sp, lineHeight = 20.sp), onClick = { offset ->
+                        annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
+                            runCatching { LocalContext.current.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) }
+                        }
+                    })
+                    urlMatches.distinctBy { it.value }.forEach { match ->
+                        val url = match.value.trimEnd('.', ',', ')', ']', '!', '?')
+                        val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
+                        val label = when {
+                            host.contains("whatsapp.com") || host.contains("wa.me") -> "WhatsApp"
+                            host.contains("discord.com") || host.contains("discord.gg") -> "Discord"
+                            host.startsWith("docs.") || host.contains("developer.") || host.contains("readthedocs") || host.contains("github.com") -> "Documentation"
+                            else -> "Website"
+                        }
+                        Surface(
+                            modifier = Modifier.fillMaxWidth().clickable { runCatching { LocalContext.current.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                            color = Color(0xFFF0F5FF), shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB8D1F5))
+                        ) {
+                            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Box(Modifier.size(34.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFDCEAFF)), contentAlignment = Alignment.Center) {
+                                    Text("↗", color = Color(0xFF1769D2), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(label, color = Color(0xFF174B91), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(host.ifBlank { url }, color = Color(0xFF1769D2), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Open link", color = Color(0xFF5B6F8A), fontSize = 10.sp)
+                                }
+                                Icon(Icons.Outlined.ChevronRight, null, tint = Color(0xFF1769D2))
+                            }
+                        }
+                    }
+                }
                 if (!message.deleted) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         message.reactions.forEach { (emoji, count) ->
                             Surface(color = DiscordActive, shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { onReact(emoji) }) {
                                 Text("$emoji $count", color = DiscordText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                             }
-                        }
-                        listOf("👍", "❤️", "😂").forEach { emoji ->
-                            Text(emoji, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onReact(emoji) }.padding(horizontal = 3.dp, vertical = 2.dp), fontSize = 12.sp)
                         }
                         TextButton(onClick = onThread, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                             Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(12.dp), tint = DiscordMuted)
