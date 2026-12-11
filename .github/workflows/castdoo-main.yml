@@ -1,5 +1,5 @@
 name: CastDoo Main AAB
-# Sentinel 10- room ID integration build
+# Sentinel 10- room ID + CastDoo Party and App Links validation build
 on:
   workflow_dispatch:
     inputs:
