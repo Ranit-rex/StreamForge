@@ -301,9 +301,15 @@ class MainActivity : ComponentActivity() {
 
     private fun partyRoomIdFromIntent(source: Intent?): String? {
         val data = source?.data ?: return null
-        if (data.scheme !in listOf("http", "https") || data.host != "playovia.xyz" ||
-            data.pathSegments.take(2) != listOf("castdoo", "party")) return null
-        return data.getQueryParameter("code")?.takeIf { it.matches(Regex("^[0-9]{6,7}$")) }
+        val code = when {
+            data.scheme == "castdoo" && data.host == "studio" && data.pathSegments.firstOrNull() == "party" ->
+                data.pathSegments.getOrNull(1)
+            data.scheme in listOf("http", "https") && data.host == "playovia.xyz" &&
+                data.pathSegments.take(2) == listOf("castdoo", "party") ->
+                data.getQueryParameter("code")
+            else -> null
+        }
+        return code?.takeIf { it.matches(Regex("^[0-9]{6,7}$")) }
     }
 
     private fun creatorIdFromIntent(source: Intent?): String? {
