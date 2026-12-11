@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,15 +59,19 @@ import kotlinx.coroutines.delay
 fun CastDooSplashGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val rich = remember { CastDooPerformance.animationsEnabled(context) }
-    val totalMs = if (rich) 2700L else 1500L
+    // Compose the real app immediately behind the splash, then keep the branded reveal
+    // only long enough for the first content frame to be ready. Faster devices get a short reveal;
+    // low-memory or animation-limited devices get an even shorter, lighter one.
+    val totalMs = if (rich) 900L else 520L
     var contentReady by rememberSaveable { mutableStateOf(false) }
     var finished by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (!finished) {
-            // The sign-in screen is composed under the splash while the reveal plays.
-            delay((totalMs * .6f).toLong())
+            val started = android.os.SystemClock.elapsedRealtime()
             contentReady = true
-            delay(totalMs - (totalMs * .6f).toLong())
+            withFrameNanos { }
+            val remaining = totalMs - (android.os.SystemClock.elapsedRealtime() - started)
+            if (remaining > 0L) delay(remaining)
             finished = true
         }
     }
