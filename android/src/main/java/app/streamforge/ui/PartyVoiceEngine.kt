@@ -36,7 +36,6 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -152,13 +151,7 @@ internal class PartyVoiceEngine(
                     iceServers = fetchIceServers()
                     stage = "webrtc.create_audio_device_module"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
-                    // Avoid vendor DSP implementations on affected Android devices.
-                    // WebRTC's software echo/noise processing remains enabled by the
-                    // audio MediaConstraints below; this keeps voice startup away from
-                    // OEM hardware AEC/NS native paths that can trigger SIGTRAPs.
                     audioModule = JavaAudioDeviceModule.builder(app)
-                        .setUseHardwareAcousticEchoCanceler(false)
-                        .setUseHardwareNoiseSuppressor(false)
                         .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
                             override fun onWebRtcAudioRecordStart() {
                                 CrashDiagnostics.event(app, "WEBRTC_AUDIO_RECORD_START")
@@ -951,43 +944,57 @@ internal class PartyVoiceEngine(
         if (prefs.getString("ice_endpoint", "") == endpointKey &&
             cachedBody.isNotBlank() && cachedExpiry > System.currentTimeMillis()
         ) {
-            runCatching { parseIceServers(cachedBody) }.getOrNull()?.let { return it }
+            runCatching { parseIceServers(cachedBody) }.getOrNull()?.let {
+                CrashDiagnostics.event(app, "WEBRTC_ICE_CACHE_HIT", "serverCount=${it.size}")
+                return it
+            }
         }
 
-        var connection: HttpURLConnection? = null
         val requestUrl = endpointKey + "/api/voice/ice-servers"
         val requestStartedAt = SystemClock.elapsedRealtime()
         var statusCode = -1
         return try {
-            connection = URL(requestUrl).openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            // ICE configuration is on the critical path before signaling. Keep
-            // relay lookup bounded so a sleeping/slow control endpoint cannot
-            // hold Party voice startup for 10-15 seconds; Google STUN is the
-            // safe fallback when TURN credentials are not returned promptly.
-            connection.connectTimeout = 2500
-            connection.readTimeout = 2500
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("Authorization", "Bearer " + token)
-            statusCode = connection.responseCode
-            if (statusCode !in 200..299) throw IllegalStateException("ICE service returned " + statusCode)
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val result = parseIceServers(body)
-            // Backend TURN credentials expire after 60 minutes; refresh after 50.
-            prefs.edit()
-                .putString("ice_endpoint", endpointKey)
-                .putString("ice_body", body)
-                .putLong("ice_expires_at", System.currentTimeMillis() + 50L * 60L * 1000L)
-                .apply()
-            result
+            CrashDiagnostics.event(app, "WEBRTC_ICE_FETCH_START")
+            // Use the same app-owned OkHttp stack as voice signaling instead of
+            // Android's legacy HttpURLConnection implementation on the startup path.
+            // Keep this request bounded even though the shared WebSocket client has
+            // an infinite read timeout.
+            val iceClient = client.newBuilder()
+                .connectTimeout(2500, TimeUnit.MILLISECONDS)
+                .readTimeout(2500, TimeUnit.MILLISECONDS)
+                .callTimeout(4000, TimeUnit.MILLISECONDS)
+                .build()
+            val request = Request.Builder()
+                .url(requestUrl)
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .get()
+                .build()
+            iceClient.newCall(request).execute().use { response ->
+                statusCode = response.code
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("ICE service returned " + statusCode)
+                }
+                val body = response.body?.string().orEmpty()
+                if (body.isBlank()) throw IllegalStateException("ICE service returned an empty response")
+                val result = parseIceServers(body)
+                // Backend TURN credentials expire after 60 minutes; refresh after 50.
+                prefs.edit()
+                    .putString("ice_endpoint", endpointKey)
+                    .putString("ice_body", body)
+                    .putLong("ice_expires_at", System.currentTimeMillis() + 50L * 60L * 1000L)
+                    .apply()
+                CrashDiagnostics.event(app, "WEBRTC_ICE_FETCH_SUCCESS", "http=${statusCode} serverCount=${result.size}")
+                result
+            }
         } catch (error: Throwable) {
+            CrashDiagnostics.failure(app, "WEBRTC_ICE_FETCH_FALLBACK", error)
             Log.w(TAG, "TURN configuration unavailable; using STUN fallback", error)
             publish("Using direct voice route · relay unavailable")
             fallback
         } finally {
             ApiUsageMonitor.record("Party voice / ICE", "GET", requestUrl, statusCode,
                 SystemClock.elapsedRealtime() - requestStartedAt)
-            connection?.disconnect()
         }
     }
 
