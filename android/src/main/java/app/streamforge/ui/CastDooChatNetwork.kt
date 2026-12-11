@@ -24,6 +24,8 @@ import kotlin.coroutines.resumeWithException
 internal object CastDooChatNetwork {
     private val messageSendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     const val BASE_URL = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
+    private const val SUPABASE_CHAT_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-chat"
+    private const val SUPABASE_CHAT_API_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -93,15 +95,43 @@ internal object CastDooChatNetwork {
             }
         }
 
+    suspend fun chatAction(context: Context, action: String, body: JSONObject = JSONObject()): JSONObject =
+        withContext(Dispatchers.IO) {
+            val token = currentAccessToken(context)
+            val payload = JSONObject(body.toString()).put("action", action)
+            val request = Request.Builder().url(SUPABASE_CHAT_URL)
+                .header("Authorization", "Bearer " + token)
+                .header("apikey", SUPABASE_CHAT_API_KEY)
+                .header("Accept", "application/json")
+                .post(payload.toString().toRequestBody(jsonType))
+                .build()
+            http.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                val data = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+                if (!response.isSuccessful || !data.optBoolean("ok", true)) {
+                    throw IllegalStateException(data.optString("message").ifBlank {
+                        data.optString("error").ifBlank { "Supabase chat unavailable (" + response.code + ")." }
+                    })
+                }
+                data
+            }
+        }
+
+    suspend fun pendingMessages(context: Context): JSONObject = chatAction(context, "pending")
+    suspend fun acknowledgeMessage(context: Context, messageId: String) =
+        chatAction(context, "ack", JSONObject().put("messageId", messageId))
+    suspend fun acknowledgeAction(context: Context, id: String) =
+        chatAction(context, "ack_action", JSONObject().put("id", id))
+
     suspend fun registerIdentity(context: Context): String {
-        val result = request(context, "/v1/keys", "POST", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
+        val result = chatAction(context, "register_key", JSONObject().put("publicKey", CastDooChatCrypto.publicKey(context)))
         val profileId = result.optString("profileId")
         if (profileId.isNotBlank()) context.getSharedPreferences("castdoo_chat_identity", Context.MODE_PRIVATE).edit().putString("profile_id", profileId).apply()
         return profileId
     }
 
     suspend fun warmChat(context: Context) {
-        request(context, "/v1/chat/warm", "POST", JSONObject())
+        chatAction(context, "pending")
     }
 
     suspend fun publicKey(context: Context, profileId: String): String {
@@ -109,7 +139,7 @@ internal object CastDooChatNetwork {
             if (CastDooChatCrypto.pinPeerKey(context, profileId, cached)) return cached
         }
         val data = try {
-            request(context, "/v1/keys/" + java.net.URLEncoder.encode(profileId, "UTF-8"))
+            chatAction(context, "public_key", JSONObject().put("profileId", profileId))
         } catch (error: Exception) {
             if (error.message.orEmpty().contains("NOT_FOUND") || error.message.orEmpty().contains("(404)")) {
                 throw IllegalStateException("This contact has not activated secure chat on this app version yet. Ask them to update CastDoo and open it once, then retry.")
@@ -135,7 +165,7 @@ internal object CastDooChatNetwork {
         val cryptoStarted = android.os.SystemClock.elapsedRealtime()
         val envelope = CastDooChatCrypto.encryptFor(publicKey, recipientId, plainText)
         val cryptoMs = android.os.SystemClock.elapsedRealtime() - cryptoStarted
-        request(context, "/v1/messages/direct", "POST", JSONObject()
+        chatAction(context, "send_direct", JSONObject()
             .put("recipientId", recipientId)
             .put("messageId", messageId)
             .put("senderName", senderName.take(64))
@@ -193,36 +223,32 @@ internal object CastDooChatNetwork {
 
     suspend fun syncMessageAction(context: Context, conversationId: String, isGroup: Boolean, messageId: String, action: String, value: String = ""): JSONObject {
         require(action == "delete_for_everyone" || action == "reaction")
-        val body = JSONObject().put("messageId", messageId).put("action", action).put("value", value.take(16))
-        val path = if (isGroup) {
-            "/v1/groups/" + java.net.URLEncoder.encode(conversationId, "UTF-8") + "/actions"
-        } else {
-            body.put("targetId", conversationId)
-            "/v1/messages/action"
-        }
-        return request(context, path, "POST", body)
+        return chatAction(context, "message_action", JSONObject()
+            .put("messageId", messageId)
+            .put("conversationId", conversationId)
+            .put("isGroup", isGroup)
+            .put("actionType", action)
+            .put("value", value.take(16)))
     }
 
     suspend fun privateCall(context: Context, callId: String): JSONObject =
         request(context, "/v1/calls/" + java.net.URLEncoder.encode(callId, "UTF-8"))
 
     suspend fun createGroup(context: Context, name: String, members: List<String>): String {
-        val data = request(context, "/v1/groups", "POST", JSONObject()
+        val data = chatAction(context, "create_group", JSONObject()
             .put("name", name)
             .put("members", JSONArray(members.distinct())))
         return data.getString("groupId")
     }
 
     suspend fun addGroupMembers(context: Context, groupId: String, members: List<String>): JSONObject {
-        val encoded = java.net.URLEncoder.encode(groupId, "UTF-8")
-        return request(context, "/v1/groups/$encoded/members", "POST",
-            JSONObject().put("members", JSONArray(members.distinct().filter { it.isNotBlank() })))
+        return chatAction(context, "add_group_members", JSONObject()
+            .put("groupId", groupId).put("members", JSONArray(members.distinct().filter { it.isNotBlank() })))
     }
 
     suspend fun removeGroupMember(context: Context, groupId: String, targetProfileId: String): JSONObject {
-        val encodedGroup = java.net.URLEncoder.encode(groupId, "UTF-8")
-        val encodedTarget = java.net.URLEncoder.encode(targetProfileId, "UTF-8")
-        return request(context, "/v1/groups/$encodedGroup/members/$encodedTarget", "DELETE")
+        return chatAction(context, "remove_group_member", JSONObject()
+            .put("groupId", groupId).put("targetProfileId", targetProfileId))
     }
 
     suspend fun leaveGroup(context: Context, groupId: String, profileId: String): JSONObject =
@@ -242,7 +268,8 @@ internal object CastDooChatNetwork {
                 .put("salt", encrypted.getString("salt"))
                 .put("nonce", encrypted.getString("nonce")))
         }
-        request(context, "/v1/groups/" + groupId + "/messages", "POST", JSONObject()
+        chatAction(context, "send_group", JSONObject()
+            .put("groupId", groupId)
             .put("messageId", java.util.UUID.randomUUID().toString())
             .put("kind", "group_key")
             .put("envelopes", envelopes))
@@ -259,7 +286,8 @@ internal object CastDooChatNetwork {
                 .put("salt", "")
                 .put("nonce", encrypted.getString("nonce")))
         }
-        request(context, "/v1/groups/" + groupId + "/messages", "POST", JSONObject()
+        chatAction(context, "send_group", JSONObject()
+            .put("groupId", groupId)
             .put("messageId", messageId)
             .put("senderName", senderName.take(64))
             .put("kind", "group_message")
