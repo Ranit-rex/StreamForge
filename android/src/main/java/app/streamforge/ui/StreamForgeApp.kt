@@ -180,6 +180,8 @@ fun StreamForgeApp(
     initialCreatorId: String? = null
  ) {
     val context = LocalContext.current
+    val signedInEmail = (FirebaseAuth.getInstance().currentUser?.email ?: readCastDooSupabaseProfile(context)?.optString("email").orEmpty()).trim().lowercase()
+    val isDiscoveryAdmin = signedInEmail == "mranit66@gmail.com" || signedInEmail == "firegamingugw@gmail.com"
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
     var server by remember { mutableStateOf(prefs.getString("stream_server", null) ?: platformPreset(platform)) }
