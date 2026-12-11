@@ -72,6 +72,15 @@ class CastDooCommunityLogicTest {
         assertFalse(logic.canPost(announcement, original, "aarav"))
     }
 
+    @Test fun announcementChannelsRejectRegularMemberPosts() {
+        val original = server()
+        val announcement = original.channels.first { it.kind == "ANNOUNCEMENT" }
+        val blocked = logic.sendMessage(original, announcement.id, "aarav", "Aarav Das", "Should not post", 100L)
+        assertTrue(blocked.channels.first { it.id == announcement.id }.messages.isEmpty())
+        val allowed = logic.sendMessage(original, announcement.id, "local-user", "You", "Official update", 101L)
+        assertEquals("Official update", allowed.channels.first { it.id == announcement.id }.messages.last().text)
+    }
+
     @Test fun stateRoundTripsAndMalformedStateFallsBack() {
         val state = logic.demoState()
         val decoded = logic.decode(logic.encode(state))
