@@ -94,7 +94,11 @@ object CrashDiagnostics {
         out.appendLine("package=" + app.packageName)
         out.appendLine("version=" + runCatching {
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
-            info.versionName + " (" + if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong() + ")"
+            val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            info.versionName + " (" + code + ")"
         }.getOrDefault("unknown"))
         out.appendLine("device=" + Build.MANUFACTURER + "/" + Build.MODEL + " android_sdk=" + Build.VERSION.SDK_INT)
         out.appendLine()
