@@ -1,0 +1,72 @@
+package app.streamforge.ui
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class CastDooCommunityLogicTest {
+    private val logic = CastDooCommunityLogic
+    private fun server() = logic.demoState().servers.first()
+
+    @Test fun demoHasTextVoiceAndAnnouncementChannels() {
+        val channels = server().channels
+        assertTrue(channels.any { it.kind == "TEXT" })
+        assertTrue(channels.any { it.kind == "VOICE" })
+        assertTrue(channels.any { it.kind == "ANNOUNCEMENT" })
+    }
+
+    @Test fun createServerAndChannelValidateNames() {
+        val state = logic.createServer(logic.demoState(), "  My Test Space ", "A local test server")
+        val created = state.servers.last()
+        assertEquals("My Test Space", created.name)
+        assertEquals(state, logic.createServer(state, "My Test Space", "duplicate"))
+        val withChannel = logic.createChannel(created, "Voice room", "VOICE", "Hangout")
+        assertEquals("voice-room", withChannel.channels.last().name)
+        assertEquals(withChannel, logic.createChannel(withChannel, "voice-room", "TEXT", "other"))
+    }
+
+    @Test fun inviteJoinsExistingLocalServerOnly() {
+        val state = logic.demoState()
+        val joined = logic.joinByInvite(state, " cast-creator ")
+        assertTrue(joined.servers.first().members.any { it.id == state.currentUserId })
+        assertEquals(state, logic.joinByInvite(state, "NOT-A-REAL-CODE"))
+    }
+
+    @Test fun sendReplyEditDeleteAndPinRespectOwnership() {
+        val original = server()
+        val channelId = original.channels.first { it.kind == "TEXT" }.id
+        var changed = logic.sendMessage(original, channelId, "local-user", "You", "  Hello community  ", 123L)
+        val sent = changed.channels.first { it.id == channelId }.messages.last()
+        assertEquals("Hello community", sent.text)
+        changed = logic.sendMessage(changed, channelId, "local-user", "You", "Reply", 124L, sent.id)
+        assertEquals(sent.id, changed.channels.first { it.id == channelId }.messages.last().replyTo)
+        changed = logic.editMessage(changed, channelId, sent.id, "someone-else", "hacked")
+        assertEquals("Hello community", changed.channels.first { it.id == channelId }.messages.first { it.id == sent.id }.text)
+        changed = logic.editMessage(changed, channelId, sent.id, "local-user", "Updated")
+        assertTrue(changed.channels.first { it.id == channelId }.messages.first { it.id == sent.id }.edited)
+        changed = logic.togglePin(changed, channelId, sent.id, "local-user")
+        assertTrue(changed.channels.first { it.id == channelId }.messages.first { it.id == sent.id }.pinned)
+        changed = logic.deleteMessage(changed, channelId, sent.id, "local-user")
+        assertTrue(changed.channels.first { it.id == channelId }.messages.first { it.id == sent.id }.deleted)
+    }
+
+    @Test fun reactionAndSearchWork() {
+        val original = server()
+        val channelId = original.channels.first { it.kind == "TEXT" }.id
+        var changed = logic.sendMessage(original, channelId, "local-user", "You", "Need a teammate for tonight", 100L)
+        val id = changed.channels.first { it.id == channelId }.messages.last().id
+        changed = logic.toggleReaction(changed, channelId, id, "🎮")
+        assertEquals(1, changed.channels.first { it.id == channelId }.messages.last().reactions["🎮"])
+        assertEquals(1, logic.search(changed, "teammate").size)
+        changed = logic.toggleReaction(changed, channelId, id, "🎮")
+        assertFalse(changed.channels.first { it.id == channelId }.messages.last().reactions.containsKey("🎮"))
+    }
+
+    @Test fun stateRoundTripsAndMalformedStateFallsBack() {
+        val state = logic.demoState()
+        val decoded = logic.decode(logic.encode(state))
+        assertEquals(state.servers.map { it.id }, decoded.servers.map { it.id })
+        assertEquals(state.servers.first().channels.map { it.id }, decoded.servers.first().channels.map { it.id })
+        assertEquals(state.servers.first().channels.first().messages, decoded.servers.first().channels.first().messages)
+        assertTrue(logic.decode("not-json").servers.isNotEmpty())
+    }
+}
