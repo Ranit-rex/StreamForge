@@ -175,6 +175,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     var followsYou by remember(profileId) { mutableStateOf(false) }
     var dmEnabled by remember(profileId) { mutableStateOf(false) }
     var canMessage by remember(profileId) { mutableStateOf(false) }
+    var shareQrOpen by remember(profileId) { mutableStateOf(false) }
     var error by remember(profileId) { mutableStateOf("") }
     var feedback by remember(profileId) { mutableStateOf("") }
     var sending by remember(profileId) { mutableStateOf(false) }
@@ -226,16 +227,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to search", tint = CastDooPalette.Text)
             }
             Text("Creator profile", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = {
-                val link = "https://playovia.xyz/castdoo/creator/?id=" + Uri.encode(resolvedId)
-                runCatching {
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, name + " on CastDoo")
-                        putExtra(Intent.EXTRA_TEXT, "View " + name + "'s creator profile on CastDoo: " + link)
-                    }, "Share creator profile"))
-                }
-            }, modifier = Modifier.size(36.dp)) {
+            IconButton(onClick = { shareQrOpen = true }, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share creator profile", tint = CastDooPalette.Accent)
             }
         }
@@ -299,6 +291,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             }
         }
     }
+    if (shareQrOpen) CastDooProfileShareDialog(name, resolvedId) { shareQrOpen = false }
 }
 
 @Composable
