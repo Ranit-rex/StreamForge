@@ -114,12 +114,12 @@ fun CastDooDiscoveryPrototype() {
     var settingsPage by remember { mutableStateOf<String?>(null) }
     var customRoleName by remember { mutableStateOf("") }
     var customRoles by remember { mutableStateOf(listOf("Owner", "Moderator", "Creator", "Member")) }
-    var serverLogo by remember(server?.id) { mutableStateOf("") }
+    var serverLogo by remember(selectedServerId) { mutableStateOf("") }
     var serverBanner by remember(server?.id) { mutableStateOf("") }
-    var serverAccentHex by remember(server?.id) { mutableStateOf("#246FE5") }
-    var serverBackgroundHex by remember(server?.id) { mutableStateOf("#F7F8FC") }
+    var serverAccentHex by remember(selectedServerId) { mutableStateOf("#246FE5") }
+    var serverBackgroundHex by remember(selectedServerId) { mutableStateOf("#F7F8FC") }
     var categoryName by remember { mutableStateOf("") }
-    var swipeDistance by remember { mutableFloatStateOf(0f) }
+    var swipeDistance by remember { mutableStateOf(0f) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
