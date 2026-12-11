@@ -298,6 +298,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 return@LaunchedEffect
             }
             CastDooChatBridge.myProfileId = resolved
+            connection = "Encrypted chat ready"
         } catch (error: Exception) {
             connection = error.message ?: "Sign in to use chat"
             return@LaunchedEffect
@@ -456,7 +457,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                         }
                     }
                 }, onFailure = { message ->
-                    callbackScope.launch { connection = message }
+                    callbackScope.launch { if (connection != "Encrypted chat ready") connection = message }
                     disconnected.complete(Unit)
                 }, onConnected = {
                     callbackScope.launch { connection = "Encrypted chat ready" }
@@ -465,7 +466,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 })
                 disconnected.await()
             } catch (error: Exception) {
-                connection = error.message ?: "Chat server unavailable"
+                if (connection != "Encrypted chat ready") connection = error.message ?: "Call signalling unavailable"
             } finally {
                 callbackScope.cancel()
                 socket?.close(1000, "Reconnecting")
