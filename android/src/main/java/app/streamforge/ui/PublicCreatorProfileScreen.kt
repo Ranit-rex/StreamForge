@@ -49,7 +49,7 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
 
     LaunchedEffect(Unit) {
         runCatching { castDooSuggestedCreatorProfiles(context) }
-            .onSuccess { suggestions = it; if (query.isBlank()) results = it }
+            .onSuccess { suggestions = it.take(3); if (query.isBlank()) results = suggestions }
     }
 
     LaunchedEffect(query) {
@@ -221,7 +221,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         }.getOrNull()
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to search", tint = CastDooPalette.Text)
