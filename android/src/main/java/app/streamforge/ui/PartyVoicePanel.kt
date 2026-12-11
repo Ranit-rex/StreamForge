@@ -741,7 +741,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val memberMetadata = room.members.associateBy { it.id }
                 val liveMembers = voiceState.participants.map { participant ->
                     val metadata = memberMetadata[participant.id]
-                    VoiceMember(participant.id, participant.name, participant.muted, metadata?.profileId.orEmpty())
+                    VoiceMember(participant.id, participant.name, participant.muted, metadata?.profileId.orEmpty(), metadata?.handRaised == true, metadata?.speaker == true)
                 }
                 val displayMembers = liveMembers.ifEmpty {
                     room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
