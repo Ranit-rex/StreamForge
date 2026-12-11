@@ -283,7 +283,7 @@ export class PartyRoom {
     const memberMap = new Map(this.members().map(m => [m.member_id, m]));
     server.send(JSON.stringify({ type: "ready", selfId: memberId, peers: peers.map(p => {
       const m = memberMap.get(p.memberId);
-      return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: Boolean(m?.screen_sharing) };
+      return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: false };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
     return new Response(null, { status: 101, webSocket: client });
@@ -302,19 +302,9 @@ export class PartyRoom {
     try { data = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); } catch { return; }
     const actor = ws.deserializeAttachment();
     if (!actor?.memberId || !SIGNAL_TYPES.has(data.type)) return;
-    if (["speaking", "mute", "screen-share"].includes(data.type)) {
+    if (["speaking", "mute"].includes(data.type)) {
       const active = Boolean(data.active);
-      const room = this.room();
       if (data.type === "mute") this.sql.exec("UPDATE members SET muted=? WHERE member_id=?", active ? 1 : 0, actor.memberId);
-      if (data.type === "screen-share") {
-        const owner = room?.screen_owner || "";
-        if (active && owner && owner !== actor.memberId) {
-          try { ws.send(JSON.stringify({ type: "screen-share-denied", reason: "Another member is already sharing." })); } catch {}
-          return;
-        }
-        this.sql.exec("UPDATE room SET screen_owner=?,updated_at=? WHERE room_id=?", active ? actor.memberId : (owner === actor.memberId ? null : owner), Date.now(), room.room_id);
-        this.sql.exec("UPDATE members SET screen_sharing=? WHERE member_id=?", active ? 1 : 0, actor.memberId);
-      }
       this.broadcast({ type: data.type, memberId: actor.memberId, displayName: actor.displayName, active }, actor.memberId);
       return;
     }
