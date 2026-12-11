@@ -67,17 +67,18 @@ import java.util.Locale
 private val CommunityBlue = Color(0xFF246FE5)
 private val CommunityPink = Color(0xFFD96A9D)
 
-private val DiscordCanvas = Color(0xFF313338)
-private val DiscordHeader = Color(0xFF2B2D31)
-private val DiscordPanel = Color(0xFF2B2D31)
-private val DiscordRail = Color(0xFF1E1F22)
-private val DiscordInput = Color(0xFF383A40)
-private val DiscordActive = Color(0xFF404249)
-private val DiscordDivider = Color(0xFF25262A)
-private val DiscordText = Color(0xFFF2F3F5)
-private val DiscordMuted = Color(0xFFB5BAC1)
-private val DiscordBlue = Color(0xFF5865F2)
-private val DiscordGreen = Color(0xFF23A559)
+// Discord-inspired navigation and conversation structure, using CastDoo's light theme.
+private val DiscordCanvas = Color(0xFFFFFFFF)
+private val DiscordHeader = Color(0xFFFFFFFF)
+private val DiscordPanel = Color(0xFFF7F8FC)
+private val DiscordRail = Color(0xFFF1F4F9)
+private val DiscordInput = Color(0xFFF1F3F7)
+private val DiscordActive = Color(0xFFE8EEFF)
+private val DiscordDivider = Color(0xFFE6EAF0)
+private val DiscordText = Color(0xFF202533)
+private val DiscordMuted = Color(0xFF737B8C)
+private val DiscordBlue = Color(0xFF246FE5)
+private val DiscordGreen = Color(0xFF219653)
 
 @Composable
 fun CastDooDiscoveryPrototype() {
