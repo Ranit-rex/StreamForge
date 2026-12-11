@@ -58,6 +58,10 @@ async function profileFor(caller: Awaited<ReturnType<typeof verifyCaller>>) {
     return existing;
   }
 
+  // Once the Firebase identity is linked, keep the social profile canonical in Supabase.
+  // Avoid a Firestore read on every social request; the first link still verifies the Firebase profile.
+  if (existing) return existing;
+
   // Read the Firebase user's own Firestore profile using their verified ID token.
   // This preserves the existing six-character Firebase CastDoo ID without trusting client input.
   const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/users/${encodeURIComponent(caller.subject)}`;
@@ -208,6 +212,23 @@ async function login(input: Record<string, unknown>) {
   return { session: data.session, user: data.user, profile };
 }
 
+async function checkMessageAccess(senderId: string, recipientId: string) {
+  const [{ data: recipient, error: recipientError }, { data: blocked, error: blockError }, { data: relation, error: relationError }] = await Promise.all([
+    admin.from("profiles").select("dm_enabled").eq("id", recipientId).maybeSingle(),
+    admin.from("profile_blocks").select("blocker_profile_id")
+      .or(`and(blocker_profile_id.eq.${senderId},blocked_profile_id.eq.${recipientId}),and(blocker_profile_id.eq.${recipientId},blocked_profile_id.eq.${senderId})`).limit(1),
+    admin.from("profile_follows").select("follower_profile_id")
+      .or(`and(follower_profile_id.eq.${senderId},followed_profile_id.eq.${recipientId}),and(follower_profile_id.eq.${recipientId},followed_profile_id.eq.${senderId})`).limit(1)
+  ]);
+  if (recipientError) throw recipientError;
+  if (blockError) throw blockError;
+  if (relationError) throw relationError;
+  if (!recipient) throw new Error("INVALID_TARGET");
+  if (blocked?.length) return { allowed: false, reason: "USER_BLOCKED" };
+  if (!recipient.dm_enabled) return { allowed: false, reason: "DM_DISABLED" };
+  return { allowed: Boolean(relation?.length), reason: relation?.length ? "" : "FOLLOW_REQUIRED" };
+}
+
 async function runSocial(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
   const me = await profileFor(caller);
   if (action === "sync_profile") {
@@ -237,89 +258,163 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     } };
   }
 
+  const publicProfileFields = "id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,followers_count,following_count,dm_enabled";
+
+  async function withFollowState(rows: any[]) {
+    const ids = rows.map(row => row.id).filter((id: string) => id && id !== me.id);
+    if (!ids.length) return rows;
+    const [following, followers] = await Promise.all([
+      admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", me.id).in("followed_profile_id", ids),
+      admin.from("profile_follows").select("follower_profile_id").eq("followed_profile_id", me.id).in("follower_profile_id", ids)
+    ]);
+    if (following.error) throw following.error;
+    if (followers.error) throw followers.error;
+    const followingSet = new Set((following.data ?? []).map((row: any) => row.followed_profile_id));
+    const followerSet = new Set((followers.data ?? []).map((row: any) => row.follower_profile_id));
+    return rows.map(row => ({ ...row, is_following: followingSet.has(row.id), follows_you: followerSet.has(row.id) }));
+  }
+
+  if (action === "social_summary") {
+    const month = new Date();
+    const monthKey = new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1)).toISOString().slice(0, 10);
+    return { profile: {
+      id: me.id, auth_provider: me.auth_provider, public_id: me.public_id,
+      username: me.username, display_name: me.display_name, avatar_url: me.avatar_url,
+      bio: me.bio ?? "", banner_id: me.banner_id ?? "castdoo", avatar_id: me.avatar_id ?? "photo",
+      followers_count: me.followers_count ?? 0, following_count: me.following_count ?? 0,
+      dm_enabled: me.dm_enabled ?? false,
+      name_changes_remaining: Math.max(0, 2 - (me.name_change_month === monthKey ? me.name_change_count ?? 0 : 0)),
+      bio_changes_remaining: Math.max(0, 5 - (me.bio_change_month === monthKey ? me.bio_change_count ?? 0 : 0))
+    } };
+  }
+
   if (action === "search") {
     const term = clean(input.query, 64);
     if (term.length < 2) throw new Error("SEARCH_TOO_SHORT");
-    let query = admin.from("profiles").select("id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id").neq("id", me.id).limit(20);
+    let query = admin.from("profiles").select(publicProfileFields).neq("id", me.id).limit(20);
     if (/^[A-Z0-9]{5,7}$/i.test(term)) query = query.eq("public_id", term.toUpperCase());
     else if (term.startsWith("@") && /^[a-zA-Z0-9_.]{3,24}$/.test(term.slice(1))) query = query.ilike("username", term.slice(1));
     else query = query.ilike("display_name", `%${term.replace(/[%_,()]/g, "")}%`);
     const { data, error } = await query;
     if (error) throw error;
-    return { profiles: data ?? [] };
+    return { profiles: await withFollowState(data ?? []) };
   }
 
-  if (action === "send_request") {
-    const target = clean(input.to_profile_id, 36);
-    if (!target || target === me.id) throw new Error("INVALID_RECIPIENT");
-    const { data: recipient, error: recipientError } = await admin.from("profiles").select("id").eq("id", target).maybeSingle();
-    if (recipientError) throw recipientError;
-    if (!recipient) throw new Error("INVALID_RECIPIENT");
-    const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id").or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1);
+  if (action === "suggestions") {
+    const { data, error } = await admin.from("profiles").select(publicProfileFields)
+      .neq("id", me.id).order("followers_count", { ascending: false }).limit(12);
+    if (error) throw error;
+    return { profiles: await withFollowState(data ?? []) };
+  }
+
+  if (action === "followers" || action === "following") {
+    const page = Math.max(0, Math.min(1000, Number(input.page) || 0));
+    const limit = 30;
+    const column = action === "followers" ? "follower_profile_id" : "followed_profile_id";
+    const targetColumn = action === "followers" ? "followed_profile_id" : "follower_profile_id";
+    const { data: links, error } = await admin.from("profile_follows").select("follower_profile_id,followed_profile_id,created_at")
+      .eq(targetColumn, me.id).order("created_at", { ascending: false }).range(page * limit, page * limit + limit);
+    if (error) throw error;
+    const ids = (links ?? []).slice(0, limit).map((row: any) => row[column]).filter(Boolean);
+    if (!ids.length) return { profiles: [], has_more: false };
+    const { data, error: profileError } = await admin.from("profiles").select(publicProfileFields).in("id", ids);
+    if (profileError) throw profileError;
+    const ordered = ids.map(id => (data ?? []).find((row: any) => row.id === id)).filter(Boolean);
+    return { profiles: await withFollowState(ordered), has_more: (links ?? []).length > limit };
+  }
+
+  if (action === "follow" || action === "unfollow") {
+    const target = clean(input.target_profile_id, 36);
+    if (!target || target === me.id) throw new Error("INVALID_TARGET");
+    const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id")
+      .or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1);
     if (blockError) throw blockError;
     if (blocked?.length) throw new Error("USER_BLOCKED");
-    const { data: friend, error: friendError } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${target}),and(profile_low_id.eq.${target},profile_high_id.eq.${me.id})`).limit(1);
-    if (friendError) throw friendError;
-    if (friend?.length) throw new Error("ALREADY_FRIENDS");
-    const { data: pending, error: pendingError } = await admin.from("friend_requests").select("id,from_profile_id,to_profile_id").eq("status", "pending").or(`and(from_profile_id.eq.${me.id},to_profile_id.eq.${target}),and(from_profile_id.eq.${target},to_profile_id.eq.${me.id})`).limit(1);
-    if (pendingError) throw pendingError;
-    if (pending?.length) throw new Error(pending[0].from_profile_id === me.id ? "REQUEST_ALREADY_SENT" : "INCOMING_REQUEST_EXISTS");
-    const { data: currentFriends, error: countError } = await admin.from("friendships").select("id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`);
-    if (countError) throw countError;
-    if ((currentFriends?.length ?? 0) >= 15) throw new Error("FRIEND_LIMIT_REACHED");
-    const { data, error } = await admin.from("friend_requests").insert({ from_profile_id: me.id, to_profile_id: target, status: "pending" }).select().single();
-    if (error?.code === "23505") throw new Error("REQUEST_ALREADY_SENT");
-    if (error) throw error;
-    return { request: data };
-  }
-
-  if (action === "respond_request") {
-    const requestId = clean(input.request_id, 36);
-    const status = input.status === "accepted" ? "accepted" : input.status === "rejected" ? "rejected" : "";
-    if (!requestId || !status) throw new Error("INVALID_RESPONSE");
-    if (status === "accepted") {
-      const { data: currentFriends, error: countError } = await admin.from("friendships").select("id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`);
-      if (countError) throw countError;
-      if ((currentFriends?.length ?? 0) >= 15) throw new Error("FRIEND_LIMIT_REACHED");
+    if (action === "follow") {
+      const { error } = await admin.from("profile_follows").insert({ follower_profile_id: me.id, followed_profile_id: target });
+      if (error && error.code !== "23505") throw error;
+    } else {
+      const { error } = await admin.from("profile_follows").delete()
+        .eq("follower_profile_id", me.id).eq("followed_profile_id", target);
+      if (error) throw error;
     }
-    const { data, error } = await admin.from("friend_requests").update({ status, updated_at: new Date().toISOString() }).eq("id", requestId).eq("to_profile_id", me.id).eq("status", "pending").select().single();
-    if (error || !data) throw new Error("REQUEST_NOT_FOUND");
-    return { request: data };
+    const { data: counts, error: countError } = await admin.from("profiles").select("followers_count,following_count")
+      .eq("id", me.id).single();
+    if (countError) throw countError;
+    return { following: action === "follow", ...counts };
   }
 
-  if (action === "requests") {
-    const { data, error } = await admin.from("friend_requests").select("id,from_profile_id,to_profile_id,status,created_at,profiles_from:profiles!friend_requests_from_profile_id_fkey(id,auth_provider,public_id,username,display_name,avatar_url,banner_id,avatar_id),profiles_to:profiles!friend_requests_to_profile_id_fkey(id,auth_provider,public_id,username,display_name,avatar_url,banner_id,avatar_id)").or(`from_profile_id.eq.${me.id},to_profile_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(100);
-    if (error) throw error;
-    return { requests: data ?? [] };
+  if (action === "social_connection_check") {
+    const targets = Array.isArray(input.target_ids)
+      ? [...new Set(input.target_ids.map((value: unknown) => clean(value, 36)).filter((value: string) => value && value !== me.id))].slice(0, 100)
+      : [];
+    if (!targets.length) return { allowed_ids: [] };
+    const [outgoing, incoming] = await Promise.all([
+      admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", me.id).in("followed_profile_id", targets),
+      admin.from("profile_follows").select("follower_profile_id").eq("followed_profile_id", me.id).in("follower_profile_id", targets)
+    ]);
+    if (outgoing.error) throw outgoing.error;
+    if (incoming.error) throw incoming.error;
+    const allowed = new Set([
+      ...(outgoing.data ?? []).map((row: any) => row.followed_profile_id),
+      ...(incoming.data ?? []).map((row: any) => row.follower_profile_id)
+    ]);
+    return { allowed_ids: targets.filter(id => allowed.has(id)) };
   }
 
-  if (action === "friends") {
-    const { data: links, error } = await admin.from("friendships").select("profile_low_id,profile_high_id").or(`profile_low_id.eq.${me.id},profile_high_id.eq.${me.id}`).limit(500);
-    if (error) throw error;
-    const ids = (links ?? []).map((f: any) => f.profile_low_id === me.id ? f.profile_high_id : f.profile_low_id);
-    if (!ids.length) return { friends: [] };
-    const { data, error: profileError } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id").in("id", ids);
-    if (profileError) throw profileError;
-    return { friends: data ?? [] };
-  }
-
-  if (action === "remove_friend") {
-    const target = clean(input.profile_id, 36);
+  if (action === "message_access") {
+    const target = clean(input.target_profile_id, 36);
     if (!target || target === me.id) throw new Error("INVALID_TARGET");
-    const [low, high] = me.id < target ? [me.id, target] : [target, me.id];
-    const { data, error } = await admin.from("friendships").delete().eq("profile_low_id", low).eq("profile_high_id", high).select("id").maybeSingle();
-    if (error) throw error;
-    if (!data) throw new Error("FRIENDSHIP_NOT_FOUND");
-    return { removed: true };
+    const [{ data: recipient, error: recipientError }, { data: blocked, error: blockError }] = await Promise.all([
+      admin.from("profiles").select("dm_enabled").eq("id", target).maybeSingle(),
+      admin.from("profile_blocks").select("blocker_profile_id")
+        .or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1)
+    ]);
+    if (recipientError) throw recipientError;
+    if (blockError) throw blockError;
+    if (!recipient) throw new Error("INVALID_TARGET");
+    if (blocked?.length) return { allowed: false, reason: "USER_BLOCKED" };
+    if (!recipient.dm_enabled) return { allowed: false, reason: "DM_DISABLED" };
+    const { data: relation, error: relationError } = await admin.from("profile_follows").select("follower_profile_id")
+      .or(`and(follower_profile_id.eq.${me.id},followed_profile_id.eq.${target}),and(follower_profile_id.eq.${target},followed_profile_id.eq.${me.id})`).limit(1);
+    if (relationError) throw relationError;
+    return { allowed: Boolean(relation?.length), reason: relation?.length ? "" : "FOLLOW_REQUIRED" };
   }
 
-  if (action === "cancel_request") {
-    const requestId = clean(input.request_id, 36);
-    if (!requestId) throw new Error("INVALID_RESPONSE");
-    const { data, error } = await admin.from("friend_requests").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("id", requestId).eq("from_profile_id", me.id).eq("status", "pending").select("id").maybeSingle();
+  if (action === "message_contacts") {
+    const [outgoing, incoming] = await Promise.all([
+      admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", me.id).limit(500),
+      admin.from("profile_follows").select("follower_profile_id").eq("followed_profile_id", me.id).limit(500)
+    ]);
+    if (outgoing.error) throw outgoing.error;
+    if (incoming.error) throw incoming.error;
+    const ids = [...new Set([
+      ...(outgoing.data ?? []).map((row: any) => row.followed_profile_id),
+      ...(incoming.data ?? []).map((row: any) => row.follower_profile_id)
+    ])];
+    if (!ids.length) return { contacts: [] };
+    const { data, error } = await admin.from("profiles").select(publicProfileFields).in("id", ids).eq("dm_enabled", true).limit(500);
     if (error) throw error;
-    if (!data) throw new Error("REQUEST_NOT_FOUND");
-    return { cancelled: true };
+    return { contacts: data ?? [] };
+  }
+
+  if (action === "set_dm_enabled") {
+    const enabled = input.enabled === true;
+    const { data, error } = await admin.from("profiles").update({ dm_enabled: enabled })
+      .eq("id", me.id).select("dm_enabled").single();
+    if (error) throw error;
+    return { dm_enabled: data.dm_enabled };
+  }
+
+  if (action === "update_profile") {
+    const displayName = Object.prototype.hasOwnProperty.call(input, "display_name") ? clean(input.display_name, 60) : null;
+    const username = Object.prototype.hasOwnProperty.call(input, "username") ? clean(input.username, 24).toLowerCase() : null;
+    const bio = Object.prototype.hasOwnProperty.call(input, "bio") ? clean(input.bio, 120) : null;
+    const { data, error } = await admin.rpc("castdoo_update_profile", {
+      p_profile_id: me.id, p_display_name: displayName, p_username: username, p_bio: bio
+    });
+    if (error) throw new Error(error.message || "PROFILE_UPDATE_FAILED");
+    return { profile: data };
   }
 
   if (action === "send_message") {
@@ -328,8 +423,8 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     if (!target || !body || target === me.id) throw new Error("INVALID_MESSAGE");
     const { data: blocked } = await admin.from("profile_blocks").select("blocker_profile_id").or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target}),and(blocker_profile_id.eq.${target},blocked_profile_id.eq.${me.id})`).limit(1);
     if (blocked?.length) throw new Error("USER_BLOCKED");
-    const { data: friend } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${target}),and(profile_low_id.eq.${target},profile_high_id.eq.${me.id})`).limit(1);
-    if (!friend?.length) throw new Error("NOT_FRIENDS");
+    const access = await checkMessageAccess(me.id, target);
+    if (!access.allowed) throw new Error(access.reason || "MESSAGE_NOT_ALLOWED");
     const { data, error } = await admin.from("direct_messages").insert({ sender_profile_id: me.id, recipient_profile_id: target, body }).select().single();
     if (error) throw error;
     return { message: data };
@@ -338,8 +433,8 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
   if (action === "messages") {
     const other = clean(input.other_profile_id, 36);
     if (!other || other === me.id) throw new Error("INVALID_CONVERSATION");
-    const { data: friend } = await admin.from("friendships").select("id").or(`and(profile_low_id.eq.${me.id},profile_high_id.eq.${other}),and(profile_low_id.eq.${other},profile_high_id.eq.${me.id})`).limit(1);
-    if (!friend?.length) throw new Error("NOT_FRIENDS");
+    const access = await checkMessageAccess(me.id, other);
+    if (!access.allowed) throw new Error(access.reason || "MESSAGE_NOT_ALLOWED");
     const [a,b] = await Promise.all([
       admin.from("direct_messages").select("*").eq("sender_profile_id", me.id).eq("recipient_profile_id", other).order("created_at", {ascending:false}).limit(50),
       admin.from("direct_messages").select("*").eq("sender_profile_id", other).eq("recipient_profile_id", me.id).order("created_at", {ascending:false}).limit(50),
@@ -405,16 +500,10 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const { data, error } = await admin.from("profile_blocks").upsert({ blocker_profile_id: me.id, blocked_profile_id: target }).select().single();
     if (error) throw error;
     const [profileLow, profileHigh] = [me.id, target].sort();
-    const { error: friendshipError } = await admin.from("friendships").delete()
-      .eq("profile_low_id", profileLow).eq("profile_high_id", profileHigh);
-    if (friendshipError) throw friendshipError;
-    const { error: sentRequestError } = await admin.from("friend_requests").delete()
-      .eq("from_profile_id", me.id).eq("to_profile_id", target);
-    if (sentRequestError) throw sentRequestError;
-    const { error: receivedRequestError } = await admin.from("friend_requests").delete()
-      .eq("from_profile_id", target).eq("to_profile_id", me.id);
-    if (receivedRequestError) throw receivedRequestError;
-    return { block: data, friendshipRemoved: true };
+    const { error: followError } = await admin.from("profile_follows").delete()
+      .or(`and(follower_profile_id.eq.${me.id},followed_profile_id.eq.${target}),and(follower_profile_id.eq.${target},followed_profile_id.eq.${me.id})`);
+    if (followError) throw followError;
+    return { block: data, followsRemoved: true };
   }
 
   throw new Error("UNKNOWN_ACTION");
@@ -433,17 +522,12 @@ Deno.serve(async (req: Request) => {
       const publicId = clean(input.public_id, 7).toUpperCase();
       if (!/^[A-Z0-9]{5,7}$/.test(publicId)) throw new Error("INVALID_CREATOR_ID");
       const { data, error } = await admin.from("profiles")
-        .select("id,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,created_at")
+        .select("id,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,followers_count,following_count,dm_enabled,created_at")
         .eq("public_id", publicId)
         .maybeSingle();
       if (error) throw error;
       if (!data) throw new Error("CREATOR_NOT_FOUND");
-      const { data: friendships, error: friendshipError } = await admin.from("friendships")
-        .select("id")
-        .or(`profile_low_id.eq.${data.id},profile_high_id.eq.${data.id}`)
-        .limit(500);
-      if (friendshipError) throw friendshipError;
-      return json({ profile: { ...data, friends_count: friendships?.length ?? 0 } });
+      return json({ profile: data });
     }
     const caller = await verifyCaller(req);
     return json(await runSocial(action, input, caller));
@@ -458,7 +542,11 @@ Deno.serve(async (req: Request) => {
       INVALID_CREDENTIALS:[401,"Invalid login details"], CREDENTIALS_REQUIRED:[400,"Enter username/email and password"],
       SEARCH_TOO_SHORT:[400,"Enter at least 2 characters"], INVALID_CREATOR_ID:[400,"Invalid CastDoo creator ID"], INVALID_PROFILE_STYLE:[400,"Invalid creator profile style"], CREATOR_NOT_FOUND:[404,"This creator profile could not be found"], INVALID_RECIPIENT:[400,"Invalid friend"], USER_BLOCKED:[403,"This interaction is unavailable"],
       ALREADY_FRIENDS:[409,"You are already friends"], REQUEST_ALREADY_SENT:[409,"Friend request already sent"], INCOMING_REQUEST_EXISTS:[409,"This user has already sent you a request"], FRIEND_LIMIT_REACHED:[409,"Friend limit reached. Remove a friend first."], FRIENDSHIP_NOT_FOUND:[404,"Friendship not found"], FIREBASE_PROFILE_NOT_READY:[409,"Firebase profile is not ready"], FIREBASE_PROFILE_ID_CONFLICT:[409,"Your Firebase CastDoo ID is already linked to another profile"], INVALID_RESPONSE:[400,"Invalid response"], REQUEST_NOT_FOUND:[404,"Friend request not found"],
-      INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"You can message friends only"], INVALID_CONVERSATION:[400,"Invalid conversation"],
+      INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"Friend system is no longer available"], INVALID_CONVERSATION:[400,"Invalid conversation"],
+      FOLLOW_REQUIRED:[403,"You or this creator must follow the other account before messaging"], DM_DISABLED:[403,"This creator has direct messages turned off"], MESSAGE_NOT_ALLOWED:[403,"Direct messaging is not available for this account"],
+      INVALID_DISPLAY_NAME:[400,"Display name must be 1–60 characters"], BIO_TOO_LONG:[400,"Bio must be 120 characters or fewer"],
+      NAME_CHANGE_LIMIT:[429,"You can change your name or username only twice per month"], BIO_CHANGE_LIMIT:[429,"You can change your bio only five times per month"],
+      USERNAME_TAKEN:[409,"That username is already taken"], PROFILE_NOT_FOUND:[404,"Profile not found"],
       INVALID_TARGET:[400,"Invalid user"], INVALID_REPORT:[400,"Select a valid user and report reason"], REPORT_RATE_LIMITED:[429,"Too many reports. Try again later."], UNKNOWN_ACTION:[400,"Unknown action"], ID_ALLOCATION_FAILED:[500,"Could not allocate a CastDoo ID"],
     };
     const [status,message] = known[code] ?? [500,"Request failed"];
