@@ -174,6 +174,12 @@ internal suspend fun castDooLoadSocial(context: Context) {
     val response = castDooSocialCall(context, JSONObject().put("action", "social_summary"))
     val me = response.optJSONObject("profile")?.toSocialProfile()
     CastDooSocialCache.myProfile = me
+    if (me != null) {
+        CastDooMyProfile.name = me.displayName
+        CastDooMyProfile.saveBio(context, me.bio)
+        CastDooProfileStyle.selectBanner(context, me.bannerId)
+        CastDooProfileStyle.selectAvatar(context, me.avatarId)
+    }
     CastDooSocialCache.friends = emptyList()
     CastDooSocialCache.requests = emptyList()
     CastDooSocialCache.loaded = true
