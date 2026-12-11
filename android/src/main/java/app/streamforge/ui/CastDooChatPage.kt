@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,6 +110,43 @@ private val EMOJIS = listOf(
 
 private fun clock(ms: Long): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
+private suspend fun savePickedChatImage(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Could not read this image.")
+    var sample = 1
+    while (bounds.outWidth / sample > 960 || bounds.outHeight / sample > 960) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: throw IllegalStateException("Could not open this image.")
+    val scale = minOf(1f, 960f / maxOf(bitmap.width, bitmap.height))
+    val resized = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+    val output = java.io.ByteArrayOutputStream()
+    var quality = 66
+    resized.compress(Bitmap.CompressFormat.JPEG, quality, output)
+    while (output.size() > 480_000 && quality > 42) {
+        output.reset()
+        quality -= 8
+        resized.compress(Bitmap.CompressFormat.JPEG, quality, output)
+    }
+    if (resized !== bitmap) resized.recycle()
+    bitmap.recycle()
+    val folder = File(context.cacheDir, "castdoo_chat_images").apply { mkdirs() }
+    val target = File(folder, "chat_" + java.util.UUID.randomUUID().toString() + ".jpg")
+    target.writeBytes(output.toByteArray())
+    target.absolutePath
+}
+
+private suspend fun saveIncomingChatImage(context: Context, encoded: String): String = withContext(Dispatchers.IO) {
+    val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+    require(bytes.size <= 500_000) { "Image exceeds the chat limit." }
+    val folder = File(context.cacheDir, "castdoo_chat_images").apply { mkdirs() }
+    val target = File(folder, "received_" + java.util.UUID.randomUUID().toString() + ".jpg")
+    target.writeBytes(bytes)
+    target.absolutePath
+}
+
+
 /** Chat tab. Encrypted messages are relayed through CastDoo's Cloudflare chat server. */
 @Composable
 fun CastDooChatPage(onHome: () -> Unit) {
@@ -156,6 +195,57 @@ fun CastDooChatPage(onHome: () -> Unit) {
         convos = next
         CastDooChatBridge.unread = totalUnread(next)
     }
+
+    suspend fun processSupabaseChatMessage(item: JSONObject) {
+        val kind = item.optString("kind")
+        val roomId = item.optString("conversation_id")
+        val senderId = item.optString("sender_profile_id")
+        val messageId = item.optString("message_id")
+        val senderName = item.optString("sender_name").ifBlank { "CastDoo User" }
+        val createdAt = runCatching { java.time.Instant.parse(item.optString("created_at")).toEpochMilli() }.getOrDefault(System.currentTimeMillis())
+        val envelope = item.optJSONObject("envelope") ?: JSONObject()
+        when (kind) {
+            "group_key" -> {
+                val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
+                if (!CastDooChatCrypto.saveGroupKeyDurably(context, roomId, groupKey)) throw IllegalStateException("Group key could not be saved.")
+                val meta = CastDooChatNetwork.groupInfo(context, roomId)
+                val membersArray = meta.optJSONArray("members") ?: org.json.JSONArray()
+                val members = (0 until membersArray.length()).map { membersArray.optString(it) }
+                updateDurably { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members, meta.optString("owner_id")) }
+            }
+            "direct_message" -> {
+                val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
+                val payload = runCatching { JSONObject(plain) }.getOrNull()
+                val image = if (payload?.optString("type") == "image") saveIncomingChatImage(context, payload.optString("data")) else ""
+                val messageText = if (image.isNotBlank()) "" else plain
+                val contact = CastDooChatBridge.contacts.firstOrNull { it.id == senderId } ?: ChatContact(senderId, senderName)
+                updateDurably { receiveMessage(ensureConvo(it, contact), senderId, messageText, createdAt, openId == senderId, messageId, senderId, senderName, image) }
+            }
+            "group_message" -> {
+                val key = CastDooChatCrypto.groupKey(context, roomId) ?: throw IllegalStateException("Group encryption key is missing.")
+                val plain = CastDooChatCrypto.decryptGroup(roomId, key, envelope)
+                val payload = runCatching { JSONObject(plain) }.getOrNull()
+                val image = if (payload?.optString("type") == "image") saveIncomingChatImage(context, payload.optString("data")) else ""
+                val messageText = if (image.isNotBlank()) "" else plain
+                val meta = CastDooChatNetwork.groupInfo(context, roomId)
+                val membersArray = meta.optJSONArray("members") ?: org.json.JSONArray()
+                val members = (0 until membersArray.length()).map { membersArray.optString(it) }
+                val group = ChatConvo(roomId, meta.optString("name").ifBlank { "Group" }, isGroup = true, members = members, ownerId = meta.optString("owner_id"))
+                updateDurably { receiveMessage(if (it.any { convo -> convo.id == roomId }) it else it + group, roomId, messageText, createdAt, openId == roomId, messageId, senderId, senderName, image) }
+            }
+        }
+        if (messageId.isNotBlank()) CastDooChatNetwork.acknowledgeMessage(context, messageId)
+    }
+
+    suspend fun processSupabaseChatAction(item: JSONObject) {
+        val roomId = item.optString("conversation_id")
+        val messageId = item.optString("message_id")
+        if (roomId.isBlank() || messageId.isBlank()) return
+        updateDurably { applyRemoteMessageAction(it, roomId, messageId, item.optString("action"), item.optString("value")) }
+        CastDooChatNetwork.acknowledgeAction(context, item.optString("id"))
+    }
+
 
     fun acceptIncomingCall() {
         val callId = incomingCallId
@@ -212,11 +302,32 @@ fun CastDooChatPage(onHome: () -> Unit) {
             }
             return@LaunchedEffect
         }
+        val pollingJob = launch {
+            while (isActive) {
+                runCatching { CastDooChatNetwork.pendingMessages(context) }
+                    .onSuccess { pending ->
+                        val messages = pending.optJSONArray("messages") ?: org.json.JSONArray()
+                        for (index in 0 until messages.length()) {
+                            val item = messages.optJSONObject(index) ?: continue
+                            runCatching { processSupabaseChatMessage(item) }
+                                .onFailure { android.util.Log.w("CastDooChat", "Supabase message processing failed", it) }
+                        }
+                        val actions = pending.optJSONArray("actions") ?: org.json.JSONArray()
+                        for (index in 0 until actions.length()) {
+                            val item = actions.optJSONObject(index) ?: continue
+                            runCatching { processSupabaseChatAction(item) }
+                                .onFailure { android.util.Log.w("CastDooChat", "Supabase action processing failed", it) }
+                        }
+                    }
+                    .onFailure { android.util.Log.w("CastDooChat", "Supabase pending sync failed", it) }
+                delay(3500)
+            }
+        }
         while (isActive) {
             val disconnected = CompletableDeferred<Unit>()
             val callbackScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
             try {
-                // WebSocket startup wakes the relay; skip serial warm-up and repeat identity writes.
+                // This socket remains only for call signalling; message delivery is polled from Supabase.
                 socket?.close(1000, "Reconnecting")
                 socket = CastDooChatNetwork.connect(context, onPacket = { packet ->
                     callbackScope.launch {
@@ -235,7 +346,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                         val rawKey = CastDooChatCrypto.decryptFor(context, profileId, envelope)
                                         val groupKey = Base64.decode(rawKey, Base64.NO_WRAP)
                                         if (!CastDooChatCrypto.saveGroupKeyDurably(context, roomId, groupKey)) throw IllegalStateException("Group encryption key could not be saved.")
-                                        val meta = CastDooChatNetwork.request(context, "/v1/groups/" + roomId)
+                                        val meta = CastDooChatNetwork.groupInfo(context, roomId)
                                         val memberArray = meta.optJSONArray("members") ?: org.json.JSONArray()
                                         val members = (0 until memberArray.length()).map { memberArray.optString(it) }
                                         updateDurably { ensureGroupConvo(it, roomId, meta.optString("name").ifBlank { "Group" }, members, meta.optString("owner_id")) }
@@ -275,7 +386,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                     // Use HTTP only when the WebSocket cannot queue the ACK. Sending both
                                     // on every message caused duplicate Durable Object work and races.
                                     if (!socketAckQueued) callbackScope.launch {
-                                        runCatching { CastDooChatNetwork.request(context, "/v1/messages/ack", "POST", ackBody) }
+                                        runCatching { CastDooChatNetwork.acknowledgeMessage(context, messageId) }
                                             .onFailure { android.util.Log.w("CastDooChat", "HTTP delivery/read ACK will retry on reconnect", it) }
                                     }
                                 }
@@ -348,23 +459,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     callbackScope.launch { connection = message }
                     disconnected.complete(Unit)
                 }, onConnected = {
-                    callbackScope.launch {
-                        connection = "Encrypted chat ready"
-                        runCatching {
-                            val receiptData = CastDooChatNetwork.request(context, "/v1/messages/receipts")
-                            val items = receiptData.optJSONArray("items") ?: org.json.JSONArray()
-                            if (items.length() > 0) {
-                                update { current ->
-                                    (0 until items.length()).fold(current) { acc, index ->
-                                        val item = items.optJSONObject(index) ?: return@fold acc
-                                        val status = item.optInt("status", 0)
-                                        if (status > 0) markMessageStatus(acc, item.optString("room_id"), item.optString("message_id"), status)
-                                        else acc
-                                    }
-                                }
-                            }
-                        }.onFailure { android.util.Log.w("CastDooChat", "Receipt recovery will retry on next connection", it) }
-                    }
+                    callbackScope.launch { connection = "Encrypted chat ready" }
                 }, onClosed = {
                     disconnected.complete(Unit)
                 })
@@ -378,6 +473,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
             }
             if (isActive) delay(2000)
         }
+        pollingJob.cancel()
     }
 
     DisposableEffect(socket) {
