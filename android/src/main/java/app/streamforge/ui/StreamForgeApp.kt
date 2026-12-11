@@ -372,7 +372,15 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
+                    if (selectedTab != 14 && selectedTab != 5) {
+                        StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
+                    }
+                    if (selectedTab == 0 || selectedTab == 2) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio") }, modifier = Modifier.weight(1f))
+                            FilterChip(selected = selectedTab == 2, onClick = { selectedTab = 2 }, label = { Text("Scene") }, modifier = Modifier.weight(1f))
+                        }
+                    }
                     if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
@@ -432,6 +440,7 @@ fun StreamForgeApp(
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 18 })
+                        24 -> if (isDiscoveryAdmin) CastDooDiscoveryPrototype() else { selectedTab = 16; CastDooHomePage(isStreaming = isStreaming, isRecording = isRecording, unreadChats = CastDooChatBridge.unread, aiEnabled = aiEnabled, onNavigate = { selectedTab = it }, onOpenAi = { previousAiTab = 16; selectedTab = 5 }) }
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
                         18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 }, onOpenCreatorSearch = { selectedTab = 21 }, onOpenEdit = { selectedTab = 23 })
                         21 -> CastDooCreatorSearchScreen(onBack = { selectedTab = 18 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 })
@@ -782,13 +791,13 @@ fun StreamForgeApp(
                         tonalElevation = 0.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                    val destinations = listOf(
-                        Triple(0, "Studio", Icons.Outlined.Videocam),
-                        Triple(2, "Scene", Icons.Outlined.ViewQuilt),
-                        Triple(16, "Home", Icons.Outlined.Home),
-                        Triple(9, "Party", Icons.Outlined.Groups),
-                        Triple(18, "Creator", Icons.Outlined.AccountCircle)
-                    )
+                    val destinations = buildList {
+                        add(Triple(0, "Studio", Icons.Outlined.Videocam))
+                        add(Triple(16, "Home", Icons.Outlined.Home))
+                        add(Triple(9, "Party", Icons.Outlined.Groups))
+                        if (isDiscoveryAdmin) add(Triple(24, "Discovery", Icons.Outlined.ViewQuilt))
+                        add(Triple(18, "Creator", Icons.Outlined.AccountCircle))
+                    }
                     destinations.forEach { (tab, label, icon) ->
                         val isSelected = if (tab == 18) selectedTab == 18 else selectedTab == tab
                         NavigationBarItem(
