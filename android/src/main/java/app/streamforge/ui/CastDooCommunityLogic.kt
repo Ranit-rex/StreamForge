@@ -40,7 +40,14 @@ data class CommunityServer(
     val inviteCode: String,
     val channels: List<CommunityChannel>,
     val members: List<CommunityMember>,
-    val muted: Boolean = false
+    val muted: Boolean = false,
+    val logoUrl: String = "",
+    val bannerUrl: String = "",
+    val accentHex: String = "#246FE5",
+    val backgroundHex: String = "#E0EAF7",
+    val customRoles: List<String> = listOf("Owner", "Moderator", "Creator", "Member"),
+    val categories: List<String> = emptyList(),
+    val rolePermissions: Map<String, List<String>> = emptyMap()
 )
 
 data class CommunityState(val servers: List<CommunityServer>, val currentUserId: String = "local-user")
@@ -194,7 +201,7 @@ object CastDooCommunityLogic {
         channel.kind != "ANNOUNCEMENT" || server.members.any { it.id == actorId && it.role in listOf("Owner", "Moderator") }
 
     fun setMemberRole(server: CommunityServer, actorId: String, memberId: String, role: String): CommunityServer {
-        if (!canManageServer(server, actorId) || role !in listOf("Moderator", "Creator", "Member")) return server
+        if (!canManageServer(server, actorId) || role !in (server.customRoles + listOf("Moderator", "Creator", "Member")).distinct()) return server
         return server.copy(members = server.members.map { member ->
             if (member.id == memberId && member.role != "Owner") member.copy(role = role) else member
         })
@@ -205,7 +212,14 @@ object CastDooCommunityLogic {
         val servers = JSONArray()
         state.servers.forEach { server ->
             val s = JSONObject().put("id", server.id).put("name", server.name).put("description", server.description)
-                .put("inviteCode", server.inviteCode).put("muted", server.muted)
+                 .put("inviteCode", server.inviteCode).put("muted", server.muted)
+                .put("logoUrl", server.logoUrl).put("bannerUrl", server.bannerUrl)
+                .put("accentHex", server.accentHex).put("backgroundHex", server.backgroundHex)
+                .put("customRoles", JSONArray(server.customRoles))
+                .put("categories", JSONArray((server.categories + server.channels.map { it.category }).distinct()))
+            val permissions = JSONObject()
+            server.rolePermissions.forEach { (role, values) -> permissions.put(role, JSONArray(values)) }
+            s.put("rolePermissions", permissions)
             val members = JSONArray()
             server.members.forEach { members.put(JSONObject().put("id", it.id).put("name", it.name).put("role", it.role).put("online", it.online)) }
             val channels = JSONArray()
@@ -254,7 +268,17 @@ object CastDooCommunityLogic {
                     CommunityChannel(c.optString("id"), c.optString("name"), c.optString("kind", "TEXT"), c.optString("category", "GENERAL"),
                         c.optString("topic"), c.optInt("slowModeSeconds"), messages)
                 }.filter { it.id.isNotBlank() }
-                CommunityServer(s.optString("id"), s.optString("name"), s.optString("description"), s.optString("inviteCode"), channels, members, s.optBoolean("muted"))
+                CommunityServer(
+                    s.optString("id"), s.optString("name"), s.optString("description"), s.optString("inviteCode"),
+                    channels, members, s.optBoolean("muted"),
+                    s.optString("logoUrl"), s.optString("bannerUrl"), s.optString("accentHex", "#246FE5"),
+                    s.optString("backgroundHex", "#E0EAF7"),
+                    (s.optJSONArray("customRoles") ?: JSONArray(listOf("Owner", "Moderator", "Creator", "Member"))).let { a -> (0 until a.length()).map { a.optString(it) } },
+                    (s.optJSONArray("categories") ?: JSONArray()).let { a -> (0 until a.length()).map { a.optString(it) } },
+                    (s.optJSONObject("rolePermissions") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key ->
+                        val a = obj.optJSONArray(key) ?: JSONArray(); (0 until a.length()).map { a.optString(it) }
+                    } }
+                )
             }.filter { it.id.isNotBlank() }
             if (servers.isEmpty()) demoState() else CommunityState(servers, root.optString("currentUserId", "local-user"))
         } catch (_: Exception) { demoState() }
