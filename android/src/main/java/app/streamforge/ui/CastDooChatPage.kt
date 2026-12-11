@@ -385,7 +385,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
 
     LaunchedEffect(profileId) {
-        if (profileId.isBlank() || CastDooChatBridge.friends.isNotEmpty()) return@LaunchedEffect
+        if (profileId.isBlank() || CastDooChatBridge.messageContactsLoaded) return@LaunchedEffect
         runCatching { loadCastDooChatContacts(context) }
             .onSuccess { CastDooChatBridge.friends = it }
             .onFailure { android.util.Log.w("CastDooChat", "Contacts will load after reconnect", it) }
