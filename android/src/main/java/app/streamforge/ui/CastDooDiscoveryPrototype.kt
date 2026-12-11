@@ -514,8 +514,13 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                 }
                                 "Permissions" -> {
                                     Text("Select a role to edit its permission matrix.", color = DiscordMuted, fontSize = 12.sp)
-                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(DiscordActive).clickable { permissionRole = if (permissionRole == "Member") "Moderator" else "Member" }.padding(12.dp)) {
-                                        Text("Role: $permissionRole  ·  Tap to switch Member / Moderator", color = DiscordBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        server.customRoles.forEach { role ->
+                                            val selected = permissionRole == role
+                                            Surface(color = if (selected) DiscordActive else DiscordPanel, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) DiscordBlue else DiscordDivider), modifier = Modifier.clickable { permissionRole = role }) {
+                                                Text(role, color = if (selected) DiscordBlue else DiscordText, fontSize = 11.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                            }
+                                        }
                                     }
                                     listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log").forEach { permission ->
                                         val defaults = if (permissionRole == "Moderator" || permissionRole == "Owner") listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log") else listOf("Send messages", "Connect to voice")
@@ -766,7 +771,6 @@ private fun CommunityMessageRow(
                 }
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                IconButton(onClick = onReply, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.MoreVert, "Message actions", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
                 Row(Modifier.widthIn(max = 176.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Reply", fontSize = 9.sp) }
                     if (isMine && !message.deleted) TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Edit", fontSize = 9.sp) }
