@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
-internal data class ChatContact(val id: String, val name: String, val avatarUrl: String = "", val avatarId: String = "photo", val bannerId: String = "castdoo")
+internal data class ChatContact(val id: String, val name: String, val avatarUrl: String = "", val avatarId: String = "photo", val bannerId: String = "castdoo", val publicId: String = "")
 
 /** status: 0 sent, 1 delivered, 2 read. replyTo is a message id in the same chat (0 = none). */
 internal data class ChatEntry(
