@@ -134,7 +134,7 @@ object CastDooCommunityLogic {
         val clean = text.trim().take(4000)
         if (clean.isBlank()) return server
         return server.copy(channels = server.channels.map { channel ->
-            if (channel.id != channelId || channel.kind == "VOICE" || channel.kind == "STAGE") channel
+            if (channel.id != channelId || channel.kind == "VOICE" || channel.kind == "STAGE" || !canPost(channel, server, authorId)) channel
             else channel.copy(messages = (channel.messages + CommunityMessage(
                 id = (channel.messages.maxOfOrNull { it.id } ?: 0L) + 1L,
                 authorId = authorId, authorName = authorName, text = clean, createdAt = now,
