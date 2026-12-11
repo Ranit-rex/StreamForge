@@ -111,6 +111,7 @@ dependencies {
  implementation("io.coil-kt:coil-compose:2.7.0")
  implementation("io.github.webrtc-sdk:android:150.7871.10")
  implementation("com.squareup.okhttp3:okhttp:4.12.1")
+ implementation("com.google.zxing:core:3.5.3")
  implementation("org.unifiedpush.android:connector:3.3.5")
  // Bundled FCM distributor keeps Web Push working when users have no external UnifiedPush app.
  implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
