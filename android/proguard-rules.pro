@@ -10,6 +10,13 @@
 -keep class org.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
+# WebRTC's JNI_OnLoad also looks up org.jni_zero.JniZero by name.
+# R8 otherwise removes this native-only entry point, causing SIGABRT during
+# PeerConnectionFactory.initialize() with "java_class == null".
+-keepclasseswithmembers class org.jni_zero.** {
+    @org.jni_zero.CalledByNative <methods>;
+}
+
 # RootEncoder (streaming, screen capture, GL filters) uses MediaCodec / GL callbacks.
 -keep class com.pedro.** { *; }
 -dontwarn com.pedro.**
