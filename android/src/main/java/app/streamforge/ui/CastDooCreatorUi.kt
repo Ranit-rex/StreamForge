@@ -237,7 +237,11 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
                     nameRemaining = updated.optInt("name_changes_remaining", nameRemaining)
                     bioRemaining = updated.optInt("bio_changes_remaining", bioRemaining)
                 }
-                if (dmChanged) castDooSetDmEnabled(context, dmEnabled)
+                if (dmChanged) {
+                    castDooSetDmEnabled(context, dmEnabled)
+                    CastDooChatBridge.messageContactsLoaded = false
+                    CastDooChatBridge.friends = emptyList()
+                }
                 if (nameChanged && user != null &&
                     context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE).getString("active_provider", "") == "google") {
                     runCatching {
