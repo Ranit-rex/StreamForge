@@ -765,6 +765,7 @@ private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJo
 
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CommunityMessageRow(
     message: CommunityMessage,
@@ -801,18 +802,30 @@ private fun CommunityMessageRow(
                     Text("This message was deleted", color = DiscordMuted, fontSize = 14.sp, lineHeight = 20.sp)
                 } else {
                     val urlMatches = remember(message.id, message.text) { Regex("https?://[^\\s<>]+", RegexOption.IGNORE_CASE).findAll(message.text).toList() }
+                    val mentionMatches = remember(message.id, message.text) { Regex("@[A-Za-z0-9_]+").findAll(message.text).toList() }
                     val annotated = remember(message.id, message.text) {
                         buildAnnotatedString {
+                            val segments = (urlMatches.map { Triple(it.range.first, it.range.last + 1, "URL") } +
+                                mentionMatches.map { Triple(it.range.first, it.range.last + 1, "MENTION") }).sortedBy { it.first }
                             var cursor = 0
-                            urlMatches.forEach { match ->
-                                append(message.text.substring(cursor, match.range.first))
-                                val url = match.value.trimEnd('.', ',', ')', ']', '!', '?')
-                                pushStringAnnotation(tag = "URL", annotation = url)
-                                pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF1769D2), fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
-                                append(url)
-                                pop()
-                                pop()
-                                cursor = match.range.last + 1
+                            segments.forEach { (start, end, kind) ->
+                                if (start >= cursor) {
+                                    append(message.text.substring(cursor, start))
+                                    val value = message.text.substring(start, end)
+                                    if (kind == "URL") {
+                                        val safeUrl = value.trimEnd('.', ',', ')', ']', '!', '?')
+                                        pushStringAnnotation(tag = "URL", annotation = safeUrl)
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFF1769D2), fontWeight = FontWeight.Bold, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
+                                        append(safeUrl)
+                                        pop()
+                                        pop()
+                                    } else {
+                                        pushStyle(androidx.compose.ui.text.SpanStyle(color = DiscordBlue, fontWeight = FontWeight.Bold, background = DiscordActive))
+                                        append(value)
+                                        pop()
+                                    }
+                                    cursor = end
+                                }
                             }
                             if (cursor < message.text.length) append(message.text.substring(cursor))
                         }
