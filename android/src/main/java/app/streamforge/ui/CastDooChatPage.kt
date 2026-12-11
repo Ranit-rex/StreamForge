@@ -135,6 +135,7 @@ private suspend fun savePickedChatImage(context: Context, uri: Uri): String = wi
         quality -= 5
         resized.compress(Bitmap.CompressFormat.JPEG, quality, output)
     }
+    require(output.size() <= 3_000_000) { "Image must be 3 MB or smaller." }
     if (resized !== bitmap) resized.recycle()
     bitmap.recycle()
     val folder = File(context.cacheDir, "castdoo_chat_images").apply { mkdirs() }
