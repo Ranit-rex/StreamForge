@@ -1761,14 +1761,14 @@ private fun ChatImage(path: String) {
     }
     var viewerOpen by remember(path) { mutableStateOf(false) }
     Box(
-        Modifier.padding(bottom = 4.dp).widthIn(max = 260.dp).heightIn(max = 220.dp)
+        Modifier.padding(bottom = 4.dp).size(220.dp)
             .clip(RoundedCornerShape(12.dp)).background(Color(0x22000000))
             .clickable { if (bitmap != null) viewerOpen = true },
         contentAlignment = Alignment.Center
     ) {
         bitmap?.let { b ->
             Image(b.asImageBitmap(), contentDescription = "Open photo", contentScale = ContentScale.Fit,
-                modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp))
+                modifier = Modifier.fillMaxSize())
         }
     }
     if (viewerOpen && bitmap != null) {
