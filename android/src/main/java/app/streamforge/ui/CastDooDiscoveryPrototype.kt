@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -330,7 +331,11 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(item.name.take(1).uppercase(), color = if (selected) DiscordBlue else DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                if (item.logoUrl.isNotBlank()) {
+                                    AsyncImage(model = item.logoUrl, contentDescription = "${item.name} server logo", modifier = Modifier.fillMaxSize().clip(if (selected) RoundedCornerShape(14.dp) else CircleShape))
+                                } else {
+                                    Text(item.name.take(1).uppercase(), color = if (selected) DiscordBlue else DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { openFlow("create-server"); serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
@@ -452,7 +457,9 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                     OutlinedTextField(value = server.description, onValueChange = { updateServer(server.copy(description = it.take(240))) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                                     OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Server logo URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Server banner / background URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    Text("Image upload and cloud hosting will be connected with the server backend.", color = DiscordMuted, fontSize = 11.sp)
+                                    if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner preview", modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp)))
+                                    if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Server logo preview", modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
+                                    Text("Image URLs are saved locally. Uploading images to shared server storage requires backend media support.", color = DiscordMuted, fontSize = 11.sp)
                                 }
                                 "Appearance" -> {
                                     OutlinedTextField(value = server.accentHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(accentHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
