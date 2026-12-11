@@ -180,7 +180,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                 CastDooChatBridge.activePrivateCallPeerId = callerId
                 CastDooChatBridge.activePrivateCallStatus = activeCallStatus
                 CastDooChatBridge.activeVoiceCallMinimized = false
-                val contact = CastDooChatBridge.friends.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
+                val contact = CastDooChatBridge.contacts.firstOrNull { it.id == callerId } ?: ChatContact(callerId, callerName)
                 update { ensureConvo(it, contact) }
                 openId = callerId
             }.onFailure { Toast.makeText(context, it.message ?: "Could not answer the call.", Toast.LENGTH_LONG).show() }
@@ -242,7 +242,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                     }
                                     "direct_message" -> {
                                         val plain = CastDooChatCrypto.decryptFor(context, profileId, envelope)
-                                        val contact = CastDooChatBridge.friends.firstOrNull { it.id == senderId }
+                                        val contact = CastDooChatBridge.contacts.firstOrNull { it.id == senderId }
                                             ?: ChatContact(senderId, "CastDoo User")
                                         updateDurably {
                                             receiveMessage(ensureConvo(it, contact), senderId, plain, createdAt, openId == senderId, messageId,
@@ -263,7 +263,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                                             receiveMessage(
                                                 if (it.any { convo -> convo.id == roomId }) it else it + group,
                                                 roomId, plain, createdAt, openId == roomId, messageId, senderId,
-                                                packet.optString("senderName").ifBlank { CastDooChatBridge.friends.firstOrNull { it.id == senderId }?.name ?: "CastDoo User" }
+                                                packet.optString("senderName").ifBlank { CastDooChatBridge.contacts.firstOrNull { it.id == senderId }?.name ?: "CastDoo User" }
                                             )
                                         }
                                     }
@@ -387,7 +387,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
     LaunchedEffect(profileId) {
         if (profileId.isBlank() || CastDooChatBridge.messageContactsLoaded) return@LaunchedEffect
         runCatching { loadCastDooChatContacts(context) }
-            .onSuccess { CastDooChatBridge.friends = it }
+            .onSuccess { CastDooChatBridge.contacts = it }
             .onFailure { android.util.Log.w("CastDooChat", "Contacts will load after reconnect", it) }
     }
 
@@ -398,7 +398,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
             incomingCallId = pendingCall
             incomingCallerId = CastDooChatBridge.pendingCallFromId
             incomingCallerName = CastDooChatBridge.pendingCallFromName.takeUnless { it.isBlank() || it == "CastDoo User" }
-                ?: CastDooChatBridge.friends.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
+                ?: CastDooChatBridge.contacts.firstOrNull { it.id == CastDooChatBridge.pendingCallFromId }?.name
                 ?: "CastDoo User"
             CastDooChatBridge.pendingCallId = ""
             CastDooChatBridge.pendingCallFromId = ""
@@ -469,7 +469,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                     update { ensureGroupConvo(it, pendingRoom, meta.optString("name").ifBlank { "Group" }, members, meta.optString("owner_id")) }
                 }
             } else if (kind != "incoming_call") {
-                val contact = CastDooChatBridge.friends.firstOrNull { it.id == pendingRoom }
+                val contact = CastDooChatBridge.contacts.firstOrNull { it.id == pendingRoom }
                     ?: ChatContact(pendingRoom, "CastDoo User")
                 update { ensureConvo(it, contact) }
                 openId = pendingRoom
@@ -585,7 +585,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
         )
     }
     if (inviteCallOpen) ChatSheet("Add people to call", onDismiss = { if (!inviteCallBusy) inviteCallOpen = false }) {
-        val candidates = CastDooChatBridge.friends.filter { it.id != openId }
+        val candidates = CastDooChatBridge.contacts.filter { it.id != openId }
         if (candidates.isEmpty()) {
             Text("Follow people who have enabled DMs before inviting them to a call.", color = Chat.muted, fontSize = 14.sp)
         } else {
@@ -763,7 +763,7 @@ private fun ChatList(
         )
     }
     if (picker) {
-        val contacts = CastDooChatBridge.friends.filter { it.name.contains(contactSearch, ignoreCase = true) }
+        val contacts = CastDooChatBridge.contacts.filter { it.name.contains(contactSearch, ignoreCase = true) }
         ChatSheet("Start a conversation", onDismiss = { picker = false; contactSearch = "" }) {
             Text("Choose an eligible contact to open a private chat.", color = Chat.muted, fontSize = 13.sp)
             SearchField(contactSearch, "Search contacts", { contactSearch = it })
@@ -771,7 +771,7 @@ private fun ChatList(
                 Surface(color = Chat.raised, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Avatar("Friends", 52)
-                        Text(if (CastDooChatBridge.friends.isEmpty()) "No eligible contacts" else "No matching contacts", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (CastDooChatBridge.contacts.isEmpty()) "No eligible contacts" else "No matching contacts", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text("Follow someone who has enabled DMs to start a chat.", color = Chat.muted, fontSize = 12.sp)
                     }
                 }
@@ -793,7 +793,7 @@ private fun ChatList(
         }
     }
     if (groupPicker) {
-        val allContacts = CastDooChatBridge.friends
+        val allContacts = CastDooChatBridge.contacts
         val contacts = allContacts.filter { it.name.contains(groupSearch, ignoreCase = true) }
         ChatSheet("Create a group", onDismiss = { groupPicker = false; groupSearch = "" }) {
             Text("Give your group a name and choose the people to add.", color = Chat.muted, fontSize = 13.sp)
@@ -1194,7 +1194,7 @@ private fun ChatRoom(
                 }
                 convo.members.filter { it.isNotBlank() }.distinct().forEach { memberId ->
                     val isMe = memberId == profileId
-                    val memberName = if (isMe) "You" else CastDooChatBridge.friends.firstOrNull { it.id == memberId }?.name ?: "CastDoo User"
+                    val memberName = if (isMe) "You" else CastDooChatBridge.contacts.firstOrNull { it.id == memberId }?.name ?: "CastDoo User"
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         Avatar(memberName, 34)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -1291,7 +1291,7 @@ private fun ChatRoom(
     }
     if (addGroupMembersOpen) {
         ChatSheet("Add people to group", onDismiss = { if (!groupActionBusy) addGroupMembersOpen = false }) {
-            val candidates = CastDooChatBridge.friends.filter { it.id !in convo.members }
+            val candidates = CastDooChatBridge.contacts.filter { it.id !in convo.members }
             Text("Choose contacts to add. Only the group owner can manage members.", color = Chat.muted, fontSize = 12.sp)
             if (candidates.isEmpty()) Text("All eligible contacts are already in this group.", color = Chat.muted, fontSize = 13.sp)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
