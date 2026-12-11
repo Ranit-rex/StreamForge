@@ -13,7 +13,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures\nimport androidx.compose.foundation.gestures.rememberTransformableState\nimport androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,7 +51,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap\nimport androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1323,7 +1326,8 @@ private fun ChatRoom(
             InfoAction("Share chat as text") {
                 infoOpen = false
                 val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-                val body = convo.messages.filter { !it.deleted }.joinToString("\n") { m ->
+                val body = convo.messages.filter { !it.deleted }.joinToString("
+") { m ->
                     "[" + fmt.format(Date(m.at)) + "] " + (if (m.mine) "You" else convo.name) + ": " + m.text.ifEmpty { "Photo" }
                 }
                 runCatching {
