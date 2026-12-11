@@ -544,22 +544,25 @@ fun CastDooDiscoveryPrototype() {
                                     Text("Expiry, usage limits and revocation need server-side invite storage.", color = DiscordMuted, fontSize = 11.sp)
                                 }
                                 "Moderation" -> {
-                                    Text("Moderation tools", color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    listOf("Auto moderation", "Blocked words", "Spam protection", "Member verification", "Timeout and ban controls", "Report queue").forEach { item ->
-                                        Text(item, color = DiscordText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(12.dp))
+                                    Text("Saved moderation preferences. Server-side enforcement is not connected in this local preview.", color = DiscordMuted, fontSize = 12.sp)
+                                    listOf("Auto moderation", "Blocked words filter", "Spam protection", "Member verification", "Link filtering", "New member quarantine", "Report queue", "Slow mode defaults").forEach { item ->
+                                        val enabled = server.featureSettings[item] ?: false
+                                        Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(item, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                            androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { updateServer(server.copy(featureSettings = server.featureSettings + (item to it))) })
+                                        }
                                     }
-                                    Text("These controls are UI planning only until server-authoritative moderation is connected.", color = DiscordMuted, fontSize = 11.sp)
                                 }
                                 "Audit log" -> {
                                     Text("Recent local activity", color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                     listOf("Server opened", "Channel list viewed", "Local preview settings visited").forEach { Text(it, color = DiscordMuted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(12.dp)) }
                                     Text("A trusted audit log must be written by the backend, not this device.", color = DiscordMuted, fontSize = 11.sp)
                                 }
-                                "Notifications" -> listOf("All messages", "Mentions only", "Mute server", "Mobile push", "Email updates").forEach { item ->
-                                    var enabled by remember(server.id, item) { mutableStateOf(item == "Mentions only") }
+                                "Notifications" -> listOf("All messages", "Mentions only", "Mute server", "Mobile push", "Email updates", "Voice activity", "Thread replies").forEach { item ->
+                                    val enabled = server.featureSettings[item] ?: (item == "Mentions only")
                                     Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(item, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                        androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { enabled = it })
+                                        androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { updateServer(server.copy(featureSettings = server.featureSettings + (item to it))) })
                                     }
                                 }
                             }
