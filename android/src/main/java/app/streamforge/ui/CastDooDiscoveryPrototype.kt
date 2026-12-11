@@ -329,9 +329,13 @@ fun CastDooDiscoveryPrototype() {
             title = { Text("Join with invite code") },
             text = { OutlinedTextField(value = inviteText, onValueChange = { inviteText = it.take(40) }, label = { Text("Invite code") }, singleLine = true) },
             confirmButton = { TextButton(onClick = {
-                val next = CastDooCommunityLogic.joinByInvite(state, inviteText)
-                if (next != state) { persist(next); selectedServerId = next.servers.first { it.inviteCode.equals(inviteText.trim(), true) }.id; selectedChannelId = next.servers.first { it.id == selectedServerId }.channels.firstOrNull()?.id.orEmpty(); dialog = "" }
-                else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
+                val target = state.servers.firstOrNull { it.inviteCode.equals(inviteText.trim(), true) }
+                if (target != null) {
+                    persist(CastDooCommunityLogic.joinByInvite(state, inviteText))
+                    selectedServerId = target.id
+                    selectedChannelId = target.channels.firstOrNull()?.id.orEmpty()
+                    dialog = ""
+                } else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
             }) { Text("Join") } },
             dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
         )
