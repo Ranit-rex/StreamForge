@@ -29,7 +29,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.Threads
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -447,7 +446,7 @@ fun CastDooDiscoveryPrototype() {
 
 @Composable
 private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJoin: () -> Unit) {
-    Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CastDooPalette.LightSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(CastDooPalette.LightSurface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(66.dp).clip(CircleShape).background(CastDooPalette.MintTint), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Videocam, null, tint = CastDooPalette.Success, modifier = Modifier.size(30.dp))
         }
@@ -505,7 +504,7 @@ private fun CommunityMessageRow(
                             Text(emoji, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onReact(emoji) }.padding(horizontal = 3.dp, vertical = 2.dp), fontSize = 12.sp)
                         }
                         TextButton(onClick = onThread, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                            Icon(Icons.Outlined.Threads, null, modifier = Modifier.size(12.dp), tint = CastDooPalette.Muted)
+                            Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(12.dp), tint = CastDooPalette.Muted)
                             Spacer(Modifier.width(3.dp)); Text("Thread", fontSize = 9.sp, color = CastDooPalette.Muted)
                         }
                     }
