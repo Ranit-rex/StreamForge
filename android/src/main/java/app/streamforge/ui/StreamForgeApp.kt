@@ -1,6 +1,7 @@
 package app.streamforge.ui
 
 import app.streamforge.R
+import app.streamforge.CrashDiagnostics
 
 import android.content.Intent
 import android.graphics.SurfaceTexture
@@ -1308,6 +1309,25 @@ private fun SettingsPanel(
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
     val logoContext = androidx.compose.ui.platform.LocalContext.current
+    var diagnosticsReport by remember { mutableStateOf("") }
+    var diagnosticsStatus by remember { mutableStateOf("Crash logs and Android exit details are collected locally.") }
+    val exportDiagnosticsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) {
+            diagnosticsStatus = "Export cancelled."
+        } else {
+            runCatching {
+                val output = logoContext.contentResolver.openOutputStream(uri)
+                    ?: error("Could not open the selected destination.")
+                output.bufferedWriter(Charsets.UTF_8).use { it.write(diagnosticsReport) }
+            }.onSuccess {
+                diagnosticsStatus = "Crash report saved. You can now attach the TXT file in ChatGPT."
+            }.onFailure {
+                diagnosticsStatus = "Export failed: " + (it.message ?: it.javaClass.simpleName)
+            }
+        }
+    }
     val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
     var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
     val logoChoices = listOf(
@@ -1473,6 +1493,27 @@ private fun SettingsPanel(
                     ?: analyticsPrefs.edit().putBoolean("consent", enabled).apply()
             })
         }
+    SectionHeading("DIAGNOSTICS", "Crash reports & troubleshooting")
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("Export crash report", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(
+                "Saves CastDoo's recent diagnostic log and Android's available process-exit details. On supported Android versions, a native crash trace may also be included. Nothing is uploaded automatically.",
+                color = Muted, fontSize = 11.sp, lineHeight = 16.sp
+            )
+            Button(
+                onClick = {
+                    diagnosticsReport = CrashDiagnostics.buildExportReport(logoContext)
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
+                    exportDiagnosticsLauncher.launch("CastDoo_Crash_Report_$stamp.txt")
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Export crash report")
+            }
+            Text(diagnosticsStatus, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+        }
+    }
     }
 }
 
