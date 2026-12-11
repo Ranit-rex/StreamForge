@@ -15,6 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -70,9 +74,9 @@ internal fun CreatorAvatar(avatarId: String, photoUrl: String?, name: String, mo
 }
 
 /**
- * The one header every creator profile uses, yours and anyone else's: banner on top, the avatar
- * hanging over its edge, name and handle in the free space on the avatar's right, then the
- * description and the ID line underneath.
+ * The one header every creator profile uses, yours and anyone else's. A tall banner, a large
+ * avatar hanging over its edge with the name and handle sitting fully below the banner, then the
+ * description and a quiet row of small facts.
  */
 @Composable
 internal fun CreatorHeader(
@@ -82,53 +86,103 @@ internal fun CreatorHeader(
     name: String,
     handle: String,
     description: String,
-    meta: String,
+    chips: List<String>,
     modifier: Modifier = Modifier,
     bannerActions: @Composable RowScope.() -> Unit = {}
 ) {
     val ring = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().padding(bottom = 44.dp)) {
-            Box(Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(18.dp))) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.fillMaxWidth().padding(bottom = 60.dp)) {
+            Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(24.dp))) {
                 ProfileBannerArt(banner, Modifier.fillMaxSize())
+                // A soft shade at the bottom so the avatar edge never fights the banner art
+                Box(Modifier.fillMaxWidth().height(34.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .16f)))))
                 Row(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.align(Alignment.TopEnd).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
                     content = bannerActions
                 )
             }
             Row(
-                Modifier.align(Alignment.BottomStart).offset(y = 44.dp).fillMaxWidth().padding(start = 10.dp, end = 4.dp),
-                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Modifier.align(Alignment.BottomStart).offset(y = 60.dp).fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(Modifier.size(84.dp).clip(CircleShape).background(ring).padding(2.5.dp)) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(2.5.dp)) {
+                Box(Modifier.size(108.dp).clip(CircleShape).background(ring).padding(3.dp)) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
                         CreatorAvatar(avatarId, photoUrl, name, Modifier.fillMaxSize())
                     }
                 }
-                Column(Modifier.weight(1f).padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("@" + handle, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (description.isNotBlank()) Text(description, color = CastDooPalette.Text, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
-        Text(meta, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 2.dp))
+        if (description.isNotBlank()) Text(description, color = CastDooPalette.Text, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+        if (chips.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            chips.forEach { chip ->
+                Text(
+                    chip, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(CastDooPalette.Surface)
+                        .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+        }
     }
 }
 
+/** Three separate rounded tiles instead of one strip. */
 @Composable
 internal fun CreatorStatsRow(stats: List<StatItem>) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CastDooPalette.SurfaceRaised).padding(vertical = 7.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         stats.forEach { stat ->
             Column(
-                Modifier.weight(1f).then(if (stat.onClick != null) Modifier.clickable { stat.onClick.invoke() } else Modifier),
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(CastDooPalette.Surface)
+                    .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(18.dp))
+                    .then(if (stat.onClick != null) Modifier.clickable { stat.onClick.invoke() } else Modifier)
+                    .padding(vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(stat.value, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(stat.value, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 Text(stat.label, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1)
             }
         }
+    }
+}
+
+/** The dark pill is the one bold element on a profile; everything else stays light. */
+@Composable
+internal fun CreatorButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        modifier.height(42.dp).clip(RoundedCornerShape(50))
+            .background(if (primary) CastDooPalette.Ink.copy(alpha = if (enabled) 1f else .45f) else CastDooPalette.Surface)
+            .then(if (primary) Modifier else Modifier.border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (primary) Color.White else CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+internal data class CreatorTab(val label: String, val icon: ImageVector)
+
+@Composable
+internal fun CreatorTabs(tabs: List<CreatorTab>, selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth()) {
+            tabs.forEachIndexed { index, item ->
+                val active = index == selected
+                Column(
+                    Modifier.weight(1f).clickable { onSelect(index) }.padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(item.icon, contentDescription = item.label, tint = if (active) CastDooPalette.Text else CastDooPalette.Muted, modifier = Modifier.size(20.dp))
+                    Text(item.label, color = if (active) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) CastDooPalette.Text else Color.Transparent))
+                }
+            }
+        }
+        HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
     }
 }
 
@@ -190,7 +244,7 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
         // Live preview of exactly what others will see
         CreatorHeader(
             banner = CastDooProfileStyle.banner, avatarId = CastDooProfileStyle.avatarId, photoUrl = user?.photoUrl?.toString(),
-            name = name, handle = handle.ifBlank { "you" }, description = bio, meta = "Preview of your public profile"
+            name = name, handle = handle.ifBlank { "you" }, description = bio, chips = listOf("Preview of your public profile")
         )
         OutlinedTextField(
             value = name, onValueChange = { name = it.take(60) }, enabled = canRename, singleLine = true,

@@ -239,7 +239,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             banner = styleBanner, avatarId = CastDooProfileStyle.avatarId, photoUrl = avatarUrl,
             name = displayName, handle = handle,
             description = CastDooMyProfile.bio.ifBlank { if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member" },
-            meta = "CastDoo ID " + publicId + "  ·  Level " + CastDooActivity.level(CastDooActivity.xp(context)) + "  ·  joined " + memberSince
+            chips = listOf("ID " + publicId, "Level " + CastDooActivity.level(CastDooActivity.xp(context)), "Joined " + memberSince)
         ) {
             Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { onOpenEdit() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Tune, contentDescription = "Edit and customize profile", tint = Color.White, modifier = Modifier.size(17.dp))
@@ -260,16 +260,13 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             Text("${CastDooSocialCache.incomingCount} follow request${if (CastDooSocialCache.incomingCount == 1) "" else "s"}", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             Text("Review", color = CastDooPalette.AccentPink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         }
-        // Instagram's three buttons
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            ProfileActionButton("Edit profile", Modifier.weight(1f)) { onOpenEdit() }
-            ProfileActionButton("Share profile", Modifier.weight(1f)) { shareProfile() }
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(ProfileCardAlt).clickable { showConnections = true }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Groups, contentDescription = "Find people", tint = CastDooPalette.Text, modifier = Modifier.size(20.dp))
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CreatorButton("Edit profile", Modifier.weight(1.2f), primary = true) { onOpenEdit() }
+            CreatorButton("Share profile", Modifier.weight(1f)) { shareProfile() }
+            CreatorButton("Friends", Modifier.weight(0.9f)) { showConnections = true }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
-        ProfileTabs(selected = tab, onSelect = { tab = it })
+        CreatorTabs(listOf(CreatorTab("Videos", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), tab.ordinal) { tab = ProfileTab.values()[it] }
         when (tab) {
             ProfileTab.Videos -> ProfileComingSoon("Videos", "Clips you share will show up here.", Icons.Outlined.VideoLibrary)
             ProfileTab.Live -> ProfileComingSoon("Live", "Your streams and replays will show up here.", Icons.Outlined.Sensors)

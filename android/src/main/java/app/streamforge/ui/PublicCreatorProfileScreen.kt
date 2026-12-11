@@ -17,6 +17,9 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Sensors
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -223,59 +226,37 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             banner = banner, avatarId = avatarId, photoUrl = avatar,
             name = name, handle = username.ifBlank { resolvedId },
             description = bio.ifBlank { "Creator on CastDoo" },
-            meta = "CastDoo ID " + resolvedId
+            chips = listOf("ID " + resolvedId, "CastDoo creator")
         )
         CreatorStatsRow(listOf(StatItem(if (friends >= 0) friends.toString() else "—", "Friends"), StatItem("—", "Posts"), StatItem("—", "Live")))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                modifier = Modifier.weight(1f).height(40.dp),
-                enabled = !loading && !sending && socialProfileId.isNotBlank() && !alreadyFriend,
-                onClick = {
-                    sending = true
-                    scope.launch {
-                        feedback = try {
-                            castDooSendFriendRequest(context, socialProfileId)
-                            "Friend request sent."
-                        } catch (e: Exception) {
-                            e.localizedMessage ?: "Could not send the request."
-                        }
-                        sending = false
+            CreatorButton(
+                if (alreadyFriend) "Friends" else if (sending) "Sending…" else "Add friend",
+                Modifier.weight(1.2f), primary = true,
+                enabled = !loading && !sending && socialProfileId.isNotBlank() && !alreadyFriend
+            ) {
+                sending = true
+                scope.launch {
+                    feedback = try {
+                        castDooSendFriendRequest(context, socialProfileId)
+                        "Friend request sent."
+                    } catch (e: Exception) {
+                        e.localizedMessage ?: "Could not send the request."
                     }
-                },
-                shape = RoundedCornerShape(50.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-            ) {
-                Text(if (alreadyFriend) "Friends" else if (sending) "Sending…" else "Add friend", fontSize = 13.sp)
+                    sending = false
+                }
             }
-            OutlinedButton(
-                modifier = Modifier.weight(1f).height(40.dp),
-                onClick = {
-                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo creator ID", resolvedId))
-                    feedback = "Creator ID copied."
-                },
-                shape = RoundedCornerShape(50.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-            ) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                Spacer(Modifier.width(5.dp))
-                Text("Copy ID", fontSize = 13.sp)
+            CreatorButton("Copy ID", Modifier.weight(1f)) {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo creator ID", resolvedId))
+                feedback = "Creator ID copied."
             }
         }
         if (socialProfileId.isNotBlank()) CastDooUserSafetyActions(socialProfileId, name, "creator_profile")
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
         if (error.isNotBlank()) Text(error, color = CastDooPalette.Danger, fontSize = 12.sp)
         if (feedback.isNotBlank()) Text(feedback, color = CastDooPalette.Accent, fontSize = 12.sp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            listOf("Posts", "Live", "About").forEach { item ->
-                val selected = tab == item
-                Column(Modifier.weight(1f).clickable { tab = item }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(item, color = if (selected) CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
-                    Spacer(Modifier.height(5.dp))
-                    HorizontalDivider(thickness = 2.dp, color = if (selected) CastDooPalette.Accent else Color.Transparent)
-                }
-            }
-        }
+        CreatorTabs(listOf(CreatorTab("Videos", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), listOf("Posts", "Live", "About").indexOf(tab)) { tab = listOf("Posts", "Live", "About")[it] }
         when (tab) {
             "Posts" -> CreatorPublicEmpty("Posts", "Videos and clips shared by this creator will appear here.")
             "Live" -> CreatorPublicEmpty("Live", "Live streams and replays will appear here.")
