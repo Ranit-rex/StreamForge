@@ -218,7 +218,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         }.onFailure { message = "Could not open sharing options." }
     }
 
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val planKey = membershipPlan.lowercase()
         val friendCount = CastDooChatBridge.friends.size
         val requestCount = CastDooSocialCache.incomingCount
@@ -241,11 +241,11 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             description = CastDooMyProfile.bio.ifBlank { if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member" },
             chips = listOf("ID " + publicId, "Level " + CastDooActivity.level(CastDooActivity.xp(context)), "Joined " + memberSince)
         ) {
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { onOpenEdit() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Tune, contentDescription = "Edit and customize profile", tint = Color.White, modifier = Modifier.size(17.dp))
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)).clickable { onOpenEdit() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Tune, contentDescription = "Edit and customize profile", tint = Color.White, modifier = Modifier.size(15.dp))
             }
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(17.dp))
+            Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(15.dp))
             }
         }
         CreatorStatsRow(listOf(

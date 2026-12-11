@@ -224,8 +224,8 @@ internal fun ProfileBannerArt(banner: ProfileBanner, modifier: Modifier = Modifi
 }
 
 @Composable
-internal fun ProfileAvatarArt(avatar: ProfileAvatar, modifier: Modifier = Modifier) {
-    Box(modifier.clip(CircleShape).background(Brush.linearGradient(avatar.bg))) {
+internal fun ProfileAvatarArt(avatar: ProfileAvatar, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
+    Box(modifier.clip(shape).background(Brush.linearGradient(avatar.bg))) {
         Canvas(Modifier.fillMaxSize()) { avatar.art(this) }
     }
 }

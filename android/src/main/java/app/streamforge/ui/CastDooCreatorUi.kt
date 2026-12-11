@@ -59,14 +59,14 @@ internal data class StatItem(val value: String, val label: String, val onClick: 
 
 /** One avatar renderer for every creator: their chosen character, else their photo, else their first letter. */
 @Composable
-internal fun CreatorAvatar(avatarId: String, photoUrl: String?, name: String, modifier: Modifier = Modifier) {
+internal fun CreatorAvatar(avatarId: String, photoUrl: String?, name: String, modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = CircleShape) {
     val art = profileAvatars.firstOrNull { it.id == avatarId }
     val safeUrl = remember(photoUrl) {
         runCatching { Uri.parse(photoUrl.orEmpty()).takeIf { it.scheme.equals("https", true) && !it.host.isNullOrBlank() }?.toString() }.getOrNull()
     }
-    Box(modifier.clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(shape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
         when {
-            art != null -> ProfileAvatarArt(art, Modifier.fillMaxSize())
+            art != null -> ProfileAvatarArt(art, Modifier.fillMaxSize(), shape)
             safeUrl != null -> AsyncImage(model = safeUrl, contentDescription = "Creator photo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else -> Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         }
@@ -90,61 +90,61 @@ internal fun CreatorHeader(
     modifier: Modifier = Modifier,
     bannerActions: @Composable RowScope.() -> Unit = {}
 ) {
-    val ring = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().padding(bottom = 60.dp)) {
-            Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(24.dp))) {
+    // The avatar is a rounded square, not a circle: it reads as a channel badge and stands apart from the usual round profile photo
+    val ring = Brush.linearGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink))
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
+            Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(20.dp))) {
                 ProfileBannerArt(banner, Modifier.fillMaxSize())
-                // A soft shade at the bottom so the avatar edge never fights the banner art
-                Box(Modifier.fillMaxWidth().height(34.dp).align(Alignment.BottomCenter).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .16f)))))
                 Row(
-                    Modifier.align(Alignment.TopEnd).padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.align(Alignment.TopEnd).padding(7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                     content = bannerActions
                 )
             }
             Row(
-                Modifier.align(Alignment.BottomStart).offset(y = 60.dp).fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)
+                Modifier.align(Alignment.BottomStart).offset(y = 48.dp).fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(Modifier.size(108.dp).clip(CircleShape).background(ring).padding(3.dp)) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
-                        CreatorAvatar(avatarId, photoUrl, name, Modifier.fillMaxSize())
+                Box(Modifier.size(78.dp).clip(RoundedCornerShape(26.dp)).background(ring).padding(2.5.dp)) {
+                    Box(Modifier.fillMaxSize().clip(RoundedCornerShape(23.dp)).background(CastDooPalette.LightBackground).padding(2.5.dp)) {
+                        CreatorAvatar(avatarId, photoUrl, name, Modifier.fillMaxSize(), RoundedCornerShape(20.dp))
                     }
                 }
-                Column(Modifier.weight(1f).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("@" + handle, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f).padding(bottom = 3.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("@" + handle, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (description.isNotBlank()) Text(description, color = CastDooPalette.Text, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
-        if (chips.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (description.isNotBlank()) Text(description, color = CastDooPalette.Text, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 3.dp))
+        if (chips.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             chips.forEach { chip ->
                 Text(
-                    chip, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(CastDooPalette.Surface)
-                        .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp)
+                    chip, color = CastDooPalette.Muted, fontSize = 10.5.sp, maxLines = 1,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(CastDooPalette.LightSurface).padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
         }
     }
 }
 
-/** Three separate rounded tiles instead of one strip. */
+/** One tight outlined box, numbers over labels, thin dividers between. */
 @Composable
 internal fun CreatorStatsRow(stats: List<StatItem>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        stats.forEach { stat ->
+    Row(
+        Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(16.dp)).background(CastDooPalette.Surface)
+            .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(16.dp)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        stats.forEachIndexed { index, stat ->
+            if (index > 0) Box(Modifier.width(1.dp).height(22.dp).background(CastDooPalette.Rule))
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(CastDooPalette.Surface)
-                    .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(18.dp))
-                    .then(if (stat.onClick != null) Modifier.clickable { stat.onClick.invoke() } else Modifier)
-                    .padding(vertical = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                Modifier.weight(1f).fillMaxHeight().then(if (stat.onClick != null) Modifier.clickable { stat.onClick.invoke() } else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
             ) {
-                Text(stat.value, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                Text(stat.label, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1)
+                Text(stat.value, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text(stat.label, color = CastDooPalette.Muted, fontSize = 10.5.sp, maxLines = 1)
             }
         }
     }
@@ -154,7 +154,7 @@ internal fun CreatorStatsRow(stats: List<StatItem>) {
 @Composable
 internal fun CreatorButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier.height(42.dp).clip(RoundedCornerShape(50))
+        modifier.height(38.dp).clip(RoundedCornerShape(50))
             .background(if (primary) CastDooPalette.Ink.copy(alpha = if (enabled) 1f else .45f) else CastDooPalette.Surface)
             .then(if (primary) Modifier else Modifier.border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)))
             .clickable(enabled = enabled, onClick = onClick),
@@ -173,10 +173,10 @@ internal fun CreatorTabs(tabs: List<CreatorTab>, selected: Int, onSelect: (Int) 
             tabs.forEachIndexed { index, item ->
                 val active = index == selected
                 Column(
-                    Modifier.weight(1f).clickable { onSelect(index) }.padding(top = 8.dp),
+                    Modifier.weight(1f).clickable { onSelect(index) }.padding(top = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(item.icon, contentDescription = item.label, tint = if (active) CastDooPalette.Text else CastDooPalette.Muted, modifier = Modifier.size(20.dp))
+                    Icon(item.icon, contentDescription = item.label, tint = if (active) CastDooPalette.Text else CastDooPalette.Muted, modifier = Modifier.size(18.dp))
                     Text(item.label, color = if (active) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 11.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (active) CastDooPalette.Text else Color.Transparent))
                 }
