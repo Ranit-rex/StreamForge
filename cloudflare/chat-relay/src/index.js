@@ -59,9 +59,11 @@ async function identity(request, env) {
   await cache.put(cacheKey, new Response(JSON.stringify({ profileId }), { headers: { "cache-control": "public, max-age=" + identityTtl } }));
   return { profileId, token, identityMs: Math.round(performance.now() - identityStartedAt), identityCacheHit: false };
 }
-async function requireFriends(request, env, profileId, targetIds) {
+async function requireSocialConnections(request, env, profileId, targetIds) {
   const targets = [...new Set(targetIds.filter(id => typeof id === "string" && id && id !== profileId))];
-  const cacheKey = new Request("https://friends-cache.castdoo.invalid/" + encodeURIComponent(profileId));
+  if (!targets.length) return;
+  const cacheKey = new Request("https://social-access-cache.castdoo.invalid/" +
+    encodeURIComponent(profileId) + "/" + encodeURIComponent([...targets].sort().join(",")));
   const cache = caches.default;
   let allowed = await cache.match(cacheKey);
   let ids;
@@ -71,22 +73,44 @@ async function requireFriends(request, env, profileId, targetIds) {
     const response = await fetch(env.SUPABASE_URL + "/functions/v1/castdoo-social", {
       method: "POST",
       headers: { "apikey": env.SUPABASE_ANON_KEY, "authorization": "Bearer " + token, "content-type": "application/json" },
-      body: JSON.stringify({ action: "friends" })
+      body: JSON.stringify({ action: "social_connection_check", target_ids: targets })
     });
-    if (!response.ok) throw new Error("FRIEND_CHECK_FAILED");
+    if (!response.ok) throw new Error("SOCIAL_CONNECTION_CHECK_FAILED");
     const data = await response.json();
-    ids = (data.friends || []).map(friend => friend.id).filter(Boolean);
+    ids = data.allowed_ids || [];
     await cache.put(cacheKey, new Response(JSON.stringify(ids), { headers: { "cache-control": "public, max-age=15" } }));
   }
   const set = new Set(ids);
-  if (targets.some(id => !set.has(id))) throw new Error("NOT_FRIEND");
+  if (targets.some(id => !set.has(id))) throw new Error("NOT_CONNECTED");
+}
+async function requireMessageAccess(request, env, senderId, recipientId) {
+  const cacheKey = new Request("https://message-access-cache.castdoo.invalid/" +
+    encodeURIComponent(senderId) + "/" + encodeURIComponent(recipientId));
+  const cache = caches.default;
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const access = await cached.json();
+    if (!access.allowed) throw new Error(access.reason || "MESSAGE_NOT_ALLOWED");
+    return;
+  }
+  const token = (request.headers.get("authorization") || "").slice(7).trim();
+  const response = await fetch(env.SUPABASE_URL + "/functions/v1/castdoo-social", {
+    method: "POST",
+    headers: { "apikey": env.SUPABASE_ANON_KEY, "authorization": "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({ action: "message_access", target_profile_id: recipientId })
+  });
+  if (!response.ok) throw new Error("MESSAGE_ACCESS_CHECK_FAILED");
+  const access = await response.json();
+  await cache.put(cacheKey, new Response(JSON.stringify(access), { headers: { "cache-control": "public, max-age=5" } }));
+  if (!access.allowed) throw new Error(access.reason || "MESSAGE_NOT_ALLOWED");
 }
 function responseError(error) {
   const message = String(error?.message || error);
   const status = message === "AUTH_REQUIRED" || message === "AUTH_INVALID" ? 401 :
     message === "PROFILE_NOT_FOUND" ? 403 :
     message === "INBOX_FULL" ? 429 :
-    message === "NOT_MEMBER" || message === "NOT_FRIEND" || message === "NOT_ALLOWED" ? 403 :
+    message === "NOT_MEMBER" || message === "NOT_FRIEND" || message === "NOT_CONNECTED" ||
+    message === "DM_DISABLED" || message === "FOLLOW_REQUIRED" || message === "MESSAGE_NOT_ALLOWED" || message === "NOT_ALLOWED" ? 403 :
     message === "NOT_FOUND" || message === "MESSAGE_NOT_FOUND" ? 404 : 400;
   return json({ ok: false, error: message }, status);
 }
@@ -691,7 +715,7 @@ export default {
         const body = await request.json();
         const recipientId = String(body.recipientId || "");
         if (!recipientId || recipientId === profileId) return json({ error: "INVALID_CALL" }, 400);
-        await requireFriends(request, env, profileId, [recipientId]);
+        await requireSocialConnections(request, env, profileId, [recipientId]);
         const callId = "call_" + crypto.randomUUID();
         const callerName = String(body.displayName || "CastDoo User").slice(0, 64);
         await callDo(env.GROUP_ROOM.getByName(callId), "/call-init", { callId, callerId: profileId, calleeId: recipientId, callerName });
@@ -748,7 +772,7 @@ export default {
         const action = String(body.action || "");
         const value = String(body.value || "").slice(0, 16);
         if (!targetId || !messageId || !["delete_for_everyone", "reaction"].includes(action)) return json({ error: "INVALID_MESSAGE_ACTION" }, 400);
-        await requireFriends(request, env, profileId, [targetId]);
+        await requireSocialConnections(request, env, profileId, [targetId]);
         const peerMeta = await callDo(env.USER_INBOX.getByName(targetId), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
         const selfMeta = await callDo(env.USER_INBOX.getByName(profileId), "/message-meta?messageId=" + encodeURIComponent(messageId), undefined, "GET").catch(() => null);
         const sentByActor = peerMeta?.senderId === profileId && peerMeta?.recipientId === targetId && peerMeta?.roomId === targetId;
@@ -783,7 +807,6 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/v1/chat/warm") {
         const started = performance.now();
-        await requireFriends(request, env, profileId, []);
         return json({ ok: true, warmed: true, elapsedMs: Math.round(performance.now() - started) });
       }
       if (request.method === "GET" && url.pathname === "/v1/messages/pending") {
@@ -813,7 +836,7 @@ export default {
         if (!recipientId || recipientId === profileId || !body.messageId || !body.envelope) return json({ error: "INVALID_MESSAGE" }, 400);
         // Friend authorization is the only extra check before direct delivery.
         const authorizationStartedAt = performance.now();
-        await requireFriends(request, env, profileId, [recipientId]);
+        await requireMessageAccess(request, env, profileId, recipientId);
         const authorizationMs = Math.round(performance.now() - authorizationStartedAt);
         const enqueueStartedAt = performance.now();
         const recipient = env.USER_INBOX.getByName(recipientId);
@@ -829,7 +852,7 @@ export default {
         const body = await request.json();
         const members = [...new Set((Array.isArray(body.members) ? body.members : []).filter(x => typeof x === "string" && x))];
         if (members.length < 1 || members.length > MAX_GROUP_MEMBERS - 1) return json({ error: "GROUP_SIZE_INVALID" }, 400);
-        await requireFriends(request, env, profileId, members);
+        await requireSocialConnections(request, env, profileId, members);
         const groupId = crypto.randomUUID();
         const stub = env.GROUP_ROOM.getByName(groupId);
         const result = await callDo(stub, "/init", { groupId, name: body.name, ownerId: profileId, members });
@@ -853,7 +876,7 @@ export default {
         if (request.method === "POST" && action === "members") {
           const body = await request.json();
           const requested = [...new Set((Array.isArray(body.members) ? body.members : []).filter(id => typeof id === "string" && id && id !== profileId))];
-          await requireFriends(request, env, profileId, requested);
+          await requireSocialConnections(request, env, profileId, requested);
           const before = await callDo(stub, "/meta?profileId=" + encodeURIComponent(profileId), undefined, "GET");
           const existing = new Set(before.members || []);
           const additions = requested.filter(id => !existing.has(id));
