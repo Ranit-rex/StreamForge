@@ -213,6 +213,11 @@ internal suspend fun castDooUpdateProfile(context: Context, displayName: String?
     return castDooSocialCall(context, payload).optJSONObject("profile") ?: JSONObject()
 }
 
+internal suspend fun castDooSuggestedCreatorProfiles(context: Context): List<SocialProfile> {
+    val response = castDooSocialCall(context, JSONObject().put("action", "suggestions"))
+    return parseSocialProfiles(response.optJSONArray("profiles"))
+}
+
 /** Search creator profiles through the existing authenticated social-search endpoint. */
 internal suspend fun castDooSearchCreatorProfiles(context: Context, query: String): List<SocialProfile> {
     val term = query.trim()
