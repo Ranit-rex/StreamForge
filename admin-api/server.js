@@ -143,7 +143,7 @@ async function authorized(req) {
   return decoded?.admin === true;
 }
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
-const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
   if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
@@ -1416,35 +1416,174 @@ async function handler(req,res) {
     }
     if (req.method === "GET" && url.pathname === "/api/admin/users") {
       try {
-        const profiles = await infraSupabase("profiles", {
-          select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at",
-          order: "created_at.desc",
-          limit: "200"
-        });
-        const emailByProfileId = await resolveProfileEmails(profiles || []);
-        return send(res, 200, {
-          users: (profiles || []).map(profile => ({
-            id: String(profile.id || ""),
-            publicId: String(profile.public_id || ""),
+        const [profiles, firebaseRows, supabaseAuthRows] = await Promise.all([
+          infraSupabase("profiles", {
+            select: "id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at",
+            order: "created_at.desc", limit: "1000"
+          }),
+          (async () => {
+            if (!SERVICE_ACCOUNT) return [];
+            const all = [];
+            let pageToken;
+            do {
+              const page = await getAuth().listUsers(1000, pageToken);
+              all.push(...page.users);
+              pageToken = page.pageToken;
+            } while (pageToken && all.length < 10000);
+            return all;
+          })(),
+          (async () => {
+            if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return [];
+            const response = await fetch(SUPABASE_URL + "/auth/v1/admin/users?page=1&per_page=1000", {
+              headers: {
+                apikey: SUPABASE_SERVICE_KEY,
+                authorization: "Bearer " + SUPABASE_SERVICE_KEY,
+                accept: "application/json"
+              },
+              signal: AbortSignal.timeout(8000)
+            });
+            if (!response.ok) throw new Error("Supabase Auth directory returned HTTP " + response.status);
+            const payload = await response.json();
+            return Array.isArray(payload.users) ? payload.users : [];
+          })()
+        ]);
+
+        const firebaseByUid = new Map(firebaseRows.map(user => [String(user.uid), user]));
+        const supabaseByUid = new Map(supabaseAuthRows.map(user => [String(user.id), user]));
+        const usersByIdentity = new Map();
+
+        for (const user of firebaseRows) {
+          usersByIdentity.set("f:" + user.uid, {
+            uid: String(user.uid), firebaseUid: String(user.uid),
+            supabaseId: "", supabaseAuthUid: "", profileId: "",
+            authProvider: "firebase", email: String(user.email || ""),
+            displayName: String(user.displayName || "CastDoo user"),
+            username: "", avatarUrl: "", online: false,
+            disabled: user.disabled === true,
+            createdAt: user.metadata?.creationTime || "",
+            lastSignInAt: user.metadata?.lastSignInTime || "",
+            lastSeenAt: ""
+          });
+        }
+
+        for (const profile of profiles || []) {
+          const firebaseUid = String(profile.firebase_uid || "");
+          const supabaseUid = String(profile.auth_user_id || "");
+          const isFirebaseIdentity = Boolean(firebaseUid);
+          const identityKey = isFirebaseIdentity ? "f:" + firebaseUid : "s:" + (supabaseUid || String(profile.id));
+          const existing = usersByIdentity.get(identityKey) || {};
+          const firebaseUser = firebaseUid ? firebaseByUid.get(firebaseUid) : null;
+          const supabaseUser = supabaseUid ? supabaseByUid.get(supabaseUid) : null;
+          const provider = String(profile.auth_provider || (firebaseUid ? "firebase" : "supabase")).toLowerCase();
+          const email = String(firebaseUser?.email || supabaseUser?.email || existing.email || "").trim();
+          const bannedUntil = supabaseUser?.banned_until ? Date.parse(supabaseUser.banned_until) : 0;
+          usersByIdentity.set(identityKey, {
+            ...existing,
+            uid: firebaseUid || supabaseUid || String(profile.id || ""),
+            firebaseUid: firebaseUid || existing.firebaseUid || "",
+            supabaseId: String(profile.public_id || existing.supabaseId || ""),
+            supabaseAuthUid: supabaseUid || existing.supabaseAuthUid || "",
+            profileId: String(profile.id || existing.profileId || ""),
+            authProvider: provider,
+            email,
+            displayName: String(firebaseUser?.displayName || profile.display_name || profile.username || existing.displayName || "CastDoo user"),
             username: String(profile.username || ""),
-            displayName: String(profile.display_name || "CastDoo User"),
-            email: emailByProfileId.get(String(profile.id)) || null,
-            authProvider: String(profile.auth_provider || "unknown"),
-            authUserId: profile.auth_user_id || null,
-            firebaseUid: profile.firebase_uid || null,
-            isOnline: profile.is_online === true,
-            lastSeenAt: profile.last_seen_at || null,
-            createdAt: profile.created_at || null
-          })),
-          source: "supabase_profiles"
+            avatarUrl: String(profile.avatar_url || ""),
+            online: profile.is_online === true,
+            disabled: firebaseUser ? firebaseUser.disabled === true : (bannedUntil > Date.now()),
+            createdAt: existing.createdAt || profile.created_at || "",
+            lastSignInAt: firebaseUser?.metadata?.lastSignInTime || existing.lastSignInAt || "",
+            lastSeenAt: profile.last_seen_at || existing.lastSeenAt || ""
+          });
+        }
+
+        const users = [...usersByIdentity.values()].slice(0, 1000);
+        return send(res, 200, {
+          users, count: users.length,
+          providers: {
+            firebase: Boolean(SERVICE_ACCOUNT),
+            supabase: Boolean(SUPABASE_URL && SUPABASE_SERVICE_KEY)
+          },
+          source: "firebase_auth_plus_supabase_auth_deduplicated_by_firebase_uid"
         });
       } catch (error) {
         console.error("admin_users_list_failed", error.message);
         return send(res, error.status || 502, {
-          error: error.status ? error.message : "Could not load CastDoo user profiles from Supabase."
+          error: error.status ? error.message : "Could not load the unified CastDoo account directory."
         });
       }
     }
+
+    const adminUserMatch = url.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)$/);
+    if (req.method === "PATCH" && adminUserMatch) {
+      try {
+        const targetId = decodeURIComponent(adminUserMatch[1]);
+        const input = await body(req);
+        if (typeof input.disabled !== "boolean") {
+          return send(res, 400, { error: "A disabled true or false value is required." });
+        }
+
+        let firebaseTarget = null;
+        if (SERVICE_ACCOUNT) {
+          try { firebaseTarget = await getAuth().getUser(targetId); } catch {}
+        }
+
+        let profile = null;
+        if (!firebaseTarget) {
+          const byFirebase = await infraSupabase("profiles", {
+            select: "id,auth_provider,auth_user_id,firebase_uid,public_id",
+            firebase_uid: "eq." + targetId, limit: "1"
+          });
+          const bySupabase = byFirebase?.length ? byFirebase : await infraSupabase("profiles", {
+            select: "id,auth_provider,auth_user_id,firebase_uid,public_id",
+            auth_user_id: "eq." + targetId, limit: "1"
+          });
+          profile = bySupabase?.[0] || null;
+        }
+
+        const targetEmail = String(firebaseTarget?.email || "").trim().toLowerCase();
+        const ownerEmails = new Set(["mranit66@gmail.com", "firegamingugw@gmail.com"]);
+        if (input.disabled && targetEmail && ownerEmails.has(targetEmail)) {
+          return send(res, 403, { error: "Owner/admin accounts cannot be suspended from this panel." });
+        }
+
+        let result;
+        if (firebaseTarget) {
+          const updated = await getAuth().updateUser(targetId, { disabled: input.disabled });
+          result = { uid: updated.uid, disabled: updated.disabled === true, provider: "firebase" };
+        } else if (profile?.auth_user_id && SUPABASE_URL && SUPABASE_SERVICE_KEY) {
+          const response = await fetch(SUPABASE_URL + "/auth/v1/admin/users/" + encodeURIComponent(String(profile.auth_user_id)), {
+            method: "PUT",
+            headers: {
+              apikey: SUPABASE_SERVICE_KEY,
+              authorization: "Bearer " + SUPABASE_SERVICE_KEY,
+              "content-type": "application/json",
+              accept: "application/json"
+            },
+            body: JSON.stringify({ ban_duration: input.disabled ? "876000h" : "none" }),
+            signal: AbortSignal.timeout(8000)
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) throw Object.assign(new Error(payload.msg || payload.message || "Supabase account status update failed (" + response.status + ")."), { status: response.status });
+          result = { uid: String(profile.auth_user_id), disabled: input.disabled, provider: "supabase" };
+        } else {
+          return send(res, 404, { error: "Account identity was not found in Firebase Auth or Supabase Auth." });
+        }
+
+        const d = await database();
+        await d.collection("admin_audit_logs").insertOne({
+          action: input.disabled ? "user.suspended" : "user.restored",
+          targetUid: result.uid, provider: result.provider, createdAt: new Date()
+        });
+        return send(res, 200, result);
+      } catch (error) {
+        console.error("admin_user_status_update_failed", error.message);
+        return send(res, error.status || 500, {
+          error: error.status ? error.message : "Could not update the account status."
+        });
+      }
+    }
+
     if (req.method === "GET" && url.pathname === "/api/admin/devices") {
       const activeFilter = {
         enabled: true,
