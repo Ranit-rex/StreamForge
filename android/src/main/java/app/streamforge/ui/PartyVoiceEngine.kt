@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import app.streamforge.CrashDiagnostics
 import org.json.JSONArray
 import org.json.JSONObject
 import org.webrtc.AudioTrack
@@ -140,20 +141,28 @@ internal class PartyVoiceEngine(
         thread(name = "sf-party-voice-start") {
             synchronized(lock) {
                 if (closed || factory != null) return@synchronized
+                var stage = "webrtc.initialize_native"
                 try {
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     PeerConnectionFactory.initialize(
                         PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions()
                     )
+                    stage = "webrtc.fetch_ice_servers"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     iceServers = fetchIceServers()
+                    stage = "webrtc.create_audio_device_module"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     audioModule = JavaAudioDeviceModule.builder(app)
                         .setUseHardwareAcousticEchoCanceler(true)
                         .setUseHardwareNoiseSuppressor(true)
                         .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
                             override fun onWebRtcAudioRecordStart() {
+                                CrashDiagnostics.event(app, "WEBRTC_AUDIO_RECORD_START")
                                 micCapturing = true
                                 if (!closed) publish(if (peers.isEmpty()) "Microphone live · invite friends" else "Microphone active · voice ready")
                             }
                             override fun onWebRtcAudioRecordStop() {
+                                CrashDiagnostics.event(app, "WEBRTC_AUDIO_RECORD_STOP")
                                 micCapturing = false
                                 localSpeaking = false
                                 localLevel = 0f
@@ -168,31 +177,47 @@ internal class PartyVoiceEngine(
                         })
                         .createAudioDeviceModule()
 
+                    stage = "webrtc.create_egl"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     eglBase = EglBase.create()
+                    stage = "webrtc.create_peer_connection_factory"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     factory = PeerConnectionFactory.builder()
                         .setAudioDeviceModule(audioModule)
                         .setVideoEncoderFactory(org.webrtc.DefaultVideoEncoderFactory(eglBase!!.eglBaseContext, true, true))
                         .setVideoDecoderFactory(org.webrtc.DefaultVideoDecoderFactory(eglBase!!.eglBaseContext))
                         .createPeerConnectionFactory()
 
+                    stage = "webrtc.create_audio_source"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     val audioConstraints = MediaConstraints().apply {
                         mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
                         mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
                         mandatory.add(MediaConstraints.KeyValuePair("googAutoGainControl", "true"))
                     }
                     audioSource = factory?.createAudioSource(audioConstraints)
+                    stage = "webrtc.create_audio_track"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     localTrack = audioSource?.let { factory?.createAudioTrack("sf-party-mic", it) }
                     localTrack?.setEnabled(micEnabled)
                     if (factory == null || audioModule == null || localTrack == null) {
                         throw IllegalStateException("WebRTC audio engine could not be created")
                     }
+                    stage = "webrtc.apply_audio_route"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     applyAudioRoute(speakerEnabled)
+                    stage = "webrtc.start_local_mic_monitor"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     startLocalMicMonitor()
+                    stage = "webrtc.open_signaling_socket"
+                    CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     openSignalingSocket()
+                    CrashDiagnostics.event(app, "WEBRTC_INIT_COMPLETE")
                     // A user may confirm Android's capture dialog before WebRTC finishes
                     // booting. Drain that queued request only after the factory/EGL are ready.
                     startPendingScreenShare()
                 } catch (error: Throwable) {
+                    CrashDiagnostics.failure(app, "WEBRTC_INIT_FAILED stage=$stage", error)
                     Log.e(TAG, "Voice initialization failed", error)
                     publish("Voice setup failed: " + (error.message ?: "audio initialization error"))
                     releaseMedia()
@@ -211,6 +236,7 @@ internal class PartyVoiceEngine(
             Request.Builder().url(url).header("Authorization", "Bearer " + token).build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    CrashDiagnostics.event(app, "WEBRTC_SIGNALING_OPEN", "http=${response.code}")
                     ApiUsageMonitor.record("Party voice", "GET", url, response.code,
                         SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
                     if (closed) {
@@ -233,6 +259,7 @@ internal class PartyVoiceEngine(
                 }
 
                 override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
+                    CrashDiagnostics.failure(app, "WEBRTC_SIGNALING_FAILURE", error)
                     ApiUsageMonitor.record("Party voice", "GET", url, response?.code ?: -1,
                         SystemClock.elapsedRealtime() - socketStartedAt, "WS_CONNECT")
                     signalingConnected = false
@@ -578,6 +605,7 @@ internal class PartyVoiceEngine(
      * are active before the first friend joins.
      */
     private fun startLocalMicMonitor() {
+        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_START")
         val currentFactory = factory ?: return
         val track = localTrack ?: return
         val config = PeerConnection.RTCConfiguration(iceServers).apply {
@@ -586,6 +614,7 @@ internal class PartyVoiceEngine(
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
         }
+        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_CREATE_PEER")
         val monitor = currentFactory.createPeerConnection(config, observer(LOCAL_MIC_MONITOR_ID)) ?: run {
             publish("Microphone meter unavailable · retrying capture")
             return
@@ -596,14 +625,17 @@ internal class PartyVoiceEngine(
             return
         }
         localMicMonitor = monitor
+        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_ADD_TRACK_OK")
         val constraints = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
         }
         monitor.createOffer(object : SdpObserverAdapter("create local mic monitor offer") {
             override fun onCreateSuccess(description: SessionDescription?) {
+                CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_OFFER_CREATED")
                 if (description == null || closed) return
                 monitor.setLocalDescription(object : SdpObserverAdapter("set local mic monitor offer") {
                     override fun onSetSuccess() {
+                        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_LOCAL_DESCRIPTION_SET")
                         if (!closed) publish("Microphone track armed · opening capture")
                     }
                 }, description)
