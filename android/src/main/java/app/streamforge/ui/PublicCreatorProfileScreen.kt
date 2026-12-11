@@ -142,7 +142,7 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
                                 }
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(person.displayName, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(person.displayName, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text("@" + person.username.ifBlank { person.publicId }, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1)
                                 Text("${person.followersCount} followers · ${person.followingCount} following", color = CastDooPalette.Muted, fontSize = 10.sp)
                                 if (person.bio.isNotBlank()) Text(person.bio, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
