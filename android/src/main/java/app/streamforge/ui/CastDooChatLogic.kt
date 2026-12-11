@@ -48,7 +48,7 @@ internal const val CHAT_MAX_CONVOS = 100
 internal const val CHAT_MAX_MESSAGES = 500
 internal const val CHAT_MAX_LENGTH = 2000
 
-/** Shared between the Friends list, the app header and the chat page. */
+/** Shared between social contacts, the app header and the chat page. */
 internal object CastDooChatBridge {
     var contacts by mutableStateOf<List<ChatContact>>(emptyList())
     var messageContactsLoaded by mutableStateOf(false)
