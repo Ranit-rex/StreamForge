@@ -587,7 +587,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
     if (inviteCallOpen) ChatSheet("Add people to call", onDismiss = { if (!inviteCallBusy) inviteCallOpen = false }) {
         val candidates = CastDooChatBridge.friends.filter { it.id != openId }
         if (candidates.isEmpty()) {
-            Text("Add friends before inviting them to a call.", color = Chat.muted, fontSize = 14.sp)
+            Text("Follow people who have enabled DMs before inviting them to a call.", color = Chat.muted, fontSize = 14.sp)
         } else {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 candidates.forEach { person ->
@@ -621,7 +621,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
                             inviteCallOpen = false
                             selectedCallInvitees.clear()
                         }.onFailure {
-                            Toast.makeText(context, it.message ?: "Could not invite friends.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, it.message ?: "Could not send invites.", Toast.LENGTH_LONG).show()
                         }
                         inviteCallBusy = false
                     }
@@ -765,18 +765,18 @@ private fun ChatList(
     if (picker) {
         val contacts = CastDooChatBridge.friends.filter { it.name.contains(contactSearch, ignoreCase = true) }
         ChatSheet("Start a conversation", onDismiss = { picker = false; contactSearch = "" }) {
-            Text("Choose a friend to open a private chat.", color = Chat.muted, fontSize = 13.sp)
-            SearchField(contactSearch, "Search friends", { contactSearch = it })
+            Text("Choose an eligible contact to open a private chat.", color = Chat.muted, fontSize = 13.sp)
+            SearchField(contactSearch, "Search contacts", { contactSearch = it })
             if (contacts.isEmpty()) {
                 Surface(color = Chat.raised, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Avatar("Friends", 52)
-                        Text(if (CastDooChatBridge.friends.isEmpty()) "No friends yet" else "No matching friends", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Add friends to CastDoo first, then start chatting here.", color = Chat.muted, fontSize = 12.sp)
+                        Text(if (CastDooChatBridge.friends.isEmpty()) "No eligible contacts" else "No matching contacts", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Follow someone who has enabled DMs to start a chat.", color = Chat.muted, fontSize = 12.sp)
                     }
                 }
             } else {
-                Text("FRIENDS", color = Chat.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("CONTACTS", color = Chat.muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     contacts.forEach { person ->
                         Row(Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select) { picker = false; contactSearch = ""; onStart(person) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
@@ -810,7 +810,7 @@ private fun ChatList(
                 Text(if (selectedGroupMembers.isEmpty()) "Choose members" else "${selectedGroupMembers.size} selected", color = Chat.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text("GROUP MEMBERS", color = Chat.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
-            SearchField(groupSearch, "Search friends to add", { groupSearch = it })
+            SearchField(groupSearch, "Search contacts to add", { groupSearch = it })
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 contacts.forEach { person ->
                     val on = person.id in selectedGroupMembers
@@ -824,7 +824,7 @@ private fun ChatList(
                         }
                     }
                 }
-                if (contacts.isEmpty()) Text("Add friends before creating a group.", color = Chat.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                if (contacts.isEmpty()) Text("Follow people before adding them to a group.", color = Chat.muted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
             }
             Spacer(Modifier.height(10.dp))
             val canCreate = groupName.isNotBlank() && selectedGroupMembers.size >= 1
@@ -1134,7 +1134,7 @@ private fun ChatRoom(
     if (unblockUserAsk) AlertDialog(
         onDismissRequest = { if (!busyBlockUser) unblockUserAsk = false },
         title = { Text("Unblock " + convo.name + "?") },
-        text = { Text("They will be able to contact you and send friend requests again.") },
+        text = { Text("They will be able to contact you again.") },
         confirmButton = {
             TextButton(enabled = !busyBlockUser, onClick = {
                 scope.launch {
@@ -1292,8 +1292,8 @@ private fun ChatRoom(
     if (addGroupMembersOpen) {
         ChatSheet("Add people to group", onDismiss = { if (!groupActionBusy) addGroupMembersOpen = false }) {
             val candidates = CastDooChatBridge.friends.filter { it.id !in convo.members }
-            Text("Choose friends to add. Only the group owner can manage members.", color = Chat.muted, fontSize = 12.sp)
-            if (candidates.isEmpty()) Text("All your current friends are already in this group.", color = Chat.muted, fontSize = 13.sp)
+            Text("Choose contacts to add. Only the group owner can manage members.", color = Chat.muted, fontSize = 12.sp)
+            if (candidates.isEmpty()) Text("All eligible contacts are already in this group.", color = Chat.muted, fontSize = 13.sp)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 candidates.forEach { person ->
                     val checked = person.id in selectedGroupAdds
