@@ -502,8 +502,13 @@ fun CastDooDiscoveryPrototype() {
                                 }
                                 "Categories" -> {
                                     OutlinedTextField(value = categoryName, onValueChange = { categoryName = it.take(24) }, label = { Text("New category name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    Button(onClick = { val clean = categoryName.trim().uppercase(); if (clean.isNotBlank() && server.channels.none { it.category.equals(clean, true) }) { updateServer(server.copy(channels = server.channels + CommunityChannel("category-${System.currentTimeMillis()}", "new-channel", category = clean))); categoryName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create category") }
-                                    server.channels.map { it.category }.distinct().forEach { Text(it, color = DiscordText, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(8.dp)).padding(12.dp)) }
+                                    Button(onClick = { val clean = categoryName.trim().uppercase(); if (clean.isNotBlank() && clean !in server.categories && server.channels.none { it.category.equals(clean, true) }) { updateServer(server.copy(categories = server.categories + clean)); categoryName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create category") }
+                                    (server.categories + server.channels.map { it.category }).distinct().forEach { category ->
+                                        Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(8.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(category, color = DiscordText, modifier = Modifier.weight(1f))
+                                            if (category !in listOf("GENERAL", "CHAT", "COMMUNITY", "SUPPORT", "VOICE", "START HERE", "HANGOUT", "MEDIA", "UPDATES")) TextButton(onClick = { updateServer(server.copy(categories = server.categories - category)) }) { Text("Remove") }
+                                        }
+                                    }
                                 }
                                 "Channels" -> {
                                     server.channels.forEach { item ->
@@ -514,11 +519,22 @@ fun CastDooDiscoveryPrototype() {
                                     }
                                     Button(onClick = { settingsPage = null; drawerOpen = true; openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
                                 }
-                                "Permissions" -> listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone").forEach { permission ->
-                                    var enabled by remember(server.id, permission) { mutableStateOf(permission in listOf("Manage server", "Manage channels", "Send messages", "Connect to voice")) }
-                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(permission, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                        androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { enabled = it })
+                                "Permissions" -> {
+                                    Text("Select a role to edit its permission matrix.", color = DiscordMuted, fontSize = 12.sp)
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(DiscordActive).clickable { permissionRole = if (permissionRole == "Member") "Moderator" else "Member" }.padding(12.dp)) {
+                                        Text("Role: $permissionRole  ·  Tap to switch Member / Moderator", color = DiscordBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log").forEach { permission ->
+                                        val defaults = if (permissionRole == "Moderator" || permissionRole == "Owner") listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log") else listOf("Send messages", "Connect to voice")
+                                        val enabled = permission in (server.rolePermissions[permissionRole] ?: defaults)
+                                        Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(permission, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                            androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { checked ->
+                                                val next = (server.rolePermissions[permissionRole] ?: defaults).toMutableSet()
+                                                if (checked) next.add(permission) else next.remove(permission)
+                                                updateServer(server.copy(rolePermissions = server.rolePermissions + (permissionRole to next.toList())))
+                                            })
+                                        }
                                     }
                                 }
                                 "Invites" -> {
