@@ -71,17 +71,17 @@ private val CommunityBlue = Color(0xFF246FE5)
 private val CommunityPink = Color(0xFFD96A9D)
 
 // Discord-inspired navigation and conversation structure, using CastDoo's light theme.
-private val DiscordCanvas = Color(0xFFFFFFFF)
-private val DiscordHeader = Color(0xFFFFFFFF)
-private val DiscordPanel = Color(0xFFF7F8FC)
-private val DiscordRail = Color(0xFFF1F4F9)
-private val DiscordInput = Color(0xFFF1F3F7)
-private val DiscordActive = Color(0xFFE8EEFF)
-private val DiscordDivider = Color(0xFFE6EAF0)
-private val DiscordText = Color(0xFF202533)
-private val DiscordMuted = Color(0xFF737B8C)
-private val DiscordBlue = Color(0xFF246FE5)
-private val DiscordGreen = Color(0xFF219653)
+private val DiscordCanvas = CastDooPalette.LightBackground
+private val DiscordHeader = CastDooPalette.LightSurface
+private val DiscordPanel = CastDooPalette.LightSurface
+private val DiscordRail = CastDooPalette.LightSurfaceRaised
+private val DiscordInput = CastDooPalette.LightBackground
+private val DiscordActive = CastDooPalette.BlueTint
+private val DiscordDivider = CastDooPalette.LightRule
+private val DiscordText = CastDooPalette.LightText
+private val DiscordMuted = CastDooPalette.LightMuted
+private val DiscordBlue = CastDooPalette.Accent
+private val DiscordGreen = CastDooPalette.Success
 
 @Composable
 fun CastDooDiscoveryPrototype() {
@@ -117,7 +117,7 @@ fun CastDooDiscoveryPrototype() {
     var serverLogo by remember(selectedServerId) { mutableStateOf("") }
     var serverBanner by remember(server?.id) { mutableStateOf("") }
     var serverAccentHex by remember(selectedServerId) { mutableStateOf("#246FE5") }
-    var serverBackgroundHex by remember(selectedServerId) { mutableStateOf("#F7F8FC") }
+    var serverBackgroundHex by remember(selectedServerId) { mutableStateOf("#E0EAF7") }
     var categoryName by remember { mutableStateOf("") }
     var swipeDistance by remember { mutableStateOf(0f) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
