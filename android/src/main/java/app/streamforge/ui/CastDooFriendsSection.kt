@@ -581,12 +581,13 @@ internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: Str
     val payload = JSONObject()
         .put("action", "creator_profile")
         .put("public_id", normalizedId)
-    val request = Request.Builder()
+    val token = runCatching { castDooSocialToken(context) }.getOrNull()
+    val builder = Request.Builder()
         .url(CASTDOO_SOCIAL_URL)
         .addHeader("apikey", CASTDOO_SOCIAL_KEY)
         .addHeader("Content-Type", "application/json")
-        .post(payload.toString().toRequestBody(castDooSocialJson))
-        .build()
+    if (!token.isNullOrBlank()) builder.addHeader("Authorization", "Bearer $token")
+    val request = builder.post(payload.toString().toRequestBody(castDooSocialJson)).build()
     castDooSocialHttp.newCall(request).execute().use { response ->
         val raw = response.body?.string().orEmpty()
         val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
@@ -605,9 +606,13 @@ internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: Str
                 .put("photoUrl", profile.optString("avatar_url"))
                 .put("bannerId", profile.optString("banner_id"))
                 .put("avatarId", profile.optString("avatar_id"))
-                .put("followersCount", profile.optInt("followers_count", -1))
+                .put("followersCount", profile.optInt("followers_count", 0))
+                .put("followingCount", profile.optInt("following_count", 0))
                 .put("bio", profile.optString("bio"))
-                .put("friendsCount", profile.optInt("friends_count", 0))
+                .put("dmEnabled", profile.optBoolean("dm_enabled", false))
+                .put("isFollowing", profile.optBoolean("is_following", false))
+                .put("followsYou", profile.optBoolean("follows_you", false))
+                .put("canMessage", profile.optBoolean("can_message", false))
         }
     }
 }
