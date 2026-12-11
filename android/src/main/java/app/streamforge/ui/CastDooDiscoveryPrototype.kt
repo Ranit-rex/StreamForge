@@ -539,209 +539,122 @@ fun CastDooDiscoveryPrototype() {
                 }
             }
         }
-        androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
-    }
 
-    when (dialog) {
-        "channels" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text(server?.name ?: "Channels") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    server?.channels?.forEach { item ->
-                        val icon = when (item.kind) {
-                            "VOICE", "STAGE" -> Icons.Outlined.Videocam
-                            "ANNOUNCEMENT" -> Icons.Outlined.Campaign
-                            "FORUM" -> Icons.Outlined.Forum
-                            else -> Icons.Outlined.Tag
+        if (flowPage != null) {
+            Surface(Modifier.fillMaxSize(), color = DiscordCanvas) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().background(DiscordHeader).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { flowPage = null; focusManager.clearFocus(force = true); keyboardController?.hide() }) {
+                            Icon(Icons.Outlined.ArrowBack, "Back", tint = DiscordText)
                         }
-                        Surface(
-                            color = if (item.id == channel?.id) CastDooPalette.BlueTint else Color.Transparent,
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                selectedChannelId = item.id
-                                threadRootId = null
-                                showPinnedOnly = false
-                                replyToId = null
-                                joinedVoice = false
-                                dialog = ""
+                        Column(Modifier.weight(1f)) {
+                            Text(flowPage!!.replace('-', ' ').replaceFirstChar { it.uppercase() }, color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(server?.name ?: "Discovery", color = DiscordMuted, fontSize = 11.sp)
+                        }
+                    }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        when (flowPage) {
+                            "create-server" -> {
+                                Text("Start a new community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                OutlinedTextField(value = serverName, onValueChange = { serverName = it.take(32) }, label = { Text("Community name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(value = serverDescription, onValueChange = { serverDescription = it.take(120) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                                Text("A starter general channel and owner role will be created.", color = DiscordMuted, fontSize = 12.sp)
+                                Button(onClick = {
+                                    val next = CastDooCommunityLogic.createServer(state, serverName, serverDescription)
+                                    if (next != state) { persist(next); selectedServerId = next.servers.last().id; selectedChannelId = next.servers.last().channels.first().id; flowPage = null }
+                                    else scope.launch { snackbar.showSnackbar("Enter a unique community name.") }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Create community") }
                             }
-                        ) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Icon(icon, null, tint = if (item.id == channel?.id) CommunityBlue else CastDooPalette.Muted, modifier = Modifier.size(17.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.name, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = if (item.id == channel?.id) FontWeight.Bold else FontWeight.Medium)
-                                    Text(item.category.lowercase().replaceFirstChar { it.uppercase() }, color = CastDooPalette.Muted, fontSize = 10.sp)
+                            "join" -> {
+                                Text("Join an existing community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                OutlinedTextField(value = inviteText, onValueChange = { inviteText = it.take(40) }, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Button(onClick = {
+                                    val target = state.servers.firstOrNull { it.inviteCode.equals(inviteText.trim(), true) }
+                                    if (target != null) { persist(CastDooCommunityLogic.joinByInvite(state, inviteText)); selectedServerId = target.id; selectedChannelId = target.channels.firstOrNull()?.id.orEmpty(); flowPage = null }
+                                    else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Join community") }
+                            }
+                            "create-channel" -> {
+                                Text("Create a channel inside this server", color = DiscordMuted, fontSize = 12.sp)
+                                OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Text("Channel type", color = DiscordText, fontWeight = FontWeight.SemiBold)
+                                listOf("TEXT", "VOICE", "ANNOUNCEMENT", "FORUM", "STAGE").forEach { kind ->
+                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (channelKind == kind) DiscordActive else DiscordPanel).border(1.dp, if (channelKind == kind) DiscordBlue else DiscordDivider, RoundedCornerShape(10.dp)).clickable { channelKind = kind }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(kind.lowercase().replaceFirstChar { it.uppercase() }, color = DiscordText, modifier = Modifier.weight(1f))
+                                        if (channelKind == kind) Icon(Icons.Outlined.Check, null, tint = DiscordBlue)
+                                    }
                                 }
-                                if (item.id == channel?.id) Icon(Icons.Outlined.Check, null, tint = CommunityBlue, modifier = Modifier.size(16.dp))
+                                Button(onClick = {
+                                    val current = server
+                                    if (current != null) {
+                                        val next = CastDooCommunityLogic.createChannel(current, channelName, channelKind, channelCategory)
+                                        if (next != current) { updateServer(next); selectedChannelId = next.channels.last().id; flowPage = null }
+                                        else scope.launch { snackbar.showSnackbar("Enter a unique channel name.") }
+                                    }
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Create channel") }
                             }
-                        }
-                    }
-                    TextButton(onClick = { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }) {
-                        Icon(Icons.Outlined.Add, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Create channel")
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } }
-        )
-        "create-server" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Create a community") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = serverName, onValueChange = { serverName = it.take(32) }, label = { Text("Community name") }, singleLine = true)
-                    OutlinedTextField(value = serverDescription, onValueChange = { serverDescription = it.take(120) }, label = { Text("Description") }, minLines = 2)
-                    Text("A starter general channel and an owner role will be created.", color = CastDooPalette.Muted, fontSize = 11.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                val next = CastDooCommunityLogic.createServer(state, serverName, serverDescription)
-                if (next != state) {
-                    persist(next); selectedServerId = next.servers.last().id; selectedChannelId = next.servers.last().channels.first().id
-                    dialog = ""
-                } else scope.launch { snackbar.showSnackbar("Enter a unique community name.") }
-            }) { Text("Create") } },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
-        )
-        "join" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Join with invite code") },
-            text = { OutlinedTextField(value = inviteText, onValueChange = { inviteText = it.take(40) }, label = { Text("Invite code") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = {
-                val target = state.servers.firstOrNull { it.inviteCode.equals(inviteText.trim(), true) }
-                if (target != null) {
-                    persist(CastDooCommunityLogic.joinByInvite(state, inviteText))
-                    selectedServerId = target.id
-                    selectedChannelId = target.channels.firstOrNull()?.id.orEmpty()
-                    dialog = ""
-                } else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
-            }) { Text("Join") } },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
-        )
-        "create-channel" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Create channel") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, singleLine = true)
-                    OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, singleLine = true)
-                    Text("Channel type", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("TEXT", "VOICE", "ANNOUNCEMENT", "FORUM").forEach { kind ->
-                            FilterChip(selected = channelKind == kind, onClick = { channelKind = kind }, label = { Text(kind.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 9.sp) })
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = {
-                val next = CastDooCommunityLogic.createChannel(server!!, channelName, channelKind, channelCategory)
-                if (next != server) { updateServer(next); selectedChannelId = next.channels.last().id; dialog = "" }
-                else scope.launch { snackbar.showSnackbar("Enter a unique channel name.") }
-            }) { Text("Create channel") } },
-            dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Cancel") } }
-        )
-        "invite" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Invite to ${server?.name.orEmpty()}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Share this local test code with another tester on this device preview.", color = CastDooPalette.Muted, fontSize = 12.sp)
-                    Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(12.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(server?.inviteCode.orEmpty(), color = CommunityBlue, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { clipboard.setText(AnnotatedString(server?.inviteCode.orEmpty())); scope.launch { snackbar.showSnackbar("Invite code copied.") } }) { Icon(Icons.Outlined.ContentCopy, "Copy invite code", tint = CommunityBlue) }
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } }
-        )
-        "members" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Members and roles") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    server?.members?.forEach { member ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-                                Text(member.name.take(1), color = CommunityBlue, fontWeight = FontWeight.Bold)
+                            "invite" -> {
+                                Text("Share this invite code with people you want to join.", color = DiscordMuted, fontSize = 12.sp)
+                                Surface(color = DiscordActive, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(server?.inviteCode.orEmpty(), color = DiscordBlue, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                                        IconButton(onClick = { clipboard.setText(AnnotatedString(server?.inviteCode.orEmpty())); scope.launch { snackbar.showSnackbar("Invite code copied.") } }) { Icon(Icons.Outlined.ContentCopy, "Copy invite", tint = DiscordBlue) }
+                                    }
+                                }
+                                Text("This is a local preview invite. Expiry and usage limits require server-side invite support.", color = DiscordMuted, fontSize = 11.sp)
                             }
-                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                                Text(member.name, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text(if (member.online) "Online" else "Offline", color = CastDooPalette.Muted, fontSize = 10.sp)
-                            }
-                            Box {
-                                Text(member.role + if (state.currentUserId == server?.members?.firstOrNull { it.role == "Owner" }?.id && member.role != "Owner") "  ▾" else "",
-                                    color = if (member.role == "Owner") CommunityPink else CommunityBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clickable {
-                                        if (state.currentUserId == server?.members?.firstOrNull { it.role == "Owner" }?.id && member.role != "Owner") memberRoleMenuFor = member.id
-                                    }.padding(4.dp))
-                                DropdownMenu(expanded = memberRoleMenuFor == member.id, onDismissRequest = { memberRoleMenuFor = "" }) {
-                                    listOf("Moderator", "Creator", "Member").forEach { role ->
-                                        DropdownMenuItem(text = { Text(role) }, onClick = {
-                                            val current = server
-                                            if (current != null) updateServer(CastDooCommunityLogic.setMemberRole(current, state.currentUserId, member.id, role))
-                                            memberRoleMenuFor = ""
-                                        })
+                            "members" -> {
+                                server?.members?.forEach { member ->
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.size(38.dp).clip(CircleShape).background(DiscordActive), contentAlignment = Alignment.Center) { Text(member.name.take(1), color = DiscordBlue, fontWeight = FontWeight.Bold) }
+                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                            Text(member.name, color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 11.sp)
+                                        }
+                                        var expanded by remember(member.id) { mutableStateOf(false) }
+                                        Box {
+                                            TextButton(onClick = { expanded = true }, enabled = member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) { Text(member.role, color = DiscordBlue) }
+                                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                                (server?.customRoles ?: listOf("Moderator", "Creator", "Member")).filter { it != "Owner" }.forEach { role ->
+                                                    DropdownMenuItem(text = { Text(role) }, onClick = { server?.let { updateServer(CastDooCommunityLogic.setMemberRole(it, state.currentUserId, member.id, role)) }; expanded = false })
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
-                    Text("Role editing is previewed through the server settings in this build.", color = CastDooPalette.Muted, fontSize = 10.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
-        )
-        "settings-legacy" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Server settings") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(server?.description.orEmpty(), color = CastDooPalette.Muted, fontSize = 12.sp)
-                    Text("Invite code: ${server?.inviteCode.orEmpty()}", color = CommunityBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("Owner: ${server?.members?.firstOrNull { it.role == "Owner" }?.name ?: "You"}", color = CastDooPalette.Text, fontSize = 12.sp)
-                    Text("Local preview supports server creation, channels, member list, mute, messages, reactions, pins and threads.", color = CastDooPalette.Muted, fontSize = 11.sp)
-                }
-            },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Done") } }
-        )
-        "search" -> AlertDialog(
-            onDismissRequest = { dialog = "" },
-            title = { Text("Search this community") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = searchText, onValueChange = { searchText = it }, label = { Text("Search messages") }, singleLine = true)
-                    val results = server?.let { CastDooCommunityLogic.search(it, searchText) }.orEmpty().take(8)
-                    if (searchText.isNotBlank()) {
-                        if (results.isEmpty()) Text("No matching messages.", color = CastDooPalette.Muted, fontSize = 11.sp)
-                        results.forEach { (foundChannel, foundMessage) ->
-                            TextButton(onClick = { selectedChannelId = foundChannel.id; dialog = ""; showPinnedOnly = false; threadRootId = null }) {
-                                Column(horizontalAlignment = Alignment.Start) {
-                                    Text("#${foundChannel.name}  ·  ${foundMessage.authorName}", color = CommunityBlue, fontSize = 10.sp)
-                                    Text(foundMessage.text, color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            "search" -> {
+                                OutlinedTextField(value = searchText, onValueChange = { searchText = it }, label = { Text("Search messages") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                val results = server?.let { CastDooCommunityLogic.search(it, searchText) }.orEmpty().take(30)
+                                if (searchText.isNotBlank() && results.isEmpty()) Text("No matching messages.", color = DiscordMuted, fontSize = 12.sp)
+                                results.forEach { (foundChannel, foundMessage) ->
+                                    Surface(color = DiscordPanel, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().clickable { selectedChannelId = foundChannel.id; flowPage = null; showPinnedOnly = false; threadRootId = null }) {
+                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text("#${foundChannel.name} · ${foundMessage.authorName}", color = DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(foundMessage.text, color = DiscordText, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
                                 }
+                            }
+                            "edit-message" -> {
+                                OutlinedTextField(value = editText, onValueChange = { editText = it.take(4000) }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 4)
+                                Button(onClick = {
+                                    val id = editingMessageId
+                                    if (id != null && server != null && channel != null) updateServer(CastDooCommunityLogic.editMessage(server, channel.id, id, state.currentUserId, editText))
+                                    editingMessageId = null; flowPage = null
+                                }, modifier = Modifier.fillMaxWidth()) { Text("Save changes") }
                             }
                         }
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
-        )
-        "edit-message" -> AlertDialog(
-            onDismissRequest = { dialog = ""; editingMessageId = null },
-            title = { Text("Edit message") },
-            text = { OutlinedTextField(value = editText, onValueChange = { editText = it.take(4000) }, minLines = 2) },
-            confirmButton = { TextButton(onClick = {
-                val id = editingMessageId
-                if (id != null && server != null && channel != null) updateServer(CastDooCommunityLogic.editMessage(server, channel.id, id, state.currentUserId, editText))
-                dialog = ""; editingMessageId = null
-            }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { dialog = ""; editingMessageId = null }) { Text("Cancel") } }
-        )
+            }
+        }
+
+        androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
+
+
 }
 
 @Composable
