@@ -762,25 +762,7 @@ private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJo
         }
         Button(onClick = onJoin) { Text(if (joined) "Leave preview room" else "Join voice preview") }
     }
-    if (showActions) {
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showActions = false }) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Message actions", color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Choose what you want to do", color = DiscordMuted, fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    listOf("👍","❤️","😂","🔥","😮").forEach { emoji ->
-                        Text(emoji, fontSize = 25.sp, modifier = Modifier.clickable { onReact(emoji); showActions = false }.padding(8.dp))
-                    }
-                }
-                TextButton(onClick = { onReply(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
-                TextButton(onClick = { onThread(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Open thread") }
-                if (isMine && !message.deleted) TextButton(onClick = { onEdit(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Edit message") }
-                if ((isMine || isModerator) && !message.deleted) TextButton(onClick = { onDelete(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Delete message", color = Color(0xFFD14343)) }
-                if (isModerator && !message.deleted) TextButton(onClick = { onPin(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text(if (message.pinned) "Unpin message" else "Pin message") }
-                if (!isMine) TextButton(onClick = { onReport(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Report message") }
-            }
-        }
-    }
+
 }
 
 @Composable
@@ -877,6 +859,25 @@ private fun CommunityMessageRow(
                         }
                     }
                 }
+            }
+        }
+    }
+    if (showActions) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showActions = false }) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Message actions", color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Choose what you want to do", color = DiscordMuted, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    listOf("👍","❤️","😂","🔥","😮").forEach { emoji ->
+                        Text(emoji, fontSize = 25.sp, modifier = Modifier.clickable { onReact(emoji); showActions = false }.padding(8.dp))
+                    }
+                }
+                TextButton(onClick = { onReply(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Reply") }
+                TextButton(onClick = { onThread(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Open thread") }
+                if (isMine && !message.deleted) TextButton(onClick = { onEdit(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Edit message") }
+                if ((isMine || isModerator) && !message.deleted) TextButton(onClick = { onDelete(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Delete message", color = Color(0xFFD14343)) }
+                if (isModerator && !message.deleted) TextButton(onClick = { onPin(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text(if (message.pinned) "Unpin message" else "Pin message") }
+                if (!isMine) TextButton(onClick = { onReport(); showActions = false }, modifier = Modifier.fillMaxWidth()) { Text("Report message") }
             }
         }
     }
