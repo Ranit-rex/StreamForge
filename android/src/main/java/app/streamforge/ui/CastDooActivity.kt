@@ -118,7 +118,7 @@ internal fun CastDooActivityTab() {
     val into = xp % 100
     val done = CastDooActivity.doneToday(context)
     val streak = CastDooDailyStreak.streak(context)
-    val friendCount = CastDooSocialCache.friends.size
+    val followerCount = CastDooSocialCache.myProfile?.followersCount ?: 0
     val quests = listOf(
         Quest("streak", "Claim the daily flame", "Tap the flame in the top bar"),
         Quest("record", "Record a clip", "Start a screen recording"),
@@ -128,7 +128,7 @@ internal fun CastDooActivityTab() {
         Badge("First clip", "Record once", Color(0xFF3D7BE8), CastDooActivity.count(context, "record") >= 1),
         Badge("On air", "Go live once", Color(0xFFD96A9D), CastDooActivity.count(context, "live") >= 1),
         Badge("Party starter", "Join a party", Color(0xFF8E7CE8), CastDooActivity.count(context, "party") >= 1),
-        Badge("Social", "Have 3 friends", Color(0xFF2FA878), friendCount >= 3),
+        Badge("Social", "Reach 3 followers", Color(0xFF2FA878), followerCount >= 3),
         Badge("3 day streak", "Keep the flame 3 days", Color(0xFFE8754A), streak >= 3),
         Badge("Week warrior", "Keep the flame 7 days", Color(0xFFE8754A), streak >= 7),
         Badge("Level 5", "Reach level 5", Color(0xFF1763C6), level >= 5)
