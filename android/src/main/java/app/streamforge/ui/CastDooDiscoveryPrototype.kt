@@ -3,6 +3,7 @@ package app.streamforge.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -616,35 +617,37 @@ private fun CommunityMessageRow(
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(30.dp).clip(CircleShape).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
                 Text(message.authorName.take(1).uppercase(), color = if (isMine) DiscordBlue else DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(message.authorName, color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(message.authorName, color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 9.sp)
-                    if (message.edited) Text("edited", color = CastDooPalette.Muted, fontSize = 9.sp)
-                    if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = CommunityPink, modifier = Modifier.size(12.dp))
+                    if (message.edited) Text("edited", color = DiscordMuted, fontSize = 9.sp)
+                    if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = DiscordBlue, modifier = Modifier.size(12.dp))
                 }
-                if (message.replyTo != null) Text("↳ Reply", color = CommunityBlue, fontSize = 9.sp)
-                Text(if (message.deleted) "This message was deleted" else message.text, color = if (message.deleted) CastDooPalette.Muted else CastDooPalette.Text, fontSize = 12.sp, lineHeight = 17.sp)
+                if (message.replyTo != null) Text("↳ Reply", color = DiscordBlue, fontSize = 9.sp)
+                Text(if (message.deleted) "This message was deleted" else message.text, color = if (message.deleted) DiscordMuted else DiscordText, fontSize = 14.sp, lineHeight = 20.sp)
                 if (!message.deleted) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         message.reactions.forEach { (emoji, count) ->
-                            AssistChip(onClick = { onReact(emoji) }, label = { Text("$emoji $count", fontSize = 9.sp) })
+                            Surface(color = DiscordActive, shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { onReact(emoji) }) {
+                                Text("$emoji $count", color = DiscordText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            }
                         }
                         listOf("👍", "❤️", "😂").forEach { emoji ->
                             Text(emoji, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onReact(emoji) }.padding(horizontal = 3.dp, vertical = 2.dp), fontSize = 12.sp)
                         }
                         TextButton(onClick = onThread, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-                            Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(12.dp), tint = CastDooPalette.Muted)
-                            Spacer(Modifier.width(3.dp)); Text("Thread", fontSize = 9.sp, color = CastDooPalette.Muted)
+                            Icon(Icons.Outlined.Forum, null, modifier = Modifier.size(12.dp), tint = DiscordMuted)
+                            Spacer(Modifier.width(3.dp)); Text("Thread", fontSize = 9.sp, color = DiscordMuted)
                         }
                     }
                 }
             }
             Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.MoreVert, null, tint = CastDooPalette.Muted, modifier = Modifier.size(17.dp)) }
+                IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.MoreVert, null, tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply() })
                     DropdownMenuItem(text = { Text("Open thread") }, onClick = { menu = false; onThread() })
