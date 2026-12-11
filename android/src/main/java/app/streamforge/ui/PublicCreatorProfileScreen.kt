@@ -260,6 +260,8 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 scope.launch {
                     feedback = try {
                         castDooFollowUser(context, socialProfileId, !isFollowing)
+                        CastDooChatBridge.messageContactsLoaded = false
+                        CastDooChatBridge.friends = emptyList()
                         isFollowing = !isFollowing
                         followers = (followers + if (isFollowing) 1 else -1).coerceAtLeast(0)
                         canMessage = dmEnabled && (isFollowing || followsYou)
