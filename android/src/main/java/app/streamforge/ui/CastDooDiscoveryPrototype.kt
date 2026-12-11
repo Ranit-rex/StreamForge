@@ -108,7 +108,6 @@ fun CastDooDiscoveryPrototype() {
     var replyToId by remember { mutableStateOf<Long?>(null) }
     var threadRootId by remember { mutableStateOf<Long?>(null) }
     var joinedVoice by remember { mutableStateOf(false) }
-    var showServerMenu by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var showPinnedOnly by remember { mutableStateOf(false) }
@@ -181,16 +180,8 @@ fun CastDooDiscoveryPrototype() {
                     IconButton(onClick = { openFlow("members") }) {
                         Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted)
                     }
-                    Box {
-                        IconButton(onClick = { showServerMenu = true }) {
-                            Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted)
-                        }
-                        DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
-                            DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; openFlow("invite") })
-                            DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; openFlow("members") })
-                            DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; settingsPage = "Overview"; drawerOpen = false })
-                            DropdownMenuItem(text = { Text(if (server.muted) "Unmute server" else "Mute server") }, onClick = { showServerMenu = false; updateServer(server.copy(muted = !server.muted)) })
-                        }
+IconButton(onClick = { openFlow("server-menu") }) {
+                        Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted)
                     }
                 }
 
@@ -640,12 +631,13 @@ fun CastDooDiscoveryPrototype() {
                                             Text(member.name, color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 11.sp)
                                         }
-                                        var expanded by remember(member.id) { mutableStateOf(false) }
-                                        Box {
-                                            TextButton(onClick = { expanded = true }, enabled = member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) { Text(member.role, color = DiscordBlue) }
-                                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                                (server?.customRoles ?: listOf("Moderator", "Creator", "Member")).filter { it != "Owner" }.forEach { role ->
-                                                    DropdownMenuItem(text = { Text(role) }, onClick = { server?.let { updateServer(CastDooCommunityLogic.setMemberRole(it, state.currentUserId, member.id, role)) }; expanded = false })
+Column(horizontalAlignment = Alignment.End) {
+                                            Text(member.role, color = DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            if (member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) {
+                                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    (server?.customRoles ?: emptyList()).filter { it != "Owner" }.forEach { role ->
+                                                        TextButton(onClick = { server?.let { updateServer(CastDooCommunityLogic.setMemberRole(it, state.currentUserId, member.id, role)) } }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(role, fontSize = 9.sp) }
+                                                    }
                                                 }
                                             }
                                         }
@@ -721,7 +713,6 @@ private fun CommunityMessageRow(
     onReport: () -> Unit,
     onReact: (String) -> Unit
 ) {
-    var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
@@ -753,16 +744,16 @@ private fun CommunityMessageRow(
                     }
                 }
             }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.MoreVert, null, tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply() })
-                    DropdownMenuItem(text = { Text("Open thread") }, onClick = { menu = false; onThread() })
-                    if (isMine && !message.deleted) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; onEdit() })
-                    if ((isMine || isModerator) && !message.deleted) DropdownMenuItem(text = { Text("Delete") }, onClick = { menu = false; onDelete() })
-                    if (isModerator && !message.deleted) DropdownMenuItem(text = { Text(if (message.pinned) "Unpin" else "Pin") }, onClick = { menu = false; onPin() })
-                    if (!isMine) DropdownMenuItem(text = { Text("Report") }, onClick = { menu = false; onReport() })
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                IconButton(onClick = onReply, modifier = Modifier.size(28.dp)) { Icon(Icons.Outlined.MoreVert, "Message actions", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
+                Row(Modifier.widthIn(max = 176.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(onClick = onReply, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Reply", fontSize = 9.sp) }
+                    if (isMine && !message.deleted) TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Edit", fontSize = 9.sp) }
+                    if ((isMine || isModerator) && !message.deleted) TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Delete", fontSize = 9.sp) }
+                    if (isModerator && !message.deleted) TextButton(onClick = onPin, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(if (message.pinned) "Unpin" else "Pin", fontSize = 9.sp) }
+                    if (!isMine) TextButton(onClick = onReport, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Report", fontSize = 9.sp) }
                 }
+                TextButton(onClick = onThread, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text("Open thread", fontSize = 9.sp) }
             }
         }
     }
