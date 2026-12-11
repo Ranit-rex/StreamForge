@@ -1332,8 +1332,7 @@ private fun ChatRoom(
             InfoAction("Share chat as text") {
                 infoOpen = false
                 val fmt = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault())
-                val body = convo.messages.filter { !it.deleted }.joinToString("
-") { m ->
+                val body = convo.messages.filter { !it.deleted }.joinToString("\n") { m ->
                     "[" + fmt.format(Date(m.at)) + "] " + (if (m.mine) "You" else convo.name) + ": " + m.text.ifEmpty { "Photo" }
                 }
                 runCatching {
