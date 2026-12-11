@@ -563,9 +563,9 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
 
     LaunchedEffect(CastDooChatBridge.openPartyRoomId) {
         val inviteRoom = CastDooChatBridge.openPartyRoomId
-        if (inviteRoom.isNotBlank() && !loading) {
-            CastDooChatBridge.openPartyRoomId = ""
+        if (inviteRoom.isNotBlank()) {
             joinRoom(inviteRoom)
+            if (CastDooChatBridge.openPartyRoomId == inviteRoom) CastDooChatBridge.openPartyRoomId = ""
         }
     }
 
