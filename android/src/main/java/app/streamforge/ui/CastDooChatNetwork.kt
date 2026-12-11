@@ -186,7 +186,7 @@ internal object CastDooChatNetwork {
 
     suspend fun addCallParticipants(context: Context, callId: String, memberIds: List<String>, displayName: String): JSONObject {
         val members = memberIds.distinct().filter { it.isNotBlank() }
-        require(members.isNotEmpty()) { "Select at least one friend." }
+        require(members.isNotEmpty()) { "Select at least one eligible contact." }
         return request(context, "/v1/groups/" + java.net.URLEncoder.encode(callId, "UTF-8") + "/members", "POST",
             JSONObject().put("members", JSONArray(members)).put("callInvite", true).put("displayName", displayName.take(64)))
     }
