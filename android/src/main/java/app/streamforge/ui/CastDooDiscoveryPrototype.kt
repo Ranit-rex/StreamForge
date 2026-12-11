@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -108,6 +111,15 @@ fun CastDooDiscoveryPrototype() {
     var showPinnedOnly by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
+    var settingsPage by remember { mutableStateOf<String?>(null) }
+    var customRoleName by remember { mutableStateOf("") }
+    var customRoles by remember { mutableStateOf(listOf("Owner", "Moderator", "Creator", "Member")) }
+    var serverLogo by remember(server?.id) { mutableStateOf("") }
+    var serverBanner by remember(server?.id) { mutableStateOf("") }
+    var serverAccentHex by remember(server?.id) { mutableStateOf("#246FE5") }
+    var serverBackgroundHex by remember(server?.id) { mutableStateOf("#F7F8FC") }
+    var categoryName by remember { mutableStateOf("") }
+    var swipeDistance by remember { mutableFloatStateOf(0f) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -131,7 +143,16 @@ fun CastDooDiscoveryPrototype() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(DiscordCanvas)) {
+    Box(Modifier.fillMaxSize().background(DiscordCanvas).pointerInput(drawerOpen, settingsPage) {
+        detectHorizontalDragGestures(
+            onHorizontalDrag = { _, drag -> swipeDistance += drag },
+            onDragEnd = {
+                if (settingsPage == null && swipeDistance > 64f) drawerOpen = true
+                if (swipeDistance < -64f) { drawerOpen = false; settingsPage = null }
+                swipeDistance = 0f
+            }
+        )
+    }) {
         if (server != null && channel != null) {
             Column(Modifier.fillMaxSize().background(DiscordCanvas)) {
                 Row(
@@ -158,7 +179,7 @@ fun CastDooDiscoveryPrototype() {
                         DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
                             DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; dialog = "invite" })
                             DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; dialog = "members" })
-                            DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; dialog = "settings" })
+                            DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; settingsPage = "Overview"; drawerOpen = false })
                             DropdownMenuItem(text = { Text(if (server.muted) "Unmute server" else "Mute server") }, onClick = { showServerMenu = false; updateServer(server.copy(muted = !server.muted)) })
                         }
                     }
@@ -302,7 +323,8 @@ fun CastDooDiscoveryPrototype() {
                             val selected = item.id == server.id
                             Box(
                                 Modifier.size(46.dp).clip(if (selected) RoundedCornerShape(14.dp) else CircleShape)
-                                    .background(if (selected) DiscordBlue else DiscordPanel)
+                                    .background(if (selected) DiscordActive else DiscordPanel)
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) DiscordBlue else DiscordDivider, if (selected) RoundedCornerShape(14.dp) else CircleShape)
                                     .clickable {
                                         selectedServerId = item.id
                                         selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
@@ -311,7 +333,7 @@ fun CastDooDiscoveryPrototype() {
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(item.name.take(1).uppercase(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(item.name.take(1).uppercase(), color = if (selected) DiscordBlue else DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { dialog = "create-server"; serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
@@ -368,11 +390,153 @@ fun CastDooDiscoveryPrototype() {
                                 Text("You", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Text("Online", color = DiscordGreen, fontSize = 10.sp)
                             }
-                            IconButton(onClick = { dialog = "settings" }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "User settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
+                            IconButton(onClick = { settingsPage = "Overview"; drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "Server settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
                         }
                     }
                 }
                 Spacer(Modifier.fillMaxSize().clickable { drawerOpen = false })
+            }
+        }
+        if (settingsPage != null && server != null) {
+            Surface(Modifier.fillMaxSize(), color = DiscordCanvas) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().background(DiscordHeader).padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { settingsPage = null }) { Icon(Icons.Outlined.ArrowBack, "Back to server", tint = DiscordText) }
+                        Column(Modifier.weight(1f)) {
+                            Text("Server settings", color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(server.name, color = DiscordMuted, fontSize = 11.sp)
+                        }
+                        Text("CASTDOO", color = DiscordBlue, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(Modifier.fillMaxSize()) {
+                        Column(
+                            Modifier.width(116.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("Overview", "Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
+                                val active = settingsPage == page
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
+                                        .background(if (active) DiscordActive else Color.Transparent)
+                                        .border(if (active) 1.dp else 0.dp, if (active) DiscordBlue else Color.Transparent, RoundedCornerShape(9.dp))
+                                        .clickable { settingsPage = page }.padding(horizontal = 8.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(page, color = if (active) DiscordBlue else DiscordText, fontSize = 11.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                                }
+                            }
+                        }
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(settingsPage!!, color = DiscordText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            when (settingsPage) {
+                                "Overview" -> {
+                                    Text("Manage your community from dedicated settings pages. Changes in this prototype are stored locally on this device.", color = DiscordMuted, fontSize = 12.sp)
+                                    listOf("Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
+                                        Surface(
+                                            Modifier.fillMaxWidth().clickable { settingsPage = page },
+                                            color = DiscordPanel, shape = RoundedCornerShape(12.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)
+                                        ) {
+                                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(page, color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                Text("›", color = DiscordBlue, fontSize = 22.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                                "Profile" -> {
+                                    OutlinedTextField(value = server.name, onValueChange = { updateServer(server.copy(name = it.take(32))) }, label = { Text("Server name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.description, onValueChange = { updateServer(server.copy(description = it.take(240))) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                                    OutlinedTextField(value = serverLogo, onValueChange = { serverLogo = it.take(300) }, label = { Text("Logo image URL (preview only)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = serverBanner, onValueChange = { serverBanner = it.take(500) }, label = { Text("Banner / background URL (preview only)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Text("Image upload and cloud hosting will be connected with the server backend.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Appearance" -> {
+                                    OutlinedTextField(value = serverAccentHex, onValueChange = { serverAccentHex = it.take(7) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = serverBackgroundHex, onValueChange = { serverBackgroundHex = it.take(7) }, label = { Text("Server background (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        listOf("#246FE5", "#D96A9D", "#219653", "#7B61D1").forEach { hex ->
+                                            val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
+                                            Box(Modifier.size(36.dp).clip(CircleShape).background(swatch).border(2.dp, DiscordDivider, CircleShape).clickable { serverAccentHex = hex })
+                                        }
+                                    }
+                                    Text("Preview colors are scoped to this server. Text contrast stays on accessible light/dark text tokens.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Roles" -> {
+                                    Text("Create custom roles and manage the role list. Permission enforcement is still local-preview only.", color = DiscordMuted, fontSize = 12.sp)
+                                    OutlinedTextField(value = customRoleName, onValueChange = { customRoleName = it.take(24) }, label = { Text("New role name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Button(onClick = { val clean = customRoleName.trim(); if (clean.isNotBlank() && customRoles.none { it.equals(clean, true) }) { customRoles = customRoles + clean; customRoleName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create custom role") }
+                                    customRoles.forEach { role ->
+                                        Surface(color = DiscordPanel, shape = RoundedCornerShape(10.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(role, color = DiscordText, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                                if (role !in listOf("Owner", "Moderator", "Creator", "Member")) TextButton(onClick = { customRoles = customRoles - role }) { Text("Remove", color = Color(0xFFB42318)) }
+                                            }
+                                        }
+                                    }
+                                }
+                                "Members" -> server.members.forEach { member ->
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(10.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(member.name, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        Text(member.role, color = DiscordBlue, fontSize = 11.sp)
+                                    }
+                                }
+                                "Categories" -> {
+                                    OutlinedTextField(value = categoryName, onValueChange = { categoryName = it.take(24) }, label = { Text("New category name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Button(onClick = { val clean = categoryName.trim().uppercase(); if (clean.isNotBlank() && server.channels.none { it.category.equals(clean, true) }) { updateServer(server.copy(channels = server.channels + CommunityChannel("category-${System.currentTimeMillis()}", "new-channel", category = clean))); categoryName = "" } }, modifier = Modifier.fillMaxWidth()) { Text("Create category") }
+                                    server.channels.map { it.category }.distinct().forEach { Text(it, color = DiscordText, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(8.dp)).padding(12.dp)) }
+                                }
+                                "Channels" -> {
+                                    server.channels.forEach { item ->
+                                        Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text("# ${item.name}", color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                            Text(item.kind, color = DiscordMuted, fontSize = 10.sp)
+                                        }
+                                    }
+                                    Button(onClick = { settingsPage = null; drawerOpen = true; dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
+                                }
+                                "Permissions" -> listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone").forEach { permission ->
+                                    var enabled by remember(server.id, permission) { mutableStateOf(permission in listOf("Manage server", "Manage channels", "Send messages", "Connect to voice")) }
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(permission, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { enabled = it })
+                                    }
+                                }
+                                "Invites" -> {
+                                    Text("Invite code", color = DiscordMuted, fontSize = 11.sp)
+                                    Text(server.inviteCode, color = DiscordBlue, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    Button(onClick = { clipboard.setText(AnnotatedString(server.inviteCode)); scope.launch { snackbar.showSnackbar("Invite code copied.") } }, modifier = Modifier.fillMaxWidth()) { Text("Copy invite") }
+                                    Text("Expiry, usage limits and revocation need server-side invite storage.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Moderation" -> {
+                                    Text("Moderation tools", color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    listOf("Auto moderation", "Blocked words", "Spam protection", "Member verification", "Timeout and ban controls", "Report queue").forEach { item ->
+                                        Text(item, color = DiscordText, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(12.dp))
+                                    }
+                                    Text("These controls are UI planning only until server-authoritative moderation is connected.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Audit log" -> {
+                                    Text("Recent local activity", color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    listOf("Server opened", "Channel list viewed", "Local preview settings visited").forEach { Text(it, color = DiscordMuted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(12.dp)) }
+                                    Text("A trusted audit log must be written by the backend, not this device.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Notifications" -> listOf("All messages", "Mentions only", "Mute server", "Mobile push", "Email updates").forEach { item ->
+                                    var enabled by remember(server.id, item) { mutableStateOf(item == "Mentions only") }
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(item, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                        androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { enabled = it })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
@@ -531,7 +695,7 @@ fun CastDooDiscoveryPrototype() {
             },
             confirmButton = { TextButton(onClick = { dialog = "" }) { Text("Close") } }
         )
-        "settings" -> AlertDialog(
+        "settings-legacy" -> AlertDialog(
             onDismissRequest = { dialog = "" },
             title = { Text("Server settings") },
             text = {
