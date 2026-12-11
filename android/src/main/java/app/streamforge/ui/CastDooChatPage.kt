@@ -13,7 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTapGestures\nimport androidx.compose.foundation.gestures.rememberTransformableState\nimport androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,7 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap\nimport androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -115,18 +115,18 @@ private suspend fun savePickedChatImage(context: Context, uri: Uri): String = wi
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Could not read this image.")
     var sample = 1
-    while (bounds.outWidth / sample > 960 || bounds.outHeight / sample > 960) sample *= 2
+    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw IllegalStateException("Could not open this image.")
-    val scale = minOf(1f, 960f / maxOf(bitmap.width, bitmap.height))
+    val scale = minOf(1f, 1600f / maxOf(bitmap.width, bitmap.height))
     val resized = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
     val output = java.io.ByteArrayOutputStream()
-    var quality = 66
+    var quality = 90
     resized.compress(Bitmap.CompressFormat.JPEG, quality, output)
-    while (output.size() > 480_000 && quality > 42) {
+    while (output.size() > 2_800_000 && quality > 70) {
         output.reset()
-        quality -= 8
+        quality -= 5
         resized.compress(Bitmap.CompressFormat.JPEG, quality, output)
     }
     if (resized !== bitmap) resized.recycle()
@@ -139,7 +139,7 @@ private suspend fun savePickedChatImage(context: Context, uri: Uri): String = wi
 
 private suspend fun saveIncomingChatImage(context: Context, encoded: String): String = withContext(Dispatchers.IO) {
     val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-    require(bytes.size <= 500_000) { "Image exceeds the chat limit." }
+    require(bytes.size <= 3_000_000) { "Image exceeds the 3 MB chat limit." }
     val folder = File(context.cacheDir, "castdoo_chat_images").apply { mkdirs() }
     val target = File(folder, "received_" + java.util.UUID.randomUUID().toString() + ".jpg")
     target.writeBytes(bytes)
@@ -1737,10 +1737,42 @@ private fun Bubble(m: ChatEntry, replied: ChatEntry?, first: Boolean, last: Bool
 @Composable
 private fun ChatImage(path: String) {
     val bitmap by produceState<Bitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = 2 }) }.getOrNull() }
+        value = withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
     }
-    Box(Modifier.padding(bottom = 4.dp).size(width = 220.dp, height = 160.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22000000)), contentAlignment = Alignment.Center) {
-        val b = bitmap
-        if (b != null) Image(b.asImageBitmap(), contentDescription = "Photo in chat", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    var viewerOpen by remember(path) { mutableStateOf(false) }
+    Box(
+        Modifier.padding(bottom = 4.dp).widthIn(max = 260.dp).heightIn(max = 220.dp)
+            .clip(RoundedCornerShape(12.dp)).background(Color(0x22000000))
+            .clickable { if (bitmap != null) viewerOpen = true },
+        contentAlignment = Alignment.Center
+    ) {
+        bitmap?.let { b ->
+            Image(b.asImageBitmap(), contentDescription = "Open photo", contentScale = ContentScale.Fit,
+                modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 220.dp))
+        }
+    }
+    if (viewerOpen && bitmap != null) {
+        var zoom by remember(path) { mutableFloatStateOf(1f) }
+        var panX by remember(path) { mutableFloatStateOf(0f) }
+        var panY by remember(path) { mutableFloatStateOf(0f) }
+        val transform = rememberTransformableState { zoomChange, panChange, _ ->
+            zoom = (zoom * zoomChange).coerceIn(1f, 5f)
+            panX += panChange.x
+            panY += panChange.y
+        }
+        Dialog(onDismissRequest = { viewerOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Image(bitmap!!.asImageBitmap(), contentDescription = "Photo viewer",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = zoom; scaleY = zoom; translationX = panX; translationY = panY
+                    }.transformable(transform).pointerInput(path) {
+                        detectTapGestures(onDoubleTap = { zoom = if (zoom > 1f) 1f else 2.5f; if (zoom == 1f) { panX = 0f; panY = 0f } })
+                    })
+                IconButton(onClick = { viewerOpen = false }, modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close photo", tint = Color.White)
+                }
+            }
+        }
     }
 }
