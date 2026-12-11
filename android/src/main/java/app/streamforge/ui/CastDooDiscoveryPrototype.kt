@@ -89,8 +89,9 @@ fun CastDooDiscoveryPrototype() {
     var joinedVoice by remember { mutableStateOf(false) }
     var showServerMenu by remember { mutableStateOf(false) }
     var showPinnedOnly by remember { mutableStateOf(false) }
-    var showMembers by remember { mutableStateOf(false) }\n    var memberRoleMenuFor by remember { mutableStateOf("") }
-    val snackbar = androidx.compose.material3.rememberSnackbarHostState()
+    var showMembers by remember { mutableStateOf(false) }
+    var memberRoleMenuFor by remember { mutableStateOf("") }
+    val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun persist(next: CommunityState) {
