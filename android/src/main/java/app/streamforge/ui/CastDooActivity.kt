@@ -38,20 +38,20 @@ import org.json.JSONObject
 
 /**
  * Local activity record: XP, level, daily quests, badges and a short feed. It only counts what
- * happens on this phone (recording, going live, joining a party, making friends, the daily flame).
+ * happens on this phone (recording, going live, joining a party, gaining followers, the daily flame).
  */
 internal object CastDooActivity {
     private const val PREFS = "castdoo_activity"
     /** Bumped on every event so screens showing activity redraw. */
     val version = mutableIntStateOf(0)
 
-    private val xpFor = mapOf("streak" to 20, "record" to 30, "live" to 40, "party" to 25, "friend" to 15)
+    private val xpFor = mapOf("streak" to 20, "record" to 30, "live" to 40, "party" to 25, "follow" to 15)
     private val titleFor = mapOf(
         "streak" to "Claimed the daily flame",
         "record" to "Started a recording",
         "live" to "Went live",
         "party" to "Joined a party",
-        "friend" to "Made a new friend"
+        "follow" to "Gained a follower"
     )
 
     private fun day(): Int {
