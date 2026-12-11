@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -744,6 +745,7 @@ private fun CommunityMessageRow(
     onReport: () -> Unit,
     onReact: (String) -> Unit
 ) {
+    val linkContext = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
@@ -781,7 +783,7 @@ private fun CommunityMessageRow(
                     }
                     ClickableText(text = annotated, style = MaterialTheme.typography.bodyMedium.copy(color = DiscordText, fontSize = 14.sp, lineHeight = 20.sp), onClick = { offset ->
                         annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
-                            runCatching { LocalContext.current.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) }
+                            runCatching { linkContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(annotation.item))) }
                         }
                     })
                     urlMatches.distinctBy { it.value }.forEach { match ->
@@ -794,7 +796,7 @@ private fun CommunityMessageRow(
                             else -> "Website"
                         }
                         Surface(
-                            modifier = Modifier.fillMaxWidth().clickable { runCatching { LocalContext.current.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                            modifier = Modifier.fillMaxWidth().clickable { runCatching { linkContext.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
                             color = Color(0xFFF0F5FF), shape = RoundedCornerShape(10.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB8D1F5))
                         ) {
