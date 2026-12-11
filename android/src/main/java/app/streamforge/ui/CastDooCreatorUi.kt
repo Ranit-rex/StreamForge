@@ -1,7 +1,10 @@
 package app.streamforge.ui
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +35,11 @@ import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 /** Name and bio of the signed-in creator, shared between the profile page and the edit page. */
 internal object CastDooMyProfile {
@@ -309,3 +317,61 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
     }
 }
+@Composable
+internal fun CastDooProfileShareDialog(profileName: String, publicId: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val safeId = publicId.trim().uppercase()
+    val webUrl = "https://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId)
+    val fallbackUrl = Uri.encode("https://play.google.com/store/apps/details?id=com.castdoo.app")
+    val launchUrl = "intent://playovia.xyz/castdoo/creator/?id=" + Uri.encode(safeId) +
+        "#Intent;scheme=https;package=com.castdoo.app;S.browser_fallback_url=" + fallbackUrl + ";end"
+    var qrBitmap by remember(launchUrl) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(launchUrl) {
+        qrBitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                val matrix = QRCodeWriter().encode(launchUrl, BarcodeFormat.QR_CODE, 512, 512)
+                Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).apply {
+                    for (y in 0 until 512) for (x in 0 until 512) {
+                        setPixel(x, y, if (matrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Share $profileName") },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (qrBitmap != null) {
+                    Image(bitmap = qrBitmap!!.asImageBitmap(), contentDescription = "Scan to open CastDoo profile", modifier = Modifier.size(210.dp))
+                } else {
+                    CircularProgressIndicator(color = CastDooPalette.Accent)
+                }
+                Text("Scan this QR code to open the profile in CastDoo. If the app is not installed, it opens the Play Store.", color = CastDooPalette.Muted, fontSize = 12.sp)
+                Text(webUrl, color = CastDooPalette.Text, fontSize = 10.sp, maxLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "$profileName on CastDoo")
+                        putExtra(Intent.EXTRA_TEXT, "$profileName on CastDoo\\n$launchUrl\\n$webUrl")
+                    }, "Share CastDoo profile"))
+                }
+            }) { Text("Share") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo profile link", launchUrl))
+                }) { Text("Copy link") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
+}
+
