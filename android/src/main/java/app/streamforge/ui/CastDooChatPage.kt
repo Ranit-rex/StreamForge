@@ -758,11 +758,16 @@ private object Chat {
 }
 
 @Composable
-private fun Avatar(name: String, size: Int, group: Boolean = false) {
+private fun Avatar(name: String, size: Int, group: Boolean = false, profile: ChatContact? = null) {
     val tint = AVATAR_TINTS[(name.hashCode().and(0x7fffffff)) % AVATAR_TINTS.size]
     Box(Modifier.size(size.dp).clip(CircleShape).background(tint), contentAlignment = Alignment.Center) {
-        if (group) Icon(Icons.Outlined.Groups, contentDescription = null, tint = Chat.text, modifier = Modifier.size((size * 0.5f).dp))
-        else Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = Chat.text, fontSize = (size * 0.4f).sp, fontWeight = FontWeight.SemiBold)
+        val selectedAvatar = profile?.avatarId?.let { id -> profileAvatars.firstOrNull { it.id == id } }
+        when {
+            group -> Icon(Icons.Outlined.Groups, contentDescription = null, tint = Chat.text, modifier = Modifier.size((size * 0.5f).dp))
+            selectedAvatar != null -> ProfileAvatarArt(selectedAvatar, Modifier.fillMaxSize())
+            profile?.avatarUrl?.startsWith("https://") == true -> AsyncImage(profile.avatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            else -> Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = Chat.text, fontSize = (size * 0.4f).sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
