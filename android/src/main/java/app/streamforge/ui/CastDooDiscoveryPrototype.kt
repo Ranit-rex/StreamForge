@@ -116,6 +116,7 @@ fun CastDooDiscoveryPrototype() {
     var memberRoleMenuFor by remember { mutableStateOf("") }
     var settingsPage by remember { mutableStateOf<String?>(null) }
     var flowPage by remember { mutableStateOf<String?>(null) }
+    var permissionRole by remember { mutableStateOf("Member") }
     var customRoleName by remember { mutableStateOf("") }
     var categoryName by remember { mutableStateOf("") }
     var swipeDistance by remember { mutableStateOf(0f) }
@@ -140,6 +141,7 @@ fun CastDooDiscoveryPrototype() {
 
     val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
     val channel = server?.channels?.firstOrNull { it.id == selectedChannelId } ?: server?.channels?.firstOrNull()
+    val activeCanvas = remember(server?.backgroundHex) { runCatching { Color(android.graphics.Color.parseColor(server?.backgroundHex ?: "#E0EAF7")) }.getOrDefault(DiscordCanvas) }
     val isVoice = channel?.kind == "VOICE" || channel?.kind == "STAGE"
     val visibleMessages = channel?.messages.orEmpty().let { messages ->
         val thread = threadRootId
@@ -150,7 +152,7 @@ fun CastDooDiscoveryPrototype() {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(DiscordCanvas).pointerInput(drawerOpen, settingsPage) {
+    Box(Modifier.fillMaxSize().background(activeCanvas).pointerInput(drawerOpen, settingsPage) {
         detectHorizontalDragGestures(
             onHorizontalDrag = { _, drag -> swipeDistance += drag },
             onDragEnd = {
@@ -161,7 +163,7 @@ fun CastDooDiscoveryPrototype() {
         )
     }) {
         if (server != null && channel != null) {
-            Column(Modifier.fillMaxSize().background(DiscordCanvas)) {
+            Column(Modifier.fillMaxSize().background(activeCanvas)) {
                 Row(
                     Modifier.fillMaxWidth().background(DiscordHeader).padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -511,7 +513,7 @@ fun CastDooDiscoveryPrototype() {
                                             Text(item.kind, color = DiscordMuted, fontSize = 10.sp)
                                         }
                                     }
-                                    Button(onClick = { settingsPage = null; drawerOpen = true; openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
+                                    Button(onClick = { channelName = ""; channelKind = "TEXT"; channelCategory = server.categories.firstOrNull() ?: "GENERAL"; openFlow("create-channel") }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
                                 }
                                 "Permissions" -> {
                                     Text("Select a role to edit its permission matrix.", color = DiscordMuted, fontSize = 12.sp)
