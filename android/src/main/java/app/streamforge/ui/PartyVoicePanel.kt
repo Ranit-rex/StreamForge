@@ -2,6 +2,8 @@ package app.streamforge.ui
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.app.Activity
@@ -10,6 +12,7 @@ import android.os.Build
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
@@ -82,6 +86,8 @@ import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 import com.google.firebase.auth.FirebaseAuth
 import app.streamforge.CrashDiagnostics
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 
 private const val CLOUDFLARE_VOICE_API = "https://streamforge-cloudflare-voice.mranit66.workers.dev"
 private const val CLOUDFLARE_CF1_API = "https://castdoo-party-cf1.mranit66.workers.dev"
@@ -293,6 +299,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     var selectedCreateServerId by remember { mutableStateOf("auto") }
     var serverMenuExpanded by remember { mutableStateOf(false) }
     var showRoomCode by remember { mutableStateOf(false) }
+    var showInviteDialog by remember { mutableStateOf(false) }
     var selectedMember by remember { mutableStateOf<VoiceMember?>(null) }
     var selectedMemberVolume by remember { mutableStateOf(1f) }
     var memberActionBusy by remember { mutableStateOf(false) }
@@ -552,6 +559,14 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
         loading = false
     }
 
+    LaunchedEffect(CastDooChatBridge.openPartyRoomId) {
+        val inviteRoom = CastDooChatBridge.openPartyRoomId
+        if (inviteRoom.isNotBlank() && !loading) {
+            CastDooChatBridge.openPartyRoomId = ""
+            joinRoom(inviteRoom)
+        }
+    }
+
     // Never auto-rejoin a persisted voice session after the app process has died.
     // A failed WebRTC/native startup must not trap the user in a launch-crash loop.
     // If the service is already alive, restore only the room UI; the service keeps owning audio.
@@ -734,6 +749,17 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                                 Text(if (showRoomCode) room.id else "••••••", color = VoiceText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                             }
                             TextButton(onClick = { showRoomCode = !showRoomCode }) { Text(if (showRoomCode) "Hide" else "Show", color = VoiceAccent) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { showInviteDialog = true }, modifier = Modifier.weight(1f)) {
+                                Text("Invite people", color = VoiceAccent)
+                            }
+                            OutlinedButton(onClick = {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                val inviteUrl = "https://playovia.xyz/castdoo/party/?code=" + room.id
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo Party invite", inviteUrl))
+                                showInviteDialog = true
+                            }) { Text("QR / Copy", color = VoiceAccent) }
                         }
                     }
                 }
@@ -1129,6 +1155,62 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("CANCEL") } }
         )
     }
+    if (showInviteDialog) {
+        joined?.let { activeRoom ->
+            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, onDismiss = { showInviteDialog = false })
+        }
+    }
+}
+
+
+@Composable
+private fun PartyInviteDialog(roomId: String, roomName: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val inviteUrl = remember(roomId) { "https://playovia.xyz/castdoo/party/?code=" + Uri.encode(roomId) }
+    var qrBitmap by remember(inviteUrl) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(inviteUrl) {
+        qrBitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                val matrix = QRCodeWriter().encode(inviteUrl, BarcodeFormat.QR_CODE, 480, 480)
+                Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888).apply {
+                    for (y in 0 until 480) for (x in 0 until 480) {
+                        setPixel(x, y, if (matrix.get(x, y)) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
+                    }
+                }
+            }.getOrNull()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Invite to $roomName") },
+        text = {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                qrBitmap?.let { Image(bitmap = it.asImageBitmap(), contentDescription = "Party invite QR code", modifier = Modifier.size(210.dp)) }
+                    ?: Text("Preparing QR code…", color = VoiceMuted)
+                Text("Scan to open CastDoo and join this room.", color = VoiceMuted, fontSize = 12.sp)
+                Text("Room code: $roomId", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(inviteUrl, color = VoiceMuted, fontSize = 10.sp, maxLines = 2)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Join my CastDoo Party")
+                    putExtra(Intent.EXTRA_TEXT, "Join my CastDoo Party: $roomName\nRoom code: $roomId\n$inviteUrl")
+                }, "Invite to CastDoo"))
+            }) { Text("Share invite") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo Party invite", inviteUrl))
+                }) { Text("Copy link") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
 }
 
 
