@@ -192,7 +192,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val alreadyFriend = CastDooChatBridge.friends.any { it.id == socialProfileId && socialProfileId.isNotBlank() }
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
-    val banner = profileBanners.firstOrNull { it.id == bannerId } ?: profileBanners.first()
+    val banner = profileBanners.firstOrNull { it.id == bannerId } ?: profileBanners.firstOrNull() ?: return
     val customAvatar = profileAvatars.firstOrNull { it.id == avatarId }
     val safeAvatarUrl = remember(avatar) {
         runCatching {
@@ -220,26 +220,29 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             }
         }
         Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
-            Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(18.dp))) {
+            Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(18.dp))) {
                 ProfileBannerArt(banner, Modifier.fillMaxSize())
                 Text("@" + username.ifBlank { resolvedId }, Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 12.dp), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Box(Modifier.align(Alignment.BottomStart).offset(y = 46.dp).size(96.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
-                Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp), contentAlignment = Alignment.Center) {
-                    when {
-                        customAvatar != null -> ProfileAvatarArt(customAvatar, Modifier.fillMaxSize())
-                        safeAvatarUrl != null -> AsyncImage(model = safeAvatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                        else -> Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+            Row(
+                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.size(96.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
+                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            customAvatar != null -> ProfileAvatarArt(customAvatar, Modifier.fillMaxSize())
+                            safeAvatarUrl != null -> AsyncImage(model = safeAvatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                            else -> Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Spacer(Modifier.width(104.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("@" + username.ifBlank { resolvedId }, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("CastDoo ID · " + resolvedId, color = CastDooPalette.Muted, fontSize = 11.sp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("@" + username.ifBlank { resolvedId }, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("CastDoo ID · " + resolvedId, color = CastDooPalette.Muted, fontSize = 11.sp)
+                }
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
