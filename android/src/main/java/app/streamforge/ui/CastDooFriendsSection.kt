@@ -425,6 +425,7 @@ fun CastDooFriendsSection() {
             busy = true
             try {
                 castDooFollowUser(context, person.id, follow)
+                CastDooChatBridge.messageContactsLoaded = false
                 following = if (follow) listOf(person.copy(isFollowing = true)) + following.filterNot { it.id == person.id } else following.filterNot { it.id == person.id }
                 followers = followers.map { if (it.id == person.id) it.copy(isFollowing = follow) else it }
                 suggestions = suggestions.map { if (it.id == person.id) it.copy(isFollowing = follow) else it }
@@ -576,6 +577,7 @@ internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact
     val response = castDooSocialCall(context, JSONObject().put("action", "message_contacts"))
     val contacts = parseSocialProfiles(response.optJSONArray("contacts")).map { ChatContact(it.id, it.displayName) }
     CastDooChatBridge.friends = contacts
+    CastDooChatBridge.messageContactsLoaded = true
     return contacts
 }
 
