@@ -57,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,6 +89,8 @@ private val DiscordGreen = CastDooPalette.Success
 fun CastDooDiscoveryPrototype() {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val prefs = remember { context.getSharedPreferences("castdoo_community_preview", android.content.Context.MODE_PRIVATE) }
     var state by remember { mutableStateOf(CastDooCommunityLogic.decode(prefs.getString("state", null))) }
     var selectedServerId by remember { mutableStateOf(state.servers.firstOrNull()?.id.orEmpty()) }
@@ -112,10 +116,11 @@ fun CastDooDiscoveryPrototype() {
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
     var settingsPage by remember { mutableStateOf<String?>(null) }
+    var flowPage by remember { mutableStateOf<String?>(null) }
     var customRoleName by remember { mutableStateOf("") }
     var customRoles by remember { mutableStateOf(listOf("Owner", "Moderator", "Creator", "Member")) }
     var serverLogo by remember(selectedServerId) { mutableStateOf("") }
-    var serverBanner by remember(server?.id) { mutableStateOf("") }
+    var serverBanner by remember(selectedServerId) { mutableStateOf("") }
     var serverAccentHex by remember(selectedServerId) { mutableStateOf("#246FE5") }
     var serverBackgroundHex by remember(selectedServerId) { mutableStateOf("#E0EAF7") }
     var categoryName by remember { mutableStateOf("") }
@@ -129,6 +134,14 @@ fun CastDooDiscoveryPrototype() {
     }
     fun updateServer(next: CommunityServer) {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
+    }
+    fun openFlow(page: String) {
+        flowPage = page; dialog = ""; settingsPage = null; drawerOpen = false
+        focusManager.clearFocus(force = true); keyboardController?.hide()
+    }
+    LaunchedEffect(dialog, settingsPage, flowPage, drawerOpen) {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
     }
 
     val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
@@ -166,10 +179,10 @@ fun CastDooDiscoveryPrototype() {
                         Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Tap to browse channels", color = DiscordMuted, fontSize = 10.sp)
                     }
-                    IconButton(onClick = { dialog = "search" }) {
+                    IconButton(onClick = { openFlow("search") }) {
                         Icon(Icons.Outlined.Search, "Search", tint = DiscordMuted)
                     }
-                    IconButton(onClick = { dialog = "members" }) {
+                    IconButton(onClick = { openFlow("members") }) {
                         Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted)
                     }
                     Box {
@@ -177,8 +190,8 @@ fun CastDooDiscoveryPrototype() {
                             Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted)
                         }
                         DropdownMenu(expanded = showServerMenu, onDismissRequest = { showServerMenu = false }) {
-                            DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; dialog = "invite" })
-                            DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; dialog = "members" })
+                            DropdownMenuItem(text = { Text("Invite people") }, onClick = { showServerMenu = false; openFlow("invite") })
+                            DropdownMenuItem(text = { Text("Members and roles") }, onClick = { showServerMenu = false; openFlow("members") })
                             DropdownMenuItem(text = { Text("Server settings") }, onClick = { showServerMenu = false; settingsPage = "Overview"; drawerOpen = false })
                             DropdownMenuItem(text = { Text(if (server.muted) "Unmute server" else "Mute server") }, onClick = { showServerMenu = false; updateServer(server.copy(muted = !server.muted)) })
                         }
@@ -241,7 +254,7 @@ fun CastDooDiscoveryPrototype() {
                                 isModerator = server.members.any { it.id == state.currentUserId && it.role in listOf("Owner", "Moderator") },
                                 onReply = { replyToId = message.id; threadRootId = null },
                                 onThread = { threadRootId = message.id; showPinnedOnly = false },
-                                onEdit = { editingMessageId = message.id; editText = message.text; dialog = "edit-message" },
+                                onEdit = { editingMessageId = message.id; editText = message.text; openFlow("edit-message") },
                                 onDelete = { updateServer(CastDooCommunityLogic.deleteMessage(server, channel.id, message.id, state.currentUserId)) },
                                 onPin = { updateServer(CastDooCommunityLogic.togglePin(server, channel.id, message.id, state.currentUserId)) },
                                 onReport = {
@@ -306,8 +319,8 @@ fun CastDooDiscoveryPrototype() {
                 Text("Your servers", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Text("Create a server or join one with an invite link.", color = DiscordMuted, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
-                Button(onClick = { dialog = "create-server" }) { Text("Create server") }
-                TextButton(onClick = { dialog = "join"; inviteText = "" }) { Text("Join a server", color = DiscordBlue) }
+                Button(onClick = { openFlow("create-server") }) { Text("Create server") }
+                TextButton(onClick = { openFlow("join"); inviteText = "" }) { Text("Join a server", color = DiscordBlue) }
             }
         }
 
@@ -336,10 +349,10 @@ fun CastDooDiscoveryPrototype() {
                                 Text(item.name.take(1).uppercase(), color = if (selected) DiscordBlue else DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
                         }
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { dialog = "create-server"; serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { openFlow("create-server"); serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Add, "Create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
                         }
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { dialog = "join"; inviteText = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { openFlow("join"); inviteText = "" }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Groups, "Join server", tint = DiscordGreen, modifier = Modifier.size(21.dp))
                         }
                     }
@@ -354,7 +367,7 @@ fun CastDooDiscoveryPrototype() {
                             server.channels.groupBy { it.category.uppercase() }.forEach { (category, channels) ->
                                 Row(Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 4.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(category.ifBlank { "CHANNELS" }, color = DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(15.dp).clickable { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = category })
+                                    Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(15.dp).clickable { openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = category })
                                 }
                                 channels.forEach { item ->
                                     val active = item.id == channel?.id
@@ -499,7 +512,7 @@ fun CastDooDiscoveryPrototype() {
                                             Text(item.kind, color = DiscordMuted, fontSize = 10.sp)
                                         }
                                     }
-                                    Button(onClick = { settingsPage = null; drawerOpen = true; dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
+                                    Button(onClick = { settingsPage = null; drawerOpen = true; openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = "GENERAL" }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
                                 }
                                 "Permissions" -> listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone").forEach { permission ->
                                     var enabled by remember(server.id, permission) { mutableStateOf(permission in listOf("Manage server", "Manage channels", "Send messages", "Connect to voice")) }
