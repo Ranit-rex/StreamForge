@@ -319,10 +319,11 @@ IconButton(onClick = { openFlow("server-menu") }) {
                     ) {
                         state.servers.forEach { item ->
                             val selected = item.id == server.id
+                            val itemBorder = runCatching { Color(android.graphics.Color.parseColor(item.borderHex)) }.getOrDefault(DiscordDivider)
                             Box(
                                 Modifier.size(46.dp).clip(if (selected) RoundedCornerShape(14.dp) else CircleShape)
                                     .background(if (selected) DiscordActive else DiscordPanel)
-                                    .border(if (selected) 2.dp else 1.dp, if (selected) DiscordBlue else DiscordDivider, if (selected) RoundedCornerShape(14.dp) else CircleShape)
+                                    .border(if (selected) 2.dp else 1.dp, if (selected) DiscordBlue else itemBorder, if (selected) RoundedCornerShape(14.dp) else CircleShape)
                                     .clickable {
                                         selectedServerId = item.id
                                         selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
@@ -464,6 +465,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                 "Appearance" -> {
                                     OutlinedTextField(value = server.accentHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(accentHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.backgroundHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(backgroundHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Server background (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    OutlinedTextField(value = server.borderHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(borderHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Server list border (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         listOf("#246FE5", "#D96A9D", "#219653", "#7B61D1").forEach { hex ->
                                             val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
