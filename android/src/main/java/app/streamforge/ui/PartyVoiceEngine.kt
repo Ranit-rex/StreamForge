@@ -130,7 +130,6 @@ internal class PartyVoiceEngine(
     @Volatile private var screenShareStatus = ""
     @Volatile private var audioSource: org.webrtc.AudioSource? = null
     @Volatile private var localTrack: AudioTrack? = null
-    @Volatile private var localMicMonitor: PeerConnection? = null
     @Volatile private var iceServers: List<PeerConnection.IceServer> = emptyList()
 
     private val lock = Any()
@@ -202,9 +201,11 @@ internal class PartyVoiceEngine(
                     stage = "webrtc.apply_audio_route"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     applyAudioRoute(speakerEnabled)
-                    stage = "webrtc.start_local_mic_monitor"
+                    // Avoid a synthetic, unpaired PeerConnection in an empty room.
+                    // The real per-member connection starts microphone capture when a
+                    // participant joins; screen-share factory support remains enabled.
+                    stage = "webrtc.waiting_for_first_participant"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
-                    startLocalMicMonitor()
                     stage = "webrtc.open_signaling_socket"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
                     openSignalingSocket()
@@ -594,59 +595,13 @@ internal class PartyVoiceEngine(
         }
     }
 
-    /**
-     * Keep WebRTC's own AudioRecord capture alive even in a one-person room.
-     * This local-only sender has no remote description and never sends media to
-     * the network; it exists so real microphone samples and the speaking meter
-     * are active before the first friend joins.
-     */
-    private fun startLocalMicMonitor() {
-        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_START")
-        val currentFactory = factory ?: return
-        val track = localTrack ?: return
-        val config = PeerConnection.RTCConfiguration(iceServers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = PeerConnection.IceTransportsType.ALL
-            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
-            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
-        }
-        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_CREATE_PEER")
-        val monitor = currentFactory.createPeerConnection(config, observer(LOCAL_MIC_MONITOR_ID)) ?: run {
-            publish("Microphone meter unavailable · retrying capture")
-            return
-        }
-        if (monitor.addTrack(track, listOf("streamforge-local-mic-monitor")) == null) {
-            monitor.close()
-            publish("Microphone monitor could not attach the local track")
-            return
-        }
-        localMicMonitor = monitor
-        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_ADD_TRACK_OK")
-        val constraints = MediaConstraints().apply {
-            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
-        }
-        monitor.createOffer(object : SdpObserverAdapter("create local mic monitor offer") {
-            override fun onCreateSuccess(description: SessionDescription?) {
-                CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_OFFER_CREATED")
-                if (description == null || closed) return
-                monitor.setLocalDescription(object : SdpObserverAdapter("set local mic monitor offer") {
-                    override fun onSetSuccess() {
-                        CrashDiagnostics.event(app, "WEBRTC_MIC_MONITOR_LOCAL_DESCRIPTION_SET")
-                        if (!closed) publish("Microphone track armed · opening capture")
-                    }
-                }, description)
-            }
-        }, constraints)
-    }
-
     private fun observer(peerId: String) = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {
             Log.d(TAG, "peer=" + peerId + " signaling=" + state)
             // Screen-share renegotiation can be requested while the initial audio
             // offer/answer is still in flight. Retry as soon as the peer returns to
             // STABLE instead of silently losing the video negotiation.
-            if (peerId != LOCAL_MIC_MONITOR_ID &&
-                state == PeerConnection.SignalingState.STABLE &&
+            if (state == PeerConnection.SignalingState.STABLE &&
                 pendingVideoRenegotiations.remove(peerId)
             ) {
                 thread(name = "sf-party-video-renegotiate") {
@@ -658,7 +613,6 @@ internal class PartyVoiceEngine(
 
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
             Log.i(TAG, "peer=" + peerId + " ICE=" + state)
-            if (peerId == LOCAL_MIC_MONITOR_ID) return
             updateMediaState()
             when (state) {
                 PeerConnection.IceConnectionState.CONNECTED,
@@ -1094,8 +1048,6 @@ internal class PartyVoiceEngine(
         stopScreenShareInternal()
         runCatching { audioModule?.setMicrophoneMute(true) }
         runCatching { localTrack?.setEnabled(false) }
-        runCatching { localMicMonitor?.close() }
-        localMicMonitor = null
         runCatching { localTrack?.dispose() }
         runCatching { audioSource?.dispose() }
         runCatching { factory?.dispose() }
@@ -1125,8 +1077,6 @@ internal class PartyVoiceEngine(
             socket = null
             peers.values.forEach { pc -> runCatching { pc.close() } }
             peers.clear()
-            runCatching { localMicMonitor?.close() }
-            localMicMonitor = null
             remoteTracks.clear()
             remoteVideoTracks.forEach { (peerId, track) ->
                 remoteVideoFrameSinks.remove(peerId)?.let { sink -> runCatching { track.removeSink(sink) } }
@@ -1166,7 +1116,6 @@ internal class PartyVoiceEngine(
 
     private companion object {
         const val TAG = "StreamForgeVoice"
-        const val LOCAL_MIC_MONITOR_ID = "__local_mic_monitor__"
         val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
