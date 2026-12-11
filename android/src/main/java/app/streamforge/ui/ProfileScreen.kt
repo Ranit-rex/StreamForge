@@ -105,6 +105,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var showEdit by remember { mutableStateOf(false) }
+    var showShareQr by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -207,16 +208,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     val memberSince = createdAt.takeIf { it != "—" }?.takeLast(4) ?: "New"
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
 
-    fun shareProfile() {
-        val creatorLink = "https://playovia.xyz/castdoo/creator/?id=${Uri.encode(publicId)}"
-        runCatching {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "$displayName on CastDoo")
-                putExtra(Intent.EXTRA_TEXT, "View $displayName's creator profile on CastDoo: $creatorLink")
-            }, "Share creator profile"))
-        }.onFailure { message = "Could not open sharing options." }
-    }
+    fun shareProfile() { showShareQr = true }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val planKey = membershipPlan.lowercase()
@@ -286,6 +278,8 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         }
         Spacer(Modifier.height(8.dp))
     }
+
+    if (showShareQr) CastDooProfileShareDialog(displayName, publicId) { showShareQr = false }
 
     if (showConnections) androidx.compose.ui.window.Dialog(
         onDismissRequest = { showConnections = false },
