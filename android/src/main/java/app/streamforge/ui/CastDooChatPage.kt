@@ -1597,7 +1597,9 @@ private fun ChatRoom(
                         if (convo.isGroup && !row.mine && row.senderName.isNotBlank()) {
                             val previousFromSameSender = (rows.getOrNull(index - 1) as? ChatEntry)?.takeIf { !it.mine && it.senderId == row.senderId }
                             if (previousFromSameSender == null) {
-                                Row(Modifier.fillMaxWidth().padding(start = 5.dp, top = 5.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    CastDooChatBridge.contacts.firstOrNull { it.id == row.senderId }?.publicId?.takeIf { it.isNotBlank() }?.let { CastDooChatBridge.openCreatorProfileId = it }
+                                }.padding(start = 5.dp, top = 5.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Avatar(row.senderName, 22, profile = CastDooChatBridge.contacts.firstOrNull { it.id == row.senderId })
                                     Text(row.senderName, color = Chat.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
