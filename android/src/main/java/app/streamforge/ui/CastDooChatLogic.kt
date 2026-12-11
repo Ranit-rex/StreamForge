@@ -194,7 +194,7 @@ internal fun receiveMessage(
                     if (index == legacyIndex) entry.copy(remoteId = remoteId) else entry
                 })
             } else c.copy(
-                messages = (c.messages + ChatEntry(nextMsgId(c, now), false, clean, now, remoteId = remoteId, senderId = senderId, senderName = senderName)).takeLast(CHAT_MAX_MESSAGES),
+                messages = (c.messages + ChatEntry(nextMsgId(c, now), false, clean, now, image = image, remoteId = remoteId, senderId = senderId, senderName = senderName)).takeLast(CHAT_MAX_MESSAGES),
                 unread = if (chatOpen || c.muted) c.unread else c.unread + 1
             )
         }
@@ -239,6 +239,17 @@ internal fun deleteForMe(convos: List<ChatConvo>, cid: String, mid: Long): List<
 
 internal fun toggleReaction(convos: List<ChatConvo>, cid: String, mid: Long, emoji: String): List<ChatConvo> =
     convos.changeMsg(cid, mid) { if (it.deleted) it else it.copy(reaction = if (it.reaction == emoji) "" else emoji) }
+
+internal fun applyRemoteMessageAction(convos: List<ChatConvo>, convoId: String, remoteId: String, action: String, value: String): List<ChatConvo> =
+    convos.change(convoId) { convo ->
+        convo.copy(messages = convo.messages.map { message ->
+            if (message.remoteId != remoteId) message else when (action) {
+                "delete_for_everyone" -> message.copy(deleted = true, text = "", image = "", reaction = "", starred = false)
+                "reaction" -> message.copy(reaction = value.take(16))
+                else -> message
+            }
+        })
+    }
 
 internal fun toggleStar(convos: List<ChatConvo>, cid: String, mid: Long): List<ChatConvo> =
     convos.changeMsg(cid, mid) { if (it.deleted) it else it.copy(starred = !it.starred) }
