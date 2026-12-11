@@ -1521,7 +1521,8 @@ async function handler(req,res) {
       }
     }
 
-    const adminUserMatch = url.pathname.match(/^\\/api\\/admin\\/users\\/([^/]+)$/);
+    const adminUserPrefix = "/api/admin/users/";
+    const adminUserMatch = url.pathname.startsWith(adminUserPrefix) ? [null, url.pathname.slice(adminUserPrefix.length)] : null;
     if (req.method === "PATCH" && adminUserMatch) {
       try {
         const targetId = decodeURIComponent(adminUserMatch[1]);
