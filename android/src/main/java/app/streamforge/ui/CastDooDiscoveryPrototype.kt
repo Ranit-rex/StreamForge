@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
@@ -137,7 +138,7 @@ fun CastDooDiscoveryPrototype() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = { drawerOpen = true }) {
-                        Icon(Icons.Outlined.ExpandMore, "Open server and channel list", tint = DiscordText, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Outlined.Menu, "Open server and channel list", tint = DiscordText, modifier = Modifier.size(24.dp))
                     }
                     Column(Modifier.weight(1f).clickable { drawerOpen = true }.padding(start = 3.dp)) {
                         Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -590,10 +591,10 @@ private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJo
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("You", "Mira", "Aarav").forEachIndexed { index, name ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (index == 0 && joined) CastDooPalette.MintTint else DiscordActive), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (index == 0 && joined) DiscordBlue else DiscordActive), contentAlignment = Alignment.Center) {
                         Text(name.take(1), color = DiscordBlue, fontWeight = FontWeight.Bold)
                     }
-                    Text(if (index == 0 && !joined) "You" else name, color = CastDooPalette.Muted, fontSize = 10.sp)
+                    Text(if (index == 0 && !joined) "You" else name, color = DiscordMuted, fontSize = 10.sp)
                 }
             }
         }
