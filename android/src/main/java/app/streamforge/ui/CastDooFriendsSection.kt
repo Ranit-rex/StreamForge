@@ -63,7 +63,13 @@ internal data class SocialProfile(
     val displayName: String,
     val avatarUrl: String,
     val bannerId: String = "castdoo",
-    val avatarId: String = "photo"
+    val avatarId: String = "photo",
+    val bio: String = "",
+    val followersCount: Int = 0,
+    val followingCount: Int = 0,
+    val dmEnabled: Boolean = false,
+    val isFollowing: Boolean = false,
+    val followsYou: Boolean = false
 ) {
     val providerLabel: String get() = if (provider == "firebase") "FIREBASE" else "SUPABASE"
     val secondary: String get() = buildString {
@@ -90,7 +96,13 @@ private fun JSONObject.toSocialProfile(): SocialProfile = SocialProfile(
     displayName = optString("display_name").ifBlank { optString("username") }.ifBlank { "CastDoo User" },
     avatarUrl = optString("avatar_url"),
     bannerId = optString("banner_id").ifBlank { "castdoo" },
-    avatarId = optString("avatar_id").ifBlank { "photo" }
+    avatarId = optString("avatar_id").ifBlank { "photo" },
+    bio = optString("bio"),
+    followersCount = optInt("followers_count", 0),
+    followingCount = optInt("following_count", 0),
+    dmEnabled = optBoolean("dm_enabled", false),
+    isFollowing = optBoolean("is_following", false),
+    followsYou = optBoolean("follows_you", false)
 )
 
 private fun parseSocialProfiles(array: JSONArray?): List<SocialProfile> {
@@ -155,22 +167,39 @@ internal suspend fun castDooSyncProfileStyle(context: Context, bannerId: String,
 }
 
 internal suspend fun castDooLoadSocial(context: Context) {
-    val profileResponse = castDooSocialCall(context, JSONObject().put("action", "sync_profile"))
-    val me = profileResponse.optJSONObject("profile")?.toSocialProfile()
-    val friendList = parseSocialProfiles(castDooSocialCall(context, JSONObject().put("action", "friends")).optJSONArray("friends"))
-    val requestList = parseSocialRequests(castDooSocialCall(context, JSONObject().put("action", "requests")).optJSONArray("requests"))
+    val response = castDooSocialCall(context, JSONObject().put("action", "social_summary"))
+    val me = response.optJSONObject("profile")?.toSocialProfile()
     CastDooSocialCache.myProfile = me
-    CastDooSocialCache.friends = friendList
-    CastDooSocialCache.requests = requestList
+    CastDooSocialCache.friends = emptyList()
+    CastDooSocialCache.requests = emptyList()
     CastDooSocialCache.loaded = true
-    CastDooChatBridge.friends = friendList.map { ChatContact(it.id, it.displayName) }
     CastDooChatBridge.myProfileId = me?.id.orEmpty()
     CastDooChatBridge.myDisplayName = me?.displayName.orEmpty()
 }
 
-internal suspend fun castDooSendFriendRequest(context: Context, targetProfileId: String): JSONObject {
-    require(targetProfileId.isNotBlank()) { "This member has no CastDoo profile linked yet." }
-    return castDooSocialCall(context, JSONObject().put("action", "send_request").put("to_profile_id", targetProfileId))
+internal suspend fun castDooLoadConnections(context: Context, kind: String, page: Int = 0): List<SocialProfile> {
+    require(kind == "followers" || kind == "following")
+    val response = castDooSocialCall(context, JSONObject().put("action", kind).put("page", page))
+    return parseSocialProfiles(response.optJSONArray("profiles"))
+}
+
+internal suspend fun castDooFollowUser(context: Context, targetProfileId: String, follow: Boolean): JSONObject {
+    require(targetProfileId.isNotBlank()) { "This account has no CastDoo profile linked yet." }
+    return castDooSocialCall(context, JSONObject()
+        .put("action", if (follow) "follow" else "unfollow")
+        .put("target_profile_id", targetProfileId))
+}
+
+internal suspend fun castDooSetDmEnabled(context: Context, enabled: Boolean): Boolean =
+    castDooSocialCall(context, JSONObject().put("action", "set_dm_enabled").put("enabled", enabled))
+        .optBoolean("dm_enabled", enabled)
+
+internal suspend fun castDooUpdateProfile(context: Context, displayName: String?, username: String?, bio: String?): JSONObject {
+    val payload = JSONObject().put("action", "update_profile")
+    if (displayName != null) payload.put("display_name", displayName)
+    if (username != null) payload.put("username", username)
+    if (bio != null) payload.put("bio", bio)
+    return castDooSocialCall(context, payload).optJSONObject("profile") ?: JSONObject()
 }
 
 /** Search creator profiles through the existing authenticated social-search endpoint. */
@@ -312,329 +341,142 @@ fun CastDooFriendsSection() {
     val context = LocalContext.current
     val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
-    val activeProvider = remember {
-        context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
-            .getString("active_provider", "").orEmpty()
-    }
     var myProfile by remember { mutableStateOf(CastDooSocialCache.myProfile) }
-    var friends by remember { mutableStateOf(CastDooSocialCache.friends) }
-    var requests by remember { mutableStateOf(CastDooSocialCache.requests) }
+    var following by remember { mutableStateOf(emptyList<SocialProfile>()) }
+    var followers by remember { mutableStateOf(emptyList<SocialProfile>()) }
+    var suggestions by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var results by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("Suggested") }
     var busy by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
-    var showSearch by remember { mutableStateOf(false) }
 
-    suspend fun refreshData() {
+    suspend fun refreshSummary() {
         castDooLoadSocial(context)
         myProfile = CastDooSocialCache.myProfile
-        friends = CastDooSocialCache.friends
-        requests = CastDooSocialCache.requests
     }
-
+    suspend fun loadSuggestions() {
+        val response = castDooSocialCall(context, JSONObject().put("action", "suggestions"))
+        suggestions = parseSocialProfiles(response.optJSONArray("profiles"))
+    }
+    suspend fun loadConnections(kind: String) {
+        val profiles = castDooLoadConnections(context, kind)
+        if (kind == "following") following = profiles else followers = profiles
+    }
     fun refresh() {
         scope.launch {
             busy = true
             try {
-                refreshData()
+                refreshSummary()
+                if (tab == "Suggested") loadSuggestions() else loadConnections(if (tab == "Following") "following" else "followers")
                 feedback = ""
-            } catch (error: Exception) {
-                feedback = error.message ?: "Could not load your friends."
-            } finally {
-                busy = false
-            }
+            } catch (error: Exception) { feedback = error.message ?: "Could not refresh your social profile." }
+            finally { busy = false }
         }
     }
-
-    // Loaded once at app start; opening this screen again never reloads. Use the refresh button.
-    LaunchedEffect(activeProvider, networkAvailable) { if (networkAvailable && !CastDooSocialCache.loaded) refresh() }
-
+    LaunchedEffect(networkAvailable) {
+        if (networkAvailable && !CastDooSocialCache.loaded) {
+            busy = true
+            runCatching { refreshSummary(); loadSuggestions() }
+                .onFailure { feedback = it.message ?: "Could not load your connections." }
+            busy = false
+        }
+    }
+    LaunchedEffect(tab, networkAvailable) {
+        if (!networkAvailable) return@LaunchedEffect
+        runCatching {
+            when (tab) {
+                "Suggested" -> if (suggestions.isEmpty()) loadSuggestions()
+                "Following" -> if (following.isEmpty()) loadConnections("following")
+                "Followers" -> if (followers.isEmpty()) loadConnections("followers")
+            }
+        }.onFailure { feedback = it.message ?: "Could not load this list." }
+    }
     fun searchPeople() {
         val term = query.trim()
-        if (term.length < 2) {
-            feedback = "Enter at least 2 characters, a CastDoo ID or @username."
-            return
-        }
+        if (term.length < 2) { feedback = "Enter at least 2 characters."; return }
         scope.launch {
             searching = true
             feedback = ""
-            try {
-                val response = castDooSocialCall(context, JSONObject().put("action", "search").put("query", term))
-                results = parseSocialProfiles(response.optJSONArray("profiles"))
-                if (results.isEmpty()) feedback = "No CastDoo account found."
-            } catch (error: Exception) {
-                feedback = error.message ?: "Search failed."
-            } finally {
-                searching = false
-            }
+            try { results = castDooSearchCreatorProfiles(context, term) }
+            catch (error: Exception) { feedback = error.message ?: "Search failed."; results = emptyList() }
+            finally { searching = false }
         }
     }
-
-    fun sendRequest(target: SocialProfile) {
-        scope.launch {
-            busy = true
-            feedback = ""
-            try {
-                castDooSocialCall(context, JSONObject().put("action", "send_request").put("to_profile_id", target.id))
-                feedback = "Friend request sent."
-                CastDooActivity.record(context, "friend")
-                results = results.filterNot { it.id == target.id }
-                refreshData()
-            } catch (error: Exception) {
-                feedback = error.message ?: "Could not send friend request."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    fun respond(request: SocialRequest, accept: Boolean) {
+    fun toggleFollow(person: SocialProfile, follow: Boolean) {
         scope.launch {
             busy = true
             try {
-                castDooSocialCall(context, JSONObject()
-                    .put("action", "respond_request")
-                    .put("request_id", request.id)
-                    .put("status", if (accept) "accepted" else "rejected"))
-                feedback = if (accept) "Friend added." else "Request declined."
-                if (accept) CastDooActivity.record(context, "friend")
-                refreshData()
-            } catch (error: Exception) {
-                feedback = error.message ?: "Could not update request."
-            } finally {
-                busy = false
-            }
+                castDooFollowUser(context, person.id, follow)
+                following = if (follow) listOf(person.copy(isFollowing = true)) + following.filterNot { it.id == person.id } else following.filterNot { it.id == person.id }
+                followers = followers.map { if (it.id == person.id) it.copy(isFollowing = follow) else it }
+                suggestions = suggestions.map { if (it.id == person.id) it.copy(isFollowing = follow) else it }
+                results = results.map { if (it.id == person.id) it.copy(isFollowing = follow) else it }
+                refreshSummary()
+                feedback = if (follow) "Now following this creator." else "Unfollowed this creator."
+            } catch (error: Exception) { feedback = error.message ?: "Could not update follow status." }
+            finally { busy = false }
         }
     }
 
-    fun cancelRequest(request: SocialRequest) {
-        scope.launch {
-            busy = true
-            try {
-                castDooSocialCall(context, JSONObject().put("action", "cancel_request").put("request_id", request.id))
-                feedback = "Friend request cancelled."
-                refreshData()
-            } catch (error: Exception) {
-                feedback = error.message ?: "Could not cancel request."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    fun removeFriend(friend: SocialProfile) {
-        scope.launch {
-            busy = true
-            try {
-                castDooSocialCall(context, JSONObject().put("action", "remove_friend").put("profile_id", friend.id))
-                feedback = "Friend removed."
-                refreshData()
-            } catch (error: Exception) {
-                feedback = error.message ?: "Could not remove friend."
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    val incoming = requests.filter { it.status == "pending" && it.toId == myProfile?.id }
-    val outgoing = requests.filter { it.status == "pending" && it.fromId == myProfile?.id }
-    val atLimit = friends.size >= 15
-    var tab by remember { mutableIntStateOf(0) }
-    var adding by remember { mutableStateOf(false) }
-    var removeTarget by remember { mutableStateOf<SocialProfile?>(null) }
-    LaunchedEffect(feedback) {
-        if (feedback.isNotBlank()) {
-            delay(4000)
-            feedback = ""
-        }
-    }
-
-    removeTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { removeTarget = null },
-            title = { Text("Unfriend ${target.displayName}?") },
-            text = { Text("They will be removed from your friends. You can add them again later.") },
-            confirmButton = {
-                TextButton(onClick = { removeTarget = null; removeFriend(target) }) { Text("Unfriend", color = CastDooPalette.Danger) }
-            },
-            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text("Keep friend") } }
-        )
-    }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (!networkAvailable) CastDooOfflineBanner("Friends unavailable", "Connect to the internet to search, add or update friends. Your saved list stays on this device.")
-        LaunchedEffect(friends, myProfile) {
-            CastDooChatBridge.friends = friends.map { ChatContact(it.id, it.displayName) }
-            CastDooChatBridge.myProfileId = myProfile?.id.orEmpty()
-            CastDooChatBridge.myDisplayName = myProfile?.displayName.orEmpty()
-        }
-        Row(Modifier.fillMaxWidth().castDooEntrance(0), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!networkAvailable) CastDooOfflineBanner("Connections unavailable", "Connect to the internet to search and update your followers or following list.")
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Friends", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text(if (atLimit) "Friend list is full (15 of 15)" else "${friends.size} of 15 friends", color = CastDooPalette.Muted, fontSize = 13.sp)
+                Text("Connections", color = CastDooPalette.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("${myProfile?.followersCount ?: 0} followers · ${myProfile?.followingCount ?: 0} following", color = CastDooPalette.Muted, fontSize = 13.sp)
             }
             IconButton(onClick = { refresh() }, enabled = !busy && networkAvailable) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh friends", tint = CastDooPalette.Muted)
-            }
-            FriendPill(if (adding) "Close" else "Add friend", filled = !adding, enabled = adding || (networkAvailable && !atLimit), cue = CastDooCue.Select) {
-                adding = !adding
-                if (!adding) { query = ""; results = emptyList() }
+                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh connections", tint = CastDooPalette.Muted)
             }
         }
-
-        // Search only appears after tapping Add friend.
-        AnimatedVisibility(visible = adding) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(
-                color = CastDooPalette.Surface,
-                shape = RoundedCornerShape(30.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-                modifier = Modifier.fillMaxWidth().castDooEntrance(1)
-            ) {
-                Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Search, contentDescription = null, tint = CastDooPalette.Muted)
-                    TextField(
-                        value = query,
-                        onValueChange = { query = it.take(64) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("Find people by ID or @username") },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { searchPeople() }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        )
-                    )
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = ""; results = emptyList() }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Clear search", tint = CastDooPalette.Muted)
-                        }
-                    }
-                    FriendPill(if (searching) "Searching" else "Search", filled = true, enabled = networkAvailable && !searching && query.trim().length >= 2) { searchPeople() }
-                }
-            }
-            if (results.isNotEmpty()) {
-                Text("Search results", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-                FriendList {
-                    results.forEachIndexed { index, person ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
-                        FriendRow(person, trailing = {
-                            Column(horizontalAlignment = Alignment.End) {
-                                CastDooUserSafetyActions(person.id, person.displayName, "friend_search")
-                                when {
-                                friends.any { it.id == person.id } -> FriendPill("Friends", filled = false, enabled = false) {}
-                                outgoing.any { it.recipient?.id == person.id } -> FriendPill("Requested", filled = false, enabled = false) {}
-                                incoming.any { it.sender?.id == person.id } -> FriendPill("Review request", filled = false) { tab = 1; results = emptyList(); query = "" }
-                                else -> FriendPill("Add", filled = true, enabled = !busy && !atLimit, cue = CastDooCue.Select) { sendRequest(person) }
-                                }
-                            }
-                        })
-                    }
-                }
-            } else if (query.isBlank()) {
-                Text(
-                    "Search by a friend's CastDoo ID or @username.",
-                    color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 6.dp)
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(30.dp), border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 14.dp, end = 5.dp, top = 3.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = CastDooPalette.Muted)
+                TextField(
+                    value = query, onValueChange = { query = it.take(64) }, modifier = Modifier.weight(1f), singleLine = true,
+                    placeholder = { Text("Search people by name, ID or @username", fontSize = 12.sp) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { searchPeople() }),
+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
                 )
+                FriendPill(if (searching) "Searching" else "Search", filled = true, enabled = networkAvailable && !searching && query.trim().length >= 2) { searchPeople() }
             }
         }
-
-        }
-
+        if (query.isBlank()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Suggested", "Following", "Followers").forEach { label ->
+                    FriendPill(label, filled = tab == label, enabled = !busy) { tab = label }
+                }
+            }
+        } else Text("Search results", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         AnimatedVisibility(visible = feedback.isNotBlank()) {
             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(feedback, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.Text, fontSize = 13.sp)
+                Text(feedback, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = CastDooPalette.Text, fontSize = 12.sp)
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
-
-        // Friends / Requests / Sent
-        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf("Friends" to friends.size, "Requests" to incoming.size, "Sent" to outgoing.size).forEachIndexed { i, (label, count) ->
-                    val on = tab == i
-                    val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(200), label = "friend-tab")
-                    Row(
-                        Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).background(bg)
-                            .castDooPress(cue = CastDooCue.Select) { tab = i }
-                            .padding(vertical = 11.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(label, color = if (on) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium)
-                        if (count > 0) {
-                            Surface(color = if (i == 1) CastDooPalette.AccentPink else CastDooPalette.Ink, shape = RoundedCornerShape(50), modifier = Modifier.padding(start = 6.dp)) {
-                                Text("$count", Modifier.padding(horizontal = 7.dp, vertical = 1.dp), color = if (i == 1) CastDooPalette.Ink else CastDooPalette.LightSurface, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+        if (busy || searching) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
+        val visibleProfiles = when {
+            query.isNotBlank() -> results
+            tab == "Following" -> following
+            tab == "Followers" -> followers
+            else -> suggestions
+        }
+        if (visibleProfiles.isEmpty()) {
+            FriendEmpty(
+                if (query.isNotBlank()) "No creators found" else if (tab == "Suggested") "Discover creators" else "Nothing here yet",
+                if (query.isNotBlank()) "Try a CastDoo ID, display name or @username." else "Search for a creator or explore suggested profiles."
+            )
+        } else FriendList {
+            visibleProfiles.forEachIndexed { index, person ->
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 72.dp), color = CastDooPalette.Rule)
+                FriendRow(person) {
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        CastDooUserSafetyActions(person.id, person.displayName, "social_connections")
+                        FriendPill(if (person.isFollowing) "Following" else "Follow", filled = !person.isFollowing, enabled = !busy) {
+                            toggleFollow(person, !person.isFollowing)
                         }
-                    }
-                }
-            }
-        }
-
-        when (tab) {
-            0 -> if (friends.isEmpty()) {
-                FriendEmpty("Your circle starts here", "Tap Add friend to find someone with their CastDoo ID or @username.")
-            } else {
-                FriendList {
-                    friends.forEachIndexed { index, friend ->
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
-                        FriendRow(friend, trailing = {
-                            Column(horizontalAlignment = Alignment.End) {
-                            CastDooUserSafetyActions(friend.id, friend.displayName, "friends")
-                            var menu by remember { mutableStateOf(false) }
-                            Box {
-                                IconButton(onClick = { menu = true }, enabled = !busy) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More options for ${friend.displayName}", tint = CastDooPalette.Muted)
-                                }
-                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                    DropdownMenuItem(text = { Text("Message") }, onClick = { menu = false; CastDooChatBridge.openWith = ChatContact(friend.id, friend.displayName) })
-                                    DropdownMenuItem(text = { Text("Unfriend", color = CastDooPalette.Danger) }, onClick = { menu = false; removeTarget = friend })
-                                }
-                            }
-                            }
-                        })
-                    }
-                }
-            }
-            1 -> if (incoming.isEmpty()) {
-                FriendEmpty("No requests right now", "When someone sends you a friend request, it will show up here.")
-            } else {
-                if (atLimit) Text("Your friend list is full. Remove a friend to accept new requests.", color = CastDooPalette.Warning, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                FriendList {
-                    incoming.forEachIndexed { index, request ->
-                        val sender = request.sender ?: return@forEachIndexed
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
-                        FriendRow(sender, trailing = {
-                            Column(horizontalAlignment = Alignment.End) {
-                            CastDooUserSafetyActions(sender.id, sender.displayName, "friend_request")
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FriendPill("Decline", filled = false, enabled = !busy) { respond(request, false) }
-                                FriendPill("Accept", filled = true, enabled = !busy && !atLimit, cue = CastDooCue.Success) { respond(request, true) }
-                            }
-                            }
-                        })
-                    }
-                }
-            }
-            else -> if (outgoing.isEmpty()) {
-                FriendEmpty("Nothing waiting", "Requests you send will wait here until the other person answers.")
-            } else {
-                FriendList {
-                    outgoing.forEachIndexed { index, request ->
-                        val target = request.recipient ?: return@forEachIndexed
-                        if (index > 0) HorizontalDivider(Modifier.padding(start = 74.dp), color = CastDooPalette.Rule)
-                        FriendRow(target, trailing = {
-                            Column(horizontalAlignment = Alignment.End) {
-                                CastDooUserSafetyActions(target.id, target.displayName, "sent_request")
-                                FriendPill("Cancel", filled = false, enabled = !busy) { cancelRequest(request) }
-                            }
-                        })
                     }
                 }
             }
@@ -701,24 +543,25 @@ private fun FriendRow(profile: SocialProfile, trailing: @Composable () -> Unit) 
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(profile.displayName, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(profile.secondary, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1)
+            Text(profile.secondary, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1)
+            Text("${profile.followersCount} followers · ${profile.followingCount} following", color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
+            if (profile.bio.isNotBlank()) Text(profile.bio, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 2)
         }
         trailing()
     }
 }
 
 internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact> {
-    val profile = castDooSocialCall(context, JSONObject().put("action", "sync_profile")).optJSONObject("profile")
-    if (profile != null) {
-        CastDooChatBridge.myProfileId = profile.optString("id")
-        CastDooChatBridge.myDisplayName = profile.optString("display_name").ifBlank { profile.optString("username") }.ifBlank { "CastDoo User" }
+    val summary = castDooSocialCall(context, JSONObject().put("action", "social_summary")).optJSONObject("profile")
+    if (summary != null) {
+        CastDooChatBridge.myProfileId = summary.optString("id")
+        CastDooChatBridge.myDisplayName = summary.optString("display_name").ifBlank { summary.optString("username") }.ifBlank { "CastDoo User" }
     }
-    val response = castDooSocialCall(context, JSONObject().put("action", "friends"))
-    val contacts = parseSocialProfiles(response.optJSONArray("friends")).map { ChatContact(it.id, it.displayName) }
+    val response = castDooSocialCall(context, JSONObject().put("action", "message_contacts"))
+    val contacts = parseSocialProfiles(response.optJSONArray("contacts")).map { ChatContact(it.id, it.displayName) }
     CastDooChatBridge.friends = contacts
     return contacts
 }
-
 
 /** Public creator lookup by CastDoo ID. This endpoint intentionally works without a signed-in session. */
 internal suspend fun castDooLookupCreatorProfile(context: Context, publicId: String): JSONObject? = withContext(Dispatchers.IO) {
