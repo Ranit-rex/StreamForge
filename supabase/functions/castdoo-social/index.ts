@@ -417,6 +417,8 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     return { profile: data };
   }
 
+  if (action === "send_message" || action === "messages") throw new Error("CHAT_MIGRATED");
+
   if (action === "send_message") {
     const target = clean(input.to_profile_id, 36);
     const body = clean(input.body, 8000);
@@ -560,7 +562,7 @@ Deno.serve(async (req: Request) => {
       INVALID_CREDENTIALS:[401,"Invalid login details"], CREDENTIALS_REQUIRED:[400,"Enter username/email and password"],
       SEARCH_TOO_SHORT:[400,"Enter at least 2 characters"], INVALID_CREATOR_ID:[400,"Invalid CastDoo creator ID"], INVALID_PROFILE_STYLE:[400,"Invalid creator profile style"], CREATOR_NOT_FOUND:[404,"This creator profile could not be found"], INVALID_RECIPIENT:[400,"Invalid friend"], USER_BLOCKED:[403,"This interaction is unavailable"],
       ALREADY_FRIENDS:[409,"You are already friends"], REQUEST_ALREADY_SENT:[409,"Friend request already sent"], INCOMING_REQUEST_EXISTS:[409,"This user has already sent you a request"], FRIEND_LIMIT_REACHED:[409,"Friend limit reached. Remove a friend first."], FRIENDSHIP_NOT_FOUND:[404,"Friendship not found"], FIREBASE_PROFILE_NOT_READY:[409,"Firebase profile is not ready"], FIREBASE_PROFILE_ID_CONFLICT:[409,"Your Firebase CastDoo ID is already linked to another profile"], INVALID_RESPONSE:[400,"Invalid response"], REQUEST_NOT_FOUND:[404,"Friend request not found"],
-      INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"Friend system is no longer available"], INVALID_CONVERSATION:[400,"Invalid conversation"],
+      CHAT_MIGRATED:[410,"Messaging moved to CastDoo secure chat. Update the app."], INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"Friend system is no longer available"], INVALID_CONVERSATION:[400,"Invalid conversation"],
       FOLLOW_REQUIRED:[403,"You or this creator must follow the other account before messaging"], DM_DISABLED:[403,"This creator has direct messages turned off"], MESSAGE_NOT_ALLOWED:[403,"Direct messaging is not available for this account"],
       INVALID_DISPLAY_NAME:[400,"Display name must be 1–60 characters"], BIO_TOO_LONG:[400,"Bio must be 120 characters or fewer"],
       NAME_CHANGE_LIMIT:[429,"You can change your name or username only twice per month"], BIO_CHANGE_LIMIT:[429,"You can change your bio only five times per month"],
