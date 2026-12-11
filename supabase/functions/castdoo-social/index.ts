@@ -527,7 +527,25 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       if (error) throw error;
       if (!data) throw new Error("CREATOR_NOT_FOUND");
-      return json({ profile: data });
+      const authHeader = (req.headers.get("authorization") ?? "").trim();
+      if (!authHeader) return json({ profile: data });
+      const viewer = await profileFor(await verifyCaller(req));
+      if (viewer.id === data.id) return json({ profile: { ...data, is_following: false, follows_you: false, can_message: false } });
+      const [outgoing, incoming, blocked] = await Promise.all([
+        admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", viewer.id).eq("followed_profile_id", data.id).maybeSingle(),
+        admin.from("profile_follows").select("follower_profile_id").eq("followed_profile_id", viewer.id).eq("follower_profile_id", data.id).maybeSingle(),
+        admin.from("profile_blocks").select("blocker_profile_id")
+          .or(`and(blocker_profile_id.eq.${viewer.id},blocked_profile_id.eq.${data.id}),and(blocker_profile_id.eq.${data.id},blocked_profile_id.eq.${viewer.id})`).limit(1)
+      ]);
+      if (outgoing.error) throw outgoing.error;
+      if (incoming.error) throw incoming.error;
+      if (blocked.error) throw blocked.error;
+      const isFollowing = Boolean(outgoing.data);
+      const followsYou = Boolean(incoming.data);
+      return json({ profile: {
+        ...data, is_following: isFollowing, follows_you: followsYou,
+        can_message: Boolean(data.dm_enabled && !blocked.data?.length && (isFollowing || followsYou))
+      } });
     }
     const caller = await verifyCaller(req);
     return json(await runSocial(action, input, caller));
