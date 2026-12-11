@@ -43,13 +43,19 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<SocialProfile>()) }
+    var suggestions by remember { mutableStateOf(emptyList<SocialProfile>()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        runCatching { castDooSuggestedCreatorProfiles(context) }
+            .onSuccess { suggestions = it; if (query.isBlank()) results = it }
+    }
 
     LaunchedEffect(query) {
         val term = query.trim()
         if (term.length < 2) {
-            results = emptyList()
+            results = if (term.isBlank()) suggestions else emptyList()
             busy = false
             message = ""
         } else {
@@ -107,8 +113,8 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
             }
         }
         if (query.isBlank()) {
-            Text("Find people on CastDoo", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Search by CastDoo ID, display name or username.", color = CastDooPalette.Muted, fontSize = 13.sp)
+            Text("Suggested creators", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Discover people on CastDoo, or search by ID, name or username.", color = CastDooPalette.Muted, fontSize = 13.sp)
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
         if (message.isNotBlank()) Text(message, color = CastDooPalette.Muted, fontSize = 13.sp)
@@ -138,7 +144,9 @@ fun CastDooCreatorSearchScreen(onBack: () -> Unit, onOpenCreatorProfile: (String
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(person.displayName, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("@" + person.username.ifBlank { person.publicId }, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1)
-                                Text("CastDoo ID · " + person.publicId, color = CastDooPalette.Muted, fontSize = 11.sp)
+                                Text("${person.followersCount} followers · ${person.followingCount} following", color = CastDooPalette.Muted, fontSize = 10.sp)
+                                if (person.bio.isNotBlank()) Text(person.bio, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("CastDoo ID · " + person.publicId, color = CastDooPalette.Muted, fontSize = 10.sp)
                             }
                             Icon(Icons.Outlined.PersonAdd, contentDescription = "Open creator profile", tint = CastDooPalette.Accent, modifier = Modifier.size(20.dp))
                         }
@@ -160,8 +168,13 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     var resolvedId by remember(profileId) { mutableStateOf(profileId) }
     var username by remember(profileId) { mutableStateOf("") }
     var socialProfileId by remember(profileId) { mutableStateOf("") }
-    var friends by remember(profileId) { mutableIntStateOf(-1) }
+    var followers by remember(profileId) { mutableIntStateOf(0) }
+    var following by remember(profileId) { mutableIntStateOf(0) }
     var bio by remember(profileId) { mutableStateOf("") }
+    var isFollowing by remember(profileId) { mutableStateOf(false) }
+    var followsYou by remember(profileId) { mutableStateOf(false) }
+    var dmEnabled by remember(profileId) { mutableStateOf(false) }
+    var canMessage by remember(profileId) { mutableStateOf(false) }
     var error by remember(profileId) { mutableStateOf("") }
     var feedback by remember(profileId) { mutableStateOf("") }
     var sending by remember(profileId) { mutableStateOf(false) }
@@ -182,8 +195,13 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 resolvedId = result.optString("publicId").ifBlank { profileId }
                 username = result.optString("username")
                 socialProfileId = result.optString("profileId")
-                friends = result.optInt("friendsCount", -1)
+                followers = result.optInt("followersCount", 0)
+                following = result.optInt("followingCount", 0)
                 bio = result.optString("bio")
+                isFollowing = result.optBoolean("isFollowing", false)
+                followsYou = result.optBoolean("followsYou", false)
+                dmEnabled = result.optBoolean("dmEnabled", false)
+                canMessage = result.optBoolean("canMessage", false)
             }
         } catch (e: Exception) {
             error = e.localizedMessage ?: "Could not load this creator profile."
@@ -193,7 +211,6 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     }
 
     val scope = rememberCoroutineScope()
-    val alreadyFriend = CastDooChatBridge.friends.any { it.id == socialProfileId && socialProfileId.isNotBlank() }
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
     val banner = profileBanners.firstOrNull { it.id == bannerId } ?: profileBanners.firstOrNull() ?: return
     val customAvatar = profileAvatars.firstOrNull { it.id == avatarId }
@@ -228,23 +245,36 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             description = bio.ifBlank { "Creator on CastDoo" },
             chips = listOf("ID " + resolvedId, "CastDoo creator")
         )
-        CreatorStatsRow(listOf(StatItem(if (friends >= 0) friends.toString() else "—", "Friends"), StatItem("—", "Posts"), StatItem("—", "Live")))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CreatorStatsRow(listOf(
+            StatItem(followers.toString(), "Followers"),
+            StatItem(following.toString(), "Following"),
+            StatItem("—", "Live")
+        ))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CreatorButton(
-                if (alreadyFriend) "Friends" else if (sending) "Sending…" else "Add friend",
-                Modifier.weight(1.2f), primary = true,
-                enabled = !loading && !sending && socialProfileId.isNotBlank() && !alreadyFriend
+                if (isFollowing) "Following" else if (sending) "Saving…" else "Follow",
+                Modifier.weight(1f), primary = true,
+                enabled = !loading && !sending && socialProfileId.isNotBlank()
             ) {
                 sending = true
                 scope.launch {
                     feedback = try {
-                        castDooSendFriendRequest(context, socialProfileId)
-                        "Friend request sent."
+                        castDooFollowUser(context, socialProfileId, !isFollowing)
+                        isFollowing = !isFollowing
+                        followers = (followers + if (isFollowing) 1 else -1).coerceAtLeast(0)
+                        canMessage = dmEnabled && (isFollowing || followsYou)
+                        if (isFollowing) "You are now following this creator." else "You unfollowed this creator."
                     } catch (e: Exception) {
-                        e.localizedMessage ?: "Could not send the request."
+                        e.localizedMessage ?: "Could not update follow status."
                     }
                     sending = false
                 }
+            }
+            CreatorButton(
+                if (canMessage) "Message" else if (!dmEnabled) "DMs off" else "Follow to DM",
+                Modifier.weight(1f), enabled = canMessage && !loading
+            ) {
+                CastDooChatBridge.openWith = ChatContact(socialProfileId, name)
             }
             CreatorButton("Copy ID", Modifier.weight(1f)) {
                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
