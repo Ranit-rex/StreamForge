@@ -1493,6 +1493,7 @@ private fun SettingsPanel(
                     ?: analyticsPrefs.edit().putBoolean("consent", enabled).apply()
             })
         }
+    if (castDooIsOwner(logoContext)) {
     SectionHeading("DIAGNOSTICS", "Crash reports & troubleshooting")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -1513,6 +1514,7 @@ private fun SettingsPanel(
             }
             Text(diagnosticsStatus, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
+    }
     }
     }
 }
