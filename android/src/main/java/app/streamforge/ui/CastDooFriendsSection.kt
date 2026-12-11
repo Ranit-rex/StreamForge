@@ -542,18 +542,25 @@ private fun FriendRow(profile: SocialProfile, onClick: () -> Unit, trailing: @Co
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Box(Modifier.size(46.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
-            if (profile.avatarUrl.startsWith("https://")) {
-                AsyncImage(profile.avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-            } else {
-                Text(profile.displayName.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Row(
+            Modifier.weight(1f).clickable(onClick = onClick),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(Modifier.size(46.dp).clip(CircleShape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+                val selectedAvatar = profileAvatars.firstOrNull { it.id == profile.avatarId }
+                when {
+                    selectedAvatar != null -> ProfileAvatarArt(selectedAvatar, Modifier.fillMaxSize())
+                    profile.avatarUrl.startsWith("https://") -> AsyncImage(profile.avatarUrl, contentDescription = "Profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+                    else -> Text(profile.displayName.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(profile.displayName, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(profile.secondary, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1)
-            Text("${profile.followersCount} followers · ${profile.followingCount} following", color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
-            if (profile.bio.isNotBlank()) Text(profile.bio, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 2)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(profile.displayName, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(profile.secondary, color = CastDooPalette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${profile.followersCount} followers · ${profile.followingCount} following", color = CastDooPalette.Muted, fontSize = 10.sp, maxLines = 1)
+                if (profile.bio.isNotBlank()) Text(profile.bio, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
         trailing()
     }
