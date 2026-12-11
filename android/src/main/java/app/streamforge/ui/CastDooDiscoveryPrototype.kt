@@ -783,7 +783,7 @@ private fun CommunityMessageRow(
     val linkContext = LocalContext.current
     var showActions by remember(message.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).pointerInput(message.id) {
-        androidx.compose.foundation.gestures.detectTapGestures(onLongPress = { showActions = true })
+        detectTapGestures(onLongPress = { showActions = true })
     }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
