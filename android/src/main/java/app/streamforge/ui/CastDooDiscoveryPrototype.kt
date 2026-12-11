@@ -251,7 +251,12 @@ fun CastDooDiscoveryPrototype() {
                                 onEdit = { editingMessageId = message.id; editText = message.text; dialog = "edit-message" },
                                 onDelete = { updateServer(CastDooCommunityLogic.deleteMessage(server, channel.id, message.id, state.currentUserId)) },
                                 onPin = { updateServer(CastDooCommunityLogic.togglePin(server, channel.id, message.id, state.currentUserId)) },
-                                onReport = { scope.launch { snackbar.showSnackbar("Report saved in this local test preview.") } },
+                                onReport = {
+                                    val reports = prefs.getStringSet("reports", emptySet())?.toMutableSet() ?: mutableSetOf()
+                                    reports.add("${server.id}:${channel.id}:${message.id}")
+                                    prefs.edit().putStringSet("reports", reports).apply()
+                                    scope.launch { snackbar.showSnackbar("Report added to this device's test queue.") }
+                                },
                                 onReact = { emoji -> updateServer(CastDooCommunityLogic.toggleReaction(server, channel.id, message.id, emoji)) }
                             )
                         }
