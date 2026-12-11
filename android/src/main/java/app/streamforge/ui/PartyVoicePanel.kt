@@ -1151,7 +1151,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
     }
     if (showInviteDialog) {
         joined?.let { activeRoom ->
-            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, profileId = socialProfileId, senderName = displayName, onDismiss = { showInviteDialog = false })
+            PartyInviteDialog(roomId = activeRoom.id, roomName = activeRoom.name, profileId = socialProfileId.ifBlank { CastDooChatBridge.myProfileId }, senderName = displayName, onDismiss = { showInviteDialog = false })
         }
     }
 }
@@ -1163,12 +1163,13 @@ private fun PartyInviteDialog(roomId: String, roomName: String, profileId: Strin
     val inviteUrl = remember(roomId) { "https://playovia.xyz/castdoo/party/?code=" + Uri.encode(roomId) }
     var qrBitmap by remember(inviteUrl) { mutableStateOf<Bitmap?>(null) }
     var contacts by remember { mutableStateOf(CastDooChatBridge.contacts) }
+    var senderProfileId by remember { mutableStateOf(profileId) }
     var sentTo by remember { mutableStateOf<Set<String>>(emptySet()) }
     var inviteStatus by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         if (!CastDooChatBridge.messageContactsLoaded || contacts.isEmpty()) {
             runCatching { loadCastDooChatContacts(context) }
-                .onSuccess { contacts = it }
+                .onSuccess { contacts = it; senderProfileId = CastDooChatBridge.myProfileId.ifBlank { profileId } }
                 .onFailure { inviteStatus = "Friend list unavailable. You can still share the link." }
         }
     }
@@ -1194,7 +1195,7 @@ private fun PartyInviteDialog(roomId: String, roomName: String, profileId: Strin
                 Text("Scan to open CastDoo and join this room.", color = VoiceMuted, fontSize = 12.sp)
                 Text("Room code: $roomId", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(inviteUrl, color = VoiceMuted, fontSize = 10.sp, maxLines = 2)
-                if (profileId.isNotBlank()) {
+                if (senderProfileId.isNotBlank()) {
                     Text("Invite friends directly", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     if (contacts.isEmpty()) {
                         Text("No eligible DM contacts yet.", color = VoiceMuted, fontSize = 11.sp)
@@ -1208,7 +1209,7 @@ private fun PartyInviteDialog(roomId: String, roomName: String, profileId: Strin
                                         onClick = {
                                             val message = "Hey! Join my CastDoo Party: $roomName\\nRoom code: $roomId\\n$inviteUrl"
                                             CastDooChatNetwork.sendMessageInBackground(
-                                                context, friend.id, false, listOf(profileId, friend.id), profileId,
+                                                context, friend.id, false, listOf(senderProfileId, friend.id), senderProfileId,
                                                 UUID.randomUUID().toString(), message, senderName,
                                                 onSuccess = { sentTo = sentTo + friend.id; inviteStatus = "Invite sent to ${friend.name}." },
                                                 onFailure = { inviteStatus = it }
