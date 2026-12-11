@@ -180,7 +180,9 @@ internal suspend fun castDooSearchCreatorProfiles(context: Context, query: Strin
     val response = castDooSocialCall(context, JSONObject().put("action", "search").put("query", term))
     val normalized = term.removePrefix("@").lowercase()
     return parseSocialProfiles(response.optJSONArray("profiles"))
-        .filter { it.publicId.isNotBlank() }
+        // The public profile endpoint accepts CastDoo public IDs only. Reject malformed
+        // rows here so a bad search result can never navigate into an invalid profile route.
+        .filter { Regex("^[A-Z0-9]{5,7}$").matches(it.publicId.trim().uppercase()) }
         .distinctBy { it.id }
         .sortedBy { profile ->
             when {
