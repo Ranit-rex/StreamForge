@@ -244,7 +244,7 @@ internal fun CastDooAvatar(photoUrl: String?, name: String, modifier: Modifier =
 }
 
 @Composable
-internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> Unit) {
+internal fun CastDooStylePicker(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     remember { CastDooProfileStyle.load(context); 0 }
     val paid = true
@@ -256,11 +256,7 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                 .onFailure { note = "Saved on this device. Public profile sync failed; try again when connected." }
         }
     }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(24.dp), color = CastDooPalette.Surface) {
-            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Profile style", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                ProfileBannerArt(CastDooProfileStyle.banner, Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(16.dp)))
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Banner", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 profileBanners.chunked(3).forEach { rowItems ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -318,8 +314,5 @@ internal fun CastDooProfileStyleDialog(membershipPlan: String, onDismiss: () -> 
                 }
                 if (note.isNotBlank()) Text(note, color = CastDooPalette.Accent, fontSize = 12.sp)
                 else Text("All banners and avatars are free for now. More styles are coming.", color = CastDooPalette.Muted, fontSize = 11.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onDismiss) { Text("Done") } }
-            }
-        }
     }
 }

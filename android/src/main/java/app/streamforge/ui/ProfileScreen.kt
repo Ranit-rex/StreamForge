@@ -69,7 +69,7 @@ private const val CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child
 private const val CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
 
 @Composable
-fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}, onOpenCreatorProfile: (String) -> Unit = {}, onOpenCreatorSearch: () -> Unit = {}) {
+fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}, onOpenHelp: () -> Unit = {}, onOpenCreatorProfile: (String) -> Unit = {}, onOpenCreatorSearch: () -> Unit = {}, onOpenEdit: () -> Unit = {}) {
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
@@ -154,51 +154,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             }
     }
 
-    if (showEdit) AlertDialog(
-        onDismissRequest = { if (!saving) showEdit = false },
-        title = { Text("Edit profile name") },
-        text = {
-            OutlinedTextField(
-                value = editName, onValueChange = { editName = it.take(60) },
-                singleLine = true, label = { Text("Display name") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = !saving && editName.trim().isNotEmpty(), onClick = {
-                val current = auth.currentUser
-                if (current == null) {
-                    message = "Please sign in again."
-                    showEdit = false
-                } else {
-                    saving = true
-                    val clean = editName.trim().take(60)
-                    runCatching {
-                        FirebaseFirestore.getInstance().collection("users").document(current.uid)
-                            .update(mapOf("displayName" to clean, "updatedAt" to FieldValue.serverTimestamp()))
-                    }.onSuccess { task ->
-                        task.addOnSuccessListener {
-                            runCatching {
-                                current.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(clean).build())
-                            }
-                            displayName = clean
-                            saving = false
-                            showEdit = false
-                            message = "Profile updated successfully."
-                        }.addOnFailureListener { error ->
-                            saving = false
-                            message = error.localizedMessage ?: "Profile update failed."
-                        }
-                    }.onFailure { error ->
-                        saving = false
-                        message = error.localizedMessage ?: "Profile update failed."
-                    }
-                }
-            }) { Text(if (saving) "Saving…" else "Save") }
-        },
-        dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel") } }
-    )
-
     if (showSignOut) AlertDialog(
         onDismissRequest = { showSignOut = false },
         title = { Text("Sign out of CastDoo?") },
@@ -216,8 +171,10 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var tab by remember { mutableStateOf(ProfileTab.Videos) }
     var showConnections by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
-    remember { CastDooProfileStyle.load(context); 0 }
+    remember { CastDooProfileStyle.load(context); CastDooMyProfile.load(context); 0 }
     val styleBanner = CastDooProfileStyle.banner
+    LaunchedEffect(displayName, publicId) { CastDooMyProfile.name = displayName; CastDooMyProfile.publicId = publicId }
+    LaunchedEffect(CastDooMyProfile.savedName) { if (CastDooMyProfile.savedName.isNotBlank()) displayName = CastDooMyProfile.savedName }
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
         runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
     }
@@ -277,47 +234,25 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
-            Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(18.dp))) {
-                ProfileBannerArt(styleBanner, Modifier.fillMaxSize())
-                Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 14.dp, end = 10.dp, top = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    Text("@" + publicId, Modifier.weight(1f), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { showStyle = true }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "Profile style", tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
-                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
-                }
+        val handle = CastDooSocialCache.myProfile?.username?.takeIf { it.isNotBlank() } ?: publicId
+        CreatorHeader(
+            banner = styleBanner, avatarId = CastDooProfileStyle.avatarId, photoUrl = avatarUrl,
+            name = displayName, handle = handle,
+            description = CastDooMyProfile.bio.ifBlank { if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member" },
+            meta = "CastDoo ID " + publicId + "  ·  Level " + CastDooActivity.level(CastDooActivity.xp(context)) + "  ·  joined " + memberSince
+        ) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { onOpenEdit() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Tune, contentDescription = "Edit and customize profile", tint = Color.White, modifier = Modifier.size(17.dp))
             }
-            Row(
-                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(Modifier.size(96.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
-                        CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 32)
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text("@" + publicId, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
-                }
-                if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(17.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            CreatorStat("$friendCount", "Friends", Modifier.weight(1f).clickable { showConnections = true })
-            CreatorStat("$requestCount", "Requests", Modifier.weight(1f).clickable { showConnections = true })
-            CreatorStat("$streakDays", "Streak", Modifier.weight(1f))
-        }
-        Text("Level " + CastDooActivity.level(CastDooActivity.xp(context)) + " · joined " + memberSince, color = ProfileMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 3.dp))
+        CreatorStatsRow(listOf(
+            StatItem("$friendCount", "Friends") { showConnections = true },
+            StatItem("$requestCount", "Requests") { showConnections = true },
+            StatItem("$streakDays", "Streak")
+        ))
         if (CastDooSocialCache.incomingCount > 0) Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CastDooPalette.PinkTint).clickable { showConnections = true }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -327,7 +262,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         }
         // Instagram's three buttons
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            ProfileActionButton("Edit profile", Modifier.weight(1f)) { editName = displayName; showEdit = true }
+            ProfileActionButton("Edit profile", Modifier.weight(1f)) { onOpenEdit() }
             ProfileActionButton("Share profile", Modifier.weight(1f)) { shareProfile() }
             Box(Modifier.size(38.dp).clip(RoundedCornerShape(50)).background(ProfileCardAlt).clickable { showConnections = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Groups, contentDescription = "Find people", tint = CastDooPalette.Text, modifier = Modifier.size(20.dp))
@@ -362,7 +297,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         Spacer(Modifier.height(8.dp))
     }
 
-    if (showStyle) CastDooProfileStyleDialog(membershipPlan) { showStyle = false }
     if (showConnections) androidx.compose.ui.window.Dialog(
         onDismissRequest = { showConnections = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
