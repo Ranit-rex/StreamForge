@@ -194,42 +194,71 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
     val user = auth.currentUser
     val scope = rememberCoroutineScope()
     remember { CastDooProfileStyle.load(context); CastDooMyProfile.load(context); 0 }
-    var name by remember { mutableStateOf(CastDooMyProfile.name.ifBlank { user?.displayName.orEmpty() }) }
-    var bio by remember { mutableStateOf(CastDooMyProfile.bio) }
+    val cached = CastDooSocialCache.myProfile
+    var name by remember { mutableStateOf(cached?.displayName?.ifBlank { CastDooMyProfile.name } ?: CastDooMyProfile.name.ifBlank { user?.displayName.orEmpty() }) }
+    var username by remember { mutableStateOf(cached?.username.orEmpty()) }
+    var bio by remember { mutableStateOf(cached?.bio?.ifBlank { CastDooMyProfile.bio } ?: CastDooMyProfile.bio) }
+    var dmEnabled by remember { mutableStateOf(cached?.dmEnabled ?: false) }
+    var nameRemaining by remember { mutableIntStateOf(cached?.nameChangesRemaining ?: 2) }
+    var bioRemaining by remember { mutableIntStateOf(cached?.bioChangesRemaining ?: 5) }
     var saving by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val canRename = user != null
-    val handle = CastDooSocialCache.myProfile?.username?.takeIf { it.isNotBlank() } ?: CastDooMyProfile.publicId
-
-    fun finish(cleanName: String) {
-        CastDooMyProfile.saveBio(context, bio.trim().take(120))
-        scope.launch {
-            runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
-        }
-        saving = false
-        message = "Profile saved."
-        if (cleanName.isNotBlank()) { CastDooMyProfile.name = cleanName; CastDooMyProfile.savedName = cleanName }
-    }
+    val handle = username.ifBlank { cached?.publicId ?: CastDooMyProfile.publicId }
 
     fun save() {
-        val clean = name.trim().take(60)
-        val current = auth.currentUser
-        if (!canRename || current == null || clean.isBlank() || clean == CastDooMyProfile.name) { finish(""); return }
+        val cleanName = name.trim().take(60)
+        val cleanUsername = username.trim().lowercase().take(24)
+        val cleanBio = bio.trim().take(120)
+        val old = CastDooSocialCache.myProfile
+        if (cleanName.isBlank()) { message = "Display name cannot be empty."; return }
+        if (cleanUsername.isNotBlank() && !Regex("^[a-zA-Z0-9_.]{3,24}$").matches(cleanUsername)) {
+            message = "Username must be 3–24 letters, numbers, dots or underscores."
+            return
+        }
+        val nameChanged = cleanName != old?.displayName
+        val usernameChanged = cleanUsername != old?.username.orEmpty()
+        val bioChanged = cleanBio != old?.bio.orEmpty()
+        val dmChanged = dmEnabled != (old?.dmEnabled ?: false)
+        if ((nameChanged || usernameChanged) && nameRemaining <= 0) {
+            message = "You have used both name/username changes for this month."; return
+        }
+        if (bioChanged && bioRemaining <= 0) { message = "You have used all five bio changes for this month."; return }
         saving = true
-        runCatching {
-            FirebaseFirestore.getInstance().collection("users").document(current.uid)
-                .update(mapOf("displayName" to clean, "updatedAt" to FieldValue.serverTimestamp()))
-        }.onSuccess { task ->
-            task.addOnSuccessListener {
-                runCatching { current.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(clean).build()) }
-                finish(clean)
-            }.addOnFailureListener { error ->
-                saving = false
-                message = error.localizedMessage ?: "Could not save your name."
-            }
-        }.onFailure { error ->
-            saving = false
-            message = error.localizedMessage ?: "Could not save your name."
+        message = ""
+        scope.launch {
+            try {
+                if (nameChanged || usernameChanged || bioChanged) {
+                    val updated = castDooUpdateProfile(
+                        context,
+                        if (nameChanged) cleanName else null,
+                        if (usernameChanged) cleanUsername else null,
+                        if (bioChanged) cleanBio else null
+                    )
+                    nameRemaining = updated.optInt("name_changes_remaining", nameRemaining)
+                    bioRemaining = updated.optInt("bio_changes_remaining", bioRemaining)
+                }
+                if (dmChanged) castDooSetDmEnabled(context, dmEnabled)
+                if (nameChanged && user != null &&
+                    context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE).getString("active_provider", "") == "google") {
+                    runCatching {
+                        FirebaseFirestore.getInstance().collection("users").document(user.uid)
+                            .update(mapOf("displayName" to cleanName, "updatedAt" to FieldValue.serverTimestamp()))
+                    }
+                    runCatching {
+                        user.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(cleanName).build())
+                    }
+                }
+                CastDooMyProfile.name = cleanName
+                CastDooMyProfile.savedName = cleanName
+                CastDooMyProfile.saveBio(context, cleanBio)
+                runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
+                castDooLoadSocial(context)
+                nameRemaining = CastDooSocialCache.myProfile?.nameChangesRemaining ?: nameRemaining
+                bioRemaining = CastDooSocialCache.myProfile?.bioChangesRemaining ?: bioRemaining
+                message = "Profile saved and synced for everyone."
+            } catch (error: Exception) {
+                message = error.localizedMessage ?: "Could not save your profile."
+            } finally { saving = false }
         }
     }
 
@@ -241,24 +270,38 @@ internal fun CastDooProfileEditScreen(onBack: () -> Unit) {
             Text("Edit profile", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             TextButton(enabled = !saving, onClick = { save() }) { Text(if (saving) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
         }
-        // Live preview of exactly what others will see
         CreatorHeader(
             banner = CastDooProfileStyle.banner, avatarId = CastDooProfileStyle.avatarId, photoUrl = user?.photoUrl?.toString(),
-            name = name, handle = handle.ifBlank { "you" }, description = bio, chips = listOf("Preview of your public profile")
+            name = name, handle = handle.ifBlank { "you" }, description = bio, chips = listOf("Public creator profile")
         )
         OutlinedTextField(
-            value = name, onValueChange = { name = it.take(60) }, enabled = canRename, singleLine = true,
+            value = name, onValueChange = { name = it.take(60) }, singleLine = true,
             label = { Text("Display name") }, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
-            supportingText = { if (!canRename) Text("Name changes are not available for this sign-in type yet.") }
+            supportingText = { Text("$nameRemaining of 2 name/username changes left this month") }
+        )
+        OutlinedTextField(
+            value = username, onValueChange = { username = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' }.take(24) },
+            singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None),
+            supportingText = { Text("@username · Name and username share the same 2-change monthly limit") }
         )
         OutlinedTextField(
             value = bio, onValueChange = { bio = it.take(120) }, label = { Text("Bio") }, modifier = Modifier.fillMaxWidth(),
-            maxLines = 3, supportingText = { Text("${bio.length}/120. Shown on your profile on this phone.") }
+            maxLines = 3, supportingText = { Text("$bioRemaining of 5 bio changes left this month · ${bio.length}/120") }
         )
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Allow direct messages", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Off by default. People can message you only when you enable this and either account follows the other.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                }
+                Switch(checked = dmEnabled, onCheckedChange = { dmEnabled = it }, enabled = !saving)
+            }
+        }
         Text("Banner and avatar", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
         CastDooStylePicker()
-        if (message.isNotBlank()) Text(message, color = CastDooPalette.Accent, fontSize = 13.sp)
+        if (message.isNotBlank()) Text(message, color = if (message.contains("saved", true)) CastDooPalette.Success else CastDooPalette.Accent, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
     }
 }
