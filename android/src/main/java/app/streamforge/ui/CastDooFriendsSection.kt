@@ -81,14 +81,7 @@ internal data class SocialProfile(
     }
 }
 
-internal data class SocialRequest(
-    val id: String,
-    val fromId: String,
-    val toId: String,
-    val status: String,
-    val sender: SocialProfile?,
-    val recipient: SocialProfile?
-)
+
 
 private fun JSONObject.toSocialProfile(): SocialProfile = SocialProfile(
     id = optString("id"),
@@ -116,20 +109,7 @@ private fun parseSocialProfiles(array: JSONArray?): List<SocialProfile> {
     }
 }
 
-private fun parseSocialRequests(array: JSONArray?): List<SocialRequest> {
-    if (array == null) return emptyList()
-    return (0 until array.length()).mapNotNull { i ->
-        val item = array.optJSONObject(i) ?: return@mapNotNull null
-        SocialRequest(
-            id = item.optString("id"),
-            fromId = item.optString("from_profile_id"),
-            toId = item.optString("to_profile_id"),
-            status = item.optString("status"),
-            sender = item.optJSONObject("profiles_from")?.toSocialProfile(),
-            recipient = item.optJSONObject("profiles_to")?.toSocialProfile()
-        )
-    }
-}
+
 
 private suspend fun castDooSocialToken(context: Context): String = withContext(Dispatchers.IO) {
     val provider = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
@@ -160,11 +140,7 @@ private suspend fun castDooSocialToken(context: Context): String = withContext(D
 internal object CastDooSocialCache {
     var loaded by mutableStateOf(false)
     var myProfile by mutableStateOf<SocialProfile?>(null)
-    var friends by mutableStateOf(emptyList<SocialProfile>())
-    var requests by mutableStateOf(emptyList<SocialRequest>())
     var initialConnectionsTab by mutableStateOf("Suggested")
-    val incomingCount: Int get() = 0
-    val outgoingCount: Int get() = 0
 }
 
 internal suspend fun castDooSyncProfileStyle(context: Context, bannerId: String, avatarId: String) {
@@ -181,8 +157,6 @@ internal suspend fun castDooLoadSocial(context: Context) {
         CastDooProfileStyle.selectBanner(context, me.bannerId)
         CastDooProfileStyle.selectAvatar(context, me.avatarId)
     }
-    CastDooSocialCache.friends = emptyList()
-    CastDooSocialCache.requests = emptyList()
     CastDooSocialCache.loaded = true
     CastDooChatBridge.myProfileId = me?.id.orEmpty()
     CastDooChatBridge.myDisplayName = me?.displayName.orEmpty()
@@ -353,7 +327,7 @@ internal fun CastDooUserSafetyActions(targetProfileId: String, targetName: Strin
 }
 
 @Composable
-fun CastDooFriendsSection() {
+fun CastDooConnectionsSection() {
     val context = LocalContext.current
     val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
