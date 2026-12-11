@@ -367,14 +367,14 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22 || selectedTab == 24) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
-                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 14.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 6.dp }
+                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14, 24 -> 0.dp; else -> 6.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab != 14 && selectedTab != 5) {
+                    if (selectedTab != 14 && selectedTab != 5 && selectedTab != 24) {
                         StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
                     }
                     if (selectedTab == 0 || selectedTab == 2) {
