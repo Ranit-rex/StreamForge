@@ -142,8 +142,23 @@ internal class PartyVoiceEngine(
                 var stage = "webrtc.initialize_native"
                 try {
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
-                    PeerConnectionFactory.initialize(
-                        PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions()
+                    val nativeAlreadyInitialized = synchronized(nativeInitLock) {
+                        if (nativeInitialized) {
+                            true
+                        } else {
+                            CrashDiagnostics.event(app, "WEBRTC_NATIVE_INIT_BEGIN", "sdk=${Build.VERSION.SDK_INT}")
+                            PeerConnectionFactory.initialize(
+                                PeerConnectionFactory.InitializationOptions.builder(app).createInitializationOptions()
+                            )
+                            nativeInitialized = true
+                            CrashDiagnostics.event(app, "WEBRTC_NATIVE_INIT_DONE")
+                            false
+                        }
+                    }
+                    CrashDiagnostics.event(
+                        app,
+                        "WEBRTC_NATIVE_INIT_STATUS",
+                        if (nativeAlreadyInitialized) "already_initialized" else "initialized_now"
                     )
                     stage = "webrtc.fetch_ice_servers"
                     CrashDiagnostics.event(app, "WEBRTC_STAGE", stage)
@@ -1167,6 +1182,8 @@ internal class PartyVoiceEngine(
     private companion object {
         const val TAG = "StreamForgeVoice"
         const val LOCAL_MIC_MONITOR_ID = "__local_mic_monitor__"
+        private val nativeInitLock = Any()
+        @Volatile private var nativeInitialized = false
         val sharedClient: OkHttpClient = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
