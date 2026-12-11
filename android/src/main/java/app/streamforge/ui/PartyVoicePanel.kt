@@ -746,12 +746,47 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                 val displayMembers = liveMembers.ifEmpty {
                     room.members.ifEmpty { listOf(VoiceMember(memberId, displayName.ifBlank { "You" })) }
                 }
+                val ownHandRaised = room.members.firstOrNull { it.id == memberId }?.handRaised == true
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("People here", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Text("Tap a member for volume and mute controls.", color = VoiceMuted, fontSize = 10.sp)
                     }
                     Text("${displayMembers.size} / 6", color = VoiceMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (room.handQueue.isNotEmpty() && room.hostMemberId == memberId) {
+                    Surface(color = VoiceCard, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Speaker requests · ${room.handQueue.size}", color = VoiceText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            room.handQueue.forEach { requester ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(requester.name, color = VoiceText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                    JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                                        .put("voiceToken", room.voiceToken).put("action", "promote")
+                                                        .put("targetMemberId", requester.id))
+                                            }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
+                                                .onFailure { error = it.message ?: "Could not promote speaker." }
+                                        }
+                                    }) { Text("Make speaker", color = VoiceAccent, fontSize = 11.sp) }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            runCatching {
+                                                voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                    JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                                        .put("voiceToken", room.voiceToken).put("action", "reject-hand")
+                                                        .put("targetMemberId", requester.id))
+                                            }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
+                                                .onFailure { error = it.message ?: "Could not reject request." }
+                                        }
+                                    }) { Text("Reject", color = VoiceMuted, fontSize = 11.sp) }
+                                }
+                            }
+                        }
+                    }
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
@@ -814,6 +849,16 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                         PartyDockButton("Mic", active = voiceState.micEnabled, glyph = "mic") {
                             PartyVoiceService.setMicEnabled(context, !voiceState.micEnabled)
                         }
+                        PartyDockButton(if (ownHandRaised) "Lower hand" else "Raise hand", active = ownHandRaised, glyph = "hand") {
+                            scope.launch {
+                                runCatching {
+                                    voiceRequest(room.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/hand", "POST",
+                                        JSONObject().put("roomId", room.id).put("memberId", memberId)
+                                            .put("voiceToken", room.voiceToken).put("raised", !ownHandRaised))
+                                }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = room.voiceToken, serverUrl = room.serverUrl) }
+                                    .onFailure { error = it.message ?: "Could not update your hand." }
+                            }
+                        }
                         PartyDockButton("Speaker", active = voiceState.speakerEnabled, glyph = "speaker") {
                             PartyVoiceService.setSpeakerEnabled(context, !voiceState.speakerEnabled)
                         }
@@ -821,7 +866,6 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             PartyVoiceService.leave(context)
                             joined = null
                             showRoomCode = false
-                            showRemoteScreen = false
                             prefs.edit().remove("room_id").remove("voice_token").remove("room_name").apply()
                             scope.launch {
                                 // The service performs the authenticated leave on its own
@@ -887,6 +931,25 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)
                         ) { Text(if (memberActionBusy) "Please wait…" else if (member.muted) "Unmute member" else "Mute member") }
+                        if (member.speaker) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        memberActionBusy = true
+                                        runCatching {
+                                            voiceRequest(currentRoom.serverUrl.ifBlank { serverUrl }, "/api/voice/rooms/control", "POST",
+                                                JSONObject().put("roomId", currentRoom.id).put("memberId", memberId)
+                                                    .put("voiceToken", currentRoom.voiceToken).put("action", "remove-speaker")
+                                                    .put("targetMemberId", member.id))
+                                        }.onSuccess { joined = parseVoiceRoom(it).copy(voiceToken = currentRoom.voiceToken, serverUrl = currentRoom.serverUrl) }
+                                            .onFailure { error = it.message ?: "Could not remove speaker." }
+                                        memberActionBusy = false
+                                    }
+                                },
+                                enabled = !memberActionBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Remove speaker role", color = VoiceAccent) }
+                        }
                         OutlinedButton(
                             onClick = {
                                 scope.launch {
