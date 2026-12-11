@@ -951,7 +951,7 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = VoiceAccent)
                         ) { Text(if (memberActionBusy) "Please wait…" else if (member.muted) "Unmute member" else "Mute member") }
-                        if (member.speaker) {
+                        if (member.speaker && member.id != currentRoom.hostMemberId) {
                             OutlinedButton(
                                 onClick = {
                                     scope.launch {
