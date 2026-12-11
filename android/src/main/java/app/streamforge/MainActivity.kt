@@ -286,6 +286,8 @@ class MainActivity : ComponentActivity() {
             }
           }
         }
+        creatorIdFromIntent(intent)?.let { CastDooChatBridge.openCreatorProfileId = it }
+        partyRoomIdFromIntent(intent)?.let { CastDooChatBridge.openPartyRoomId = it }
         handleNotificationAction(intent)
     }
 
@@ -293,7 +295,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         creatorIdFromIntent(intent)?.let { CastDooChatBridge.openCreatorProfileId = it }
+        partyRoomIdFromIntent(intent)?.let { CastDooChatBridge.openPartyRoomId = it }
         handleNotificationAction(intent)
+    }
+
+    private fun partyRoomIdFromIntent(source: Intent?): String? {
+        val data = source?.data ?: return null
+        if (data.scheme !in listOf("http", "https") || data.host != "playovia.xyz" ||
+            data.pathSegments.take(2) != listOf("castdoo", "party")) return null
+        return data.getQueryParameter("code")?.takeIf { it.matches(Regex("^[0-9]{6,7}$")) }
     }
 
     private fun creatorIdFromIntent(source: Intent?): String? {
