@@ -770,7 +770,7 @@ private fun ChatList(
             if (contacts.isEmpty()) {
                 Surface(color = Chat.raised, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Avatar("Friends", 52)
+                        Avatar("Contacts", 52)
                         Text(if (CastDooChatBridge.contacts.isEmpty()) "No eligible contacts" else "No matching contacts", color = Chat.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Text("Follow someone who has enabled DMs to start a chat.", color = Chat.muted, fontSize = 12.sp)
                     }
