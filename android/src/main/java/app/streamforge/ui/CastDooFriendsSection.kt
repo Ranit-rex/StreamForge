@@ -565,7 +565,7 @@ internal suspend fun loadCastDooChatContacts(context: Context): List<ChatContact
         CastDooChatBridge.myDisplayName = summary.optString("display_name").ifBlank { summary.optString("username") }.ifBlank { "CastDoo User" }
     }
     val response = castDooSocialCall(context, JSONObject().put("action", "message_contacts"))
-    val contacts = parseSocialProfiles(response.optJSONArray("contacts")).map { ChatContact(it.id, it.displayName, it.avatarUrl, it.avatarId, it.bannerId) }
+    val contacts = parseSocialProfiles(response.optJSONArray("contacts")).map { ChatContact(it.id, it.displayName, it.avatarUrl, it.avatarId, it.bannerId, it.publicId) }
     CastDooChatBridge.contacts = contacts
     CastDooChatBridge.messageContactsLoaded = true
     return contacts
