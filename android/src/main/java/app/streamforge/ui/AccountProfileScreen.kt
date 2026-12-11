@@ -63,6 +63,7 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     val context = LocalContext.current
     val auth = remember { FirebaseAuth.getInstance() }
     val user = auth.currentUser
+    val scope = rememberCoroutineScope()
     val activeProvider = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
         .getString("active_provider", "").orEmpty()
     val storedSupabaseProfile = remember { readCastDooSupabaseProfile(context) }
@@ -149,29 +150,26 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         confirmButton = {
             TextButton(enabled = !saving && editName.trim().isNotEmpty(), onClick = {
                 val current = auth.currentUser
-                if (current == null) {
-                    message = "Please sign in again."
-                    showEdit = false
-                } else {
-                    saving = true
-                    val clean = editName.trim().take(60)
-                    runCatching {
-                        FirebaseFirestore.getInstance().collection("users").document(current.uid)
-                            .update(mapOf("displayName" to clean, "updatedAt" to FieldValue.serverTimestamp()))
-                    }.onSuccess { task ->
-                        task.addOnSuccessListener {
+                val clean = editName.trim().take(60)
+                saving = true
+                scope.launch {
+                    try {
+                        castDooUpdateProfile(context, clean, null, null)
+                        if (current != null && activeProvider == "google") {
+                            runCatching {
+                                FirebaseFirestore.getInstance().collection("users").document(current.uid)
+                                    .update(mapOf("displayName" to clean, "updatedAt" to FieldValue.serverTimestamp()))
+                            }
                             runCatching {
                                 current.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder().setDisplayName(clean).build())
                             }
-                            displayName = clean
-                            saving = false
-                            showEdit = false
-                            message = "Profile updated successfully."
-                        }.addOnFailureListener { error ->
-                            saving = false
-                            message = error.localizedMessage ?: "Profile update failed."
                         }
-                    }.onFailure { error ->
+                        castDooLoadSocial(context)
+                        displayName = clean
+                        saving = false
+                        showEdit = false
+                        message = "Profile updated successfully."
+                    } catch (error: Exception) {
                         saving = false
                         message = error.localizedMessage ?: "Profile update failed."
                     }
