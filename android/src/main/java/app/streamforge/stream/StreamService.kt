@@ -2033,7 +2033,7 @@ class StreamService : Service(), ConnectChecker {
                 addView(label("Code $roomId  ·  ${voice.participants.size.coerceAtLeast(1)} here  ·  ${if (voice.mediaConnected) "Voice connected" else voice.status}", 9.5f, 0xFF666D82.toInt()).apply { gravity = Gravity.START })
             })
             host.addView(heading("In the room"))
-            val friendNames = CastDooChatBridge.friends.map { it.name.trim().lowercase() }.toSet()
+            val friendNames = CastDooChatBridge.contacts.map { it.name.trim().lowercase() }.toSet()
             val people = voice.participants.take(6)
             if (people.isEmpty()) {
                 host.addView(label("Waiting for others to join", 10.5f, 0xFF666D82.toInt()).apply { gravity = Gravity.START })
