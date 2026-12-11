@@ -277,37 +277,38 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(bottom = 34.dp)) {
-            Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(16.dp))) {
+        Box(Modifier.fillMaxWidth().padding(bottom = 48.dp)) {
+            Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(18.dp))) {
                 ProfileBannerArt(styleBanner, Modifier.fillMaxSize())
                 Row(
-                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 13.dp, end = 9.dp, top = 8.dp),
+                    Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(start = 14.dp, end = 10.dp, top = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text("@" + publicId, Modifier.weight(1f), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { showStyle = true }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Tune, contentDescription = "Profile style", tint = Color.White, modifier = Modifier.size(16.dp))
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { showStyle = true }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Tune, contentDescription = "Profile style", tint = Color.White, modifier = Modifier.size(17.dp))
                     }
-                    Box(Modifier.size(30.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(16.dp))
+                    Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)).clickable { shareProfile() }, contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Share, contentDescription = "Share profile", tint = Color.White, modifier = Modifier.size(17.dp))
                     }
                 }
             }
             Box(
-                Modifier.align(Alignment.BottomStart).offset(y = 34.dp).size(72.dp)
+                Modifier.align(Alignment.BottomStart).offset(y = 46.dp).size(96.dp)
                     .clip(CircleShape).background(ringBrush).padding(3.dp)
             ) {
                 Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp)) {
-                    CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 24)
+                    CastDooAvatar(avatarUrl, displayName, Modifier.fillMaxSize(), 32)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Spacer(Modifier.width(82.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member", color = CastDooPalette.Text, fontSize = 12.sp, maxLines = 1)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Spacer(Modifier.width(104.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(displayName.ifBlank { "CastDoo User" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("@" + publicId, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member", color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1)
             }
             if (loading) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
         }
