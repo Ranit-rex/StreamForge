@@ -335,7 +335,7 @@ fun CastDooDiscoveryPrototype() {
                                     Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(15.dp).clickable { dialog = "create-channel"; channelName = ""; channelKind = "TEXT"; channelCategory = category })
                                 }
                                 channels.forEach { item ->
-                                    val active = item.id == channel.id
+                                    val active = item.id == channel?.id
                                     val icon = when (item.kind) {
                                         "VOICE", "STAGE" -> Icons.Outlined.Videocam
                                         "ANNOUNCEMENT" -> Icons.Outlined.Campaign
