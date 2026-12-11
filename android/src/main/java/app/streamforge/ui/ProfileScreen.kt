@@ -220,8 +220,8 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
 
     Column(Modifier.fillMaxWidth().padding(vertical = 0.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         val planKey = membershipPlan.lowercase()
-        val friendCount = CastDooChatBridge.friends.size
-        val requestCount = CastDooSocialCache.incomingCount
+        val followerCount = CastDooSocialCache.myProfile?.followersCount ?: 0
+        val followingCount = CastDooSocialCache.myProfile?.followingCount ?: 0
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Creator profile", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Surface(
@@ -238,7 +238,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         CreatorHeader(
             banner = styleBanner, avatarId = CastDooProfileStyle.avatarId, photoUrl = avatarUrl,
             name = displayName, handle = handle,
-            description = CastDooMyProfile.bio.ifBlank { if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member" },
+            description = CastDooSocialCache.myProfile?.bio?.ifBlank { if (planKey == "free") "CastDoo creator" else "CastDoo creator · " + membershipPlan.replaceFirstChar { it.uppercase() } + " member" } ?: CastDooMyProfile.bio,
             chips = listOf("ID " + publicId, "Level " + CastDooActivity.level(CastDooActivity.xp(context)), "Joined " + memberSince)
         ) {
             Box(Modifier.size(28.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)).clickable { onOpenEdit() }, contentAlignment = Alignment.Center) {
@@ -249,21 +249,14 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             }
         }
         CreatorStatsRow(listOf(
-            StatItem("$friendCount", "Friends") { showConnections = true },
-            StatItem("$requestCount", "Requests") { showConnections = true },
+            StatItem("$followerCount", "Followers") { CastDooSocialCache.initialConnectionsTab = "Followers"; showConnections = true },
+            StatItem("$followingCount", "Following") { CastDooSocialCache.initialConnectionsTab = "Following"; showConnections = true },
             StatItem("$streakDays", "Streak")
         ))
-        if (CastDooSocialCache.incomingCount > 0) Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(CastDooPalette.PinkTint).clickable { showConnections = true }.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("${CastDooSocialCache.incomingCount} follow request${if (CastDooSocialCache.incomingCount == 1) "" else "s"}", Modifier.weight(1f), color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("Review", color = CastDooPalette.AccentPink, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CreatorButton("Edit profile", Modifier.weight(1.2f), primary = true) { onOpenEdit() }
             CreatorButton("Share profile", Modifier.weight(1f)) { shareProfile() }
-            CreatorButton("Friends", Modifier.weight(0.9f)) { showConnections = true }
+            CreatorButton("Connections", Modifier.weight(0.9f)) { CastDooSocialCache.initialConnectionsTab = "Suggested"; showConnections = true }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
         CreatorTabs(listOf(CreatorTab("Videos", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), tab.ordinal) { tab = ProfileTab.values()[it] }
