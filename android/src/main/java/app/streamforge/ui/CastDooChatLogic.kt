@@ -177,7 +177,7 @@ internal fun sendMessage(convos: List<ChatConvo>, convoId: String, text: String,
 /** A message from the other person. Unread only counts while the chat is not open and not muted. */
 internal fun receiveMessage(
     convos: List<ChatConvo>, convoId: String, text: String, now: Long, chatOpen: Boolean, remoteId: String = "",
-    senderId: String = "", senderName: String = ""
+    senderId: String = "", senderName: String = "", image: String = ""
 ): List<ChatConvo> =
     convos.change(convoId) { c ->
         // Cloudflare can replay an unacknowledged envelope after reconnect/app resume.
