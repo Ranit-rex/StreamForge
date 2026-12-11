@@ -219,36 +219,13 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share creator profile", tint = CastDooPalette.Accent)
             }
         }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(18.dp))) {
-                ProfileBannerArt(banner, Modifier.fillMaxSize())
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(Modifier.size(96.dp).clip(CircleShape).background(ringBrush).padding(3.dp)) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(CastDooPalette.LightBackground).padding(3.dp), contentAlignment = Alignment.Center) {
-                        when {
-                            customAvatar != null -> ProfileAvatarArt(customAvatar, Modifier.fillMaxSize())
-                            safeAvatarUrl != null -> AsyncImage(model = safeAvatarUrl, contentDescription = "Creator avatar", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                            else -> Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(name.ifBlank { "CastDoo creator" }, color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("@" + username.ifBlank { resolvedId }, color = CastDooPalette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("CastDoo ID · " + resolvedId, color = CastDooPalette.Muted, fontSize = 11.sp)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            CreatorPublicStat(if (friends >= 0) friends.toString() else "—", "Friends")
-            CreatorPublicStat("—", "Posts")
-            CreatorPublicStat("—", "Live")
-        }
+        CreatorHeader(
+            banner = banner, avatarId = avatarId, photoUrl = avatar,
+            name = name, handle = username.ifBlank { resolvedId },
+            description = bio.ifBlank { "Creator on CastDoo" },
+            meta = "CastDoo ID " + resolvedId
+        )
+        CreatorStatsRow(listOf(StatItem(if (friends >= 0) friends.toString() else "—", "Friends"), StatItem("—", "Posts"), StatItem("—", "Live")))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 modifier = Modifier.weight(1f).height(40.dp),
