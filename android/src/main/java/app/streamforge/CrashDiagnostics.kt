@@ -3,6 +3,7 @@ package app.streamforge
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.app.ActivityManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -28,6 +29,7 @@ object CrashDiagnostics {
             if (installed) return
             val app = context.applicationContext
             record(app, "APP", "crash_handler_installed sdk=" + Build.VERSION.SDK_INT + " device=" + Build.MANUFACTURER + "/" + Build.MODEL)
+            capturePreviousExitReasons(app)
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 record(app, "FATAL", "uncaught thread=" + thread.name, error)
@@ -35,6 +37,40 @@ object CrashDiagnostics {
             }
             installed = true
         }
+    }
+
+    private fun capturePreviousExitReasons(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val exits = activityManager.getHistoricalProcessExitReasons(context.packageName, 0, 8)
+            exits.forEach { exit ->
+                val reason = when (exit.reason) {
+                    1 -> "EXIT_SELF"
+                    2 -> "SIGNALED"
+                    3 -> "LOW_MEMORY"
+                    4 -> "CRASH"
+                    5 -> "CRASH_NATIVE"
+                    6 -> "ANR"
+                    7 -> "INITIALIZATION_FAILURE"
+                    8 -> "PERMISSION_CHANGE"
+                    9 -> "EXCESSIVE_RESOURCE_USAGE"
+                    10 -> "USER_REQUESTED"
+                    11 -> "USER_STOPPED"
+                    12 -> "DEPENDENCY_DIED"
+                    13 -> "OTHER"
+                    else -> "UNKNOWN_" + exit.reason
+                }
+                record(context, "PREVIOUS_PROCESS_EXIT", "reason=$reason status=${exit.status} importance=${exit.importance} timestamp=${exit.timestamp} description=" + (exit.description ?: "none").take(1200))
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val trace = runCatching { exit.traceInputStream?.use { it.readBytes().take(48_000).toByteArray() } }.getOrNull()
+                    if (trace != null && trace.isNotEmpty()) {
+                        val printable = trace.toString(Charsets.UTF_8).filter { it == '\\n' || it == '\\r' || it == '\\t' || it >= ' ' }
+                        record(context, "PREVIOUS_PROCESS_TRACE", printable.take(12_000).ifBlank { "trace_bytes=${trace.size} binary_or_nontext_trace" })
+                    }
+                }
+            }
+        }.onFailure { record(context, "EXIT_REASON_CAPTURE_FAILED", it.javaClass.simpleName + ": " + (it.message ?: "")) }
     }
 
     fun event(context: Context, stage: String, detail: String = "") {
