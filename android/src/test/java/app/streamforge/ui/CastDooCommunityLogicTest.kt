@@ -61,6 +61,17 @@ class CastDooCommunityLogicTest {
         assertFalse(changed.channels.first { it.id == channelId }.messages.last().reactions.containsKey("🎮"))
     }
 
+    @Test fun ownerCanManageRolesButMembersCannotPromote() {
+        val original = server()
+        val promoted = logic.setMemberRole(original, "local-user", "aarav", "Moderator")
+        assertEquals("Moderator", promoted.members.first { it.id == "aarav" }.role)
+        assertEquals(original, logic.setMemberRole(original, "aarav", "dev", "Moderator"))
+        assertEquals("Owner", logic.setMemberRole(original, "local-user", "local-user", "Member").members.first { it.id == "local-user" }.role)
+        val announcement = original.channels.first { it.kind == "ANNOUNCEMENT" }
+        assertTrue(logic.canPost(announcement, original, "local-user"))
+        assertFalse(logic.canPost(announcement, original, "aarav"))
+    }
+
     @Test fun stateRoundTripsAndMalformedStateFallsBack() {
         val state = logic.demoState()
         val decoded = logic.decode(logic.encode(state))
