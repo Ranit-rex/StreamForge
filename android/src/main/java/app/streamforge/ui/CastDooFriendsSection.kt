@@ -68,6 +68,8 @@ internal data class SocialProfile(
     val followersCount: Int = 0,
     val followingCount: Int = 0,
     val dmEnabled: Boolean = false,
+    val nameChangesRemaining: Int = 2,
+    val bioChangesRemaining: Int = 5,
     val isFollowing: Boolean = false,
     val followsYou: Boolean = false
 ) {
@@ -101,6 +103,8 @@ private fun JSONObject.toSocialProfile(): SocialProfile = SocialProfile(
     followersCount = optInt("followers_count", 0),
     followingCount = optInt("following_count", 0),
     dmEnabled = optBoolean("dm_enabled", false),
+    nameChangesRemaining = optInt("name_changes_remaining", 2),
+    bioChangesRemaining = optInt("bio_changes_remaining", 5),
     isFollowing = optBoolean("is_following", false),
     followsYou = optBoolean("follows_you", false)
 )
