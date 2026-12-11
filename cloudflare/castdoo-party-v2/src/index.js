@@ -512,6 +512,14 @@ export default {
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
       return stub.fetch("https://room.internal/leave", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     }
+    if (url.pathname === "/api/voice/rooms/hand" && request.method === "POST") {
+      const body = await request.json();
+      const roomId = String(body.roomId || "");
+      if (!validRoomCode(env, roomId)) return send(400, { error: "Invalid Party room code." });
+      return env.ROOMS.get(env.ROOMS.idFromName(roomId)).fetch("https://room.internal/hand", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+      });
+    }
     if (url.pathname === "/api/voice/rooms/control" && request.method === "POST") {
       const body = await request.json();
       const roomId = String(body.roomId || "");
