@@ -97,7 +97,6 @@ fun CastDooDiscoveryPrototype() {
     var selectedChannelId by remember { mutableStateOf(state.servers.firstOrNull()?.channels?.firstOrNull()?.id.orEmpty()) }
     var messageText by remember { mutableStateOf("") }
     var searchText by remember { mutableStateOf("") }
-    var dialog by remember { mutableStateOf("") }
     var serverName by remember { mutableStateOf("") }
     var serverDescription by remember { mutableStateOf("") }
     var inviteText by remember { mutableStateOf("") }
@@ -118,11 +117,6 @@ fun CastDooDiscoveryPrototype() {
     var settingsPage by remember { mutableStateOf<String?>(null) }
     var flowPage by remember { mutableStateOf<String?>(null) }
     var customRoleName by remember { mutableStateOf("") }
-    var customRoles by remember { mutableStateOf(listOf("Owner", "Moderator", "Creator", "Member")) }
-    var serverLogo by remember(selectedServerId) { mutableStateOf("") }
-    var serverBanner by remember(selectedServerId) { mutableStateOf("") }
-    var serverAccentHex by remember(selectedServerId) { mutableStateOf("#246FE5") }
-    var serverBackgroundHex by remember(selectedServerId) { mutableStateOf("#E0EAF7") }
     var categoryName by remember { mutableStateOf("") }
     var swipeDistance by remember { mutableStateOf(0f) }
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
@@ -136,10 +130,10 @@ fun CastDooDiscoveryPrototype() {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
     }
     fun openFlow(page: String) {
-        flowPage = page; dialog = ""; settingsPage = null; drawerOpen = false
+        flowPage = page; settingsPage = null; drawerOpen = false
         focusManager.clearFocus(force = true); keyboardController?.hide()
     }
-    LaunchedEffect(dialog, settingsPage, flowPage, drawerOpen) {
+    LaunchedEffect(settingsPage, flowPage, drawerOpen) {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
