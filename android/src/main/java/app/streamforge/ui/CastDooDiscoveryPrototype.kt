@@ -169,6 +169,7 @@ private fun DrawerChip(label: String, icon: androidx.compose.ui.graphics.vector.
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CastDooDiscoveryPrototype() {
     val context = LocalContext.current
@@ -448,6 +449,7 @@ fun CastDooDiscoveryPrototype() {
                 animationSpec = tween(420, easing = CubicBezierEasing(.22f, 1f, .36f, 1f))
             ) + fadeOut(animationSpec = tween(300))
         ) {
+            val drawerServer = server ?: return@AnimatedVisibility
             Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .58f))) {
                 Row(Modifier.width(318.dp).fillMaxHeight()) {
                     Column(
@@ -456,7 +458,7 @@ fun CastDooDiscoveryPrototype() {
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         state.servers.forEach { item ->
-                            val selected = item.id == server.id
+                            val selected = item.id == drawerServer.id
                             val tileAccent = accentOf(item.accentHex)
                             val itemBorder = runCatching { Color(android.graphics.Color.parseColor(item.borderHex)) }.getOrDefault(DiscordDivider)
                             val tileShape = if (selected) RoundedCornerShape(15.dp) else RoundedCornerShape(23.dp)
@@ -495,7 +497,7 @@ fun CastDooDiscoveryPrototype() {
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
-                            if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent, accent.copy(alpha = .55f)))))
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .45f)))))
                             Row(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
@@ -503,18 +505,18 @@ fun CastDooDiscoveryPrototype() {
                                 IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = Color.White, modifier = Modifier.size(22.dp)) }
                             }
                             Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                                Text(server.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${server.members.size} members · ${server.members.count { it.online }} online", color = Color.White.copy(alpha = .86f), fontSize = 11.sp)
+                                Text(drawerServer.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${drawerServer.members.size} members · ${drawerServer.members.count { it.online }} online", color = Color.White.copy(alpha = .86f), fontSize = 11.sp)
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                             DrawerChip("Invite", Icons.Outlined.Add, accent) { openFlow("invite") }
                             DrawerChip("Members", Icons.Outlined.Groups, accent) { openFlow("members") }
-                            DrawerChip(if (server.muted) "Muted" else "Alerts on", Icons.Outlined.Notifications, accent) { updateServer(server.copy(muted = !server.muted)) }
+                            DrawerChip(if (drawerServer.muted) "Muted" else "Alerts on", Icons.Outlined.Notifications, accent) { updateServer(drawerServer.copy(muted = !drawerServer.muted)) }
                         }
                         val collapsed = remember { mutableStateMapOf<String, Boolean>() }
                         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                            server.channels.groupBy { it.category.uppercase() }.forEach { (category, channels) ->
+                            drawerServer.channels.groupBy { it.category.uppercase() }.forEach { (category, channels) ->
                                 val isCollapsed = collapsed[category] == true
                                 Row(
                                     Modifier.fillMaxWidth().clickable { collapsed[category] = !isCollapsed }.padding(top = 10.dp, bottom = 4.dp, start = 2.dp),
