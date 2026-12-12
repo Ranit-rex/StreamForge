@@ -11,6 +11,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MicOff
+import androidx.compose.material.icons.outlined.Headset
+import androidx.compose.material.icons.outlined.HeadsetOff
+import androidx.compose.material.icons.outlined.CallEnd
+import androidx.compose.material.icons.outlined.VideocamOff
+import java.util.Calendar
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +100,48 @@ private val DiscordMuted = CastDooPalette.LightMuted
 private val DiscordBlue = CastDooPalette.Accent
 private val DiscordGreen = CastDooPalette.Success
 
+private fun accentOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
+
+/** Role colours for names, the way Discord colours them: owner warm, moderator pink, creator lilac, members plain. */
+private fun roleColor(role: String): Color = when (role) {
+    "Owner" -> Color(0xFFB8741A)
+    "Moderator" -> CommunityPink
+    "Creator" -> Color(0xFF7C6BE0)
+    else -> DiscordText
+}
+
+private fun dayKey(ms: Long): Int {
+    val c = Calendar.getInstance().apply { timeInMillis = ms }
+    return c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)
+}
+
+@Composable
+private fun CommunityDayDivider(ms: Long) {
+    val today = dayKey(System.currentTimeMillis())
+    val key = dayKey(ms)
+    val label = when (key) {
+        today -> "Today"
+        today - 1 -> "Yesterday"
+        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(ms))
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.weight(1f).height(1.dp).background(DiscordDivider))
+        Text(label, color = DiscordMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.weight(1f).height(1.dp).background(DiscordDivider))
+    }
+}
+
+@Composable
+private fun DrawerChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, accent: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(accent.copy(alpha = .12f)).clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, null, tint = accent, modifier = Modifier.size(14.dp))
+        Text(label, color = DiscordText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 fun CastDooDiscoveryPrototype() {
     val context = LocalContext.current
@@ -147,6 +199,7 @@ fun CastDooDiscoveryPrototype() {
     val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
     val channel = server?.channels?.firstOrNull { it.id == selectedChannelId } ?: server?.channels?.firstOrNull()
     val activeCanvas = remember(server?.backgroundHex) { runCatching { Color(android.graphics.Color.parseColor(server?.backgroundHex ?: "#E0EAF7")) }.getOrDefault(DiscordCanvas) }
+    val accent = remember(server?.accentHex) { accentOf(server?.accentHex.orEmpty()) }
     val isVoice = channel?.kind == "VOICE" || channel?.kind == "STAGE"
     val visibleMessages = channel?.messages.orEmpty().let { messages ->
         val thread = threadRootId
@@ -169,47 +222,46 @@ fun CastDooDiscoveryPrototype() {
     }) {
         if (server != null && channel != null) {
             Column(Modifier.fillMaxSize().background(activeCanvas)) {
-                Row(
-                    Modifier.fillMaxWidth().background(DiscordHeader).padding(horizontal = 6.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { drawerOpen = true }) {
-                        Icon(Icons.Outlined.Menu, "Open servers and channels", tint = DiscordBlue, modifier = Modifier.size(24.dp))
-                    }
-                    Column(Modifier.weight(1f).clickable { drawerOpen = true }.padding(start = 3.dp)) {
-                        Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Tap to browse channels", color = DiscordMuted, fontSize = 10.sp)
-                    }
-                    IconButton(onClick = { openFlow("search") }) {
-                        Icon(Icons.Outlined.Search, "Search", tint = DiscordMuted)
-                    }
-                    IconButton(onClick = { openFlow("members") }) {
-                        Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted)
-                    }
-IconButton(onClick = { openFlow("server-menu") }) {
-                        Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted)
-                    }
+                val channelIcon = when (channel.kind) {
+                    "VOICE", "STAGE" -> Icons.Outlined.Videocam
+                    "ANNOUNCEMENT" -> Icons.Outlined.Campaign
+                    "FORUM" -> Icons.Outlined.Forum
+                    else -> Icons.Outlined.Tag
                 }
-
-                Row(
-                    Modifier.fillMaxWidth().background(DiscordCanvas).padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val channelIcon = when (channel.kind) {
-                        "VOICE", "STAGE" -> Icons.Outlined.Videocam
-                        "ANNOUNCEMENT" -> Icons.Outlined.Campaign
-                        "FORUM" -> Icons.Outlined.Forum
-                        else -> Icons.Outlined.Tag
+                Column(Modifier.fillMaxWidth().background(DiscordHeader)) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(accent).clickable { drawerOpen = true }, contentAlignment = Alignment.Center) {
+                            if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Open servers and channels", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            else Text(server.name.take(1).uppercase(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Column(Modifier.weight(1f).clickable { drawerOpen = true }) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(channelIcon, null, tint = accent, modifier = Modifier.size(16.dp))
+                                Text(channel.name, color = DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Icon(Icons.Outlined.ExpandMore, null, tint = DiscordMuted, modifier = Modifier.size(16.dp))
+                            }
+                            Text(channel.topic.ifBlank { server.name + " · tap to browse channels" }, color = DiscordMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Outlined.PushPin, "Toggle pinned messages", tint = if (showPinnedOnly) accent else DiscordMuted, modifier = Modifier.size(19.dp))
+                        }
+                        IconButton(onClick = { openFlow("search") }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Outlined.Search, "Search", tint = DiscordMuted, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = { openFlow("members") }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted, modifier = Modifier.size(21.dp))
+                        }
+                        IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    Icon(channelIcon, null, tint = DiscordMuted, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(channel.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
-                    if (showPinnedOnly) Text("Pinned", color = DiscordBlue, fontSize = 11.sp)
-                    IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Outlined.PushPin, "Toggle pinned messages", tint = if (showPinnedOnly) DiscordBlue else DiscordMuted, modifier = Modifier.size(18.dp))
-                    }
+                    // The one signature line: the server's own colour fading out under the header
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(accent, accent.copy(alpha = 0f)))))
+                    if (showPinnedOnly) Text("Showing pinned messages", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(accent.copy(alpha = .08f)).padding(horizontal = 14.dp, vertical = 5.dp))
                 }
-                Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
 
                 if (isVoice) {
                     Box(Modifier.weight(1f).fillMaxWidth().background(DiscordCanvas).padding(14.dp)) {
@@ -227,7 +279,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                     }
                     LazyColumn(
                         modifier = Modifier.weight(1f).fillMaxWidth().background(DiscordCanvas).padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         if (visibleMessages.isEmpty()) {
                             item {
@@ -240,9 +292,18 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                 }
                             }
                         }
-                        items(visibleMessages, key = { it.id }) { message ->
+                        itemsIndexed(visibleMessages, key = { _, item -> item.id }) { index, message ->
+                            val previous = visibleMessages.getOrNull(index - 1)
+                            val sameDay = previous != null && dayKey(previous.createdAt) == dayKey(message.createdAt)
+                            if (!sameDay) CommunityDayDivider(message.createdAt)
+                            val grouped = sameDay && previous != null && previous.authorId == message.authorId &&
+                                message.createdAt - previous.createdAt < 5 * 60_000L && message.replyTo == null && !previous.deleted
                             CommunityMessageRow(
                                 message = message,
+                                grouped = grouped,
+                                accent = accent,
+                                authorRole = server.members.firstOrNull { it.id == message.authorId }?.role ?: "Member",
+                                replyPreview = message.replyTo?.let { target -> channel.messages.firstOrNull { it.id == target } },
                                 isMine = message.authorId == state.currentUserId,
                                 isModerator = server.members.any { it.id == state.currentUserId && it.role in listOf("Owner", "Moderator") },
                                 onReply = { replyToId = message.id; threadRootId = null },
@@ -304,7 +365,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                 onValueChange = { messageText = it.take(4000) },
                                 modifier = Modifier.weight(1f).padding(horizontal = 7.dp, vertical = 10.dp),
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = DiscordText, fontSize = 14.sp, lineHeight = 20.sp),
-                                cursorBrush = androidx.compose.ui.graphics.SolidColor(DiscordBlue),
+                                cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
                                 minLines = 1,
                                 maxLines = 5,
                                 decorationBox = { inner ->
@@ -321,7 +382,7 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                     updateServer(next); messageText = ""; replyToId = null; showEmojiPicker = false
                                 },
                                 enabled = messageText.isNotBlank() && CastDooCommunityLogic.canPost(channel, server, state.currentUserId),
-                                modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) DiscordBlue else DiscordPanel)
+                                modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) accent else DiscordPanel)
                             ) {
                                 Icon(Icons.Outlined.Send, "Send message", tint = if (messageText.isNotBlank()) Color.White else DiscordMuted, modifier = Modifier.size(17.dp))
                             }
@@ -343,53 +404,81 @@ IconButton(onClick = { openFlow("server-menu") }) {
             Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .58f))) {
                 Row(Modifier.width(318.dp).fillMaxHeight()) {
                     Column(
-                        Modifier.width(66.dp).fillMaxHeight().background(DiscordRail).padding(vertical = 9.dp),
+                        Modifier.width(70.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         state.servers.forEach { item ->
                             val selected = item.id == server.id
+                            val tileAccent = accentOf(item.accentHex)
                             val itemBorder = runCatching { Color(android.graphics.Color.parseColor(item.borderHex)) }.getOrDefault(DiscordDivider)
-                            Box(
-                                Modifier.size(46.dp).clip(if (selected) RoundedCornerShape(14.dp) else CircleShape)
-                                    .background(if (selected) DiscordActive else DiscordPanel)
-                                    .border(if (selected) 2.dp else 1.dp, if (selected) DiscordBlue else itemBorder, if (selected) RoundedCornerShape(14.dp) else CircleShape)
-                                    .clickable {
-                                        selectedServerId = item.id
-                                        selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
-                                        threadRootId = null; showPinnedOnly = false; replyToId = null
-                                        joinedVoice = false
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (item.logoUrl.isNotBlank()) {
-                                    AsyncImage(model = item.logoUrl, contentDescription = "${item.name} server logo", modifier = Modifier.fillMaxSize().clip(if (selected) RoundedCornerShape(14.dp) else CircleShape))
-                                } else {
-                                    Text(item.name.take(1).uppercase(), color = if (selected) DiscordBlue else DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            val tileShape = if (selected) RoundedCornerShape(15.dp) else RoundedCornerShape(23.dp)
+                            Box(Modifier.fillMaxWidth().height(46.dp)) {
+                                Box(
+                                    Modifier.align(Alignment.CenterStart).width(4.dp).height(if (selected) 30.dp else 8.dp)
+                                        .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)).background(if (selected) tileAccent else Color.Transparent)
+                                )
+                                Box(
+                                    Modifier.align(Alignment.Center).size(46.dp).clip(tileShape)
+                                        .background(if (selected) tileAccent else DiscordPanel)
+                                        .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else itemBorder, tileShape)
+                                        .clickable {
+                                            selectedServerId = item.id
+                                            selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
+                                            threadRootId = null; showPinnedOnly = false; replyToId = null
+                                            joinedVoice = false
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (item.logoUrl.isNotBlank()) {
+                                        AsyncImage(model = item.logoUrl, contentDescription = "${item.name} server logo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    } else {
+                                        Text(item.name.take(1).uppercase(), color = if (selected) Color.White else tileAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { openFlow("create-server"); serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(28.dp).height(2.dp).clip(RoundedCornerShape(2.dp)).background(DiscordDivider))
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(DiscordGreen.copy(alpha = .14f)).clickable { openFlow("create-server"); serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Add, "Create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
                         }
-                        Box(Modifier.size(46.dp).clip(CircleShape).background(DiscordPanel).clickable { openFlow("join"); inviteText = "" }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(DiscordGreen.copy(alpha = .14f)).clickable { openFlow("join"); inviteText = "" }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Groups, "Join server", tint = DiscordGreen, modifier = Modifier.size(21.dp))
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
-                        Row(Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 12.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(server.name, color = DiscordText, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(18.dp)) }
-                            IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = DiscordBlue, modifier = Modifier.size(22.dp)) }
+                        Box(Modifier.fillMaxWidth().height(104.dp)) {
+                            if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent, accent.copy(alpha = .55f)))))
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .45f)))))
+                            Row(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
+                                IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = Color.White, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = Color.White, modifier = Modifier.size(22.dp)) }
+                            }
+                            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                                Text(server.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${server.members.size} members · ${server.members.count { it.online }} online", color = Color.White.copy(alpha = .86f), fontSize = 11.sp)
+                            }
                         }
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(DiscordDivider))
-                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp)) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            DrawerChip("Invite", Icons.Outlined.Add, accent) { openFlow("invite") }
+                            DrawerChip("Members", Icons.Outlined.Groups, accent) { openFlow("members") }
+                            DrawerChip(if (server.muted) "Muted" else "Alerts on", Icons.Outlined.Notifications, accent) { updateServer(server.copy(muted = !server.muted)) }
+                        }
+                        val collapsed = remember { mutableStateMapOf<String, Boolean>() }
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)) {
                             server.channels.groupBy { it.category.uppercase() }.forEach { (category, channels) ->
-                                Row(Modifier.fillMaxWidth().padding(top = 9.dp, bottom = 4.dp, start = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val isCollapsed = collapsed[category] == true
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { collapsed[category] = !isCollapsed }.padding(top = 10.dp, bottom = 4.dp, start = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(if (isCollapsed) Icons.Outlined.ChevronRight else Icons.Outlined.ExpandMore, null, tint = DiscordMuted, modifier = Modifier.size(15.dp))
                                     Text(category.ifBlank { "CHANNELS" }, color = DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                    Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(15.dp).clickable { openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = category })
+                                    Text("${channels.size}", color = DiscordMuted, fontSize = 10.sp)
+                                    Icon(Icons.Outlined.Add, "Create channel", tint = DiscordMuted, modifier = Modifier.size(16.dp).clickable { openFlow("create-channel"); channelName = ""; channelKind = "TEXT"; channelCategory = category })
                                 }
-                                channels.forEach { item ->
+                                channels.filter { !isCollapsed || it.id == channel?.id }.forEach { item ->
                                     val active = item.id == channel?.id
                                     val icon = when (item.kind) {
                                         "VOICE", "STAGE" -> Icons.Outlined.Videocam
@@ -398,19 +487,20 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                         else -> Icons.Outlined.Tag
                                     }
                                     Row(
-                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
-                                            .background(if (active) DiscordActive else Color.Transparent)
+                                        Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) accent.copy(alpha = .14f) else Color.Transparent)
                                             .clickable {
                                                 selectedChannelId = item.id
                                                 threadRootId = null; showPinnedOnly = false; replyToId = null
                                                 joinedVoice = false; drawerOpen = false
                                             }
-                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(icon, null, tint = if (active) DiscordText else DiscordMuted, modifier = Modifier.size(17.dp))
-                                        Text(item.name, color = if (active) DiscordText else DiscordMuted, fontSize = 13.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Icon(icon, null, tint = if (active) accent else DiscordMuted, modifier = Modifier.size(17.dp))
+                                        Text(item.name, color = if (active) DiscordText else DiscordMuted, fontSize = 13.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                        if (item.kind == "ANNOUNCEMENT") Text("NEWS", color = accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -625,7 +715,13 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                             "mute" -> { server?.let { updateServer(it.copy(muted = !it.muted)) }; flowPage = null }
                                         }
                                     }, color = DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
-                                        Text(label, color = DiscordText, fontSize = 14.sp, modifier = Modifier.fillMaxWidth().padding(15.dp))
+                                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
+                                                Icon(when (action) { "invite" -> Icons.Outlined.Add; "members" -> Icons.Outlined.Groups; "settings" -> Icons.Outlined.Settings; else -> Icons.Outlined.Notifications }, null, tint = accent, modifier = Modifier.size(19.dp))
+                                            }
+                                            Text(label, color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            Icon(Icons.Outlined.ChevronRight, null, tint = DiscordMuted, modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }
@@ -680,15 +776,18 @@ IconButton(onClick = { openFlow("server-menu") }) {
                                 Text("This is a local preview invite. Expiry and usage limits require server-side invite support.", color = DiscordMuted, fontSize = 11.sp)
                             }
                             "members" -> {
-                                server?.members?.forEach { member ->
+                                server?.members?.sortedByDescending { it.online }?.forEach { member ->
                                     Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(38.dp).clip(CircleShape).background(DiscordActive), contentAlignment = Alignment.Center) { Text(member.name.take(1), color = DiscordBlue, fontWeight = FontWeight.Bold) }
+                                        Box(Modifier.size(42.dp)) {
+                                            Box(Modifier.size(38.dp).align(Alignment.TopStart).clip(RoundedCornerShape(13.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
+                                            Box(Modifier.size(13.dp).align(Alignment.BottomEnd).clip(CircleShape).background(DiscordPanel).padding(2.dp).clip(CircleShape).background(if (member.online) DiscordGreen else DiscordMuted.copy(alpha = .55f)))
+                                        }
                                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                            Text(member.name, color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(member.name, color = roleColor(member.role), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                             Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 11.sp)
                                         }
 Column(horizontalAlignment = Alignment.End) {
-                                            Text(member.role, color = DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text(member.role, color = roleColor(member.role), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             if (member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) {
                                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     (server?.customRoles ?: emptyList()).filter { it != "Owner" }.forEach { role ->
@@ -743,33 +842,69 @@ Column(horizontalAlignment = Alignment.End) {
 }
 
 @Composable
-private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJoin: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(DiscordPanel).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(66.dp).clip(CircleShape).background(DiscordActive), contentAlignment = Alignment.Center) {
-            Icon(Icons.Outlined.Videocam, null, tint = DiscordGreen, modifier = Modifier.size(30.dp))
+private fun VoiceDock(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, enabled: Boolean, tint: Color, onClick: () -> Unit) {
+    Column(Modifier.clickable(enabled = enabled, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.size(48.dp).clip(CircleShape).background(if (on) tint.copy(alpha = .16f) else DiscordCanvas).border(1.dp, if (on) tint else DiscordDivider, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, label, tint = if (enabled) (if (on) tint else DiscordText) else DiscordMuted.copy(alpha = .5f), modifier = Modifier.size(22.dp))
         }
-        Text(channel.name, color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Text("Voice room preview", color = DiscordMuted, fontSize = 12.sp)
-        Text("Audio connection is not enabled in this test build.", color = DiscordMuted, fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("You", "Mira", "Aarav").forEachIndexed { index, name ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).background(if (index == 0 && joined) DiscordBlue else DiscordActive), contentAlignment = Alignment.Center) {
-                        Text(name.take(1), color = DiscordBlue, fontWeight = FontWeight.Bold)
+        Text(label, color = DiscordMuted, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJoin: () -> Unit) {
+    var micOff by remember(channel.id) { mutableStateOf(false) }
+    var deafened by remember(channel.id) { mutableStateOf(false) }
+    var cameraOn by remember(channel.id) { mutableStateOf(false) }
+    val people = listOf("You", "Mira", "Aarav")
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(DiscordPanel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(DiscordGreen.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Videocam, null, tint = DiscordGreen, modifier = Modifier.size(21.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(channel.name, color = DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(if (joined) "Connected to the preview room" else "${people.size - 1} people here", color = DiscordMuted, fontSize = 11.sp)
+            }
+            Text(if (joined) "LIVE" else "OPEN", color = if (joined) DiscordGreen else DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        // Participant tiles, the speaking one gets a ring
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            people.forEachIndexed { index, name ->
+                val here = index != 0 || joined
+                val speaking = here && index == 1
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (here) DiscordActive else DiscordCanvas)
+                        .border(if (speaking) 2.dp else 1.dp, if (speaking) DiscordGreen else DiscordDivider, RoundedCornerShape(16.dp)).padding(vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(if (here) DiscordBlue.copy(alpha = .18f) else DiscordPanel), contentAlignment = Alignment.Center) {
+                        Text(name.take(1), color = if (here) DiscordBlue else DiscordMuted, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
-                    Text(if (index == 0 && !joined) "You" else name, color = DiscordMuted, fontSize = 10.sp)
+                    Text(name, color = if (here) DiscordText else DiscordMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    if (index == 0 && joined && micOff) Icon(Icons.Outlined.MicOff, null, tint = Color(0xFFD14343), modifier = Modifier.size(13.dp))
                 }
             }
         }
-        Button(onClick = onJoin) { Text(if (joined) "Leave preview room" else "Join voice preview") }
+        // Control dock
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            VoiceDock(if (micOff) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (micOff) "Unmute" else "Mute", micOff, joined, Color(0xFFD14343)) { micOff = !micOff }
+            VoiceDock(if (deafened) Icons.Outlined.HeadsetOff else Icons.Outlined.Headset, if (deafened) "Undeafen" else "Deafen", deafened, joined, Color(0xFFD14343)) { deafened = !deafened }
+            VoiceDock(if (cameraOn) Icons.Outlined.Videocam else Icons.Outlined.VideocamOff, "Camera", cameraOn, joined, DiscordBlue) { cameraOn = !cameraOn }
+            VoiceDock(if (joined) Icons.Outlined.CallEnd else Icons.Outlined.Add, if (joined) "Leave" else "Join", joined, true, if (joined) Color(0xFFD14343) else DiscordGreen) { onJoin() }
+        }
+        Text("Audio connects when the server is online. This room is a local preview.", color = DiscordMuted, fontSize = 10.sp)
     }
-
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CommunityMessageRow(
     message: CommunityMessage,
+    grouped: Boolean,
+    accent: Color,
+    authorRole: String,
+    replyPreview: CommunityMessage?,
     isMine: Boolean,
     isModerator: Boolean,
     onReply: () -> Unit,
@@ -782,23 +917,30 @@ private fun CommunityMessageRow(
 ) {
     val linkContext = LocalContext.current
     var showActions by remember(message.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).pointerInput(message.id) {
+    val nameColor = roleColor(authorRole)
+    Column(Modifier.fillMaxWidth().padding(top = if (grouped) 1.dp else 9.dp, bottom = 1.dp).pointerInput(message.id) {
         detectTapGestures(onLongPress = { showActions = true })
     }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(if (isMine) DiscordActive else DiscordPanel), contentAlignment = Alignment.Center) {
-                Text(message.authorName.take(1).uppercase(), color = if (isMine) DiscordBlue else DiscordBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        // The reply quote sits above the message with a small elbow, like Discord's
+        if (replyPreview != null && !grouped) Row(Modifier.padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("↳", color = DiscordMuted, fontSize = 12.sp)
+            Text(replyPreview.authorName, color = roleColor("Member").copy(alpha = .75f), fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(if (replyPreview.deleted) "Original message was deleted" else replyPreview.text, color = DiscordMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (grouped) Spacer(Modifier.width(40.dp))
+            else Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(nameColor.copy(alpha = if (isMine) .22f else .13f)), contentAlignment = Alignment.Center) {
+                Text(message.authorName.take(1).uppercase(), color = nameColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(color = DiscordActive, shape = RoundedCornerShape(6.dp)) {
-                        Text(message.authorName, color = DiscordBlue, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                    }
-                    Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 9.sp)
-                    if (message.edited) Text("edited", color = DiscordMuted, fontSize = 9.sp)
-                    if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = DiscordBlue, modifier = Modifier.size(12.dp))
+                if (!grouped) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(message.authorName, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (authorRole == "Owner" || authorRole == "Moderator") Text(authorRole, color = nameColor, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(nameColor.copy(alpha = .13f)).padding(horizontal = 5.dp, vertical = 1.dp))
+                    Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 10.sp)
+                    if (message.edited) Text("edited", color = DiscordMuted, fontSize = 10.sp)
+                    if (message.pinned) Icon(Icons.Outlined.PushPin, null, tint = accent, modifier = Modifier.size(12.dp))
                 }
-                if (message.replyTo != null) Text("↳ Reply", color = DiscordBlue, fontSize = 9.sp)
                 if (message.deleted) {
                     Text("This message was deleted", color = DiscordMuted, fontSize = 14.sp, lineHeight = 20.sp)
                 } else {
@@ -867,8 +1009,8 @@ private fun CommunityMessageRow(
                 if (!message.deleted && message.reactions.isNotEmpty()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                         message.reactions.forEach { (emoji, count) ->
-                            Surface(color = DiscordActive, shape = RoundedCornerShape(12.dp), modifier = Modifier.clickable { onReact(emoji) }) {
-                                Text("$emoji $count", color = DiscordText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                            Surface(color = accent.copy(alpha = .10f), shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, accent.copy(alpha = .35f)), modifier = Modifier.clickable { onReact(emoji) }) {
+                                Text("$emoji $count", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp))
                             }
                         }
                     }
@@ -879,8 +1021,8 @@ private fun CommunityMessageRow(
     if (showActions) {
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showActions = false }) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Message actions", color = DiscordText, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Choose what you want to do", color = DiscordMuted, fontSize = 12.sp)
+                Text(message.authorName, color = nameColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(if (message.deleted) "Deleted message" else message.text, color = DiscordMuted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     listOf("👍","❤️","😂","🔥","😮").forEach { emoji ->
                         Text(emoji, fontSize = 25.sp, modifier = Modifier.clickable { onReact(emoji); showActions = false }.padding(8.dp))
