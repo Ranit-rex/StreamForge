@@ -34,7 +34,7 @@ async function profile(c:any){
  if(retry.error)throw retry.error;if(retry.data)return retry.data;throw created.error;
 }
 async function member(s:string,u:string){const {data,error}=await admin.from("castdoo_server_members").select("profile_id,role_id,castdoo_server_roles(name,permissions)").eq("server_id",s).eq("profile_id",u).maybeSingle();if(error)throw error;if(!data)fail("NOT_A_MEMBER");const role=(data as any).castdoo_server_roles;return {role:role?.name??"Member",permissions:Array.isArray(role?.permissions)?role.permissions:["View channels","Send messages"]}}
-async function permission(s:string,u:string,p:string){const {data,error}=await admin.from("castdoo_servers").select("owner_profile_id").eq("id",s).is("deleted_at",null).maybeSingle();if(error)throw error;if(!data)fail("SERVER_NOT_FOUND");if(data.owner_profile_id===u)return;if(!(await member(s,u)).permissions.includes("*")&&!(await member(s,u)).permissions.includes(p))fail("PERMISSION_DENIED")}
+async function permission(s:string,u:string,p:string){const {data,error}=await admin.from("castdoo_servers").select("owner_profile_id").eq("id",s).is("deleted_at",null).maybeSingle();if(error)throw error;if(!data)fail("SERVER_NOT_FOUND");if(data.owner_profile_id===u)return;const current=await member(s,u);if(!current.permissions.includes("*")&&!current.permissions.includes(p))fail("PERMISSION_DENIED")}
 async function count(s:string){const {count,error}=await admin.from("castdoo_server_members").select("*",{count:"exact",head:true}).eq("server_id",s);if(error)throw error;return count??0}
 async function syncMemberSnapshot(serverId:string,token:string,excludeProfileId?:string){
  const endpoint=Deno.env.get("R2_MEMBER_SYNC_URL")??"https://castdoo-data-api.castdoo-dc.workers.dev";
