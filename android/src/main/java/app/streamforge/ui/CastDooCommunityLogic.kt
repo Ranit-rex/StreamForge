@@ -136,7 +136,8 @@ object CastDooCommunityLogic {
     fun createChannel(server: CommunityServer, name: String, kind: String, category: String): CommunityServer {
         val clean = name.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(32)
         if (clean.isBlank() || server.channels.any { it.name.equals(clean, true) }) return server
-        return server.copy(channels = server.channels + CommunityChannel("${server.id}-${clean}", clean, kind, category.trim().uppercase().ifBlank { "GENERAL" }))
+        val categoryName = category.trim().uppercase().ifBlank { "GENERAL" }
+        return server.copy(channels = server.channels + CommunityChannel("${server.id}-${clean}", clean, kind, categoryName), categories = (server.categories + categoryName).distinct())
     }
 
     fun sendMessage(server: CommunityServer, channelId: String, authorId: String, authorName: String, text: String, now: Long, replyTo: Long? = null): CommunityServer {
