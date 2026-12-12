@@ -30,7 +30,8 @@ data class CommunityChannel(
     val category: String = "GENERAL",
     val topic: String = "",
     val slowModeSeconds: Int = 0,
-    val messages: List<CommunityMessage> = emptyList()
+    val messages: List<CommunityMessage> = emptyList(),
+    val readOnly: Boolean = false
 )
 
 data class CommunityServer(
@@ -227,6 +228,10 @@ object CastDooCommunityLogic {
         hasPermission(server, actorId, "Manage channels", channelId)
 
     fun canPost(channel: CommunityChannel, server: CommunityServer, actorId: String): Boolean {
+        if (channel.readOnly) {
+            val role = server.members.firstOrNull { it.id == actorId }?.role
+            if (role !in setOf("Owner", "Admin", "Moderator")) return false
+        }
         if (!hasPermission(server, actorId, "View channels", channel.id)) return false
         if (!hasPermission(server, actorId, "Send messages", channel.id)) return false
         if (channel.kind == "ANNOUNCEMENT" && !hasPermission(server, actorId, "Manage messages", channel.id)) return false
@@ -259,7 +264,7 @@ object CastDooCommunityLogic {
             val channels = JSONArray()
             server.channels.forEach { channel ->
                 val c = JSONObject().put("id", channel.id).put("name", channel.name).put("kind", channel.kind)
-                    .put("category", channel.category).put("topic", channel.topic).put("slowModeSeconds", channel.slowModeSeconds)
+                    .put("category", channel.category).put("topic", channel.topic).put("slowModeSeconds", channel.slowModeSeconds).put("readOnly", channel.readOnly)
                 val messages = JSONArray()
                 channel.messages.forEach { message ->
                     val reactions = JSONObject()
@@ -300,7 +305,7 @@ object CastDooCommunityLogic {
                             if (m.isNull("replyTo")) null else m.optLong("replyTo"), reactions)
                     }
                     CommunityChannel(c.optString("id"), c.optString("name"), c.optString("kind", "TEXT"), c.optString("category", "GENERAL"),
-                        c.optString("topic"), c.optInt("slowModeSeconds"), messages)
+                        c.optString("topic"), c.optInt("slowModeSeconds"), messages, c.optBoolean("readOnly"))
                 }.filter { it.id.isNotBlank() }
                 CommunityServer(
                     s.optString("id"), s.optString("name"), s.optString("description"), s.optString("inviteCode"),
