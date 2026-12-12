@@ -12,8 +12,8 @@ const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
 function setMessage(id,text){$(id).textContent=text||"";}
-function showLogin(error=""){ $("loginView").hidden=false;$("appView").hidden=true;$("signOut").hidden=true;setMessage("loginError",error);}
-function showApp(){ $("loginView").hidden=true;$("appView").hidden=false;$("signOut").hidden=false;}
+function showLogin(error=""){ $("loginView").hidden=false;$("appView").hidden=true;$("signOut").hidden=true;$("joinInviteTop").hidden=true;setMessage("loginError",error);}
+function showApp(){ $("loginView").hidden=true;$("appView").hidden=false;$("signOut").hidden=false;$("joinInviteTop").hidden=false;if(matchMedia("(max-width: 760px)").matches)$("appView").classList.add("show-panel");}
 async function firebasePassword(email,password){
  const response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+CONFIG.firebaseApiKey,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password,returnSecureToken:true})});
  const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"FIREBASE_SIGN_IN_FAILED");
@@ -58,7 +58,7 @@ $("loginForm").addEventListener("submit",async e=>{
  try{
   let session;
   try{session=await firebasePassword(email,password);}
-  catch(firebaseError){try{session=await supabasePassword(email,password);}catch{supabaseError){throw new Error("We could not sign in with that email and password. Check your details and try again.");}}
+  catch(firebaseError){try{session=await supabasePassword(email,password);}catch(supabaseError){throw new Error("We could not sign in with that email and password. Check your details and try again.");}}
   await afterSignIn(session);
  }catch(err){setMessage("loginError",err.message);}
  finally{state.busy=false;$("emailSignIn").disabled=false;$("emailSignIn").textContent="Continue with email";}
