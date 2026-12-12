@@ -587,7 +587,7 @@ fun CastDooChatPage(onHome: () -> Unit, onServers: () -> Unit = {}) {
     val open = openId?.let { id -> convos.firstOrNull { it.id == id } }
     if (open == null) {
         ChatList(
-            convos = convos, typing = typing, connection = connection, onHome = onHome,
+            convos = convos, typing = typing, connection = connection, onHome = onHome, onServers = onServers,
             onOpen = { id -> update { markOpened(it, id) }; openId = id },
             onStart = { contact -> update { markOpened(ensureConvo(it, contact), contact.id) }; openId = contact.id },
             onCreateGroup = { name, contacts ->
@@ -843,7 +843,7 @@ private fun TypingDots() {
 
 @Composable
 private fun ChatList(
-    convos: List<ChatConvo>, typing: Map<String, Boolean>, connection: String, onHome: () -> Unit,
+    convos: List<ChatConvo>, typing: Map<String, Boolean>, connection: String, onHome: () -> Unit, onServers: () -> Unit,
     onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit,
     onCreateGroup: (String, List<ChatContact>) -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit
