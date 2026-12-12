@@ -946,7 +946,9 @@ fun CastDooDiscoveryPrototype() {
                                 Text("This is a local preview invite. Expiry and usage limits require server-side invite support.", color = DiscordMuted, fontSize = 11.sp)
                             }
                             "members" -> {
-                                server?.members?.sortedWith(compareByDescending<CommunityMember> { server.featureSettings["role:${it.role}:hoist"] == true }.thenByDescending { it.online })?.forEach { member ->
+                                server?.let { currentServer ->
+                                    currentServer.members.sortedWith(compareByDescending<CommunityMember> { currentServer.featureSettings["role:${it.role}:hoist"] == true }.thenByDescending { it.online })
+                                }?.forEach { member ->
                                     Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(42.dp)) {
                                             Box(Modifier.size(38.dp).align(Alignment.TopStart).clip(RoundedCornerShape(13.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
