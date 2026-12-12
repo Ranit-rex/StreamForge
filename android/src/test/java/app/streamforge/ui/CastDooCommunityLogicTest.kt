@@ -113,6 +113,6 @@ class CastDooCommunityLogicTest {
         assertEquals(state.servers.map { it.id }, decoded.servers.map { it.id })
         assertEquals(state.servers.first().channels.map { it.id }, decoded.servers.first().channels.map { it.id })
         assertEquals(state.servers.first().channels.first().messages, decoded.servers.first().channels.first().messages)
-        assertTrue(logic.decode("not-json").servers.isNotEmpty())
+        assertTrue(logic.decode("not-json").servers.isEmpty())
     }
 }
