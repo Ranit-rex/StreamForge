@@ -523,7 +523,8 @@ fun CastDooDiscoveryPrototype() {
                                         if (massPing && !CastDooCommunityLogic.canMentionEveryone(server, state.currentUserId)) {
                                             scope.launch { snackbar.showSnackbar("You don't have permission to mention everyone here.") }
                                         } else {
-                                            val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", outgoing, System.currentTimeMillis(), replyToId)
+                                            val ownName = server.members.firstOrNull { it.id == state.currentUserId }?.name?.takeIf { it.isNotBlank() } ?: "Member"
+                                            val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, ownName, outgoing, System.currentTimeMillis(), replyToId)
                                             updateServer(next)
                                             if (massPing) scope.launch { snackbar.showSnackbar("Ping saved in local preview. Live notifications need server connection.") }
                                         }
@@ -565,8 +566,11 @@ fun CastDooDiscoveryPrototype() {
             ) + fadeOut(animationSpec = tween(300))
         ) {
             val drawerServer = server ?: return@AnimatedVisibility
-            Row(Modifier.fillMaxSize().background(DiscordCanvas.copy(alpha = .82f))) {
-                Row(Modifier.width(300.dp).fillMaxHeight()) {
+            Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .64f))) {
+                Row(Modifier.width(300.dp).fillMaxHeight().border(
+                    androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF111827)),
+                    RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+                )) {
                     Column(
                         Modifier.width(62.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -594,7 +598,8 @@ fun CastDooDiscoveryPrototype() {
                                                 ?: item.channels.firstOrNull()?.id.orEmpty()
                                             threadRootId = null; showPinnedOnly = false; replyToId = null
                                             joinedVoice = false
-                                            drawerOpen = false
+                                            // Keep channel browser open until a channel is selected.
+                                            drawerOpen = true
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -616,7 +621,8 @@ fun CastDooDiscoveryPrototype() {
                             Icon(Icons.Outlined.Add, "Join or create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
                         }
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
+                    Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)
+                        .border(androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF202A3A)))) {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
                             if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else {
@@ -683,11 +689,10 @@ fun CastDooDiscoveryPrototype() {
                             }
                         }
                         Row(Modifier.fillMaxWidth().background(DiscordRail).padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(32.dp).clip(CircleShape).background(DiscordBlue), contentAlignment = Alignment.Center) {
-                                Text("Y", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            }
+                            val myMember = drawerServer.members.firstOrNull { it.id == state.currentUserId }
+                            CommunityCreatorAvatar(profileId = state.currentUserId, name = myMember?.name ?: "Member", modifier = Modifier.size(34.dp))
                             Column(Modifier.weight(1f).padding(start = 7.dp)) {
-                                Text("You", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(myMember?.name ?: "Member", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 Text("Online", color = DiscordGreen, fontSize = 10.sp)
                             }
                             if (CastDooCommunityLogic.canManageServer(drawerServer, state.currentUserId)) {
@@ -1189,8 +1194,14 @@ fun CastDooDiscoveryPrototype() {
             val selectedMember = server.members.firstOrNull { it.id == memberRoleMenuFor }
             if (selectedMember != null) ModalBottomSheet(onDismissRequest = { memberRoleMenuFor = "" }, containerColor = DiscordPanel) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(selectedMember.name, color = roleColor(selectedMember.role), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("${if (selectedMember.role == "Owner") "Host" else selectedMember.role} · ${if (selectedMember.online) "Online" else "Offline"}", color = DiscordMuted, fontSize = 12.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CommunityCreatorAvatar(profileId = selectedMember.id, name = selectedMember.name, modifier = Modifier.size(54.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(selectedMember.name, color = roleColor(selectedMember.role), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("${if (selectedMember.role == "Owner") "Host" else selectedMember.role} · ${if (selectedMember.online) "Online" else "Offline"}", color = DiscordMuted, fontSize = 12.sp)
+                            Text("Server profile", color = DiscordBlue, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     if (CastDooCommunityLogic.canManageRoles(server, state.currentUserId) && selectedMember.role != "Owner") {
                         Text("Assign role", color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         server.customRoles.filter { it != "Owner" }.forEach { role -> TextButton(onClick = { updateServer(CastDooCommunityLogic.setMemberRole(server, state.currentUserId, selectedMember.id, role)); memberRoleMenuFor = "" }, modifier = Modifier.fillMaxWidth()) { Text(if (selectedMember.role == role) "✓  $role" else role) } }
