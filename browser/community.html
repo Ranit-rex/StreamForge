@@ -31,13 +31,13 @@
   <section id="loginView" class="login-view">
     <div class="login-copy">
       <p class="eyebrow">YOUR PEOPLE, YOUR SPACE</p>
-      <h1>Stay close to<br>your community.</h1>
+      <h1 class="heading-1">Stay close to<br>your community.</h1>
       <p class="login-description">Open a server, choose a channel and join the conversation. Your CastDoo account works here too.</p>
       <div class="login-proof"><span class="status-dot"></span><span>Chat and membership stay on CastDoo services</span></div>
     </div>
     <form id="loginForm" class="login-panel">
       <p class="eyebrow">WELCOME BACK</p>
-      <h2>Sign in to CastDoo</h2>
+      <h2 class="heading-5">Sign in to CastDoo</h2>
       <label for="loginEmail">Email address</label>
       <input id="loginEmail" type="email" autocomplete="username" placeholder="you@example.com" required>
       <label for="loginPassword">Password</label>
@@ -60,7 +60,7 @@
 
     <aside id="serverPanel" class="server-panel">
       <div class="panel-top">
-        <div><p class="eyebrow">COMMUNITY</p><h2 id="panelTitle">Your servers</h2></div>
+        <div><p class="eyebrow">COMMUNITY</p><h2 id="panelTitle" class="title-2">Your servers</h2></div>
         <button id="panelBack" class="icon-button mobile-only" type="button" aria-label="Back to servers"><i class="ph ph-arrow-left"></i></button>
       </div>
       <div id="serverListView" class="server-list-view">
@@ -81,14 +81,14 @@
     <section class="chat-panel" aria-label="Community chat">
       <div id="chooseChannel" class="choose-channel">
         <div class="choose-symbol"><i class="ph ph-chat-circle-dots"></i></div>
-        <h2>Choose a channel</h2>
+        <h2 class="heading-6">Choose a channel</h2>
         <p>Select a channel from the server panel to open its conversation.</p>
       </div>
       <div id="chatView" class="chat-view" hidden>
         <header class="chat-header">
           <button id="mobileChannels" class="icon-button mobile-only" type="button" aria-label="Open channels"><i class="ph ph-list"></i></button>
           <i class="ph ph-hash channel-hash"></i>
-          <div class="chat-heading"><h2 id="channelName">general</h2><p id="channelTopic">Start the conversation</p></div>
+          <div class="chat-heading"><h2 id="channelName" class="title-3">general</h2><p id="channelTopic">Start the conversation</p></div>
           <button id="showMembers" class="icon-button" type="button" aria-label="Show members"><i class="ph ph-users"></i></button>
         </header>
         <div id="messageList" class="message-list" aria-live="polite">
