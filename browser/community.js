@@ -7,7 +7,7 @@ const CONFIG={
   serversUrl:"https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-servers"
 };
 const $=id=>document.getElementById(id);
-const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false};
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false,isMember:false};
 const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
@@ -107,9 +107,10 @@ async function selectServer(server,openPanel=true){
  renderServers();$("channelList").replaceChildren();
  try{
   const cfg=await api("get_server",{server_id:server.id});
-  state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];
+  state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];state.isMember=!!cfg.is_member;
   $("serverMeta").textContent=(cfg.server.member_count||0)+" members";
-  renderChannels();await loadMembers();
+  $("joinServer").hidden=state.isMember;$("createChannel").hidden=!state.isMember;$("leaveServer").hidden=!state.isMember;
+  renderChannels();if(state.isMember)await loadMembers();else{$("memberList").replaceChildren();$("membersEmpty").hidden=false;}
  }catch(e){setMessage("chatError","Could not open this server. "+e.message);}
 }
 function renderChannels(){
@@ -127,6 +128,7 @@ function channelButton(channel){
  b.append(node("i","ph ph-hash"),node("span","",channel.name));b.addEventListener("click",()=>selectChannel(channel));return b;
 }
 async function selectChannel(channel){
+ if(!state.isMember){setMessage("chatError","Join this server before opening its conversations.");return;}
  state.selectedChannel=channel;renderChannels();$("chooseChannel").hidden=true;$("chatView").hidden=false;
  $("channelName").textContent=channel.name;$("channelTopic").textContent=channel.topic||"";
  $("messageInput").placeholder="Message #"+channel.name;setMessage("chatError","");
@@ -137,15 +139,15 @@ async function selectChannel(channel){
 }
 function timeLabel(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return "";return d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});}
 function renderMessages(){
- const host=$("messageList");host.replaceChildren();
- if(!state.messages.length){const empty=node("div","choose-channel");empty.append(node("div","choose-symbol"));empty.lastChild.innerHTML='<i class="ph ph-chat-circle-text"></i>';empty.append(node("h2","", "Start the conversation"),node("p","","Send the first message in this channel."));host.append(empty);return;}
+ const host=$("messageList"),nearBottom=host.scrollHeight-host.scrollTop-host.clientHeight<120;host.replaceChildren();
+ if(!state.messages.length){const empty=node("div","choose-channel"),symbol=node("div","choose-symbol");symbol.append(node("i","ph ph-chat-circle-text"));empty.append(symbol,node("h2","", "Start the conversation"),node("p","","Send the first message in this channel."));host.append(empty);return;}
  state.messages.forEach(m=>{
   const row=node("article","message-row");const avatar=node("span","message-avatar",initials(m.profiles?.display_name||m.profiles?.username||"C"));
   const body=node("div","message-body"),meta=node("div","message-meta");
   meta.append(node("strong","",m.profiles?.display_name||m.profiles?.username||"CastDoo member"),node("time","",timeLabel(m.created_at)));
   body.append(meta,node("p","message-content",m.deleted_at?"Message deleted":m.content||""));row.append(avatar,body);host.append(row);
  });
- host.scrollTop=host.scrollHeight;
+ if(nearBottom)host.scrollTop=host.scrollHeight;
 }
 async function loadMessages(silent=false){
  if(!state.selectedServer||!state.selectedChannel)return;
@@ -227,9 +229,10 @@ $("serverMenu").addEventListener("click",async()=>{
  if(!state.selectedServer)return;
  openDialog("Server invite",[{id:"inviteExpiry",label:"Expires in hours",type:"number",placeholder:"24",required:false},{id:"inviteUses",label:"Maximum uses",type:"number",placeholder:"Unlimited",required:false}], "Create invite",async v=>{
   const data=await api("create_invite",{server_id:state.selectedServer.id,expires_in_hours:Number(v.inviteExpiry)||0,max_uses:Number(v.inviteUses)||0});
-  openDialog("Invite created",[{id:"createdInvite",label:"Share this invite code",value:data.invite.code}], "Done",async()=>{});
+  $("dialogTitle").textContent="Invite created";$("dialogFields").replaceChildren();const wrap=node("div"),label=node("label","","Share this invite code"),input=node("input");input.value=data.invite.code;input.readOnly=true;input.id="createdInvite";label.htmlFor=input.id;wrap.append(label,input);$("dialogFields").append(wrap);$("dialogSubmit").textContent="Done";state.dialogAction=async()=>({});return {keepOpen:true};
  });
 });
+$("joinServer").addEventListener("click",async()=>{if(!state.selectedServer)return;const button=$("joinServer");button.disabled=true;try{await api("join_server",{server_id:state.selectedServer.id});await loadServers();const latest=state.servers.find(s=>s.id===state.selectedServer.id)||state.selectedServer;await selectServer(latest);}catch(e){setMessage("chatError","Could not join this server. "+e.message);}finally{button.disabled=false;}});
 $("leaveServer").addEventListener("click",async()=>{
  if(!state.selectedServer)return;
  try{await api("leave_server",{server_id:state.selectedServer.id});clearSelection();await loadServers();}
@@ -240,7 +243,7 @@ function clearSelection(){
  if(state.poll)clearInterval(state.poll);state.poll=null;
  $("serverListView").hidden=false;$("channelListView").hidden=true;$("panelTitle").textContent="Your servers";
  $("chooseChannel").hidden=false;$("chatView").hidden=true;$("memberList").replaceChildren();$("memberCount").textContent="0";
- $("appView").classList.remove("show-panel");renderServers();
+ $("appView").classList.toggle("show-panel",matchMedia("(max-width: 760px)").matches);renderServers();
 }
 $("homeButton").addEventListener("click",clearSelection);
 $("panelBack").addEventListener("click",clearSelection);
