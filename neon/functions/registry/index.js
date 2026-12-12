@@ -12,15 +12,15 @@ const fail = code => { throw Object.assign(new Error(code), { code }); };
 async function getProfile(req) {
   const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
   if (!token || !SB || !KEY) fail("AUTH_REQUIRED");
-  const h = { apikey: KEY, authorization: "Bearer " + token };
-  const auth = await fetch(SB + "/auth/v1/user", { headers: h });
-  if (!auth.ok) fail("INVALID_TOKEN");
-  const user = await auth.json();
-  const r = await fetch(SB + "/rest/v1/profiles?auth_user_id=eq." + encodeURIComponent(user.id) + "&select=id,public_id,display_name,username,avatar_url", { headers: h });
-  if (!r.ok) fail("PROFILE_LOOKUP_FAILED");
-  const rows = await r.json();
-  if (!rows.length) fail("PROFILE_NOT_READY");
-  return { profile: rows[0], token };
+  const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
+    method: "POST",
+    headers: { apikey: KEY, authorization: "Bearer " + token, "content-type": "application/json" },
+    body: "{}"
+  });
+  if (!response.ok) fail("INVALID_TOKEN");
+  const payload = await response.json();
+  if (!payload.ok || !payload.profile?.id) fail(payload.error || "PROFILE_NOT_READY");
+  return { profile: payload.profile, token };
 }
 async function isMember(serverId, profileId, token) {
   const url = SB + "/rest/v1/castdoo_server_members?server_id=eq." + encodeURIComponent(serverId) + "&profile_id=eq." + encodeURIComponent(profileId) + "&select=profile_id";
