@@ -125,6 +125,18 @@ async function run(action, b, profile, token) {
     const r=await pool.query("INSERT INTO public.castdoo_registry_invites(server_id,code,created_by_profile_id,max_uses,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING *",[sid,code,profile.id,max,expires]);
     return {invite:r.rows[0]};
   }
+  if (action === "refresh_member_count") {
+    const server = await pool.query("SELECT owner_profile_id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+    if (!server.rowCount) fail("SERVER_NOT_FOUND");
+    if (server.rows[0].owner_profile_id !== profile.id && !(await isMember(sid, profile.id, token))) fail("PERMISSION_DENIED");
+    const url = SB + "/rest/v1/castdoo_server_members?server_id=eq." + encodeURIComponent(sid) + "&select=profile_id";
+    const response = await fetch(url, { headers: { apikey: KEY, authorization: "Bearer " + token, Prefer: "count=exact", Range: "0-0" } });
+    if (!response.ok) fail("MEMBERSHIP_LOOKUP_FAILED");
+    const range = response.headers.get("content-range") || "*/0";
+    const count = Number(range.split("/")[1] || 0);
+    await pool.query("UPDATE public.castdoo_registry_servers SET member_count=$1,updated_at=now() WHERE id=$2", [count, sid]);
+    return { member_count: count };
+  }
   if (action === "join_invite") {
     const c=await pool.connect();
     try {
