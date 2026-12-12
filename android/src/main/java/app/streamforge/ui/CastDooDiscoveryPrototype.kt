@@ -283,7 +283,7 @@ fun CastDooDiscoveryPrototype() {
                     text = row.optString("content"),
                     createdAt = createdAt,
                     edited = row.optString("edited_at").isNotBlank(),
-                    deleted = row.optString("deleted_at").isNotBlank()
+                    deleted = !row.isNull("deleted_at") && row.optString("deleted_at").isNotBlank()
                 )
             }
             val current = state.servers.firstOrNull { it.id == serverId } ?: return
