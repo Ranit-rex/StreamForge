@@ -708,7 +708,7 @@ fun CastDooDiscoveryPrototype() {
                     }
                     Row(Modifier.fillMaxSize()) {
                         Column(
-                            Modifier.width(104.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(6.dp),
+                            Modifier.width(116.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             listOf("Overview", "Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Channel permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
@@ -1080,23 +1080,33 @@ fun CastDooDiscoveryPrototype() {
                                 Text("This is a local preview invite. Expiry and usage limits require server-side invite support.", color = DiscordMuted, fontSize = 11.sp)
                             }
                             "members" -> {
-                                server?.let { currentServer ->
-                                    currentServer.members.sortedWith(compareByDescending<CommunityMember> { currentServer.featureSettings["role:${it.role}:hoist"] == true }.thenByDescending { it.online })
-                                }?.forEach { member ->
-                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).clickable { memberRoleMenuFor = member.id }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(42.dp)) {
-                                            Box(Modifier.size(38.dp).align(Alignment.TopStart).clip(RoundedCornerShape(13.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
-                                            Box(Modifier.size(13.dp).align(Alignment.BottomEnd).clip(CircleShape).background(DiscordPanel).padding(2.dp).clip(CircleShape).background(if (member.online) DiscordGreen else DiscordMuted.copy(alpha = .55f)))
-                                        }
-                                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                            Text(member.name, color = roleColor(member.role), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                            Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 11.sp)
-                                        }
-Column(horizontalAlignment = Alignment.End) {
-                                            if (server?.featureSettings?.get("role:${member.role}:hidden") != true) {
-                                                Text(member.role, color = roleColor(member.role), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                val currentServer = server
+                                if (currentServer != null) {
+                                    val memberGroups = listOf(
+                                        "HOST" to currentServer.members.filter { it.role == "Owner" },
+                                        "ONLINE" to currentServer.members.filter { it.role != "Owner" && it.online },
+                                        "OFFLINE" to currentServer.members.filter { it.role != "Owner" && !it.online }
+                                    )
+                                    memberGroups.forEach { (groupName, groupMembers) ->
+                                        if (groupMembers.isNotEmpty()) {
+                                            Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(groupName, color = if (groupName == "HOST") Color(0xFFB8741A) else DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                                Spacer(Modifier.width(7.dp))
+                                                Text(groupMembers.size.toString(), color = DiscordMuted, fontSize = 10.sp)
                                             }
-                                            Text("Tap to view", color = DiscordMuted, fontSize = 9.sp)
+                                            groupMembers.forEach { member ->
+                                                Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).clickable { memberRoleMenuFor = member.id }.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Box(Modifier.size(40.dp)) {
+                                                        Box(Modifier.size(36.dp).align(Alignment.TopStart).clip(RoundedCornerShape(12.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
+                                                        Box(Modifier.size(12.dp).align(Alignment.BottomEnd).clip(CircleShape).background(DiscordPanel).padding(2.dp).clip(CircleShape).background(if (member.online) DiscordGreen else DiscordMuted.copy(alpha = .55f)))
+                                                    }
+                                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                                        Text(member.name, color = roleColor(member.role), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                        Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 10.sp)
+                                                    }
+                                                    Text(if (member.role == "Owner") "Host" else member.role, color = roleColor(member.role), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1161,7 +1171,7 @@ Column(horizontalAlignment = Alignment.End) {
             if (selectedMember != null) ModalBottomSheet(onDismissRequest = { memberRoleMenuFor = "" }, containerColor = DiscordPanel) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(selectedMember.name, color = roleColor(selectedMember.role), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("${selectedMember.role} · ${if (selectedMember.online) "Online" else "Offline"}", color = DiscordMuted, fontSize = 12.sp)
+                    Text("${if (selectedMember.role == "Owner") "Host" else selectedMember.role} · ${if (selectedMember.online) "Online" else "Offline"}", color = DiscordMuted, fontSize = 12.sp)
                     if (CastDooCommunityLogic.canManageRoles(server, state.currentUserId) && selectedMember.role != "Owner") {
                         Text("Assign role", color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         server.customRoles.filter { it != "Owner" }.forEach { role -> TextButton(onClick = { updateServer(CastDooCommunityLogic.setMemberRole(server, state.currentUserId, selectedMember.id, role)); memberRoleMenuFor = "" }, modifier = Modifier.fillMaxWidth()) { Text(if (selectedMember.role == role) "✓  $role" else role) } }
