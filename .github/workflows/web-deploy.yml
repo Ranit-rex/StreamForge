@@ -25,6 +25,7 @@ jobs:
         run: |
           node --check browser/app.js
           node --check browser/community.js
+          node --check neon/functions/registry/index.js
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
