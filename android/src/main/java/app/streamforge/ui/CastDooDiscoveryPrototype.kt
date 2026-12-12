@@ -732,15 +732,25 @@ fun CastDooDiscoveryPrototype() {
                             when (settingsPage) {
                                 "Overview" -> {
                                     Text("Manage your community from dedicated settings pages. Changes in this prototype are stored locally on this device.", color = DiscordMuted, fontSize = 12.sp)
-                                    listOf("Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
-                                        Surface(
-                                            Modifier.fillMaxWidth().clickable { settingsPage = page },
-                                            color = DiscordPanel, shape = RoundedCornerShape(12.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)
-                                        ) {
-                                            Row(Modifier.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                Text(page, color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                                Text("›", color = DiscordBlue, fontSize = 22.sp)
+                                    val settingGroups = listOf(
+                                        "SERVER" to listOf("Profile", "Appearance"),
+                                        "PEOPLE" to listOf("Roles", "Members", "Permissions"),
+                                        "STRUCTURE" to listOf("Categories", "Channels", "Channel permissions"),
+                                        "SAFETY" to listOf("Invites", "Moderation", "Audit log", "Notifications")
+                                    )
+                                    settingGroups.forEach { (group, pages) ->
+                                        Text(group, color = DiscordMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 5.dp))
+                                        pages.chunked(2).forEach { rowPages ->
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                rowPages.forEach { page ->
+                                                    Surface(Modifier.weight(1f).clickable { settingsPage = page }, color = DiscordPanel, shape = RoundedCornerShape(14.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
+                                                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                            Text(page, color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                            Text("Manage  ›", color = DiscordBlue, fontSize = 10.sp)
+                                                        }
+                                                    }
+                                                }
+                                                if (rowPages.size == 1) Spacer(Modifier.weight(1f))
                                             }
                                         }
                                     }
