@@ -3,23 +3,36 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "npm:jose@5";
 const URL=Deno.env.get("SUPABASE_URL")!, SERVICE=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(URL,SERVICE,{auth:{persistSession:false,autoRefreshToken:false}});
-const PROJECT="castdoo", jwks=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
+const FIREBASE_PROJECTS=new Set(["castdoo","play-hub-688e8"]), jwks=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json"};
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers});
 const clean=(v:unknown,n=80)=>typeof v==="string"?v.trim().slice(0,n):"";
 const slug=(v:string)=>v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48);
 function fail(s:string):never{throw new Error(s)}
 async function authenticate(req:Request){
- const token=(req.headers.get("authorization")??"").replace(/^Bearer\s+/i,"").trim();if(!token)fail("AUTH_REQUIRED");
+ const token=(req.headers.get("authorization")??"").replace(/^Bearer\\s+/i,"").trim();if(!token)fail("AUTH_REQUIRED");
  let claims:any;try{claims=decodeJwt(token)}catch{fail("INVALID_TOKEN")}
- if(claims.iss===`https://securetoken.google.com/${PROJECT}`){
-  const v=await jwtVerify(token,jwks,{issuer:claims.iss,audience:PROJECT,algorithms:["RS256"]});
-  if(!v.payload.sub)fail("INVALID_TOKEN");return {provider:"firebase",subject:String(v.payload.sub)};
+ const firebaseProject=typeof claims.iss==="string"&&claims.iss.startsWith("https://securetoken.google.com/")?claims.iss.slice("https://securetoken.google.com/".length):"";
+ if(FIREBASE_PROJECTS.has(firebaseProject)){
+  const v=await jwtVerify(token,jwks,{issuer:claims.iss,audience:firebaseProject,algorithms:["RS256"]});
+  if(!v.payload.sub)fail("INVALID_TOKEN");
+  return {provider:"firebase",subject:String(v.payload.sub),email:clean(v.payload.email,254),display_name:clean(v.payload.name,80),avatar_url:clean(v.payload.picture,500)};
  }
  const {data,error}=await admin.auth.getUser(token);if(error||!data.user)fail("INVALID_TOKEN");
- return {provider:"supabase",subject:data.user.id};
+ return {provider:"supabase",subject:data.user.id,email:data.user.email??"",display_name:clean(data.user.user_metadata?.display_name??data.user.user_metadata?.full_name,80),avatar_url:clean(data.user.user_metadata?.avatar_url,500)};
 }
-async function profile(c:any){const col=c.provider==="firebase"?"firebase_uid":"auth_user_id";const {data,error}=await admin.from("profiles").select("id,display_name,username,avatar_url,public_id").eq(col,c.subject).maybeSingle();if(error)throw error;if(!data)fail("PROFILE_NOT_READY");return data}
+async function profile(c:any){
+ const col=c.provider==="firebase"?"firebase_uid":"auth_user_id";
+ const {data,error}=await admin.from("profiles").select("id,display_name,username,avatar_url,public_id").eq(col,c.subject).maybeSingle();
+ if(error)throw error;if(data)return data;
+ if(c.provider!=="firebase")fail("PROFILE_NOT_READY");
+ const fallback=(c.email||"").split("@")[0].replace(/[^a-zA-Z0-9_.]/g,"").slice(0,24);
+ const record={auth_provider:"firebase",firebase_uid:c.subject,public_id:crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase(),display_name:c.display_name||fallback||"Playovia User",avatar_url:c.avatar_url||null};
+ const created=await admin.from("profiles").insert(record).select("id,display_name,username,avatar_url,public_id").single();
+ if(!created.error&&created.data)return created.data;
+ const retry=await admin.from("profiles").select("id,display_name,username,avatar_url,public_id").eq(col,c.subject).maybeSingle();
+ if(retry.error)throw retry.error;if(retry.data)return retry.data;throw created.error;
+}
 async function member(s:string,u:string){const {data,error}=await admin.from("castdoo_server_members").select("profile_id,role_id,castdoo_server_roles(name,permissions)").eq("server_id",s).eq("profile_id",u).maybeSingle();if(error)throw error;if(!data)fail("NOT_A_MEMBER");const role=(data as any).castdoo_server_roles;return {role:role?.name??"Member",permissions:Array.isArray(role?.permissions)?role.permissions:[]}}
 async function permission(s:string,u:string,p:string){const {data,error}=await admin.from("castdoo_servers").select("owner_profile_id").eq("id",s).is("deleted_at",null).maybeSingle();if(error)throw error;if(!data)fail("SERVER_NOT_FOUND");if(data.owner_profile_id===u)return;if(!(await member(s,u)).permissions.includes("*")&&!(await member(s,u)).permissions.includes(p))fail("PERMISSION_DENIED")}
 async function count(s:string){const {count,error}=await admin.from("castdoo_server_members").select("*",{count:"exact",head:true}).eq("server_id",s);if(error)throw error;return count??0}
