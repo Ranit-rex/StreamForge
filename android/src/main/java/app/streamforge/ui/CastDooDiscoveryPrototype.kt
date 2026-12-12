@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.combinedClickable
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -28,7 +29,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MicOff
@@ -575,14 +575,13 @@ fun CastDooDiscoveryPrototype() {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
                             if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else Box(Modifier.fillMaxSize().background(bannerPresetColor(drawerServer.bannerPreset)))
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .45f)))))
                             Row(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
-                                IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = Color.White, modifier = Modifier.size(18.dp)) }
-                                IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = Color.White, modifier = Modifier.size(22.dp)) }
+                                IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordText, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = DiscordText, modifier = Modifier.size(22.dp)) }
                             }
                             Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
-                                Text(drawerServer.name, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${drawerServer.members.size} members · ${drawerServer.members.count { it.online }} online", color = Color.White.copy(alpha = .86f), fontSize = 11.sp)
+                                Text(drawerServer.name, color = DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${drawerServer.members.size} members · ${drawerServer.members.count { it.online }} online", color = DiscordMuted, fontSize = 11.sp)
                             }
                         }
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1154,7 +1153,7 @@ private fun CommunityCreatorAvatar(profileId: String, name: String, modifier: Mo
 @Composable
 private fun VoiceDock(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, enabled: Boolean, tint: Color, onClick: () -> Unit) {
     Column(Modifier.clickable(enabled = enabled, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(if (on) tint.copy(alpha = .16f) else DiscordCanvas).border(1.dp, if (on) tint else DiscordDivider, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(if (on) tint.copy(alpha = .16f) else DiscordCanvas).border(1.dp, if (on) tint else DiscordDivider, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = if (enabled) (if (on) tint else DiscordText) else DiscordMuted.copy(alpha = .5f), modifier = Modifier.size(22.dp))
         }
         Text(label, color = DiscordMuted, fontSize = 10.sp)
@@ -1167,7 +1166,7 @@ private fun VoiceChannelPreview(channel: CommunityChannel, joined: Boolean, onJo
     var deafened by remember(channel.id) { mutableStateOf(false) }
     var cameraOn by remember(channel.id) { mutableStateOf(false) }
     val people = listOf("You", "Mira", "Aarav")
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(DiscordPanel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(180)).shadow(5.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(DiscordPanel).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(DiscordGreen.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Videocam, null, tint = DiscordGreen, modifier = Modifier.size(21.dp))
@@ -1229,7 +1228,7 @@ private fun CommunityMessageRow(
     val linkContext = LocalContext.current
     var showActions by remember(message.id) { mutableStateOf(false) }
     val nameColor = roleColor(authorRole)
-    Column(Modifier.fillMaxWidth().padding(top = if (grouped) 1.dp else 7.dp, bottom = 1.dp).clip(RoundedCornerShape(13.dp)).background(if (grouped) Color.Transparent else DiscordPanel.copy(alpha = .52f)).padding(horizontal = 7.dp, vertical = 5.dp).pointerInput(message.id) {
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(160)).padding(top = if (grouped) 1.dp else 7.dp, bottom = 1.dp).clip(RoundedCornerShape(13.dp)).background(if (grouped) Color.Transparent else DiscordPanel.copy(alpha = .52f)).padding(horizontal = 7.dp, vertical = 5.dp).pointerInput(message.id) {
         detectTapGestures(onLongPress = { showActions = true })
     }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         // The reply quote sits above the message with a small elbow, like Discord's
