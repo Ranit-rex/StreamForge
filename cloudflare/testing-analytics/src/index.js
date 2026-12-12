@@ -59,7 +59,8 @@ async function verifiedUser(request, env) {
 }
 async function adminToken(request, env) {
   const suppliedKey = request.headers.get("x-castdoo-admin-key") || "";
-  if (safeEqual(suppliedKey, env.ADMIN_PAIRING_CODE || "")) return true;
+  const configuredPairingCode = typeof env.ADMIN_PAIRING_CODE === "string" ? env.ADMIN_PAIRING_CODE : "";
+  if (configuredPairingCode && safeEqual(suppliedKey, configuredPairingCode)) return true;
   const authorization = request.headers.get("authorization") || "";
   const suppliedToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
   if (!suppliedToken || suppliedToken.length > 512) return false;
@@ -163,11 +164,9 @@ async function ingest(request, env) {
   }
   if (statements.length === 1) return json({ error: "No supported events supplied." }, 400);
   await env.DB.batch(statements);
-  await cleanupOldData(env);
   return json({ accepted: events.length, day, userId: user.id, retentionDays: 20 }, 202);
 }
 async function adminOverview(env, days) {
-  await cleanupOldData(env);
   const safeDays = Math.max(1, Math.min(30, Number(days) || 20));
   const since = dayInIndia(new Date(Date.now() - safeDays * 86400000));
   const [users, totals, daily, today, firstSeen] = await Promise.all([
@@ -234,6 +233,9 @@ async function handleAdmin(request, env, url) {
   return json({ error: "Not found." }, 404);
 }
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(cleanupOldData(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...JSON_HEADERS, "access-control-allow-origin": "*", "access-control-allow-headers": "authorization,content-type,x-castdoo-admin-key,x-castdoo-auth-provider", "access-control-allow-methods": "GET,POST,OPTIONS" } });
@@ -245,6 +247,11 @@ export default {
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       return json({ error: "Not found." }, 404);
     } catch (error) {
+      console.error("CastDoo testing analytics request failed", {
+        path: url.pathname,
+        method: request.method,
+        error: String(error?.stack || error?.message || error).slice(0, 1200)
+      });
       return json({ error: "Analytics service error.", detail: String(error?.message || error).slice(0, 180) }, 500);
     }
   }
