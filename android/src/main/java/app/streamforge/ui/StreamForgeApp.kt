@@ -442,7 +442,7 @@ fun StreamForgeApp(
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 18 })
-                        24 -> if (isDiscoveryAdmin) CastDooDiscoveryPrototype() else { selectedTab = 16; CastDooHomePage(isStreaming = isStreaming, isRecording = isRecording, unreadChats = CastDooChatBridge.unread, aiEnabled = aiEnabled, onNavigate = { selectedTab = it }, onOpenAi = { previousAiTab = 16; selectedTab = 5 }) }
+                        24 -> CastDooServerHub(onBack = { selectedTab = 16 })
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
                         18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 }, onOpenCreatorSearch = { selectedTab = 21 }, onOpenEdit = { selectedTab = 23 })
                         21 -> CastDooCreatorSearchScreen(onBack = { selectedTab = 18 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 })
