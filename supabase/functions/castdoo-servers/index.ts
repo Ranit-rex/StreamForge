@@ -16,10 +16,10 @@ async function authenticate(req:Request){
  if(FIREBASE_PROJECTS.has(firebaseProject)){
   const v=await jwtVerify(token,jwks,{issuer:claims.iss,audience:firebaseProject,algorithms:["RS256"]});
   if(!v.payload.sub)fail("INVALID_TOKEN");
-  return {provider:"firebase",subject:String(v.payload.sub),email:clean(v.payload.email,254),display_name:clean(v.payload.name,80),avatar_url:clean(v.payload.picture,500)};
+  return {provider:"firebase",subject:String(v.payload.sub),email:clean(v.payload.email,254),display_name:clean(v.payload.name,80),avatar_url:clean(v.payload.picture,500),token};
  }
  const {data,error}=await admin.auth.getUser(token);if(error||!data.user)fail("INVALID_TOKEN");
- return {provider:"supabase",subject:data.user.id,email:data.user.email??"",display_name:clean(data.user.user_metadata?.display_name??data.user.user_metadata?.full_name,80),avatar_url:clean(data.user.user_metadata?.avatar_url,500)};
+ return {provider:"supabase",subject:data.user.id,email:data.user.email??"",display_name:clean(data.user.user_metadata?.display_name??data.user.user_metadata?.full_name,80),avatar_url:clean(data.user.user_metadata?.avatar_url,500),token};
 }
 async function profile(c:any){
  const col=c.provider==="firebase"?"firebase_uid":"auth_user_id";
@@ -48,6 +48,7 @@ async function syncMemberSnapshot(serverId:string){
 }
 async function run(a:string,b:any,u:any){
  const me=await profile(u),sid=clean(b.server_id,64);
+ const registry=async(action:string,payload:any)=>{if(u.provider!=="supabase")return null;const response=await fetch("https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+u.token},body:JSON.stringify({action,...payload})});const data=await response.json().catch(()=>({ok:false,error:"NEON_REGISTRY_FAILED"}));if(!response.ok||!data.ok)throw new Error(data.error??"NEON_REGISTRY_FAILED");return data};
  if(a==="list_servers"){
   const [pub,joined]=await Promise.all([admin.from("castdoo_servers").select("id,slug,name,description,icon_object_key,banner_object_key,visibility,member_count").is("deleted_at",null).eq("visibility","public").eq("discoverable",true).order("created_at",{ascending:false}).limit(100),admin.from("castdoo_server_members").select("server_id,castdoo_servers(id,slug,name,description,icon_object_key,banner_object_key,visibility,member_count)").eq("profile_id",me.id).limit(100)]);
   if(pub.error)throw pub.error;if(joined.error)throw joined.error;return {servers:pub.data??[],joined:(joined.data??[]).map((x:any)=>x.castdoo_servers).filter(Boolean)};
