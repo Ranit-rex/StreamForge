@@ -9,42 +9,26 @@ const clean = (v, n = 100) => typeof v === "string" ? v.trim().slice(0, n) : "";
 const slug = v => v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
-async function getProfile(req) {
-  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+async function getProfile(req, serverId = "") {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
   if (!token || !SB || !KEY) fail("AUTH_REQUIRED");
   const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
     method: "POST",
     headers: { apikey: KEY, authorization: "Bearer " + token, "content-type": "application/json" },
-    body: "{}"
+    body: JSON.stringify(serverId ? { server_id: serverId } : {})
   });
-  if (!response.ok) fail("INVALID_TOKEN");
-  const payload = await response.json();
-  if (!payload.ok || !payload.profile?.id) fail(payload.error || "PROFILE_NOT_READY");
-  return { profile: payload.profile, token };
+  const payload = await response.json().catch(() => ({ ok: false, error: "IDENTITY_RESPONSE_INVALID" }));
+  if (!response.ok || !payload.ok || !payload.profile?.id) fail(payload.error || "INVALID_TOKEN");
+  return { profile: payload.profile, token, membership: payload.membership || null };
 }
-async function isMember(serverId, profileId, token) {
-  const url = SB + "/rest/v1/castdoo_server_members?server_id=eq." + encodeURIComponent(serverId) + "&profile_id=eq." + encodeURIComponent(profileId) + "&select=profile_id";
-  const r = await fetch(url, { headers: { apikey: KEY, authorization: "Bearer " + token } });
-  if (!r.ok) fail("MEMBERSHIP_LOOKUP_FAILED");
-  const rows = await r.json();
-  return rows.length > 0;
-}
-async function requirePermission(sid, pid, token, permission) {
+async function requirePermission(sid, identity, permission) {
   const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
   if (!r.rowCount) fail("SERVER_NOT_FOUND");
-  if (r.rows[0].owner_profile_id === pid) return r.rows[0];
-  const h = { apikey: KEY, authorization: "Bearer " + token };
-  const m = await fetch(SB + "/rest/v1/castdoo_server_members?server_id=eq." + encodeURIComponent(sid) + "&profile_id=eq." + encodeURIComponent(pid) + "&select=role_id", { headers: h });
-  if (!m.ok) fail("MEMBERSHIP_LOOKUP_FAILED");
-  const members = await m.json();
-  if (!members.length) fail("NOT_A_MEMBER");
-  let permissions = ["View channels", "Send messages"];
-  if (members[0].role_id) {
-    const role = await fetch(SB + "/rest/v1/castdoo_server_roles?id=eq." + encodeURIComponent(members[0].role_id) + "&select=permissions", { headers: h });
-    if (!role.ok) fail("PERMISSION_LOOKUP_FAILED");
-    const rows = await role.json();
-    if (rows.length && Array.isArray(rows[0].permissions)) permissions = rows[0].permissions;
-  }
+  if (r.rows[0].owner_profile_id === identity.profile.id) return r.rows[0];
+  const membership = identity.membership;
+  if (!membership || membership.server_id !== sid || !membership.is_member) fail("NOT_A_MEMBER");
+  if (membership.is_banned) fail("BANNED_FROM_SERVER");
+  const permissions = Array.isArray(membership.permissions) ? membership.permissions : [];
   if (!permissions.includes("*") && !permissions.includes(permission)) fail("PERMISSION_DENIED");
   return r.rows[0];
 }
@@ -77,7 +61,7 @@ async function run(action, b, profile, token) {
   if (action === "get_server") {
     const s = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     if (!s.rowCount) fail("SERVER_NOT_FOUND");
-    if (s.rows[0].visibility !== "public" && s.rows[0].owner_profile_id !== profile.id && !(await isMember(sid, profile.id, token))) fail("SERVER_PRIVATE");
+    if (s.rows[0].visibility !== "public" && s.rows[0].owner_profile_id !== profile.id && !identity.membership?.is_member) fail("SERVER_PRIVATE");
     const [cats, channels, roles] = await Promise.all([
       pool.query("SELECT id,name,position FROM public.castdoo_registry_categories WHERE server_id=$1 ORDER BY position", [sid]),
       pool.query("SELECT id,category_id,name,topic,position,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 ORDER BY position", [sid]),
@@ -155,9 +139,8 @@ async function run(action, b, profile, token) {
   if (action === "refresh_member_count") {
     const server = await pool.query("SELECT id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     if (!server.rowCount) fail("SERVER_NOT_FOUND");
-    const response = await fetch(SB + "/rest/v1/rpc/castdoo_server_member_count", { method: "POST", headers: { ...{ apikey: KEY, authorization: "Bearer " + token, "content-type": "application/json" } }, body: JSON.stringify({ p_server_id: sid }) });
-    if (!response.ok) fail("MEMBERSHIP_LOOKUP_FAILED");
-    const count = Number(await response.json()) || 0;
+    if (!identity.membership || identity.membership.server_id !== sid) fail("MEMBERSHIP_CONTEXT_REQUIRED");
+    const count = Number(identity.membership.member_count) || 0;
     await pool.query("UPDATE public.castdoo_registry_servers SET member_count=$1,updated_at=now() WHERE id=$2", [count, sid]);
     return { member_count: count };
   }
@@ -182,10 +165,10 @@ export default { async fetch(req) {
     catch { return reply({ok:false,database:"unavailable"},503); }
   }
   if(req.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
-  try { const identity=await getProfile(req),body=await req.json(),action=clean(body.action,40); return reply({ok:true,...await run(action,body,identity.profile,identity.token)}); }
+  try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
