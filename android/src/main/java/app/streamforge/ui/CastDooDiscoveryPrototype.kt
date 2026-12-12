@@ -963,7 +963,7 @@ fun CastDooDiscoveryPrototype() {
                                     else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Join community") }
                             }
-                            NaN"edit-channel" -> {
+                            "edit-channel" -> {
                                  val target = server?.channels?.firstOrNull { it.id == permissionChannelId }
                                  Text("Edit channel", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                  OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
