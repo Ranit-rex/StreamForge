@@ -31,9 +31,9 @@ jobs:
           node --check cloudflare/data-api/src/index.js
       - name: Verify backend health endpoints
         run: |
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health/db
-          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://castdoo-data-api.castdoo-dc.workers.dev/health
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --max-time 30 https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --max-time 30 https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health/db
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 --max-time 30 https://castdoo-data-api.castdoo-dc.workers.dev/health
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
