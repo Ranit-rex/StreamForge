@@ -121,6 +121,12 @@ private val DiscordGreen = CastDooPalette.Success
 
 private fun accentOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
 
+private tailrec fun android.content.Context.findCommunityActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findCommunityActivity()
+    else -> null
+}
+
 /** Role colours for names, the way Discord colours them: owner warm, moderator pink, creator lilac, members plain. */
 private fun bannerPresetColor(preset: String): Color = when (preset) {
     "violet" -> Color(0xFFEDE7FA)
@@ -290,7 +296,7 @@ fun CastDooDiscoveryPrototype() {
         detectHorizontalDragGestures(
             onHorizontalDrag = { _, drag -> swipeDistance += drag },
             onDragEnd = {
-                if (swipeDistance > 72f) { if (hasCommunityBackTarget) navigateBack() else (context as? android.app.Activity)?.finish() }
+                if (swipeDistance > 72f) { if (hasCommunityBackTarget) navigateBack() else context.findCommunityActivity()?.finish() }
                 else if (swipeDistance < -96f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
                 swipeDistance = 0f
             }
