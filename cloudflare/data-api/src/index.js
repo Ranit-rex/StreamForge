@@ -24,7 +24,7 @@ export default {
     if (request.method !== "POST" || !url.pathname.startsWith("/internal/servers/") || !url.pathname.endsWith("/members")) {
       return json({ ok: false, error: "NOT_FOUND" }, 404);
     }
-    const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+    const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
     if (!token) return json({ ok: false, error: "AUTH_REQUIRED" }, 401);
     const serverId = url.pathname.split("/")[3];
     if (!validServerId(serverId)) return json({ ok: false, error: "INVALID_SERVER_ID" }, 400);
