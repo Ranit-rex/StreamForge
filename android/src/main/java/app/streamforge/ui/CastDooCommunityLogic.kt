@@ -165,13 +165,13 @@ object CastDooCommunityLogic {
     fun deleteMessage(server: CommunityServer, channelId: String, messageId: Long, actorId: String): CommunityServer =
         server.copy(channels = server.channels.map { channel ->
             if (channel.id != channelId) channel else channel.copy(messages = channel.messages.map { message ->
-                if (message.id == messageId && (message.authorId == actorId || server.members.any { it.id == actorId && it.role in listOf("Owner", "Moderator") }))
+                if (message.id == messageId && (message.authorId == actorId || hasPermission(server, actorId, "Manage messages", channelId)))
                     message.copy(text = "", deleted = true, pinned = false, reactions = emptyMap()) else message
             })
         })
 
     fun togglePin(server: CommunityServer, channelId: String, messageId: Long, actorId: String): CommunityServer {
-        if (server.members.none { it.id == actorId && it.role in listOf("Owner", "Moderator") }) return server
+        if (!hasPermission(server, actorId, "Manage messages", channelId)) return server
         return server.copy(channels = server.channels.map { channel ->
             if (channel.id != channelId) channel else channel.copy(messages = channel.messages.map { if (it.id == messageId) it.copy(pinned = !it.pinned) else it })
         })
@@ -196,14 +196,33 @@ object CastDooCommunityLogic {
         return server.channels.flatMap { channel -> channel.messages.filter { !it.deleted && it.text.contains(q, true) }.map { channel to it } }
     }
 
-    fun canManageServer(server: CommunityServer, actorId: String): Boolean =
-        server.members.any { it.id == actorId && it.role == "Owner" }
+    private fun defaultPermissions(role: String): Set<String> = when (role) {
+        "Owner" -> setOf("Manage server", "Manage channels", "Manage roles", "Manage webhooks", "View audit log", "Create invites", "Manage invites", "Manage events", "Manage emojis and stickers", "Change nickname", "Manage nicknames", "Kick members", "Ban members", "Timeout members", "Moderate members", "Manage messages", "Pin messages", "View channels", "Send messages", "Send messages in threads", "Create public threads", "Create private threads", "Manage threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Mention everyone", "Connect to voice", "Speak", "Stream video", "Mute members", "Deafen members", "Move members", "Priority speaker")
+        "Moderator" -> setOf("Manage channels", "Moderate members", "Manage messages", "Pin messages", "View channels", "Send messages", "Send messages in threads", "Create public threads", "Create private threads", "Manage threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Mention everyone", "Connect to voice", "Speak", "Stream video", "Mute members", "Deafen members", "Move members", "Create invites", "Manage invites", "Manage events", "Change nickname")
+        "Creator" -> setOf("View channels", "Send messages", "Send messages in threads", "Create public threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Connect to voice", "Speak", "Stream video", "Create invites")
+        else -> setOf("View channels", "Send messages", "Send messages in threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Connect to voice", "Speak")
+    }
 
-    fun canPost(channel: CommunityChannel, server: CommunityServer, actorId: String): Boolean =
-        channel.kind != "ANNOUNCEMENT" || server.members.any { it.id == actorId && it.role in listOf("Owner", "Moderator") }
+    private fun hasPermission(server: CommunityServer, actorId: String, permission: String, channelId: String? = null): Boolean {
+        val member = server.members.firstOrNull { it.id == actorId } ?: return false
+        val base = server.rolePermissions[member.role]?.toSet() ?: defaultPermissions(member.role)
+        val channelKey = channelId?.let { it + ":" + member.role }
+        val effective = channelKey?.let { server.rolePermissions[it]?.toSet() } ?: base
+        return permission in effective
+    }
+
+    fun canManageServer(server: CommunityServer, actorId: String): Boolean =
+        hasPermission(server, actorId, "Manage server")
+
+    fun canPost(channel: CommunityChannel, server: CommunityServer, actorId: String): Boolean {
+        if (!hasPermission(server, actorId, "View channels", channel.id)) return false
+        if (!hasPermission(server, actorId, "Send messages", channel.id)) return false
+        if (channel.kind == "ANNOUNCEMENT" && !hasPermission(server, actorId, "Manage messages", channel.id)) return false
+        return true
+    }
 
     fun setMemberRole(server: CommunityServer, actorId: String, memberId: String, role: String): CommunityServer {
-        if (!canManageServer(server, actorId) || role !in (server.customRoles + listOf("Moderator", "Creator", "Member")).distinct()) return server
+        if (!hasPermission(server, actorId, "Manage roles") || role !in (server.customRoles + listOf("Moderator", "Creator", "Member")).distinct()) return server
         return server.copy(members = server.members.map { member ->
             if (member.id == memberId && member.role != "Owner") member.copy(role = role) else member
         })
