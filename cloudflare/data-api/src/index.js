@@ -49,7 +49,7 @@ export default {
           nickname: String(member.nickname || "").slice(0, 32),
           display_name: String(member.profiles?.display_name || "").slice(0, 80),
           username: String(member.profiles?.username || "").slice(0, 32),
-          avatar_object_key: String(member.profiles?.avatar_url || "").slice(0, 300),
+          avatar_url: String(member.profiles?.avatar_url || "").slice(0, 500),
           role_name: String(member.castdoo_server_roles?.name || "Member").slice(0, 32),
           joined_at: String(member.joined_at || "")
         }));
