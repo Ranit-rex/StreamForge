@@ -109,7 +109,7 @@ async function selectServer(server,openPanel=true){
   const cfg=await api("get_server",{server_id:server.id});
   state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];state.isMember=!!cfg.is_member;
   $("serverMeta").textContent=(cfg.server.member_count||0)+" members";
-  $("joinServer").hidden=state.isMember;$("createChannel").hidden=!state.isMember;$("leaveServer").hidden=!state.isMember;
+  $("joinServer").hidden=state.isMember;$("createChannel").hidden=!state.isMember;$("leaveServer").hidden=!state.isMember;$("serverMenu").hidden=!state.isMember;
   renderChannels();if(state.isMember)await loadMembers();else{$("memberList").replaceChildren();$("membersEmpty").hidden=false;}
  }catch(e){setMessage("chatError","Could not open this server. "+e.message);}
 }
@@ -191,7 +191,7 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDialog();});
 $("dialogForm").addEventListener("submit",async e=>{
  e.preventDefault();if(!state.dialogAction||state.busy)return;state.busy=true;$("dialogSubmit").disabled=true;
  const values=Object.fromEntries([...$("dialogFields").querySelectorAll("input,select")].map(x=>[x.name,x.value]));
- try{await state.dialogAction(values);closeDialog();}
+ try{const result=await state.dialogAction(values);if(!result?.keepOpen)closeDialog();}
  catch(err){setMessage("dialogMessage",err.message);}
  finally{state.busy=false;$("dialogSubmit").disabled=false;}
 });
