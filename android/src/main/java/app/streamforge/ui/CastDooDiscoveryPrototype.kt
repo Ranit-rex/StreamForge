@@ -934,6 +934,14 @@ fun CastDooDiscoveryPrototype() {
                              }
                              "create-server" -> {
                                 Text("Start a new community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("Choose a starter template", color = DiscordMuted, fontSize = 12.sp)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf("Creator community" to ("Creator Hub" to "A home for creators, streams and community events."), "Gaming squad" to ("Gaming Squad" to "Find teammates, share clips and play together."), "Friends hangout" to ("Friends Lounge" to "A private space for your friends and conversations."), "Blank server" to ("" to "" )).forEach { (label, preset) ->
+                                        Surface(color = DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider), modifier = Modifier.fillMaxWidth().clickable { serverName = preset.first; serverDescription = preset.second }) {
+                                            Text(label, color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(12.dp))
+                                        }
+                                    }
+                                }
                                 OutlinedTextField(value = serverName, onValueChange = { serverName = it.take(32) }, label = { Text("Community name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(value = serverDescription, onValueChange = { serverDescription = it.take(120) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                                 Text("A starter general channel and owner role will be created.", color = DiscordMuted, fontSize = 12.sp)
@@ -957,7 +965,9 @@ fun CastDooDiscoveryPrototype() {
                                  Text("Edit channel", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                  OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                  OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                 Button(onClick = { if (target != null && server != null) { val clean = channelName.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-'); if (clean.isNotBlank() && server.channels.none { it.id != target.id && it.name.equals(clean, true) }) { updateServer(server.copy(channels = server.channels.map { if (it.id == target.id) it.copy(name = clean, category = channelCategory.trim().uppercase()) else it }, categories = (server.categories + channelCategory.trim().uppercase()).distinct())); flowPage = null } } }, modifier = Modifier.fillMaxWidth()) { Text("Save channel") }
+                                 Text("Channel type", color = DiscordText, fontWeight = FontWeight.SemiBold)
+                                 listOf("TEXT", "VOICE", "ANNOUNCEMENT", "FORUM", "STAGE").forEach { kind -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (channelKind == kind) DiscordActive else DiscordPanel).border(1.dp, if (channelKind == kind) DiscordBlue else DiscordDivider, RoundedCornerShape(10.dp)).clickable { channelKind = kind }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Text(kind.lowercase().replaceFirstChar { it.uppercase() }, color = DiscordText, modifier = Modifier.weight(1f)); if (channelKind == kind) Icon(Icons.Outlined.Check, null, tint = DiscordBlue) } }
+                                 Button(onClick = { if (target != null && server != null) { val clean = channelName.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-'); if (clean.isNotBlank() && server.channels.none { it.id != target.id && it.name.equals(clean, true) }) { updateServer(server.copy(channels = server.channels.map { if (it.id == target.id) it.copy(name = clean, category = channelCategory.trim().uppercase(), kind = channelKind) else it }, categories = (server.categories + channelCategory.trim().uppercase()).distinct())); flowPage = null } } }, modifier = Modifier.fillMaxWidth()) { Text("Save channel") }
                              }
                              "create-channel" -> {
                                 Text("Create a channel inside this server", color = DiscordMuted, fontSize = 12.sp)
