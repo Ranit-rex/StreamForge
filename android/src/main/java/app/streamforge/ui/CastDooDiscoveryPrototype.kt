@@ -936,7 +936,14 @@ fun CastDooDiscoveryPrototype() {
                                     else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Join community") }
                             }
-                            NaN"create-channel" -> {
+                            NaN"edit-channel" -> {
+                                 val target = server?.channels?.firstOrNull { it.id == permissionChannelId }
+                                 Text("Edit channel", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                 OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                 OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                 Button(onClick = { if (target != null && server != null) { val clean = channelName.trim().lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-'); if (clean.isNotBlank() && server.channels.none { it.id != target.id && it.name.equals(clean, true) }) { updateServer(server.copy(channels = server.channels.map { if (it.id == target.id) it.copy(name = clean, category = channelCategory.trim().uppercase()) else it }, categories = (server.categories + channelCategory.trim().uppercase()).distinct())); flowPage = null } } }, modifier = Modifier.fillMaxWidth()) { Text("Save channel") }
+                             }
+                             "create-channel" -> {
                                 Text("Create a channel inside this server", color = DiscordMuted, fontSize = 12.sp)
                                 OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
