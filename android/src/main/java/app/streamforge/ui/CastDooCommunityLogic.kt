@@ -214,6 +214,12 @@ object CastDooCommunityLogic {
     fun canManageServer(server: CommunityServer, actorId: String): Boolean =
         hasPermission(server, actorId, "Manage server")
 
+    fun canManageRoles(server: CommunityServer, actorId: String): Boolean =
+        hasPermission(server, actorId, "Manage roles")
+
+    fun canManageChannels(server: CommunityServer, actorId: String, channelId: String? = null): Boolean =
+        hasPermission(server, actorId, "Manage channels", channelId)
+
     fun canPost(channel: CommunityChannel, server: CommunityServer, actorId: String): Boolean {
         if (!hasPermission(server, actorId, "View channels", channel.id)) return false
         if (!hasPermission(server, actorId, "Send messages", channel.id)) return false
