@@ -7,7 +7,7 @@ const CONFIG={
   serversUrl:"https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-servers"
 };
 const $=id=>document.getElementById(id);
-const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false,isMember:false};
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
 const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
@@ -93,6 +93,7 @@ function renderServers(){
 }
 async function loadServers(){
  const data=await api("list_servers");
+ const registry=$("registryStatus");if(registry){registry.textContent="NEON REGISTRY · SYNCED";registry.classList.remove("offline");}
  const joined=data.joined||[],publicServers=data.servers||[],map=new Map();
  [...publicServers,...joined].forEach(s=>{if(s?.id)map.set(s.id,s);});
  state.servers=[...map.values()];renderServers();
@@ -107,7 +108,7 @@ async function selectServer(server,openPanel=true){
  renderServers();$("channelList").replaceChildren();
  try{
   const cfg=await api("get_server",{server_id:server.id});
-  state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];state.isMember=!!cfg.is_member;
+  state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];state.isMember=!!cfg.is_member;state.currentProfileId=cfg.current_profile_id||null;
   $("serverMeta").textContent=(cfg.server.member_count||0)+" members";
   $("joinServer").hidden=state.isMember;$("createChannel").hidden=!state.isMember;$("leaveServer").hidden=!state.isMember;$("serverMenu").hidden=!state.isMember;
   renderChannels();if(state.isMember)await loadMembers();else{$("memberList").replaceChildren();$("membersEmpty").hidden=false;}
@@ -145,7 +146,9 @@ function renderMessages(){
   const row=node("article","message-row");const avatar=node("span","message-avatar",initials(m.profiles?.display_name||m.profiles?.username||"C"));
   const body=node("div","message-body"),meta=node("div","message-meta");
   meta.append(node("strong","",m.profiles?.display_name||m.profiles?.username||"CastDoo member"),node("time","",timeLabel(m.created_at)));
-  body.append(meta,node("p","message-content",m.deleted_at?"Message deleted":m.content||""));row.append(avatar,body);host.append(row);
+  body.append(meta,node("p","message-content",m.deleted_at?"Message deleted":m.content||""));
+  if(!m.deleted_at&&m.sender_profile_id===state.currentProfileId){const remove=node("button","message-delete","Delete");remove.type="button";remove.addEventListener("click",async()=>{remove.disabled=true;try{await api("delete_message",{server_id:state.selectedServer.id,channel_id:state.selectedChannel.id,message_id:m.id});await loadMessages(true);}catch(e){setMessage("chatError","Could not delete message. "+e.message);remove.disabled=false;}});body.append(remove);}
+  row.append(avatar,body);host.append(row);
  });
  if(nearBottom)host.scrollTop=host.scrollHeight;
 }
@@ -162,7 +165,10 @@ async function loadMembers(){
  state.members.forEach(m=>{
   const item=node("div","member-item"),avatar=node("span","member-avatar");
   if(m.profiles?.avatar_url){const img=node("img");img.src=m.profiles.avatar_url;img.alt="";avatar.append(img);}else avatar.textContent=initials(m.profiles?.display_name||m.profiles?.username);
-  item.append(avatar,node("span","member-name",m.nickname||m.profiles?.display_name||m.profiles?.username||"Member"));host.append(item);
+  const details=node("span","member-details");details.append(node("span","member-name",m.nickname||m.profiles?.display_name||m.profiles?.username||"Member"),node("small","member-role",m.castdoo_server_roles?.name||"Member"));
+  item.append(avatar,details);
+  if(m.profile_id!==state.currentProfileId){const manage=node("button","member-manage","Manage");manage.type="button";manage.addEventListener("click",()=>manageMemberDialog(m));item.append(manage);}
+  host.append(item);
  });
 }
 $("messageForm").addEventListener("submit",async e=>{
@@ -210,6 +216,44 @@ function inviteDialog(){
   const joined=await api("join_invite",{code:v.inviteCode.trim()});await loadServers();const server=state.servers.find(s=>s.id===joined.server_id);if(server)await selectServer(server);
  });
 }
+function createCategoryDialog(){
+ if(!state.selectedServer)return;
+ openDialog("Create a category",[{id:"newCategoryName",label:"Category name",placeholder:"VOICE CHANNELS",maxLength:50}],"Create category",async v=>{
+  const data=await api("create_category",{server_id:state.selectedServer.id,name:v.newCategoryName,position:state.categories.length});state.categories.push(data.category);renderChannels();
+ });
+}
+function createRoleDialog(){
+ if(!state.selectedServer)return;
+ openDialog("Create a role",[{id:"newRoleName",label:"Role name",placeholder:"Moderator",maxLength:32},{id:"newRoleColor",label:"Role colour",value:"#9BB3D5",maxLength:7},{id:"newRolePermissions",label:"Permissions (comma separated)",placeholder:"View channels, Send messages, Manage messages"}],"Create role",async v=>{
+  const permissions=v.newRolePermissions.split(",").map(x=>x.trim()).filter(Boolean);const data=await api("create_role",{server_id:state.selectedServer.id,name:v.newRoleName,color:v.newRoleColor,permissions});state.roles.push(data.role);await loadMembers();
+ });
+}
+function manageRolesDialog(){
+ const custom=state.roles.filter(r=>r.name!=="Owner");
+ openDialog("Server roles",[{id:"roleAction",label:"Action",type:"select",options:[{value:"create",label:"Create a role"},...custom.map(r=>({value:"delete:"+r.id,label:"Delete "+r.name}))]}],"Continue",async v=>{
+  if(v.roleAction==="create"){closeDialog();createRoleDialog();return;}const roleId=v.roleAction.slice(7);await api("delete_role",{server_id:state.selectedServer.id,role_id:roleId});state.roles=state.roles.filter(r=>r.id!==roleId);await loadMembers();
+ });
+}
+function manageMemberDialog(member){
+ const roleOptions=state.roles.filter(r=>r.name!=="Owner").map(r=>({value:r.id,label:r.name}));const currentRole=state.roles.find(r=>r.name===member.castdoo_server_roles?.name);
+ openDialog("Manage member",[{id:"memberAction",label:"Action",type:"select",options:[{value:"role",label:"Change role"},{value:"kick",label:"Kick member"},{value:"ban",label:"Ban member"}]},{id:"memberRole",label:"Assign role",type:"select",options:roleOptions,value:currentRole?.id||roleOptions[0]?.value||""},{id:"memberReason",label:"Reason (optional)",placeholder:"Community rules",maxLength:300,required:false},{id:"memberBanHours",label:"Ban duration in hours (0 = permanent)",type:"number",placeholder:"0",required:false}],"Apply",async v=>{
+  if(v.memberAction==="role"){if(!v.memberRole)throw new Error("Create a role before assigning one.");await api("update_member_role",{server_id:state.selectedServer.id,profile_id:member.profile_id,role_id:v.memberRole});}
+  else await api("moderate_member",{server_id:state.selectedServer.id,profile_id:member.profile_id,operation:v.memberAction,reason:v.memberReason,expires_in_hours:Number(v.memberBanHours)||0});
+  await loadMembers();
+ });
+}
+function serverSettingsDialog(){
+ if(!state.selectedServer)return;
+ openDialog("Server settings",[{id:"serverNameEdit",label:"Server name",value:state.selectedServer.name,maxLength:80},{id:"serverDescriptionEdit",label:"Description",value:state.selectedServer.description||"",maxLength:500,required:false},{id:"serverVisibilityEdit",label:"Visibility",type:"select",value:state.selectedServer.visibility,options:[{value:"public",label:"Public"},{value:"private",label:"Private"},{value:"unlisted",label:"Unlisted"}]}],"Save settings",async v=>{
+  const result=await api("update_server",{server_id:state.selectedServer.id,name:v.serverNameEdit,description:v.serverDescriptionEdit,visibility:v.serverVisibilityEdit});state.selectedServer=result.server;await loadServers();
+ });
+}
+function deleteServerDialog(){
+ if(!state.selectedServer)return;
+ openDialog("Delete server",[{id:"deleteServerConfirm",label:"Type DELETE to confirm",placeholder:"DELETE"}],"Delete permanently",async v=>{
+  if(v.deleteServerConfirm!=="DELETE")throw new Error("Type DELETE to confirm.");await api("delete_server",{server_id:state.selectedServer.id});clearSelection();await loadServers();
+ });
+}
 function createChannelDialog(){
  if(!state.selectedServer)return;
  const options=state.categories.map(c=>({value:c.id,label:c.name}));
@@ -225,6 +269,10 @@ function createChannelDialog(){
 $("createServer").addEventListener("click",createServerDialog);$("createServerWide").addEventListener("click",createServerDialog);
 $("joinInviteTop").addEventListener("click",inviteDialog);$("joinInviteWide").addEventListener("click",inviteDialog);
 $("createChannel").addEventListener("click",createChannelDialog);
+$("createCategory").addEventListener("click",createCategoryDialog);
+$("manageRoles").addEventListener("click",manageRolesDialog);
+$("serverSettings").addEventListener("click",serverSettingsDialog);
+$("deleteServer").addEventListener("click",deleteServerDialog);
 $("serverMenu").addEventListener("click",async()=>{
  if(!state.selectedServer)return;
  openDialog("Server invite",[{id:"inviteExpiry",label:"Expires in hours",type:"number",placeholder:"24",required:false},{id:"inviteUses",label:"Maximum uses",type:"number",placeholder:"Unlimited",required:false}], "Create invite",async v=>{
@@ -240,7 +288,7 @@ $("leaveServer").addEventListener("click",async()=>{
 });
 function clearSelection(){
  state.selectedServer=null;state.selectedChannel=null;state.channels=[];state.categories=[];state.members=[];state.messages=[];
- if(state.poll)clearInterval(state.poll);state.poll=null;
+ if(state.poll)clearInterval(state.poll);state.poll=null;state.currentProfileId=null;
  $("serverListView").hidden=false;$("channelListView").hidden=true;$("panelTitle").textContent="Your servers";
  $("chooseChannel").hidden=false;$("chatView").hidden=true;$("memberList").replaceChildren();$("memberCount").textContent="0";
  $("appView").classList.toggle("show-panel",matchMedia("(max-width: 760px)").matches);renderServers();
