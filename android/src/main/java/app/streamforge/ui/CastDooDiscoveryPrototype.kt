@@ -426,9 +426,18 @@ fun CastDooDiscoveryPrototype() {
                     }
                     val mentionToken = messageText.substringAfterLast(" ").takeIf { it.startsWith("@") && it.length > 1 }
                     if (mentionToken != null) {
-                        val matches = server.members.filter { it.name.contains(mentionToken.drop(1), ignoreCase = true) }.take(5)
-                        if (matches.isNotEmpty()) {
+                        val query = mentionToken.drop(1)
+                        val special = listOf("all", "everyone", "here").filter { it.startsWith(query, true) }
+                        val matches = server.members.filter { it.name.contains(query, ignoreCase = true) }.take(5)
+                        if (matches.isNotEmpty() || special.isNotEmpty()) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(DiscordPanel).border(1.dp, DiscordDivider, RoundedCornerShape(14.dp))) {
+                                special.forEach { target ->
+                                    Text("@" + target + " · " + if (target == "here") "Online members" else "Everyone in this server",
+                                        color = DiscordBlue, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            messageText = messageText.substringBeforeLast("@") + "@" + target + " "
+                                        }.padding(horizontal = 14.dp, vertical = 9.dp))
+                                }
                                 matches.forEach { member ->
                                     Text("@${member.name}", color = DiscordBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.fillMaxWidth().clickable {
@@ -497,8 +506,14 @@ fun CastDooDiscoveryPrototype() {
                                         else -> raw
                                     }
                                     if (outgoing.isNotBlank()) {
-                                        val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", outgoing, System.currentTimeMillis(), replyToId)
-                                        updateServer(next)
+                                        val massPing = Regex("@(all|everyone|here)\\b", RegexOption.IGNORE_CASE).containsMatchIn(outgoing)
+                                        if (massPing && !CastDooCommunityLogic.canMentionEveryone(server, state.currentUserId)) {
+                                            scope.launch { snackbar.showSnackbar("You don't have permission to mention everyone here.") }
+                                        } else {
+                                            val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", outgoing, System.currentTimeMillis(), replyToId)
+                                            updateServer(next)
+                                            if (massPing) scope.launch { snackbar.showSnackbar("Ping saved in local preview. Live notifications need server connection.") }
+                                        }
                                     }
                                     messageText = ""; replyToId = null; showEmojiPicker = false; focusManager.clearFocus(force = true); keyboardController?.hide()
                                 },
@@ -945,7 +960,12 @@ fun CastDooDiscoveryPrototype() {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         when (flowPage) {
                             "server-menu" -> {
-                                val actions = listOf("Invite people" to "invite", "Members and roles" to "members", "Server settings" to "settings", (if (server?.muted == true) "Unmute server" else "Mute server") to "mute")
+                                val actions = buildList {
+                                    add("Invite people" to "invite")
+                                    add("Members and roles" to "members")
+                                    if (server != null && CastDooCommunityLogic.canManageServer(server, state.currentUserId)) add("Server settings" to "settings")
+                                    add((if (server?.muted == true) "Unmute server" else "Mute server") to "mute")
+                                }
                                 actions.forEach { (label, action) ->
                                     Surface(Modifier.fillMaxWidth().clickable {
                                         when (action) {
