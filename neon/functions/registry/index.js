@@ -1,0 +1,148 @@
+import pg from "pg";
+const { Pool } = pg;
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+const SB = process.env.SUPABASE_URL;
+const KEY = process.env.SUPABASE_ANON_KEY;
+const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type", "access-control-allow-methods": "POST, OPTIONS, GET", "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const reply = (v, s = 200) => new Response(JSON.stringify(v), { status: s, headers });
+const clean = (v, n = 100) => typeof v === "string" ? v.trim().slice(0, n) : "";
+const slug = v => v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48);
+const fail = code => { throw Object.assign(new Error(code), { code }); };
+
+async function getProfile(req) {
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  if (!token || !SB || !KEY) fail("AUTH_REQUIRED");
+  const h = { apikey: KEY, authorization: "Bearer " + token };
+  const auth = await fetch(SB + "/auth/v1/user", { headers: h });
+  if (!auth.ok) fail("INVALID_TOKEN");
+  const user = await auth.json();
+  const r = await fetch(SB + "/rest/v1/profiles?auth_user_id=eq." + encodeURIComponent(user.id) + "&select=id,public_id,display_name,username,avatar_url", { headers: h });
+  if (!r.ok) fail("PROFILE_LOOKUP_FAILED");
+  const rows = await r.json();
+  if (!rows.length) fail("PROFILE_NOT_READY");
+  return rows[0];
+}
+async function requireOwner(sid, pid) {
+  const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+  if (!r.rowCount) fail("SERVER_NOT_FOUND");
+  if (r.rows[0].owner_profile_id !== pid) fail("PERMISSION_DENIED");
+  return r.rows[0];
+}
+async function run(action, b, profile) {
+  const sid = clean(b.server_id, 64);
+  if (action === "list_servers") {
+    const r = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE deleted_at IS NULL AND visibility='public' AND discoverable=true ORDER BY created_at DESC LIMIT 100");
+    return { servers: r.rows };
+  }
+  if (action === "create_server") {
+    const name = clean(b.name, 80), description = clean(b.description, 500);
+    if (name.length < 2) fail("INVALID_SERVER_NAME");
+    const id = crypto.randomUUID(), base = slug(name) || "community";
+    const serverSlug = base + "-" + crypto.randomUUID().slice(0, 6);
+    const visibility = ["public", "private", "unlisted"].includes(b.visibility) ? b.visibility : "public";
+    const c = await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const server = (await c.query("INSERT INTO public.castdoo_registry_servers(id,slug,name,description,owner_profile_id,visibility,discoverable,r2_manifest_key,member_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8,1) RETURNING *", [id, serverSlug, name, description, profile.id, visibility, b.discoverable !== false, "servers/" + id + "/manifest.json"])).rows[0];
+      const role = (await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,'Owner','#E4B84B',100,'[\\"*\\"]'::jsonb,true) RETURNING *", [id])).rows[0];
+      const category = (await c.query("INSERT INTO public.castdoo_registry_categories(server_id,name,position) VALUES($1,'TEXT CHANNELS',0) RETURNING *", [id])).rows[0];
+      const channel = (await c.query("INSERT INTO public.castdoo_registry_channels(server_id,category_id,name,topic,position) VALUES($1,$2,'general','Start the conversation',0) RETURNING *", [id, category.id])).rows[0];
+      await c.query("UPDATE public.castdoo_registry_servers SET default_channel_id=$1 WHERE id=$2", [channel.id, id]);
+      await c.query("COMMIT");
+      return { server: { ...server, default_channel_id: channel.id }, roles: [role], category, channel };
+    } catch (e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+  }
+  if (action === "get_server") {
+    const s = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+    if (!s.rowCount) fail("SERVER_NOT_FOUND");
+    const [cats, channels, roles] = await Promise.all([
+      pool.query("SELECT id,name,position FROM public.castdoo_registry_categories WHERE server_id=$1 ORDER BY position", [sid]),
+      pool.query("SELECT id,category_id,name,topic,position,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 ORDER BY position", [sid]),
+      pool.query("SELECT id,name,color,position,permissions FROM public.castdoo_registry_roles WHERE server_id=$1 ORDER BY position DESC", [sid])
+    ]);
+    return { server: s.rows[0], categories: cats.rows, channels: channels.rows, roles: roles.rows };
+  }
+  if (action === "update_server") {
+    await requireOwner(sid, profile.id);
+    const sets = [], vals = [], add = (k,v) => { vals.push(v); sets.push(k + "=$" + vals.length); };
+    if ("name" in b) { const n = clean(b.name,80); if (n.length < 2) fail("INVALID_SERVER_NAME"); add("name",n); }
+    if ("description" in b) add("description",clean(b.description,500));
+    if (["public","private","unlisted"].includes(b.visibility)) add("visibility",b.visibility);
+    if (typeof b.discoverable === "boolean") add("discoverable",b.discoverable);
+    if ("icon_object_key" in b) add("icon_object_key",clean(b.icon_object_key,300)||null);
+    if ("banner_object_key" in b) add("banner_object_key",clean(b.banner_object_key,300)||null);
+    add("updated_at",new Date().toISOString()); vals.push(sid);
+    const r = await pool.query("UPDATE public.castdoo_registry_servers SET " + sets.join(",") + " WHERE id=$" + vals.length + " RETURNING *", vals);
+    return { server: r.rows[0] };
+  }
+  if (action === "delete_server") {
+    await requireOwner(sid,profile.id);
+    await pool.query("UPDATE public.castdoo_registry_servers SET deleted_at=now(),discoverable=false,updated_at=now() WHERE id=$1",[sid]);
+    return { deleted:true };
+  }
+  if (action === "create_category") {
+    const name=clean(b.name,50); if(!name)fail("INVALID_CATEGORY");
+    const r=await pool.query("INSERT INTO public.castdoo_registry_categories(server_id,name,position) VALUES($1,$2,$3) RETURNING *",[sid,name,Number(b.position)||0]);
+    return {category:r.rows[0]};
+  }
+  if (action === "create_channel") {
+    const name=slug(clean(b.name,64)); if(!name)fail("INVALID_CHANNEL_NAME");
+    const r=await pool.query("INSERT INTO public.castdoo_registry_channels(server_id,category_id,name,topic,position,read_only,slow_mode_seconds) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[sid,clean(b.category_id,64)||null,name,clean(b.topic,160),Number(b.position)||0,b.read_only===true,Math.min(21600,Math.max(0,Number(b.slow_mode_seconds)||0))]);
+    return {channel:r.rows[0]};
+  }
+  if (action === "delete_channel") {
+    const id=clean(b.channel_id,64),r=await pool.query("SELECT id,name FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2",[sid,id]);
+    if(!r.rowCount)fail("CHANNEL_NOT_FOUND"); if(r.rows[0].name==="general")fail("DEFAULT_CHANNEL_REQUIRED");
+    await pool.query("DELETE FROM public.castdoo_registry_channels WHERE id=$1",[id]); return {deleted:true};
+  }
+  if (action === "create_role") {
+    const name=clean(b.name,32); if(!name)fail("INVALID_ROLE");
+    const allowed=["View channels","Send messages","Manage messages","Manage channels","Manage members","Kick members","Ban members","Create invites","Manage invites","Manage roles","Manage server"];
+    const permissions=Array.isArray(b.permissions)?b.permissions.filter(x=>allowed.includes(x)):["View channels","Send messages"];
+    const color=/^#[0-9a-fA-F]{6}$/.test(clean(b.color,7))?b.color:"#A7B0C0";
+    const r=await pool.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,$2,$3,$4,$5::jsonb,false) RETURNING *",[sid,name,color,Math.min(90,Math.max(1,Number(b.position)||20)),JSON.stringify(permissions)]);
+    return {role:r.rows[0]};
+  }
+  if (action === "delete_role") {
+    const id=clean(b.role_id,64),r=await pool.query("SELECT id,name,is_system FROM public.castdoo_registry_roles WHERE server_id=$1 AND id=$2",[sid,id]);
+    if(!r.rowCount)fail("ROLE_NOT_FOUND"); if(r.rows[0].is_system||r.rows[0].name==="Owner")fail("SYSTEM_ROLE_LOCKED");
+    await pool.query("DELETE FROM public.castdoo_registry_roles WHERE id=$1",[id]); return {deleted:true};
+  }
+  if (action === "create_invite") {
+    const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",bytes=crypto.getRandomValues(new Uint8Array(10));
+    const code=Array.from(bytes,x=>alphabet[x%alphabet.length]).join("");
+    const hours=Number(b.expires_in_hours),expires=hours>0?new Date(Date.now()+Math.min(8760,hours)*3600000).toISOString():null;
+    const max=Number(b.max_uses)>0?Number(b.max_uses):null;
+    const r=await pool.query("INSERT INTO public.castdoo_registry_invites(server_id,code,created_by_profile_id,max_uses,expires_at) VALUES($1,$2,$3,$4,$5) RETURNING *",[sid,code,profile.id,max,expires]);
+    return {invite:r.rows[0]};
+  }
+  if (action === "join_invite") {
+    const c=await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const r=await c.query("SELECT * FROM public.castdoo_registry_invites WHERE code=$1 AND revoked_at IS NULL FOR UPDATE",[clean(b.code,16)]);
+      if(!r.rowCount)fail("INVITE_INVALID");
+      const i=r.rows[0];
+      if((i.expires_at&&Date.parse(i.expires_at)<Date.now())||(i.max_uses&&i.uses>=i.max_uses))fail("INVITE_INVALID");
+      await c.query("UPDATE public.castdoo_registry_invites SET uses=uses+1 WHERE id=$1",[i.id]);
+      await c.query("COMMIT"); return {server_id:i.server_id,invite_id:i.id};
+    } catch(e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
+  }
+  fail("UNKNOWN_ACTION");
+}
+export default { async fetch(req) {
+  if(req.method==="OPTIONS") return new Response(null,{status:204,headers});
+  if(req.method==="GET" && new URL(req.url).pathname==="/health") {
+    try { await pool.query("SELECT 1"); return reply({ok:true,service:"castdoo-neon-registry",database:"connected"}); }
+    catch { return reply({ok:false,database:"unavailable"},503); }
+  }
+  if(req.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
+  try { const profile=await getProfile(req),body=await req.json(),action=clean(body.action,40); return reply({ok:true,...await run(action,body,profile)}); }
+  catch(e) {
+    const code=e?.code||e?.message||"SERVER_ERROR";
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVITE_INVALID","UNKNOWN_ACTION"];
+    const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
+    if(status===500) console.error("castdoo-neon-registry",e);
+    return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
+  }
+} };
