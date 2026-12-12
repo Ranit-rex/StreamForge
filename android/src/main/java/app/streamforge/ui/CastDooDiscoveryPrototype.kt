@@ -326,16 +326,16 @@ fun CastDooDiscoveryPrototype() {
                             }
                             Text(server.name.uppercase() + "  ·  " + channel.topic.ifBlank { "Tap to browse channels" }, color = DiscordMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(if (showPinnedOnly) DiscordActive else DiscordCanvas)) {
                             Icon(Icons.Outlined.PushPin, "Toggle pinned messages", tint = if (showPinnedOnly) accent else DiscordMuted, modifier = Modifier.size(19.dp))
                         }
-                        IconButton(onClick = { openFlow("search") }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { openFlow("search") }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(DiscordCanvas)) {
                             Icon(Icons.Outlined.Search, "Search", tint = DiscordMuted, modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = { openFlow("members") }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { openFlow("members") }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(DiscordCanvas)) {
                             Icon(Icons.Outlined.Groups, "Members", tint = DiscordMuted, modifier = Modifier.size(21.dp))
                         }
-                        IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(DiscordCanvas)) {
                             Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordMuted, modifier = Modifier.size(20.dp))
                         }
                     }
@@ -1101,7 +1101,7 @@ Column(horizontalAlignment = Alignment.End) {
             IconButton(
                 onClick = { drawerOpen = true },
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 0.dp)
-                    .size(width = 18.dp, height = 44.dp)
+                    .size(width = 20.dp, height = 44.dp)
                     .clip(RoundedCornerShape(topEnd = 9.dp, bottomEnd = 9.dp))
                     .background(DiscordActive.copy(alpha = .48f))
             ) {
