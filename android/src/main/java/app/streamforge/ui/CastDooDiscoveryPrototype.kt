@@ -172,7 +172,7 @@ private fun DrawerChip(label: String, icon: androidx.compose.ui.graphics.vector.
     }
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun CastDooDiscoveryPrototype() {
     val context = LocalContext.current
@@ -1032,7 +1032,6 @@ Column(horizontalAlignment = Alignment.End) {
 
 }
 
-@Composable
 private suspend fun resolveCommunityCreatorPublicId(context: android.content.Context, profileId: String, displayName: String): String? {
     val direct = runCatching { castDooLookupCreatorProfile(context, profileId) }.getOrNull()
     direct?.optString("publicId")?.takeIf { it.isNotBlank() }?.let { return it }
