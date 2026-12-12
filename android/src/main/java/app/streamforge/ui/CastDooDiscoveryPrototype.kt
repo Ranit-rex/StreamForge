@@ -201,7 +201,15 @@ fun CastDooDiscoveryPrototype() {
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val prefs = remember { context.getSharedPreferences("castdoo_community_preview", android.content.Context.MODE_PRIVATE) }
-    var state by remember { mutableStateOf(CastDooCommunityLogic.decode(prefs.getString("state", null))) }
+    var state by remember {
+        mutableStateOf(
+            prefs.getString("state", null)?.let { saved ->
+                CastDooCommunityLogic.decode(saved).let { decoded ->
+                    decoded.copy(servers = decoded.servers.filterNot { it.id in setOf("creator-lab", "gaming-lounge", "castdoo-hub") })
+                }
+            } ?: CommunityState(emptyList())
+        )
+    }
     var selectedServerId by remember { mutableStateOf(state.servers.firstOrNull()?.id.orEmpty()) }
     var selectedChannelId by remember { mutableStateOf(state.servers.firstOrNull()?.channels?.firstOrNull()?.id.orEmpty()) }
     var messageText by remember { mutableStateOf("") }
