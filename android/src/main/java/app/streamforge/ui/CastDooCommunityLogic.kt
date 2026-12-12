@@ -278,8 +278,8 @@ object CastDooCommunityLogic {
 
     fun decode(raw: String?): CommunityState {
         return try {
-            val root = JSONObject(raw ?: return demoState())
-            val serversJson = root.optJSONArray("servers") ?: return demoState()
+            val root = JSONObject(raw ?: return CommunityState(emptyList()))
+            val serversJson = root.optJSONArray("servers") ?: return CommunityState(emptyList())
             val servers = (0 until serversJson.length()).mapNotNull { i ->
                 val s = serversJson.optJSONObject(i) ?: return@mapNotNull null
                 val membersJson = s.optJSONArray("members") ?: JSONArray()
@@ -317,6 +317,6 @@ object CastDooCommunityLogic {
                 )
             }.filter { it.id.isNotBlank() }
             CommunityState(servers, root.optString("currentUserId", "local-user"))
-        } catch (_: Exception) { demoState() }
+        } catch (_: Exception) { CommunityState(emptyList()) }
     }
 }
