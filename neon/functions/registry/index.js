@@ -36,7 +36,7 @@ async function getProfile(req, serverId = "") {
   return { profile: payload.profile, token, membership: payload.membership || null };
 }
 async function requirePermission(sid, identity, permission) {
-  const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+  const r = await pool.query("SELECT id, owner_profile_id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
   if (!r.rowCount) fail("SERVER_NOT_FOUND");
   if (r.rows[0].owner_profile_id === identity.profile.id) return r.rows[0];
   const membership = identity.membership;
@@ -108,7 +108,12 @@ async function run(action, b, identity) {
   }
   if (action === "create_channel") {
     const name=slug(clean(b.name,64)); if(!name)fail("INVALID_CHANNEL_NAME");
-    const r=await pool.query("INSERT INTO public.castdoo_registry_channels(server_id,category_id,name,topic,position,read_only,slow_mode_seconds) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[sid,clean(b.category_id,64)||null,name,clean(b.topic,160),Number(b.position)||0,b.read_only===true,Math.min(21600,Math.max(0,Number(b.slow_mode_seconds)||0))]);
+    const categoryId=clean(b.category_id,64)||null;
+    if(categoryId) {
+      const category=await pool.query("SELECT id FROM public.castdoo_registry_categories WHERE server_id=$1 AND id=$2",[sid,categoryId]);
+      if(!category.rowCount)fail("INVALID_CATEGORY");
+    }
+    const r=await pool.query("INSERT INTO public.castdoo_registry_channels(server_id,category_id,name,topic,position,read_only,slow_mode_seconds) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *",[sid,categoryId,name,clean(b.topic,160),Number(b.position)||0,b.read_only===true,Math.min(21600,Math.max(0,Number(b.slow_mode_seconds)||0))]);
     return {channel:r.rows[0]};
   }
   if (action === "delete_channel") {
