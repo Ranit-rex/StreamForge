@@ -524,10 +524,20 @@ fun CastDooDiscoveryPrototype() {
                                         if (massPing && !CastDooCommunityLogic.canMentionEveryone(server, state.currentUserId)) {
                                             scope.launch { snackbar.showSnackbar("You don't have permission to mention everyone here.") }
                                         } else {
-                                            val ownName = server.members.firstOrNull { it.id == state.currentUserId }?.name?.takeIf { it.isNotBlank() } ?: "Member"
-                                            val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, ownName, outgoing, System.currentTimeMillis(), replyToId)
-                                            updateServer(next)
-                                            if (massPing) scope.launch { snackbar.showSnackbar("Ping saved in local preview. Live notifications need server connection.") }
+                                            val ownName = server.members.firstOrNull { it.id == state.currentUserId }?.name?.takeIf { it.isNotBlank() } ?: "You"
+                                            scope.launch {
+                                                try {
+                                                    val result = CastDooServerApi.call(context, "send_message", CastDooServerApi.params("server_id" to server.id, "channel_id" to channel.id, "content" to outgoing))
+                                                    val sent = result.optJSONObject("message")
+                                                    val createdAt = sent?.optString("created_at").orEmpty()
+                                                    val message = CommunityMessage(sent?.optString("id")?.hashCode()?.toLong() ?: System.currentTimeMillis(), state.currentUserId, ownName, outgoing, System.currentTimeMillis())
+                                                    val next = server.copy(channels = server.channels.map { item -> if (item.id == channel.id) item.copy(messages = item.messages + message) else item })
+                                                    updateServer(next)
+                                                    if (massPing) snackbar.showSnackbar("Message sent. Mention notifications are not enabled yet.")
+                                                } catch (e: Exception) {
+                                                    snackbar.showSnackbar(e.message ?: "Message could not be sent.")
+                                                }
+                                            }
                                         }
                                     }
                                     messageText = ""; replyToId = null; showEmojiPicker = false; focusManager.clearFocus(force = true); keyboardController?.hide()
@@ -1105,7 +1115,7 @@ fun CastDooDiscoveryPrototype() {
                                             val channels = (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row -> CommunityChannel(row.optString("id"), row.optString("name"), "TEXT", categoryNames.firstOrNull().orEmpty().ifBlank { "TEXT CHANNELS" }, row.optString("topic"), row.optInt("slow_mode_seconds")) } }
                                             val currentId = remote.optString("owner_profile_id")
                                             val joinedServer = CommunityServer(remote.optString("id"), remote.optString("name"), remote.optString("description"), inviteText.trim().uppercase(), channels, emptyList(), categories = categoryNames)
-                                            persist(state.copy(servers = state.servers.filterNot { it.id == joinedServer.id } + joinedServer))
+                                            persist(state.copy(currentUserId = detail.optString("current_profile_id", state.currentUserId), servers = state.servers.filterNot { it.id == joinedServer.id } + joinedServer.copy(members = listOf(CommunityMember(detail.optString("current_profile_id"), "You", "Member", true)))))
                                             selectedServerId = joinedServer.id
                                             selectedChannelId = channels.firstOrNull()?.id.orEmpty()
                                             flowPage = null
