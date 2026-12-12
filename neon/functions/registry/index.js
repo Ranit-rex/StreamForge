@@ -50,7 +50,7 @@ async function requirePermission(sid, pid, token, permission) {
 }
 async function run(action, b, profile, token) {
   const sid = clean(b.server_id, 64);
-  const requiredPermission = { create_category:"Manage channels", create_channel:"Manage channels", delete_channel:"Manage channels", create_role:"Manage roles", delete_role:"Manage roles", create_invite:"Create invites" }[action];
+  const requiredPermission = { create_category:"Manage channels", create_channel:"Manage channels", delete_channel:"Manage channels", create_role:"Manage roles", delete_role:"Manage roles", create_invite:"Create invites", ban_member:"Ban members", unban_member:"Ban members" }[action];
   if (requiredPermission) await requirePermission(sid, profile.id, token, requiredPermission);
   if (action === "list_servers") {
     const r = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE deleted_at IS NULL AND visibility='public' AND discoverable=true ORDER BY created_at DESC LIMIT 100");
@@ -131,6 +131,19 @@ async function run(action, b, profile, token) {
     if(!r.rowCount)fail("ROLE_NOT_FOUND"); if(r.rows[0].is_system||r.rows[0].name==="Owner")fail("SYSTEM_ROLE_LOCKED");
     await pool.query("DELETE FROM public.castdoo_registry_roles WHERE id=$1",[id]); return {deleted:true};
   }
+  if (action === "ban_member") {
+    const target = clean(b.profile_id, 64);
+    if (!target) fail("INVALID_MEMBER");
+    const reason = clean(b.reason, 300);
+    const expires = b.expires_at && !Number.isNaN(Date.parse(b.expires_at)) ? new Date(b.expires_at).toISOString() : null;
+    await pool.query("INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at,created_at=now()", [sid, target, profile.id, reason, expires]);
+    return { banned: true };
+  }
+  if (action === "unban_member") {
+    const target = clean(b.profile_id, 64);
+    const result = await pool.query("DELETE FROM public.castdoo_registry_bans WHERE server_id=$1 AND profile_id=$2", [sid, target]);
+    return { unbanned: result.rowCount > 0 };
+  }
   if (action === "create_invite") {
     const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",bytes=crypto.getRandomValues(new Uint8Array(10));
     const code=Array.from(bytes,x=>alphabet[x%alphabet.length]).join("");
@@ -172,7 +185,7 @@ export default { async fetch(req) {
   try { const identity=await getProfile(req),body=await req.json(),action=clean(body.action,40); return reply({ok:true,...await run(action,body,identity.profile,identity.token)}); }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVITE_INVALID","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
