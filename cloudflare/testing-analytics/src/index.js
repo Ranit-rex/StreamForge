@@ -259,12 +259,21 @@ export default {
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       return json({ error: "Not found." }, 404);
     } catch (error) {
+      const detail = String(error?.message || error);
+      const quotaExhausted = /exceeded D1's free tier daily row read limit/i.test(detail);
       console.error("CastDoo testing analytics request failed", {
         path: url.pathname,
         method: request.method,
-        error: String(error?.stack || error?.message || error).slice(0, 1200)
+        error: String(error?.stack || detail).slice(0, 1200)
       });
-      return json({ error: "Analytics service error.", detail: String(error?.message || error).slice(0, 180) }, 500);
+      if (quotaExhausted) {
+        return json({
+          error: "Testing analytics is temporarily paused because the Cloudflare D1 daily read limit was reached. It will resume after the daily quota reset.",
+          code: "D1_READ_LIMIT",
+          detail: detail.slice(0, 180)
+        }, 503);
+      }
+      return json({ error: "Analytics service error.", detail: detail.slice(0, 180) }, 500);
     }
   }
 };
