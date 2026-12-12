@@ -218,7 +218,7 @@ fun CastDooDiscoveryPrototype() {
     var threadRootId by remember { mutableStateOf<Long?>(null) }
     var joinedVoice by remember { mutableStateOf(false) }
     var showChannelPicker by remember { mutableStateOf(false) }
-    var drawerOpen by remember { mutableStateOf(false) }
+    var drawerOpen by remember { mutableStateOf(true) }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var emojiSearch by remember { mutableStateOf("") }
     val messageFocusRequester = remember { FocusRequester() }
@@ -296,8 +296,8 @@ fun CastDooDiscoveryPrototype() {
         detectHorizontalDragGestures(
             onHorizontalDrag = { _, drag -> swipeDistance += drag },
             onDragEnd = {
-                if (swipeDistance > 72f) { if (hasCommunityBackTarget) navigateBack() else context.findCommunityActivity()?.finish() }
-                else if (swipeDistance < -96f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
+                if (swipeDistance > 72f) { if (hasCommunityBackTarget) navigateBack() else if (!drawerOpen && server != null) drawerOpen = true }
+                else if (swipeDistance < -72f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
                 swipeDistance = 0f
             }
         )
@@ -513,8 +513,12 @@ fun CastDooDiscoveryPrototype() {
             }
         } else {
             Column(Modifier.fillMaxSize().background(DiscordCanvas).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Your servers", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Create a server or join one with an invite link.", color = DiscordMuted, fontSize = 13.sp)
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(20.dp)).background(DiscordActive), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Groups, null, tint = DiscordBlue, modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("Your server list", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("No demo servers are preloaded. Create a community or join with an invite.", color = DiscordMuted, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
                 Button(onClick = { openFlow("create-server") }) { Text("Create server") }
                 TextButton(onClick = { openFlow("join"); inviteText = "" }) { Text("Join a server", color = DiscordBlue) }
@@ -557,7 +561,9 @@ fun CastDooDiscoveryPrototype() {
                                         .clickable {
                                             selectedServerId = item.id
                                             channelHistory.clear()
-                                            selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
+                                            selectedChannelId = prefs.getString("last_channel:" + item.id, null)
+                                                ?.takeIf { saved -> item.channels.any { it.id == saved } }
+                                                ?: item.channels.firstOrNull()?.id.orEmpty()
                                             threadRootId = null; showPinnedOnly = false; replyToId = null
                                             joinedVoice = false
                                         },
@@ -568,7 +574,10 @@ fun CastDooDiscoveryPrototype() {
                                     } else {
                                         val presetArt = profileAvatars.firstOrNull { it.id == item.logoPreset }
                                         if (presetArt != null) ProfileAvatarArt(presetArt, Modifier.fillMaxSize(), tileShape)
-                                        else Icon(Icons.Outlined.Groups, "Choose a server logo in settings", tint = if (selected) Color.White else tileAccent, modifier = Modifier.size(23.dp))
+                                        else Box(Modifier.fillMaxSize().background(if (selected) tileAccent else DiscordActive), contentAlignment = Alignment.Center) {
+                                            Text(item.name.trim().split(Regex("\\s+")).take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("").ifBlank { "S" },
+                                                color = if (selected) Color.White else DiscordBlue, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                        }
                                     }
                                 }
                             }
@@ -581,7 +590,11 @@ fun CastDooDiscoveryPrototype() {
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
                             if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else Box(Modifier.fillMaxSize().background(bannerPresetColor(drawerServer.bannerPreset)))
+                            else {
+                                val banner = profileBanners.firstOrNull { it.id == drawerServer.bannerPreset }
+                                if (banner != null) ProfileBannerArt(banner, Modifier.fillMaxSize())
+                                else Box(Modifier.fillMaxSize().background(bannerPresetColor(drawerServer.bannerPreset)))
+                            }
                             Row(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
                                 IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = DiscordText, modifier = Modifier.size(18.dp)) }
                                 IconButton(onClick = { drawerOpen = false }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.ChevronLeft, "Return to chat", tint = DiscordText, modifier = Modifier.size(22.dp)) }
@@ -648,14 +661,18 @@ fun CastDooDiscoveryPrototype() {
                                 Text("You", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Text("Online", color = DiscordGreen, fontSize = 10.sp)
                             }
-                            IconButton(onClick = { settingsBackStack.clear(); settingsPage = "Overview"; drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "Server settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
+                            if (CastDooCommunityLogic.canManageServer(drawerServer, state.currentUserId)) {
+                                IconButton(onClick = { settingsBackStack.clear(); settingsPage = "Overview"; drawerOpen = false }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Outlined.Settings, "Server settings", tint = DiscordMuted, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
                 }
                 Spacer(Modifier.fillMaxSize().clickable { drawerOpen = false })
             }
         }
-        if (settingsPage != null && server != null) {
+        if (settingsPage != null && server != null && CastDooCommunityLogic.canManageServer(server, state.currentUserId)) {
             Surface(Modifier.fillMaxSize(), color = DiscordCanvas) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
@@ -1289,7 +1306,7 @@ private fun CommunityMessageRow(
                         maxLines = 1,
                         modifier = Modifier.clickable { onOpenCreatorProfile(message.authorId) }
                     )
-                    if (authorRole == "Owner" || authorRole == "Moderator") Text(authorRole, color = nameColor, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    if (authorRole == "Owner" || authorRole == "Moderator") Text(if (authorRole == "Owner") "Host" else authorRole, color = nameColor, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(nameColor.copy(alpha = .13f)).padding(horizontal = 5.dp, vertical = 1.dp))
                     Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 10.sp)
                     if (message.edited) Text("edited", color = DiscordMuted, fontSize = 10.sp)
