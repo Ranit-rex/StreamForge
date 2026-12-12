@@ -30,6 +30,22 @@ jobs:
             "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health/db" \
             | tee /tmp/neon-db-health.json
           grep -q '"database":"connected"' /tmp/neon-db-health.json
+      - name: Verify unauthenticated registry requests are rejected
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --max-time 20 -o /tmp/neon-noauth.json -w '%{http_code}' \
+            -X POST -H 'content-type: application/json' \
+            --data '{"action":"list_servers"}' \
+            "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/")"
+          test "$status" = "401"
+          grep -q '"error":"AUTH_REQUIRED"' /tmp/neon-noauth.json
+      - name: Verify CORS preflight
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' \
+            -X OPTIONS \
+            "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/")"
+          test "$status" = "204"
 
 # Scheduled and push-triggered checks validate the deployed registry and database connection.
 
