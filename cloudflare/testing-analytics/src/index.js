@@ -232,9 +232,21 @@ async function handleAdmin(request, env, url) {
   }
   return json({ error: "Not found." }, 404);
 }
+async function ensureAnalyticsIndexes(env) {
+  await env.DB.batch([
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_testing_events_occurred_at ON testing_events(occurred_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_testing_events_user_occurred ON testing_events(user_id, occurred_at DESC)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_testing_users_last_seen ON testing_users(last_seen_at)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_testing_users_first_seen ON testing_users(first_seen_at)")
+  ]);
+}
+
 export default {
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(cleanupOldData(env));
+    ctx.waitUntil((async () => {
+      await ensureAnalyticsIndexes(env);
+      await cleanupOldData(env);
+    })());
   },
   async fetch(request, env) {
     const url = new URL(request.url);
