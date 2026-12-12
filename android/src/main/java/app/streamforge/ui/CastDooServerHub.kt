@@ -182,10 +182,32 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                                 }
                             }
                         }
-                        selectedServer!=null && !joined -> Column(Modifier.fillMaxSize().padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(40.dp));Text(selectedServer!!.name,color=HubText,fontSize=23.sp,fontWeight=FontWeight.Bold)
+                        selectedServer!=null && !joined -> Column(Modifier.fillMaxSize().padding(22.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                            Text(selectedServer!!.name,color=HubText,fontSize=23.sp,fontWeight=FontWeight.Bold)
                             Text(selectedServer!!.description,color=HubMuted,fontSize=13.sp)
-                            Button(onClick={scope.launch { busy=true;runCatching { CastDooServerApi.call(context,"join_server",CastDooServerApi.params("server_id" to selectedServer!!.id));joined=true;openServer(selectedServer!!);refreshServers() }.onFailure { error=it.message.orEmpty() };busy=false }}) { Text("Join server") }
+                            Text("Choose a channel",color=HubText,fontWeight=FontWeight.SemiBold,fontSize=15.sp)
+                            LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                                if(categories.isEmpty()) {
+                                    items(channels,key={it.id}) { ch ->
+                                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if(selectedChannel?.id==ch.id)HubRaised else HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                        }
+                                    }
+                                } else {
+                                    categories.sortedBy { it.position }.forEach { category ->
+                                        item(key="preview-category-" + category.id) { Text(category.name.uppercase(),color=HubMuted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=10.dp,bottom=4.dp)) }
+                                        items(channels.filter { it.categoryId==category.id },key={it.id}) { ch ->
+                                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if(selectedChannel?.id==ch.id)HubRaised else HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                                                Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(selectedChannel?.let { "Selected channel: #${it.name}" } ?: "Join to open channels and take part in conversations.",color=HubMuted,fontSize=12.sp)
+                            Button(onClick={scope.launch { busy=true;runCatching { CastDooServerApi.call(context,"join_server",CastDooServerApi.params("server_id" to selectedServer!!.id));joined=true;openServer(selectedServer!!);refreshServers() }.onFailure { error=it.message.orEmpty() };busy=false }},modifier=Modifier.fillMaxWidth()) { Text("Join server") }
                         }
                         selectedServer!=null && selectedChannel==null -> {
                             Row(Modifier.fillMaxWidth().background(HubPanel).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
