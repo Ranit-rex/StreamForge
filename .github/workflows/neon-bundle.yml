@@ -3,10 +3,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "neon/functions/registry/**"
       - ".github/workflows/neon-bundle.yml"
-    paths-ignore:
-      - "neon/functions/registry/dist/**"
+      - "neon/functions/registry/**"
+      - "!neon/functions/registry/dist/**"
   workflow_dispatch:
 permissions:
   contents: write
