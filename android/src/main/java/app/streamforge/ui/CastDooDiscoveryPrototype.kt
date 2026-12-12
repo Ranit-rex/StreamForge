@@ -332,6 +332,8 @@ fun CastDooDiscoveryPrototype() {
             prefs.edit().putString("last_channel:" + selectedServerId, selectedChannelId).apply()
         }
     }
+    val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
+    val channel = server?.channels?.firstOrNull { it.id == selectedChannelId } ?: server?.channels?.firstOrNull()
     LaunchedEffect(server?.id, channel?.id) {
         val serverId = server?.id ?: return@LaunchedEffect
         val channelId = channel?.id ?: return@LaunchedEffect
@@ -342,8 +344,6 @@ fun CastDooDiscoveryPrototype() {
         }
     }
 
-    val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
-    val channel = server?.channels?.firstOrNull { it.id == selectedChannelId } ?: server?.channels?.firstOrNull()
     val activeCanvas = remember(server?.backgroundHex) { runCatching { Color(android.graphics.Color.parseColor(server?.backgroundHex ?: "#E0EAF7")) }.getOrDefault(DiscordCanvas) }
     val accent = remember(server?.accentHex) { accentOf(server?.accentHex.orEmpty()) }
     val isVoice = channel?.kind == "VOICE" || channel?.kind == "STAGE"
