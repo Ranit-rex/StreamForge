@@ -422,7 +422,8 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onServers = { selectedTab = 25 })\n                        25 -> CastDooServerHub(onBack = { selectedTab = 14 })
+                        14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onServers = { selectedTab = 25 })
+                        25 -> CastDooServerHub(onBack = { selectedTab = 14 })
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
