@@ -1212,7 +1212,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
         if (token.isNotBlank()) {
             while (true) {
                 loadUsers(token)
-                delay(30000)
+                delay(120000)
             }
         }
     }
@@ -1222,7 +1222,7 @@ private fun TestingAnalytics(savedToken: String, saveToken: (String) -> Unit) {
             val userId = selectedUser
             while (true) {
                 loadTesterDetail(token, userId)
-                delay(15000)
+                delay(60000)
             }
         }
     }
