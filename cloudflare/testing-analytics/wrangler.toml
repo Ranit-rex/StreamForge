@@ -3,6 +3,9 @@ main = "src/index.js"
 compatibility_date = "2026-12-03"
 workers_dev = true
 
+[triggers]
+crons = ["15 0 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "castdoo-testing-analytics"
