@@ -202,3 +202,7 @@ input:focus{border-color:var(--accent)}
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+.join-server-button{margin-top:var(--space-100);margin-bottom:var(--space-100)}
+@media(max-width:760px){
+ .members-panel.show-mobile{display:block;position:absolute;z-index:15;right:0;top:0;bottom:0;width:min(260px,82vw);box-shadow:-16px 0 32px #0008}
+}
