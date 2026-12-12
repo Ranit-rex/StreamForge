@@ -1064,18 +1064,54 @@ fun CastDooDiscoveryPrototype() {
                                 OutlinedTextField(value = serverDescription, onValueChange = { serverDescription = it.take(120) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                                 Text("A starter general channel and owner role will be created.", color = DiscordMuted, fontSize = 12.sp)
                                 Button(onClick = {
-                                    val next = CastDooCommunityLogic.createServer(state, serverName, serverDescription)
-                                    if (next != state) { persist(next); selectedServerId = next.servers.last().id; selectedChannelId = next.servers.last().channels.first().id; flowPage = null }
-                                    else scope.launch { snackbar.showSnackbar("Enter a unique community name.") }
+                                    if (serverName.trim().length < 2) {
+                                        scope.launch { snackbar.showSnackbar("Enter a community name with at least 2 characters.") }
+                                    } else {
+                                        scope.launch {
+                                            try {
+                                                val response = CastDooServerApi.call(context, "create_server", CastDooServerApi.params("name" to serverName.trim().take(80), "description" to serverDescription.trim().take(500), "visibility" to "public", "discoverable" to true))
+                                                val remote = response.optJSONObject("server") ?: throw IllegalStateException("Server was created but no server details were returned.")
+                                                val cat = response.optJSONObject("category")
+                                                val ch = response.optJSONObject("channel")
+                                                val ownerId = remote.optString("owner_profile_id")
+                                                val channel = CommunityChannel(ch?.optString("id").orEmpty(), ch?.optString("name").orEmpty().ifBlank { "general" }, "TEXT", cat?.optString("name").orEmpty().ifBlank { "TEXT CHANNELS" }, ch?.optString("topic").orEmpty())
+                                                val created = CommunityServer(remote.optString("id"), remote.optString("name"), remote.optString("description"), "", listOf(channel), listOf(CommunityMember(ownerId, "You", "Owner", true)), categories = listOf(channel.category))
+                                                val next = state.copy(currentUserId = ownerId, servers = state.servers.filterNot { it.id == created.id } + created)
+                                                persist(next)
+                                                selectedServerId = created.id
+                                                selectedChannelId = channel.id
+                                                flowPage = null
+                                                snackbar.showSnackbar("Community created.")
+                                            } catch (e: Exception) {
+                                                snackbar.showSnackbar(e.message ?: "Could not create community.")
+                                            }
+                                        }
+                                    }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Create community") }
                             }
                             "join" -> {
                                 Text("Join an existing community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 OutlinedTextField(value = inviteText, onValueChange = { inviteText = it.take(40) }, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 Button(onClick = {
-                                    val target = state.servers.firstOrNull { it.inviteCode.equals(inviteText.trim(), true) }
-                                    if (target != null) { persist(CastDooCommunityLogic.joinByInvite(state, inviteText)); selectedServerId = target.id; selectedChannelId = target.channels.firstOrNull()?.id.orEmpty(); flowPage = null }
-                                    else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
+                                    scope.launch {
+                                        try {
+                                            val response = CastDooServerApi.call(context, "join_invite", CastDooServerApi.params("code" to inviteText.trim().uppercase()))
+                                            val serverId = response.optString("server_id")
+                                            val detail = CastDooServerApi.call(context, "get_server", CastDooServerApi.params("server_id" to serverId))
+                                            val remote = detail.optJSONObject("server") ?: throw IllegalStateException("Joined, but server details could not be loaded.")
+                                            val categories = detail.optJSONArray("categories") ?: org.json.JSONArray()
+                                            val categoryNames = (0 until categories.length()).mapNotNull { categories.optJSONObject(it)?.optString("name") }
+                                            val rows = detail.optJSONArray("channels") ?: org.json.JSONArray()
+                                            val channels = (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { row -> CommunityChannel(row.optString("id"), row.optString("name"), "TEXT", categoryNames.firstOrNull().orEmpty().ifBlank { "TEXT CHANNELS" }, row.optString("topic"), row.optInt("slow_mode_seconds")) } }
+                                            val currentId = remote.optString("owner_profile_id")
+                                            val joinedServer = CommunityServer(remote.optString("id"), remote.optString("name"), remote.optString("description"), inviteText.trim().uppercase(), channels, emptyList(), categories = categoryNames)
+                                            persist(state.copy(servers = state.servers.filterNot { it.id == joinedServer.id } + joinedServer))
+                                            selectedServerId = joinedServer.id
+                                            selectedChannelId = channels.firstOrNull()?.id.orEmpty()
+                                            flowPage = null
+                                            snackbar.showSnackbar("Joined community.")
+                                        } catch (e: Exception) { snackbar.showSnackbar(e.message ?: "Could not join community.") }
+                                    }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Join community") }
                             }
                             "edit-channel" -> {
