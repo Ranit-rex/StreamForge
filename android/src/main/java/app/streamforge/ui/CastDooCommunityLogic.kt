@@ -50,7 +50,7 @@ data class CommunityServer(
     val categories: List<String> = emptyList(),
     val rolePermissions: Map<String, List<String>> = emptyMap(),
     val featureSettings: Map<String, Boolean> = emptyMap(),
-    val logoPreset: String = "✨",
+    val logoPreset: String = "",
     val bannerPreset: String = "blue"
 )
 
@@ -310,7 +310,7 @@ object CastDooCommunityLogic {
                         val a = obj.optJSONArray(key) ?: JSONArray(); (0 until a.length()).map { a.optString(it) }
                     } },
                     (s.optJSONObject("featureSettings") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key -> obj.optBoolean(key) } },
-                    s.optString("logoPreset", "✨"), s.optString("bannerPreset", "blue")
+                    s.optString("logoPreset", ""), s.optString("bannerPreset", "blue")
                 )
             }.filter { it.id.isNotBlank() }
             if (servers.isEmpty()) demoState() else CommunityState(servers, root.optString("currentUserId", "local-user"))
