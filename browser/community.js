@@ -1,0 +1,255 @@
+const CONFIG={
+  firebaseApiKey:"AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
+  firebaseProjectId:"castdoo",
+  googleClientId:"464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com",
+  supabaseUrl:"https://gpqvxqtqqsqfheecermk.supabase.co",
+  supabaseKey:"sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
+  serversUrl:"https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-servers"
+};
+const $=id=>document.getElementById(id);
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false};
+const storageKey="castdoo.community.session";
+function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
+function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
+function setMessage(id,text){$(id).textContent=text||"";}
+function showLogin(error=""){ $("loginView").hidden=false;$("appView").hidden=true;$("signOut").hidden=true;setMessage("loginError",error);}
+function showApp(){ $("loginView").hidden=true;$("appView").hidden=false;$("signOut").hidden=false;}
+async function firebasePassword(email,password){
+ const response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+CONFIG.firebaseApiKey,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password,returnSecureToken:true})});
+ const data=await response.json();if(!response.ok)throw new Error(data.error?.message||"FIREBASE_SIGN_IN_FAILED");
+ return {provider:"firebase",token:data.idToken,refreshToken:data.refreshToken,expiresAt:Date.now()+Number(data.expiresIn||3600)*1000,email:data.email};
+}
+async function supabasePassword(email,password){
+ const response=await fetch(CONFIG.supabaseUrl+"/auth/v1/token?grant_type=password",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.supabaseKey},body:JSON.stringify({email,password})});
+ const data=await response.json();if(!response.ok)throw new Error(data.msg||data.message||data.error_description||"SUPABASE_SIGN_IN_FAILED");
+ return {provider:"supabase",token:data.access_token,refreshToken:data.refresh_token,expiresAt:Date.now()+Number(data.expires_in||3600)*1000,email:data.user?.email||email};
+}
+async function refreshSession(){
+ const s=state.session;if(!s)return null;
+ if(s.expiresAt>Date.now()+60000)return s.token;
+ let response,data;
+ if(s.provider==="firebase"){
+  response=await fetch("https://securetoken.googleapis.com/v1/token?key="+CONFIG.firebaseApiKey,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"refresh_token",refresh_token:s.refreshToken})});
+  data=await response.json();if(!response.ok)throw new Error(data.error?.message||"SESSION_EXPIRED");
+  saveSession({...s,token:data.id_token,refreshToken:data.refresh_token||s.refreshToken,expiresAt:Date.now()+Number(data.expires_in||3600)*1000});
+ }else{
+  response=await fetch(CONFIG.supabaseUrl+"/auth/v1/token?grant_type=refresh_token",{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.supabaseKey},body:JSON.stringify({refresh_token:s.refreshToken})});
+  data=await response.json();if(!response.ok)throw new Error(data.message||data.error_description||"SESSION_EXPIRED");
+  saveSession({...s,token:data.access_token,refreshToken:data.refresh_token||s.refreshToken,expiresAt:Date.now()+Number(data.expires_in||3600)*1000});
+ }
+ return state.session.token;
+}
+async function api(action,payload={}){
+ const token=await refreshSession();
+ const response=await fetch(CONFIG.serversUrl,{method:"POST",headers:{"content-type":"application/json",apikey:CONFIG.supabaseKey,authorization:"Bearer "+token},body:JSON.stringify({action,...payload})});
+ const data=await response.json().catch(()=>({ok:false,error:"SERVER_RESPONSE_INVALID"}));
+ if(response.status===401){sessionStorage.removeItem(storageKey);state.session=null;showLogin("Your session expired. Sign in again.");throw new Error("SESSION_EXPIRED");}
+ if(!response.ok||data.ok===false)throw new Error(data.error||"REQUEST_FAILED");
+ return data;
+}
+async function afterSignIn(session){
+ saveSession(session);showApp();setMessage("loginError","");
+ try{await loadServers();}
+ catch(e){showLogin("Sign in succeeded, but the server list could not load: "+e.message);}
+}
+$("loginForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(state.busy)return;state.busy=true;$("emailSignIn").disabled=true;$("emailSignIn").textContent="Signing in…";setMessage("loginError","");
+ const email=$("loginEmail").value.trim(),password=$("loginPassword").value;
+ try{
+  let session;
+  try{session=await firebasePassword(email,password);}
+  catch(firebaseError){try{session=await supabasePassword(email,password);}catch{supabaseError){throw new Error("We could not sign in with that email and password. Check your details and try again.");}}
+  await afterSignIn(session);
+ }catch(err){setMessage("loginError",err.message);}
+ finally{state.busy=false;$("emailSignIn").disabled=false;$("emailSignIn").textContent="Continue with email";}
+});
+async function googleCredential(response){
+ if(state.busy)return;state.busy=true;setMessage("loginError","");
+ try{
+  const postBody=new URLSearchParams({id_token:response.credential,providerId:"google.com"}).toString();
+  const res=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key="+CONFIG.firebaseApiKey,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({postBody,requestUri:location.origin,returnSecureToken:true,returnIdpCredential:true})});
+  const data=await res.json();if(!res.ok)throw new Error(data.error?.message||"GOOGLE_SIGN_IN_FAILED");
+  await afterSignIn({provider:"firebase",token:data.idToken,refreshToken:data.refreshToken,expiresAt:Date.now()+Number(data.expiresIn||3600)*1000,email:data.email});
+ }catch(e){setMessage("loginError","Google sign in failed. "+e.message);}
+ finally{state.busy=false;}
+}
+function initGoogle(){
+ if(!window.google?.accounts?.id)return;
+ window.google.accounts.id.initialize({client_id:CONFIG.googleClientId,callback:googleCredential,auto_select:false});
+ window.google.accounts.id.renderButton($("googleButton"),{theme:"filled_black",size:"large",shape:"rectangular",text:"continue_with",width:340});
+}
+window.addEventListener("load",initGoogle);
+if(window.google?.accounts?.id)initGoogle();
+function initials(value){return (String(value||"C").trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("")||"C").toUpperCase();}
+function node(tag,className,text){const el=document.createElement(tag);if(className)el.className=className;if(text!==undefined)el.textContent=text;return el;}
+function renderServers(){
+ const rail=$("serverRail"),list=$("serverList");rail.replaceChildren();list.replaceChildren();
+ const all=[...state.servers];$("serverEmpty").hidden=all.length>0;
+ all.forEach(server=>{
+  const b=node("button","server-rail-item"+(state.selectedServer?.id===server.id?" active":""),initials(server.name));b.type="button";b.title=server.name;b.addEventListener("click",()=>selectServer(server));rail.append(b);
+  const item=node("button","server-list-item");item.type="button";
+  const avatar=node("span","server-avatar",initials(server.name));const info=node("span");info.append(node("strong","",server.name),node("small","",server.visibility==="private"?"Private server":(server.member_count||0)+" members"));item.append(avatar,info);item.addEventListener("click",()=>selectServer(server));list.append(item);
+ });
+}
+async function loadServers(){
+ const data=await api("list_servers");
+ const joined=data.joined||[],publicServers=data.servers||[],map=new Map();
+ [...publicServers,...joined].forEach(s=>{if(s?.id)map.set(s.id,s);});
+ state.servers=[...map.values()];renderServers();
+ if(state.selectedServer){const latest=state.servers.find(s=>s.id===state.selectedServer.id);if(latest)await selectServer(latest,false);else clearSelection();}
+}
+async function selectServer(server,openPanel=true){
+ state.selectedServer=server;state.selectedChannel=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;
+ $("appView").classList.toggle("show-panel",openPanel);
+ $("serverListView").hidden=true;$("channelListView").hidden=false;$("panelTitle").textContent=server.name;
+ $("serverName").textContent=server.name;$("serverAvatar").textContent=initials(server.name);$("serverMeta").textContent=(server.member_count||0)+" members";
+ $("chooseChannel").hidden=false;$("chatView").hidden=true;setMessage("chatError","");
+ renderServers();$("channelList").replaceChildren();
+ try{
+  const cfg=await api("get_server",{server_id:server.id});
+  state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];
+  $("serverMeta").textContent=(cfg.server.member_count||0)+" members";
+  renderChannels();await loadMembers();
+ }catch(e){setMessage("chatError","Could not open this server. "+e.message);}
+}
+function renderChannels(){
+ const host=$("channelList");host.replaceChildren();
+ const categories=[...state.categories].sort((a,b)=>(a.position||0)-(b.position||0));
+ categories.forEach(cat=>{
+  const label=node("div","category-label");label.append(node("i","ph ph-caret-down"),node("span","",cat.name));host.append(label);
+  state.channels.filter(ch=>ch.category_id===cat.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(ch=>host.append(channelButton(ch)));
+ });
+ const uncategorized=state.channels.filter(ch=>!ch.category_id);
+ if(uncategorized.length){host.append(node("div","category-label","CHANNELS"));uncategorized.forEach(ch=>host.append(channelButton(ch)));}
+}
+function channelButton(channel){
+ const b=node("button","channel-item"+(state.selectedChannel?.id===channel.id?" active":""));b.type="button";
+ b.append(node("i","ph ph-hash"),node("span","",channel.name));b.addEventListener("click",()=>selectChannel(channel));return b;
+}
+async function selectChannel(channel){
+ state.selectedChannel=channel;renderChannels();$("chooseChannel").hidden=true;$("chatView").hidden=false;
+ $("channelName").textContent=channel.name;$("channelTopic").textContent=channel.topic||"";
+ $("messageInput").placeholder="Message #"+channel.name;setMessage("chatError","");
+ if(state.poll)clearInterval(state.poll);
+ await loadMessages();
+ state.poll=setInterval(()=>loadMessages(true).catch(()=>{}),5000);
+ if(matchMedia("(max-width: 760px)").matches)$("appView").classList.remove("show-panel");
+}
+function timeLabel(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return "";return d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});}
+function renderMessages(){
+ const host=$("messageList");host.replaceChildren();
+ if(!state.messages.length){const empty=node("div","choose-channel");empty.append(node("div","choose-symbol"));empty.lastChild.innerHTML='<i class="ph ph-chat-circle-text"></i>';empty.append(node("h2","", "Start the conversation"),node("p","","Send the first message in this channel."));host.append(empty);return;}
+ state.messages.forEach(m=>{
+  const row=node("article","message-row");const avatar=node("span","message-avatar",initials(m.profiles?.display_name||m.profiles?.username||"C"));
+  const body=node("div","message-body"),meta=node("div","message-meta");
+  meta.append(node("strong","",m.profiles?.display_name||m.profiles?.username||"CastDoo member"),node("time","",timeLabel(m.created_at)));
+  body.append(meta,node("p","message-content",m.deleted_at?"Message deleted":m.content||""));row.append(avatar,body);host.append(row);
+ });
+ host.scrollTop=host.scrollHeight;
+}
+async function loadMessages(silent=false){
+ if(!state.selectedServer||!state.selectedChannel)return;
+ const data=await api("list_messages",{server_id:state.selectedServer.id,channel_id:state.selectedChannel.id,limit:80});
+ state.messages=data.messages||[];renderMessages();if(!silent)setMessage("chatError","");
+}
+async function loadMembers(){
+ if(!state.selectedServer)return;
+ const data=await api("list_members",{server_id:state.selectedServer.id});
+ state.members=data.members||[];$("memberCount").textContent=String(state.members.length);
+ const host=$("memberList");host.replaceChildren();$("membersEmpty").hidden=state.members.length>0;
+ state.members.forEach(m=>{
+  const item=node("div","member-item"),avatar=node("span","member-avatar");
+  if(m.profiles?.avatar_url){const img=node("img");img.src=m.profiles.avatar_url;img.alt="";avatar.append(img);}else avatar.textContent=initials(m.profiles?.display_name||m.profiles?.username);
+  item.append(avatar,node("span","member-name",m.nickname||m.profiles?.display_name||m.profiles?.username||"Member"));host.append(item);
+ });
+}
+$("messageForm").addEventListener("submit",async e=>{
+ e.preventDefault();const content=$("messageInput").value.trim();if(!content||!state.selectedChannel||!state.selectedServer)return;
+ $("sendMessage").disabled=true;
+ try{await api("send_message",{server_id:state.selectedServer.id,channel_id:state.selectedChannel.id,content});$("messageInput").value="";await loadMessages(true);setMessage("chatError","");}
+ catch(err){setMessage("chatError","Message could not be sent. "+err.message);}
+ finally{$("sendMessage").disabled=false;$("messageInput").focus();}
+});
+$("emojiButton").addEventListener("click",()=>{$("messageInput").value+="🙂";$("messageInput").focus();});
+function openDialog(title,fields,submitLabel,action){
+ state.dialogAction=action;$("dialogTitle").textContent=title;$("dialogSubmit").textContent=submitLabel;$("dialogFields").replaceChildren();setMessage("dialogMessage","");
+ fields.forEach(field=>{
+  const wrap=node("div");const label=node("label","",field.label);label.htmlFor=field.id;wrap.append(label);
+  let input;
+  if(field.type==="select"){input=node("select");field.options.forEach(opt=>{const o=node("option","",opt.label);o.value=opt.value;input.append(o);});}
+  else{input=node("input");input.type=field.type||"text";input.placeholder=field.placeholder||"";if(field.required!==false)input.required=true;if(field.maxLength)input.maxLength=field.maxLength;}
+  input.id=field.id;input.name=field.id;if(field.value)input.value=field.value;wrap.append(input);$("dialogFields").append(wrap);
+ });
+ $("dialogBackdrop").hidden=false;setTimeout(()=>$("dialogFields").querySelector("input,select")?.focus(),50);
+}
+function closeDialog(){$("dialogBackdrop").hidden=true;state.dialogAction=null;}
+$("dialogClose").addEventListener("click",closeDialog);$("dialogCancel").addEventListener("click",closeDialog);
+$("dialogBackdrop").addEventListener("click",e=>{if(e.target===$("dialogBackdrop"))closeDialog();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeDialog();});
+$("dialogForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(!state.dialogAction||state.busy)return;state.busy=true;$("dialogSubmit").disabled=true;
+ const values=Object.fromEntries([...$("dialogFields").querySelectorAll("input,select")].map(x=>[x.name,x.value]));
+ try{await state.dialogAction(values);closeDialog();}
+ catch(err){setMessage("dialogMessage",err.message);}
+ finally{state.busy=false;$("dialogSubmit").disabled=false;}
+});
+function createServerDialog(){
+ openDialog("Create a server",[
+  {id:"newServerName",label:"Server name",placeholder:"Weekend creators",maxLength:80},
+  {id:"newServerDescription",label:"Description",placeholder:"A place for your community",maxLength:500,required:false},
+  {id:"newServerVisibility",label:"Who can find it",type:"select",options:[{value:"public",label:"Public"},{value:"private",label:"Private"},{value:"unlisted",label:"Unlisted"}]}
+ ],"Create server",async v=>{
+  const made=await api("create_server",{name:v.newServerName,description:v.newServerDescription,visibility:v.newServerVisibility});
+  await loadServers();const server=state.servers.find(s=>s.id===made.server.id)||made.server;await selectServer(server);
+ });
+}
+function inviteDialog(){
+ openDialog("Join a server",[{id:"inviteCode",label:"Invite code",placeholder:"Enter invite code",maxLength:16}], "Join server",async v=>{
+  const joined=await api("join_invite",{code:v.inviteCode.trim()});await loadServers();const server=state.servers.find(s=>s.id===joined.server_id);if(server)await selectServer(server);
+ });
+}
+function createChannelDialog(){
+ if(!state.selectedServer)return;
+ const options=state.categories.map(c=>({value:c.id,label:c.name}));
+ openDialog("Create a channel",[
+  {id:"channelNameInput",label:"Channel name",placeholder:"announcements",maxLength:64},
+  {id:"channelTopicInput",label:"Topic",placeholder:"What this channel is for",maxLength:160,required:false},
+  {id:"channelCategoryInput",label:"Category",type:"select",options}
+ ],"Create channel",async v=>{
+  const data=await api("create_channel",{server_id:state.selectedServer.id,name:v.channelNameInput,topic:v.channelTopicInput,category_id:v.channelCategoryInput||null});
+  state.channels.push(data.channel);renderChannels();
+ });
+}
+$("createServer").addEventListener("click",createServerDialog);$("createServerWide").addEventListener("click",createServerDialog);
+$("joinInviteTop").addEventListener("click",inviteDialog);$("joinInviteWide").addEventListener("click",inviteDialog);
+$("createChannel").addEventListener("click",createChannelDialog);
+$("serverMenu").addEventListener("click",async()=>{
+ if(!state.selectedServer)return;
+ openDialog("Server invite",[{id:"inviteExpiry",label:"Expires in hours",type:"number",placeholder:"24",required:false},{id:"inviteUses",label:"Maximum uses",type:"number",placeholder:"Unlimited",required:false}], "Create invite",async v=>{
+  const data=await api("create_invite",{server_id:state.selectedServer.id,expires_in_hours:Number(v.inviteExpiry)||0,max_uses:Number(v.inviteUses)||0});
+  openDialog("Invite created",[{id:"createdInvite",label:"Share this invite code",value:data.invite.code}], "Done",async()=>{});
+ });
+});
+$("leaveServer").addEventListener("click",async()=>{
+ if(!state.selectedServer)return;
+ try{await api("leave_server",{server_id:state.selectedServer.id});clearSelection();await loadServers();}
+ catch(e){setMessage("chatError","Could not leave this server. "+e.message);}
+});
+function clearSelection(){
+ state.selectedServer=null;state.selectedChannel=null;state.channels=[];state.categories=[];state.members=[];state.messages=[];
+ if(state.poll)clearInterval(state.poll);state.poll=null;
+ $("serverListView").hidden=false;$("channelListView").hidden=true;$("panelTitle").textContent="Your servers";
+ $("chooseChannel").hidden=false;$("chatView").hidden=true;$("memberList").replaceChildren();$("memberCount").textContent="0";
+ $("appView").classList.remove("show-panel");renderServers();
+}
+$("homeButton").addEventListener("click",clearSelection);
+$("panelBack").addEventListener("click",clearSelection);
+$("mobileChannels").addEventListener("click",()=>$("appView").classList.add("show-panel"));
+$("showMembers").addEventListener("click",()=>$("membersPanel").classList.toggle("show-mobile"));
+$("signOut").addEventListener("click",()=>{if(state.poll)clearInterval(state.poll);sessionStorage.removeItem(storageKey);state.session=null;state.selectedServer=null;state.selectedChannel=null;showLogin();});
+async function boot(){
+ state.session=readSession();if(!state.session){showLogin();return;}
+ try{await refreshSession();showApp();await loadServers();}
+ catch(e){sessionStorage.removeItem(storageKey);state.session=null;showLogin("Your session expired. Sign in again.");}
+}
+boot();
