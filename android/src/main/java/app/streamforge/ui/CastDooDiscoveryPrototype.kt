@@ -277,6 +277,11 @@ fun CastDooDiscoveryPrototype() {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
+    LaunchedEffect(selectedServerId, selectedChannelId) {
+        if (selectedServerId.isNotBlank() && selectedChannelId.isNotBlank()) {
+            prefs.edit().putString("last_channel:" + selectedServerId, selectedChannelId).apply()
+        }
+    }
 
     val server = state.servers.firstOrNull { it.id == selectedServerId } ?: state.servers.firstOrNull()
     val channel = server?.channels?.firstOrNull { it.id == selectedChannelId } ?: server?.channels?.firstOrNull()
@@ -765,10 +770,24 @@ fun CastDooDiscoveryPrototype() {
                                     }
                                     Text("No logo is selected by default. Choose one whenever you are ready.", color = DiscordMuted, fontSize = 10.sp)
                                     OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Custom server logo URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    Text("Banner preset", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("blue", "violet", "pink", "mint", "sand").forEach { preset -> Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(bannerPresetColor(preset)).border(2.dp, if (server.bannerPreset == preset) DiscordBlue else DiscordDivider, RoundedCornerShape(11.dp)).clickable { updateServer(server.copy(bannerPreset = preset, bannerUrl = "")) }) } }
-                                    OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Custom server banner URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                                    OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Server banner / background URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Text("Server banner", color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("Choose a wide banner style for your community.", color = DiscordMuted, fontSize = 11.sp)
+                                    profileBanners.filter { it.free }.chunked(2).forEach { bannerRow ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                            bannerRow.forEach { preset ->
+                                                val chosen = server.bannerPreset == preset.id
+                                                Box(Modifier.weight(1f).height(68.dp).clip(RoundedCornerShape(13.dp))
+                                                    .border(if (chosen) 2.dp else 1.dp, if (chosen) DiscordBlue else DiscordDivider, RoundedCornerShape(13.dp))
+                                                    .clickable { updateServer(server.copy(bannerPreset = preset.id, bannerUrl = "")) }) {
+                                                    ProfileBannerArt(preset, Modifier.fillMaxSize())
+                                                    Text(preset.name, Modifier.align(Alignment.BottomStart).padding(7.dp), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                    if (chosen) Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(5.dp))
+                                                }
+                                            }
+                                            if (bannerRow.size == 1) Spacer(Modifier.weight(1f))
+                                        }
+                                    }
+                                    OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Custom banner URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner preview", modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp)))
                                     if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Server logo preview", modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
                                     Text("Image URLs are saved locally. Uploading images to shared server storage requires backend media support.", color = DiscordMuted, fontSize = 11.sp)
