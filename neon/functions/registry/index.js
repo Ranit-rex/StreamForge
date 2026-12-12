@@ -1,13 +1,17 @@
 import postgres from "./vendor/postgres/src/index.js";
-const sql = postgres(process.env.DATABASE_URL, { max: 5, idle_timeout: 30, connect_timeout: 10, prepare: false });
+let sql;
+const getSql = () => {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL_MISSING");
+  return sql ??= postgres(process.env.DATABASE_URL, { max: 5, idle_timeout: 30, connect_timeout: 10, prepare: false });
+};
 const execute = async (client, query, params = []) => {
   const rows = await client.unsafe(query, params);
   return { rows, rowCount: rows.count ?? rows.length };
 };
 const pool = {
-  query: (query, params = []) => execute(sql, query, params),
+  query: (query, params = []) => execute(getSql(), query, params),
   connect: async () => {
-    const client = await sql.reserve();
+    const client = await getSql().reserve();
     return { query: (query, params = []) => execute(client, query, params), release: () => client.release() };
   }
 };
@@ -175,7 +179,7 @@ export default { async fetch(req) {
   }
   if(req.method==="GET" && new URL(req.url).pathname==="/health/db") {
     try { await pool.query("SELECT 1"); return reply({ok:true,database:"connected"}); }
-    catch (error) { console.error("registry-db-health",error); return reply({ok:false,database:"unavailable",error:error instanceof Error?error.name:"DATABASE_ERROR"},503); }
+    catch (error) { console.error("registry-db-health",error); return reply({ok:false,database:"unavailable",error:error instanceof Error?error.message:"DATABASE_ERROR"},503); }
   }
   if(req.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
   try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
