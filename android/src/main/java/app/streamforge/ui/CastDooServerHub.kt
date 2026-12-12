@@ -45,12 +45,14 @@ private val HubMuted = Color(0xFF9A9DA5)
 private val HubBlue = Color(0xFF6C9FF4)
 
 private data class HubServer(val id:String,val name:String,val description:String,val members:Int,val visibility:String)
-private data class HubChannel(val id:String,val name:String,val topic:String,val readOnly:Boolean)
+private data class HubCategory(val id:String,val name:String,val position:Int)
+private data class HubChannel(val id:String,val name:String,val topic:String,val readOnly:Boolean,val categoryId:String)
 private data class HubMember(val id:String,val name:String,val role:String,val avatar:String)
 private data class HubMessage(val id:String,val text:String,val author:String,val avatar:String,val created:String)
 
 private fun JSONArray.toHubServers():List<HubServer> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { HubServer(it.optString("id"),it.optString("name"),it.optString("description"),it.optInt("member_count"),it.optString("visibility")) } }
-private fun JSONArray.toHubChannels():List<HubChannel> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { HubChannel(it.optString("id"),it.optString("name"),it.optString("topic"),it.optBoolean("read_only")) } }
+private fun JSONArray.toHubCategories():List<HubCategory> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { HubCategory(it.optString("id"),it.optString("name"),it.optInt("position")) } }
+private fun JSONArray.toHubChannels():List<HubChannel> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { HubChannel(it.optString("id"),it.optString("name"),it.optString("topic"),it.optBoolean("read_only"),it.optString("category_id")) } }
 private fun JSONArray.toHubMembers():List<HubMember> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { val p=it.optJSONObject("profiles")?:JSONObject(); val r=it.optJSONObject("castdoo_server_roles")?:JSONObject(); HubMember(it.optString("profile_id"),it.optString("nickname").ifBlank { p.optString("display_name").ifBlank { p.optString("username").ifBlank { "CastDoo member" } } },r.optString("name","Member"),p.optString("avatar_url")) } }
 private fun JSONArray.toHubMessages():List<HubMessage> = (0 until length()).mapNotNull { i -> optJSONObject(i)?.let { val p=it.optJSONObject("profiles")?:JSONObject(); HubMessage(it.optString("id"),it.optString("content"),p.optString("display_name").ifBlank { p.optString("username").ifBlank { "CastDoo member" } },p.optString("avatar_url"),it.optString("created_at")) } }
 
@@ -62,6 +64,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
     val snack= remember { SnackbarHostState() }
     var servers by remember { mutableStateOf<List<HubServer>>(emptyList()) }
     var selectedServer by remember { mutableStateOf<HubServer?>(null) }
+    var categories by remember { mutableStateOf<List<HubCategory>>(emptyList()) }
     var channels by remember { mutableStateOf<List<HubChannel>>(emptyList()) }
     var selectedChannel by remember { mutableStateOf<HubChannel?>(null) }
     var members by remember { mutableStateOf<List<HubMember>>(emptyList()) }
@@ -101,6 +104,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
         selectedChannel=null
         messages=emptyList()
         val result=CastDooServerApi.call(context,"get_server",CastDooServerApi.params("server_id" to server.id))
+        categories=result.optJSONArray("categories")?.toHubCategories().orEmpty()
         channels=result.optJSONArray("channels")?.toHubChannels().orEmpty()
         joined=result.optBoolean("is_member")
         members=emptyList()
@@ -191,11 +195,33 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                                 IconButton(onClick={serverName=selectedServer!!.name;serverDescription=selectedServer!!.description;settingsDialog=true}) { Icon(Icons.Outlined.Menu,null,tint=HubMuted) }
                             }
                             LazyColumn(Modifier.weight(1f).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                                item { Text("CHANNELS",color=HubMuted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=8.dp)) }
-                                items(channels,key={it.id}) { ch ->
-                                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
-                                        Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
-                                        Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                if(categories.isEmpty()) {
+                                    item { Text("CHANNELS",color=HubMuted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(vertical=8.dp)) }
+                                    items(channels,key={it.id}) { ch ->
+                                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
+                                            Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                        }
+                                    }
+                                } else {
+                                    categories.sortedBy { it.position }.forEach { category ->
+                                        item(key="category-" + category.id) { Text(category.name.uppercase(),color=HubMuted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp,bottom=5.dp)) }
+                                        items(channels.filter { it.categoryId==category.id },key={it.id}) { ch ->
+                                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                                                Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                            }
+                                        }
+                                    }
+                                    val uncategorized=channels.filter { ch -> categories.none { it.id==ch.categoryId } }
+                                    if(uncategorized.isNotEmpty()) {
+                                        item(key="category-uncategorized") { Text("OTHER CHANNELS",color=HubMuted,fontSize=10.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=12.dp,bottom=5.dp)) }
+                                        items(uncategorized,key={it.id}) { ch ->
+                                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(HubPanel).clickable { selectedChannel=ch }.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                                                Icon(Icons.Outlined.Tag,null,tint=HubMuted,modifier=Modifier.size(17.dp));Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) { Text(ch.name,color=HubText,fontWeight=FontWeight.Medium);if(ch.topic.isNotBlank())Text(ch.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
+                                            }
+                                        }
                                     }
                                 }
                                 item { OutlinedButton(onClick={channelDialog=true},modifier=Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add,null);Text("Add channel") } }

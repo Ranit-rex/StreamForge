@@ -1,0 +1,10 @@
+name = "castdoo-data-api"
+main = "src/index.js"
+compatibility_date = "2026-12-12"
+
+[[r2_buckets]]
+binding = "ARCHIVES"
+bucket_name = "castdoo-server-registry"
+
+[observability]
+enabled = true
