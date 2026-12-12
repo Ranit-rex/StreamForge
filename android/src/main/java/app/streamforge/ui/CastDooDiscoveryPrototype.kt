@@ -756,7 +756,7 @@ fun CastDooDiscoveryPrototype() {
                                     }
                                 }
                                 "Members" -> server.members.forEach { member ->
-                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(10.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(10.dp)).clickable { memberRoleMenuFor = member.id }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(member.name, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
                                         Text(member.role, color = DiscordBlue, fontSize = 11.sp)
                                     }
