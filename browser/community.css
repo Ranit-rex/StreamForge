@@ -220,3 +220,17 @@ input:focus{border-color:var(--accent)}
 .button-sm{font-size:14px;line-height:20px;font-weight:600}
 @media(max-width:1100px){.members-panel.show-mobile{display:block;position:absolute;z-index:15;right:0;top:0;bottom:0;width:min(260px,82vw);box-shadow:-16px 0 32px #0008}}
 @media(max-width:760px){.login-copy h1{font-size:48px;line-height:48px}}
+
+.registry-status{display:inline-flex;align-items:center;gap:6px;color:#9BB3D5;font-size:10px;font-weight:800;letter-spacing:.09em;white-space:nowrap;padding:6px 9px;border:1px solid #354354;border-radius:999px;background:#111820}
+.registry-status:before{content:"";width:6px;height:6px;border-radius:50%;background:#78C7A3;box-shadow:0 0 0 3px #78C7A322}
+.registry-status.offline{color:var(--danger);border-color:#55343A}
+.registry-status.offline:before{background:var(--danger);box-shadow:0 0 0 3px #C77C8322}
+.channel-tool-actions{display:flex;align-items:center;gap:2px}
+.member-details{display:flex;flex-direction:column;min-width:0;flex:1;gap:2px}
+.member-role{font-size:10px;color:var(--muted)}
+.member-manage{border:1px solid var(--line);border-radius:7px;background:var(--surface-3);color:var(--muted);font-size:10px;padding:5px 7px;cursor:pointer}
+.member-manage:hover{color:var(--text);border-color:var(--accent)}
+.delete-server-link{color:var(--danger)}
+.message-delete{border:0;background:transparent;color:var(--muted);font-size:10px;padding:4px 0;cursor:pointer}
+.message-delete:hover{color:var(--danger)}
+@media(max-width:420px){.registry-status{font-size:9px;padding:5px 6px}.top-actions{gap:4px}}
