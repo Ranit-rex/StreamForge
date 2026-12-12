@@ -161,8 +161,11 @@ async function run(action, b, profile, token) {
 export default { async fetch(req) {
   if(req.method==="OPTIONS") return new Response(null,{status:204,headers});
   if(req.method==="GET" && new URL(req.url).pathname==="/health") {
-    try { await pool.query("SELECT 1"); return reply({ok:true,service:"castdoo-neon-registry",database:"connected"}); }
-    catch { return reply({ok:false,database:"unavailable"},503); }
+    return reply({ok:true,service:"castdoo-neon-registry",runtime:process.version,databaseUrlConfigured:Boolean(process.env.DATABASE_URL)});
+  }
+  if(req.method==="GET" && new URL(req.url).pathname==="/health/db") {
+    try { await pool.query("SELECT 1"); return reply({ok:true,database:"connected"}); }
+    catch (error) { console.error("registry-db-health",error); return reply({ok:false,database:"unavailable",error:error instanceof Error?error.name:"DATABASE_ERROR"},503); }
   }
   if(req.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
   try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
