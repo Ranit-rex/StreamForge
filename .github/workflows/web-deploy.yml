@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - "browser/**"
+      - "neon/functions/registry/**"
+      - "cloudflare/data-api/**"
       - ".github/workflows/web-deploy.yml"
   workflow_dispatch:
 permissions:
