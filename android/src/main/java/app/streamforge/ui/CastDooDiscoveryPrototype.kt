@@ -1329,11 +1329,30 @@ fun CastDooDiscoveryPrototype() {
 }
 
 private suspend fun resolveCommunityCreatorPublicId(context: android.content.Context, profileId: String, displayName: String): String? {
-    val direct = runCatching { castDooLookupCreatorProfile(context, profileId) }.getOrNull()
-    direct?.optString("publicId")?.takeIf { it.isNotBlank() }?.let { return it }
-    val match = runCatching { castDooSearchCreatorProfiles(context, displayName) }.getOrNull().orEmpty()
-        .firstOrNull { it.id == profileId || it.displayName.equals(displayName, true) || it.username.equals(displayName, true) }
-    return match?.publicId?.takeIf { it.isNotBlank() }
+    val targetId = profileId.trim()
+    if (targetId.isBlank()) return null
+
+    // Discovery messages carry the Supabase profiles.id UUID, while the public
+    // creator-profile endpoint accepts only the short public_id. Never send a
+    // profile UUID to that endpoint or fall back to a name-only match: a sender
+    // named "You" (or a duplicate display name) could open somebody else's page.
+    val me = CastDooSocialCache.myProfile ?: runCatching {
+        castDooLoadSocial(context)
+        CastDooSocialCache.myProfile
+    }.getOrNull()
+    if (me?.id == targetId) {
+        return me.publicId.takeIf { it.matches(Regex("^[A-Z0-9]{5,7}$")) }
+    }
+
+    val contact = CastDooChatBridge.contacts.firstOrNull { it.id == targetId }
+    contact?.publicId?.takeIf { it.matches(Regex("^[A-Z0-9]{5,7}$")) }?.let { return it }
+
+    // Resolve other senders only by their exact internal profile UUID. Display
+    // names are not unique and must never be used as an identity fallback.
+    val matches = runCatching { castDooSearchCreatorProfiles(context, displayName) }.getOrNull().orEmpty()
+    return matches.firstOrNull { it.id == targetId }
+        ?.publicId
+        ?.takeIf { it.matches(Regex("^[A-Z0-9]{5,7}$")) }
 }
 
 @Composable
