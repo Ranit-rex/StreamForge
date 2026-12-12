@@ -20,7 +20,14 @@ async function getProfile(req) {
   if (!r.ok) fail("PROFILE_LOOKUP_FAILED");
   const rows = await r.json();
   if (!rows.length) fail("PROFILE_NOT_READY");
-  return rows[0];
+  return { profile: rows[0], token };
+}
+async function isMember(serverId, profileId, token) {
+  const url = SB + "/rest/v1/castdoo_server_members?server_id=eq." + encodeURIComponent(serverId) + "&profile_id=eq." + encodeURIComponent(profileId) + "&select=profile_id";
+  const r = await fetch(url, { headers: { apikey: KEY, authorization: "Bearer " + token } });
+  if (!r.ok) fail("MEMBERSHIP_LOOKUP_FAILED");
+  const rows = await r.json();
+  return rows.length > 0;
 }
 async function requireOwner(sid, pid) {
   const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
@@ -28,7 +35,7 @@ async function requireOwner(sid, pid) {
   if (r.rows[0].owner_profile_id !== pid) fail("PERMISSION_DENIED");
   return r.rows[0];
 }
-async function run(action, b, profile) {
+async function run(action, b, profile, token) {
   const sid = clean(b.server_id, 64);
   if (["create_category","create_channel","delete_channel","create_role","delete_role","create_invite"].includes(action)) await requireOwner(sid, profile.id);
   if (action === "list_servers") {
@@ -56,6 +63,7 @@ async function run(action, b, profile) {
   if (action === "get_server") {
     const s = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     if (!s.rowCount) fail("SERVER_NOT_FOUND");
+    if (s.rows[0].visibility !== "public" && s.rows[0].owner_profile_id !== profile.id && !(await isMember(sid, profile.id, token))) fail("SERVER_PRIVATE");
     const [cats, channels, roles] = await Promise.all([
       pool.query("SELECT id,name,position FROM public.castdoo_registry_categories WHERE server_id=$1 ORDER BY position", [sid]),
       pool.query("SELECT id,category_id,name,topic,position,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 ORDER BY position", [sid]),
