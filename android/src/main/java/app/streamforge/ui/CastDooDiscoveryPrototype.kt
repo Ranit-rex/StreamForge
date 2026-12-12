@@ -1,5 +1,15 @@
 package app.streamforge.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -110,6 +120,23 @@ private fun roleColor(role: String): Color = when (role) {
     else -> DiscordText
 }
 
+private val COMMUNITY_PERMISSIONS = listOf(
+    "View channels", "Manage server", "Manage channels", "Manage roles", "Manage webhooks",
+    "View audit log", "Create invites", "Manage invites", "Manage events", "Manage emojis and stickers",
+    "Change nickname", "Manage nicknames", "Kick members", "Ban members", "Timeout members",
+    "Moderate members", "Manage messages", "Pin messages", "Send messages", "Send messages in threads",
+    "Create public threads", "Create private threads", "Manage threads", "Embed links", "Attach files",
+    "Add reactions", "Use external emojis", "Mention everyone", "Connect to voice", "Speak",
+    "Stream video", "Mute members", "Deafen members", "Move members", "Priority speaker"
+)
+
+private fun defaultCommunityPermissions(role: String): List<String> = when (role) {
+    "Owner" -> COMMUNITY_PERMISSIONS
+    "Moderator" -> COMMUNITY_PERMISSIONS.filterNot { it in setOf("Manage server", "Manage roles", "Manage webhooks", "View audit log") }
+    "Creator" -> listOf("View channels", "Send messages", "Send messages in threads", "Create public threads", "Manage own threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Connect to voice", "Speak", "Stream video", "Create invites")
+    else -> listOf("View channels", "Send messages", "Send messages in threads", "Embed links", "Attach files", "Add reactions", "Use external emojis", "Connect to voice", "Speak")
+}
+
 private fun dayKey(ms: Long): Int {
     val c = Calendar.getInstance().apply { timeInMillis = ms }
     return c.get(Calendar.YEAR) * 1000 + c.get(Calendar.DAY_OF_YEAR)
@@ -171,6 +198,8 @@ fun CastDooDiscoveryPrototype() {
     var showPinnedOnly by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
+    var selectedCreatorProfileId by remember { mutableStateOf<String?>(null) }
+    var permissionChannelId by remember { mutableStateOf("") }
     var settingsPage by remember { mutableStateOf<String?>(null) }
     var flowPage by remember { mutableStateOf<String?>(null) }
     var permissionRole by remember { mutableStateOf("Member") }
@@ -233,15 +262,22 @@ fun CastDooDiscoveryPrototype() {
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        Box(Modifier.size(38.dp).clip(RoundedCornerShape(13.dp)).background(accent).clickable { drawerOpen = true }, contentAlignment = Alignment.Center) {
-                            if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Open servers and channels", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            else Text(server.name.take(1).uppercase(), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        IconButton(
+                            onClick = { drawerOpen = true },
+                            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(DiscordActive)
+                        ) {
+                            Icon(Icons.Outlined.Menu, "Open servers and channels", tint = DiscordBlue, modifier = Modifier.size(21.dp))
                         }
                         Column(Modifier.weight(1f).clickable { drawerOpen = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(channelIcon, null, tint = accent, modifier = Modifier.size(16.dp))
                                 Text(channel.name, color = DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                                Icon(Icons.Outlined.ExpandMore, null, tint = DiscordMuted, modifier = Modifier.size(16.dp))
+                                Box(
+                                    Modifier.size(22.dp).clip(CircleShape).background(DiscordActive.copy(alpha = .55f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Outlined.ExpandMore, "Browse channels", tint = DiscordMuted, modifier = Modifier.size(14.dp))
+                                }
                             }
                             Text(channel.topic.ifBlank { server.name + " · tap to browse channels" }, color = DiscordMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -306,6 +342,7 @@ fun CastDooDiscoveryPrototype() {
                                 replyPreview = message.replyTo?.let { target -> channel.messages.firstOrNull { it.id == target } },
                                 isMine = message.authorId == state.currentUserId,
                                 isModerator = server.members.any { it.id == state.currentUserId && it.role in listOf("Owner", "Moderator") },
+                                onOpenCreatorProfile = { creatorId -> selectedCreatorProfileId = creatorId },
                                 onReply = { replyToId = message.id; threadRootId = null },
                                 onThread = { threadRootId = message.id; showPinnedOnly = false },
                                 onEdit = { editingMessageId = message.id; editText = message.text; openFlow("edit-message") },
@@ -400,7 +437,17 @@ fun CastDooDiscoveryPrototype() {
             }
         }
 
-        if (drawerOpen && server != null) {
+        AnimatedVisibility(
+            visible = drawerOpen && server != null,
+            enter = slideInHorizontally(
+                initialOffsetX = { -it },
+                animationSpec = tween(420, easing = CubicBezierEasing(.22f, 1f, .36f, 1f))
+            ) + fadeIn(animationSpec = tween(300)),
+            exit = slideOutHorizontally(
+                targetOffsetX = { -it },
+                animationSpec = tween(420, easing = CubicBezierEasing(.22f, 1f, .36f, 1f))
+            ) + fadeOut(animationSpec = tween(300))
+        ) {
             Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .58f))) {
                 Row(Modifier.width(318.dp).fillMaxHeight()) {
                     Column(
@@ -539,7 +586,7 @@ fun CastDooDiscoveryPrototype() {
                             Modifier.width(116.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(7.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            listOf("Overview", "Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
+                            listOf("Overview", "Profile", "Appearance", "Roles", "Members", "Categories", "Channels", "Permissions", "Channel permissions", "Invites", "Moderation", "Audit log", "Notifications").forEach { page ->
                                 val active = settingsPage == page
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp))
@@ -633,7 +680,7 @@ fun CastDooDiscoveryPrototype() {
                                     Button(onClick = { channelName = ""; channelKind = "TEXT"; channelCategory = server.categories.firstOrNull() ?: "GENERAL"; openFlow("create-channel") }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
                                 }
                                 "Permissions" -> {
-                                    Text("Select a role to edit its permission matrix.", color = DiscordMuted, fontSize = 12.sp)
+                                    Text("Server wide role permissions. Owner and moderator access is separated from creator and member tools.", color = DiscordMuted, fontSize = 12.sp)
                                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         server.customRoles.forEach { role ->
                                             val selected = permissionRole == role
@@ -642,8 +689,8 @@ fun CastDooDiscoveryPrototype() {
                                             }
                                         }
                                     }
-                                    listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log").forEach { permission ->
-                                        val defaults = if (permissionRole == "Moderator" || permissionRole == "Owner") listOf("Manage server", "Manage channels", "Manage roles", "Moderate members", "Send messages", "Create threads", "Connect to voice", "Mention everyone", "Manage invites", "View audit log") else listOf("Send messages", "Connect to voice")
+                                    COMMUNITY_PERMISSIONS.forEach { permission ->
+                                        val defaults = defaultCommunityPermissions(permissionRole)
                                         val enabled = permission in (server.rolePermissions[permissionRole] ?: defaults)
                                         Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Text(permission, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -654,6 +701,52 @@ fun CastDooDiscoveryPrototype() {
                                             })
                                         }
                                     }
+                                    Text("These settings are currently stored in this device's community preview. Backend enforcement is not connected yet.", color = DiscordMuted, fontSize = 11.sp)
+                                }
+                                "Channel permissions" -> {
+                                    Text("Override server role permissions for one channel. Unchanged permissions inherit the server defaults.", color = DiscordMuted, fontSize = 12.sp)
+                                    val permissionChannel = server.channels.firstOrNull { it.id == permissionChannelId } ?: server.channels.firstOrNull()
+                                    if (permissionChannel != null) {
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            server.channels.forEach { item ->
+                                                val selected = item.id == permissionChannel.id
+                                                Surface(
+                                                    color = if (selected) DiscordActive else DiscordPanel,
+                                                    shape = RoundedCornerShape(16.dp),
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) DiscordBlue else DiscordDivider),
+                                                    modifier = Modifier.clickable { permissionChannelId = item.id }
+                                                ) {
+                                                    Text("#${item.name}", color = if (selected) DiscordBlue else DiscordText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp))
+                                                }
+                                            }
+                                        }
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            server.customRoles.forEach { role ->
+                                                val selected = permissionRole == role
+                                                Surface(color = if (selected) DiscordActive else DiscordPanel, shape = RoundedCornerShape(18.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) DiscordBlue else DiscordDivider), modifier = Modifier.clickable { permissionRole = role }) {
+                                                    Text(role, color = if (selected) DiscordBlue else DiscordText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                                }
+                                            }
+                                        }
+                                        val defaults = defaultCommunityPermissions(permissionRole)
+                                        val overrideKey = "${permissionChannel.id}:$permissionRole"
+                                        val effective = server.rolePermissions[overrideKey] ?: server.rolePermissions[permissionRole] ?: defaults
+                                        COMMUNITY_PERMISSIONS.forEach { permission ->
+                                            val enabled = permission in effective
+                                            Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(permission, color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                                                androidx.compose.material3.Switch(checked = enabled, onCheckedChange = { checked ->
+                                                    val next = effective.toMutableSet()
+                                                    if (checked) next.add(permission) else next.remove(permission)
+                                                    updateServer(server.copy(rolePermissions = server.rolePermissions + (overrideKey to next.toList())))
+                                                })
+                                            }
+                                        }
+                                        TextButton(onClick = { updateServer(server.copy(rolePermissions = server.rolePermissions - "${permissionChannel.id}:$permissionRole")) }, modifier = Modifier.fillMaxWidth()) {
+                                            Text("Reset channel overrides", color = DiscordBlue)
+                                        }
+                                    }
+                                    Text("Channel overrides are stored in the local preview. Server side permission checks must be connected before production use.", color = DiscordMuted, fontSize = 11.sp)
                                 }
                                 "Invites" -> {
                                     Text("Invite code", color = DiscordMuted, fontSize = 11.sp)
@@ -826,19 +919,49 @@ Column(horizontalAlignment = Alignment.End) {
             }
         }
 
-        if (server != null && channel != null && flowPage == null && settingsPage == null && !drawerOpen) {
-            IconButton(
-                onClick = { drawerOpen = true },
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = 0.dp).size(width = 30.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)).background(DiscordActive)
+        if (selectedCreatorProfileId != null) {
+            val profileSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            ModalBottomSheet(
+                onDismissRequest = { selectedCreatorProfileId = null },
+                sheetState = profileSheetState,
+                containerColor = CastDooPalette.LightSurface
             ) {
-                Icon(Icons.Outlined.ChevronRight, "Open server and channel list", tint = DiscordBlue, modifier = Modifier.size(22.dp))
+                Box(Modifier.fillMaxWidth().fillMaxHeight(.80f)) {
+                    CastDooPublicCreatorProfile(
+                        profileId = selectedCreatorProfileId.orEmpty(),
+                        onBack = { selectedCreatorProfileId = null }
+                    )
+                }
             }
         }
         androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
 
+}
+
+@Composable
+private fun CommunityCreatorAvatar(profileId: String, name: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var avatarId by remember(profileId) { mutableStateOf("photo") }
+    var photoUrl by remember(profileId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(profileId) {
+        if (profileId.isBlank()) return@LaunchedEffect
+        runCatching { castDooLookupCreatorProfile(context, profileId) }
+            .onSuccess { profile ->
+                if (profile != null) {
+                    avatarId = profile.optString("avatarId").ifBlank { "photo" }
+                    photoUrl = profile.optString("photoUrl").takeIf { it.isNotBlank() }
+                }
+            }
+    }
+    CreatorAvatar(
+        avatarId = avatarId,
+        photoUrl = photoUrl,
+        name = name,
+        modifier = modifier,
+        shape = RoundedCornerShape(14.dp)
+    )
 }
 
 @Composable
@@ -913,6 +1036,7 @@ private fun CommunityMessageRow(
     onDelete: () -> Unit,
     onPin: () -> Unit,
     onReport: () -> Unit,
+    onOpenCreatorProfile: (String) -> Unit,
     onReact: (String) -> Unit
 ) {
     val linkContext = LocalContext.current
@@ -928,13 +1052,25 @@ private fun CommunityMessageRow(
             Text(if (replyPreview.deleted) "Original message was deleted" else replyPreview.text, color = DiscordMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (grouped) Spacer(Modifier.width(40.dp))
-            else Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(nameColor.copy(alpha = if (isMine) .22f else .13f)), contentAlignment = Alignment.Center) {
-                Text(message.authorName.take(1).uppercase(), color = nameColor, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (grouped) {
+                Spacer(Modifier.width(40.dp).clickable { onOpenCreatorProfile(message.authorId) })
+            } else {
+                CommunityCreatorAvatar(
+                    profileId = message.authorId,
+                    name = message.authorName,
+                    modifier = Modifier.size(40.dp).clickable { onOpenCreatorProfile(message.authorId) }
+                )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!grouped) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(message.authorName, color = nameColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        message.authorName,
+                        color = nameColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.clickable { onOpenCreatorProfile(message.authorId) }
+                    )
                     if (authorRole == "Owner" || authorRole == "Moderator") Text(authorRole, color = nameColor, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(nameColor.copy(alpha = .13f)).padding(horizontal = 5.dp, vertical = 1.dp))
                     Text(SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(message.createdAt)), color = DiscordMuted, fontSize = 10.sp)
