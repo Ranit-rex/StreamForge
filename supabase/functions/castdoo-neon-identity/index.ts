@@ -4,7 +4,7 @@ import { createRemoteJWKSet, decodeJwt, jwtVerify } from "npm:jose@5";
 
 const URL=Deno.env.get("SUPABASE_URL")!, SERVICE=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin=createClient(URL,SERVICE,{auth:{persistSession:false,autoRefreshToken:false}});
-const FIREBASE_PROJECTS=new Set(["castdoo","play-hub-688e8"]);
+const FIREBASE_PROJECTS=new Set(["castdoo","play-hub-6888e8"]);
 const jwks=createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Content-Type":"application/json","Cache-Control":"no-store"};
 const json=(v:unknown,s=200)=>new Response(JSON.stringify(v),{status:s,headers});
@@ -16,22 +16,47 @@ async function identity(req:Request){
  if(FIREBASE_PROJECTS.has(firebaseProject)){
   const verified=await jwtVerify(token,jwks,{issuer:claims.iss,audience:firebaseProject,algorithms:["RS256"]});
   if(!verified.payload.sub)throw new Error("INVALID_TOKEN");
-  return {provider:"firebase",subject:String(verified.payload.sub)};
+  return {provider:"firebase",subject:String(verified.payload.sub),email:clean(verified.payload.email,254),display_name:clean(verified.payload.name,80),avatar_url:clean(verified.payload.picture,500)};
  }
  const {data,error}=await admin.auth.getUser(token);if(error||!data.user)throw new Error("INVALID_TOKEN");
- return {provider:"supabase",subject:data.user.id};
+ return {provider:"supabase",subject:data.user.id,email:data.user.email??"",display_name:clean(data.user.user_metadata?.display_name??data.user.user_metadata?.full_name,80),avatar_url:clean(data.user.user_metadata?.avatar_url,500)};
+}
+async function resolveProfile(who:any){
+ const column=who.provider==="firebase"?"firebase_uid":"auth_user_id";
+ const {data,error}=await admin.from("profiles").select("id,public_id,display_name,username,avatar_url").eq(column,who.subject).maybeSingle();
+ if(error)throw error;if(data)return data;
+ if(who.provider!=="firebase")throw new Error("PROFILE_NOT_READY");
+ const fallback=(who.email||"").split("@")[0].replace(/[^a-zA-Z0-9_.]/g,"").slice(0,24);
+ const record={auth_provider:"firebase",firebase_uid:who.subject,public_id:crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase(),display_name:who.display_name||fallback||"CastDoo User",avatar_url:who.avatar_url||null};
+ const created=await admin.from("profiles").insert(record).select("id,public_id,display_name,username,avatar_url").single();
+ if(!created.error&&created.data)return created.data;
+ const retry=await admin.from("profiles").select("id,public_id,display_name,username,avatar_url").eq(column,who.subject).maybeSingle();
+ if(retry.error)throw retry.error;if(retry.data)return retry.data;throw created.error;
+}
+async function serverContext(serverId:string,profileId:string){
+ if(!/^[0-9a-f-]{36}$/i.test(serverId))throw new Error("INVALID_SERVER_ID");
+ const [serverResult,memberResult,banResult,countResult]=await Promise.all([
+  admin.from("castdoo_servers").select("id,owner_profile_id,visibility,deleted_at").eq("id",serverId).is("deleted_at",null).maybeSingle(),
+  admin.from("castdoo_server_members").select("profile_id,role_id,castdoo_server_roles(name,permissions)").eq("server_id",serverId).eq("profile_id",profileId).maybeSingle(),
+  admin.from("castdoo_server_bans").select("profile_id").eq("server_id",serverId).eq("profile_id",profileId).or("expires_at.is.null,expires_at.gt."+new Date().toISOString()).maybeSingle(),
+  admin.from("castdoo_server_members").select("profile_id",{count:"exact",head:true}).eq("server_id",serverId)
+ ]);
+ for(const r of [serverResult,memberResult,banResult,countResult])if(r.error)throw r.error;
+ if(!serverResult.data)throw new Error("SERVER_NOT_FOUND");
+ const role=(memberResult.data as any)?.castdoo_server_roles;
+ return {server_id:serverId,is_owner:serverResult.data.owner_profile_id===profileId,is_member:!!memberResult.data,role_id:memberResult.data?.role_id??null,role_name:role?.name??"Member",permissions:Array.isArray(role?.permissions)?role.permissions:["View channels","Send messages"],is_banned:!!banResult.data,member_count:countResult.count??0};
 }
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
  try{
-  const who=await identity(req),column=who.provider==="firebase"?"firebase_uid":"auth_user_id";
-  const {data,error}=await admin.from("profiles").select("id,public_id,display_name,username,avatar_url").eq(column,who.subject).maybeSingle();
-  if(error)throw error;if(!data)throw new Error("PROFILE_NOT_READY");
-  return json({ok:true,profile:data,provider:who.provider});
+  const who=await identity(req),profile=await resolveProfile(who),body=await req.json().catch(()=>({}));
+  const serverId=clean(body.server_id,64);
+  const membership=serverId?await serverContext(serverId,profile.id):null;
+  return json({ok:true,profile,provider:who.provider,membership});
  }catch(e){
   const code=e instanceof Error?e.message:"IDENTITY_LOOKUP_FAILED";
-  const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY"];
+  const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","INVALID_SERVER_ID","SERVER_NOT_FOUND"];
   return json({ok:false,error:known.includes(code)?code:"IDENTITY_LOOKUP_FAILED"},known.includes(code)?401:500);
  }
 });
