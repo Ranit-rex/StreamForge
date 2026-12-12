@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="CastDoo communities. Find your server, choose a channel and talk with your people.">
+<meta property="og:title" content="CastDoo Community">
+<meta property="og:description" content="Your community space inside CastDoo.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="community.css">
+<title>CastDoo Community</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<a class="skip-link" href="#communityMain">Skip to content</a>
+<header class="topbar">
+  <a class="brand" href="./" aria-label="CastDoo home"><img src="icon.svg" alt=""><span>CASTDOO</span><span class="brand-divider"></span><span class="brand-sub">COMMUNITY</span></a>
+  <div class="top-actions">
+    <button id="joinInviteTop" class="text-button" type="button"><i class="ph ph-link-simple"></i><span>Join with invite</span></button>
+    <button id="signOut" class="icon-button" type="button" aria-label="Sign out" hidden><i class="ph ph-sign-out"></i></button>
+  </div>
+</header>
+
+<main id="communityMain">
+  <section id="loginView" class="login-view">
+    <div class="login-copy">
+      <p class="eyebrow">YOUR PEOPLE, YOUR SPACE</p>
+      <h1>Stay close to<br>your community.</h1>
+      <p class="login-description">Open a server, choose a channel and join the conversation. Your CastDoo account works here too.</p>
+      <div class="login-proof"><span class="status-dot"></span><span>Chat and membership stay on CastDoo services</span></div>
+    </div>
+    <form id="loginForm" class="login-panel">
+      <p class="eyebrow">WELCOME BACK</p>
+      <h2>Sign in to CastDoo</h2>
+      <label for="loginEmail">Email address</label>
+      <input id="loginEmail" type="email" autocomplete="username" placeholder="you@example.com" required>
+      <label for="loginPassword">Password</label>
+      <input id="loginPassword" type="password" autocomplete="current-password" placeholder="Your password" required minlength="8">
+      <button id="emailSignIn" class="primary-button" type="submit">Continue with email</button>
+      <div class="or-divider"><span></span><small>OR</small><span></span></div>
+      <div id="googleButton" class="google-button-wrap"></div>
+      <p id="loginError" class="form-message" role="status" aria-live="polite"></p>
+      <p class="fine-print">Use the same email or Google account linked to your CastDoo profile.</p>
+    </form>
+  </section>
+
+  <section id="appView" class="app-view" hidden>
+    <nav class="server-rail" aria-label="Your servers">
+      <button id="homeButton" class="home-mark" type="button" aria-label="Server list"><img src="icon.svg" alt=""></button>
+      <div class="rail-divider"></div>
+      <div id="serverRail" class="server-rail-list"></div>
+      <button id="createServer" class="rail-add" type="button" aria-label="Create a server"><i class="ph ph-plus"></i></button>
+    </nav>
+
+    <aside id="serverPanel" class="server-panel">
+      <div class="panel-top">
+        <div><p class="eyebrow">COMMUNITY</p><h2 id="panelTitle">Your servers</h2></div>
+        <button id="panelBack" class="icon-button mobile-only" type="button" aria-label="Back to servers"><i class="ph ph-arrow-left"></i></button>
+      </div>
+      <div id="serverListView" class="server-list-view">
+        <p class="panel-copy">Choose a server to see its channels.</p>
+        <div id="serverList" class="server-list"></div>
+        <div class="empty-panel" id="serverEmpty"><i class="ph ph-users-three"></i><strong>Your server list is empty</strong><span>Create a server or join with an invite code.</span></div>
+        <button id="createServerWide" class="secondary-button full-width" type="button"><i class="ph ph-plus"></i>Create a server</button>
+        <button id="joinInviteWide" class="quiet-button full-width" type="button">Join with invite code</button>
+      </div>
+      <div id="channelListView" class="channel-list-view" hidden>
+        <div class="server-summary"><div id="serverAvatar" class="server-avatar">C</div><div class="server-summary-copy"><strong id="serverName">Server</strong><span id="serverMeta">Community</span></div><button id="serverMenu" class="icon-button" type="button" aria-label="Server actions"><i class="ph ph-dots-three"></i></button></div>
+        <div class="channel-tools"><span>CHANNELS</span><button id="createChannel" class="icon-button" type="button" aria-label="Create channel"><i class="ph ph-plus"></i></button></div>
+        <div id="channelList" class="channel-list"></div>
+        <button id="leaveServer" class="quiet-button full-width leave-button" type="button">Leave server</button>
+      </div>
+    </aside>
+
+    <section class="chat-panel" aria-label="Community chat">
+      <div id="chooseChannel" class="choose-channel">
+        <div class="choose-symbol"><i class="ph ph-chat-circle-dots"></i></div>
+        <h2>Choose a channel</h2>
+        <p>Select a channel from the server panel to open its conversation.</p>
+      </div>
+      <div id="chatView" class="chat-view" hidden>
+        <header class="chat-header">
+          <button id="mobileChannels" class="icon-button mobile-only" type="button" aria-label="Open channels"><i class="ph ph-list"></i></button>
+          <i class="ph ph-hash channel-hash"></i>
+          <div class="chat-heading"><h2 id="channelName">general</h2><p id="channelTopic">Start the conversation</p></div>
+          <button id="showMembers" class="icon-button" type="button" aria-label="Show members"><i class="ph ph-users"></i></button>
+        </header>
+        <div id="messageList" class="message-list" aria-live="polite">
+          <div class="message-skeleton"><span></span><div><b></b><i></i></div></div>
+          <div class="message-skeleton"><span></span><div><b></b><i></i></div></div>
+          <div class="message-skeleton"><span></span><div><b></b><i></i></div></div>
+        </div>
+        <form id="messageForm" class="message-composer">
+          <button id="emojiButton" class="icon-button" type="button" aria-label="Emoji"><i class="ph ph-smiley"></i></button>
+          <input id="messageInput" type="text" maxlength="4000" autocomplete="off" placeholder="Message this channel" aria-label="Message">
+          <button id="sendMessage" class="send-button" type="submit" aria-label="Send message"><i class="ph ph-arrow-up"></i></button>
+        </form>
+        <p id="chatError" class="chat-error" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <aside id="membersPanel" class="members-panel">
+      <div class="members-heading"><p class="eyebrow">IN THIS SERVER</p><h3>Members <span id="memberCount">0</span></h3></div>
+      <div id="memberList" class="member-list"></div>
+      <div id="membersEmpty" class="empty-members">Members will appear here.</div>
+    </aside>
+  </section>
+</main>
+
+<div id="dialogBackdrop" class="dialog-backdrop" hidden>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <button id="dialogClose" class="dialog-close" type="button" aria-label="Close"><i class="ph ph-x"></i></button>
+    <p class="eyebrow" id="dialogEyebrow">CASTDOO COMMUNITY</p>
+    <h2 id="dialogTitle">Create a server</h2>
+    <form id="dialogForm">
+      <div id="dialogFields"></div>
+      <p id="dialogMessage" class="form-message" role="status" aria-live="polite"></p>
+      <div class="dialog-actions"><button id="dialogCancel" class="quiet-button" type="button">Cancel</button><button id="dialogSubmit" class="primary-button" type="submit">Create server</button></div>
+    </form>
+  </section>
+</div>
+<footer class="community-footer"><span>CASTDOO COMMUNITY</span><a href="https://playovia.xyz/privacy-policy" target="_blank" rel="noreferrer">Privacy</a><a href="https://playovia.xyz/terms" target="_blank" rel="noreferrer">Terms</a><a href="./">Back to studio</a></footer>
+<script type="module" src="community.js"></script>
+</body>
+</html>
