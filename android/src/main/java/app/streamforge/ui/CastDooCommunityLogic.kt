@@ -218,10 +218,10 @@ object CastDooCommunityLogic {
         hasPermission(server, actorId, "Manage server")
 
     fun canManageRoles(server: CommunityServer, actorId: String): Boolean =
+        hasPermission(server, actorId, "Manage roles")
 
     fun canMentionEveryone(server: CommunityServer, actorId: String): Boolean =
         hasPermission(server, actorId, "Mention everyone")
-        hasPermission(server, actorId, "Manage roles")
 
     fun canManageChannels(server: CommunityServer, actorId: String, channelId: String? = null): Boolean =
         hasPermission(server, actorId, "Manage channels", channelId)
