@@ -32,3 +32,5 @@ jobs:
           grep -q '"database":"connected"' /tmp/neon-db-health.json
 
 # Scheduled and push-triggered checks validate the deployed registry and database connection.
+
+# Re-run the public runtime and database smoke checks after registry deployment.
