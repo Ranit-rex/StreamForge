@@ -55,6 +55,8 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.EmojiEmotions
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
@@ -324,7 +326,7 @@ fun CastDooDiscoveryPrototype() {
                         Column(Modifier.weight(1f).clickable { drawerOpen = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(channelIcon, null, tint = accent, modifier = Modifier.size(16.dp))
-                                Text(channel.name, color = DiscordText, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                Text(channel.name, color = DiscordText, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                 Box(
                                     Modifier.size(22.dp).clip(CircleShape).background(DiscordActive.copy(alpha = .55f)),
                                     contentAlignment = Alignment.Center
@@ -332,7 +334,7 @@ fun CastDooDiscoveryPrototype() {
                                     Icon(Icons.Outlined.ExpandMore, "Browse channels", tint = DiscordMuted, modifier = Modifier.size(14.dp))
                                 }
                             }
-                            Text(server.name.uppercase() + "  ·  " + channel.topic.ifBlank { "Tap to browse channels" }, color = DiscordMuted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(channel.topic.ifBlank { server.name + " · tap to browse channels" }, color = DiscordMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { showPinnedOnly = !showPinnedOnly; threadRootId = null }, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(if (showPinnedOnly) DiscordActive else DiscordCanvas)) {
                             Icon(Icons.Outlined.PushPin, "Toggle pinned messages", tint = if (showPinnedOnly) accent else DiscordMuted, modifier = Modifier.size(19.dp))
@@ -463,7 +465,7 @@ fun CastDooDiscoveryPrototype() {
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Row(
-                            Modifier.weight(1f).shadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(DiscordPanel).border(1.dp, DiscordDivider.copy(alpha = .8f), RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 5.dp),
+                            Modifier.weight(1f).shadow(2.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(DiscordPanel).padding(horizontal = 5.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
                             IconButton(onClick = { scope.launch { snackbar.showSnackbar("Attachments will be enabled with server connection.") } }, modifier = Modifier.size(36.dp)) {
@@ -484,10 +486,10 @@ fun CastDooDiscoveryPrototype() {
                                 }
                             )
                             IconButton(onClick = { showEmojiPicker = !showEmojiPicker; keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide() }, modifier = Modifier.size(36.dp)) {
-                                Text("☺", color = if (showEmojiPicker) DiscordBlue else DiscordMuted, fontSize = 22.sp)
+                                Icon(Icons.Outlined.EmojiEmotions, "Open emoji and custom emoji picker", tint = if (showEmojiPicker) DiscordBlue else DiscordMuted, modifier = Modifier.size(21.dp))
                             }
                             IconButton(onClick = { keyboardEnabled = true; showEmojiPicker = false; messageFocusRequester.requestFocus() }, modifier = Modifier.size(36.dp)) {
-                                Text("⌨", color = if (keyboardEnabled) DiscordBlue else DiscordMuted, fontSize = 18.sp)
+                                Icon(Icons.Outlined.Keyboard, "Open keyboard", tint = if (keyboardEnabled) DiscordBlue else DiscordMuted, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -570,7 +572,9 @@ fun CastDooDiscoveryPrototype() {
                                     if (item.logoUrl.isNotBlank()) {
                                         AsyncImage(model = item.logoUrl, contentDescription = "${item.name} server logo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     } else {
-                                        Text(item.logoPreset, fontSize = 20.sp)
+                                        val presetArt = profileAvatars.firstOrNull { it.id == item.logoPreset }
+                                        if (presetArt != null) ProfileAvatarArt(presetArt, Modifier.fillMaxSize(), tileShape)
+                                        else Icon(Icons.Outlined.Groups, "Choose a server logo in settings", tint = if (selected) Color.White else tileAccent, modifier = Modifier.size(23.dp))
                                     }
                                 }
                             }
@@ -714,11 +718,26 @@ fun CastDooDiscoveryPrototype() {
                                     OutlinedTextField(value = server.name, onValueChange = { updateServer(server.copy(name = it.take(32))) }, label = { Text("Server name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.description, onValueChange = { updateServer(server.copy(description = it.take(240))) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
                                     Text("Server logo preset", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf("✨", "🎮", "🎙️", "🌙", "🚀", "🎨", "🎯", "🛡️").forEach { emoji ->
-                                            Surface(color = if (server.logoPreset == emoji) DiscordActive else DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (server.logoPreset == emoji) DiscordBlue else DiscordDivider), modifier = Modifier.clickable { updateServer(server.copy(logoPreset = emoji, logoUrl = "")) }) { Text(emoji, fontSize = 22.sp, modifier = Modifier.padding(9.dp)) }
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                                        profileAvatars.filter { it.free }.forEach { avatar ->
+                                            val selectedLogo = server.logoPreset == avatar.id
+                                            Column(
+                                                Modifier.width(62.dp).clip(RoundedCornerShape(13.dp))
+                                                    .background(if (selectedLogo) DiscordActive else DiscordPanel)
+                                                    .clickable { updateServer(server.copy(logoPreset = avatar.id, logoUrl = "")) }
+                                                    .padding(6.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Box(Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))) {
+                                                    ProfileAvatarArt(avatar, Modifier.fillMaxSize(), RoundedCornerShape(12.dp))
+                                                    if (selectedLogo) Icon(Icons.Outlined.Check, "Selected", tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(2.dp).size(13.dp))
+                                                }
+                                                Text(avatar.name, color = if (selectedLogo) DiscordBlue else DiscordMuted, fontSize = 10.sp, fontWeight = if (selectedLogo) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+                                            }
                                         }
                                     }
+                                    Text("No logo is selected by default. Choose one whenever you are ready.", color = DiscordMuted, fontSize = 10.sp)
                                     OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Custom server logo URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     Text("Banner preset", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("blue", "violet", "pink", "mint", "sand").forEach { preset -> Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(bannerPresetColor(preset)).border(2.dp, if (server.bannerPreset == preset) DiscordBlue else DiscordDivider, RoundedCornerShape(11.dp)).clickable { updateServer(server.copy(bannerPreset = preset, bannerUrl = "")) }) } }
@@ -1247,7 +1266,7 @@ private fun CommunityMessageRow(
     val linkContext = LocalContext.current
     var showActions by remember(message.id) { mutableStateOf(false) }
     val nameColor = roleColor(authorRole)
-    Column(Modifier.fillMaxWidth().animateContentSize(tween(160)).padding(top = if (grouped) 1.dp else 7.dp, bottom = 1.dp).clip(RoundedCornerShape(13.dp)).background(if (grouped) Color.Transparent else DiscordPanel.copy(alpha = .52f)).padding(horizontal = 7.dp, vertical = 5.dp).pointerInput(message.id) {
+    Column(Modifier.fillMaxWidth().animateContentSize(tween(160)).padding(top = if (grouped) 1.dp else 9.dp, bottom = 2.dp).pointerInput(message.id) {
         detectTapGestures(onLongPress = { showActions = true })
     }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         // The reply quote sits above the message with a small elbow, like Discord's
