@@ -93,7 +93,7 @@ async function run(action, b, identity) {
     return { server: r.rows[0] };
   }
   if (action === "delete_server") {
-    await requirePermission(sid, profile.id, token, "Manage server");
+    await requirePermission(sid, identity, "Manage server");
     await pool.query("UPDATE public.castdoo_registry_servers SET deleted_at=now(),discoverable=false,updated_at=now() WHERE id=$1",[sid]);
     return { deleted:true };
   }
