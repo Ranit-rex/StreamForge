@@ -243,6 +243,7 @@ fun CastDooDiscoveryPrototype() {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
     }
     fun openFlow(page: String) {
+        if (flowPage == null) flowBackStack.clear()
         flowPage?.takeIf { it != page }?.let { flowBackStack.add(it) }
         flowPage = page; settingsPage = null; drawerOpen = false; keyboardEnabled = false
         focusManager.clearFocus(force = true); keyboardController?.hide()
@@ -289,7 +290,8 @@ fun CastDooDiscoveryPrototype() {
         detectHorizontalDragGestures(
             onHorizontalDrag = { _, drag -> swipeDistance += drag },
             onDragEnd = {
-                if (swipeDistance > 72f) navigateBack() else if (swipeDistance < -96f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
+                if (swipeDistance > 72f) { if (hasCommunityBackTarget) navigateBack() else (context as? android.app.Activity)?.finish() }
+                else if (swipeDistance < -96f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
                 swipeDistance = 0f
             }
         )
@@ -552,6 +554,7 @@ fun CastDooDiscoveryPrototype() {
                                         .border(if (selected) 0.dp else 1.dp, if (selected) Color.Transparent else itemBorder, tileShape)
                                         .clickable {
                                             selectedServerId = item.id
+                                            channelHistory.clear()
                                             selectedChannelId = item.channels.firstOrNull()?.id.orEmpty()
                                             threadRootId = null; showPinnedOnly = false; replyToId = null
                                             joinedVoice = false
@@ -641,7 +644,7 @@ fun CastDooDiscoveryPrototype() {
                                 Text("You", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 Text("Online", color = DiscordGreen, fontSize = 10.sp)
                             }
-                            IconButton(onClick = { settingsPage = "Overview"; drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "Server settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
+                            IconButton(onClick = { settingsBackStack.clear(); settingsPage = "Overview"; drawerOpen = false }, modifier = Modifier.size(30.dp)) { Icon(Icons.Outlined.Settings, "Server settings", tint = DiscordMuted, modifier = Modifier.size(17.dp)) }
                         }
                     }
                 }
@@ -912,7 +915,7 @@ fun CastDooDiscoveryPrototype() {
                                         when (action) {
                                             "invite" -> flowPage = "invite"
                                             "members" -> flowPage = "members"
-                                            "settings" -> { flowPage = null; settingsPage = "Overview" }
+                                            "settings" -> { flowPage = null; settingsBackStack.clear(); settingsPage = "Overview" }
                                             "mute" -> { server?.let { updateServer(it.copy(muted = !it.muted)) }; flowPage = null }
                                         }
                                     }, color = DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, DiscordDivider)) {
