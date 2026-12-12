@@ -21,11 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate browser JavaScript
+      - name: Validate JavaScript services
         run: |
           node --check browser/app.js
           node --check browser/community.js
           node --check neon/functions/registry/index.js
+          node --check cloudflare/data-api/src/index.js
+      - name: Verify backend health endpoints
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health
+          curl --fail --silent --show-error --retry 5 --retry-delay 3 https://castdoo-data-api.castdoo-dc.workers.dev/health
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
