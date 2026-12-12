@@ -232,6 +232,7 @@ fun CastDooDiscoveryPrototype() {
     val messageFocusRequester = remember { FocusRequester() }
     var channelActionTarget by remember { mutableStateOf<String?>(null) }
     var showDeleteChannelConfirm by remember { mutableStateOf(false) }
+    var showDeleteServerConfirm by remember { mutableStateOf(false) }
     val channelHistory = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val flowBackStack = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var showPinnedOnly by remember { mutableStateOf(false) }
@@ -815,6 +816,21 @@ fun CastDooDiscoveryPrototype() {
                                     if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner preview", modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp)))
                                     if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Server logo preview", modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
                                     Text("Image URLs are saved locally. Uploading images to shared server storage requires backend media support.", color = DiscordMuted, fontSize = 11.sp)
+                                    val isServerCreator = server.members.firstOrNull { it.role == "Owner" }?.id == state.currentUserId
+                                    if (isServerCreator) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("DANGER ZONE", color = Color(0xFFB42318), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Surface(
+                                            Modifier.fillMaxWidth().clickable { showDeleteServerConfirm = true },
+                                            color = Color(0xFFFFF1F0), shape = RoundedCornerShape(12.dp),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFF2B8B5))
+                                        ) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text("Delete server", color = Color(0xFFB42318), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                Text("Only the person who created this server can delete it.", color = Color(0xFF8F2D28), fontSize = 11.sp)
+                                            }
+                                        }
+                                    }
                                 }
                                 "Appearance" -> {
                                     OutlinedTextField(value = server.accentHex, onValueChange = { value -> if (value.matches(Regex("#?[0-9A-Fa-f]{0,6}"))) updateServer(server.copy(accentHex = if (value.startsWith("#")) value else "#$value")) }, label = { Text("Accent color (HEX)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
@@ -1188,6 +1204,31 @@ fun CastDooDiscoveryPrototype() {
                     Button(onClick = { val updated = server.copy(channels = server.channels.filterNot { it.id == permissionChannelId }); updateServer(updated); if (selectedChannelId == permissionChannelId) selectedChannelId = updated.channels.firstOrNull()?.id.orEmpty(); showDeleteChannelConfirm = false; permissionChannelId = "" }, modifier = Modifier.fillMaxWidth()) { Text("Delete channel") }
                     TextButton(onClick = { showDeleteChannelConfirm = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
                 }
+            }
+        }
+        if (showDeleteServerConfirm && server != null) {
+            val ownerId = server.members.firstOrNull { it.role == "Owner" }?.id
+            if (ownerId == state.currentUserId) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showDeleteServerConfirm = false },
+                    title = { Text("Delete ${server.name}?") },
+                    text = { Text("This removes the server from your joined server list on this device. This action cannot be undone here.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val remaining = state.servers.filterNot { it.id == server.id }
+                            persist(state.copy(servers = remaining))
+                            selectedServerId = remaining.firstOrNull()?.id.orEmpty()
+                            selectedChannelId = remaining.firstOrNull()?.channels?.firstOrNull()?.id.orEmpty()
+                            settingsPage = null
+                            drawerOpen = true
+                            showDeleteServerConfirm = false
+                        }) { Text("Delete server", color = Color(0xFFB42318)) }
+                    },
+                    dismissButton = { TextButton(onClick = { showDeleteServerConfirm = false }) { Text("Cancel") }
+                    }
+                )
+            } else {
+                showDeleteServerConfirm = false
             }
         }
         if (memberRoleMenuFor.isNotBlank() && server != null) {
