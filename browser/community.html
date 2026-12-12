@@ -23,6 +23,7 @@
 <header class="topbar">
   <a class="brand" href="./" aria-label="CastDoo home"><img src="icon.svg" alt=""><span>CASTDOO</span><span class="brand-divider"></span><span class="brand-sub">COMMUNITY</span></a>
   <div class="top-actions">
+    <span id="registryStatus" class="registry-status">NEON REGISTRY</span>
     <button id="joinInviteTop" class="text-button" type="button"><i class="ph ph-link-simple"></i><span>Join with invite</span></button>
     <button id="signOut" class="icon-button" type="button" aria-label="Sign out" hidden><i class="ph ph-sign-out"></i></button>
   </div>
@@ -72,10 +73,11 @@
         <button id="joinInviteWide" class="quiet-button full-width" type="button">Join with invite code</button>
       </div>
       <div id="channelListView" class="channel-list-view" hidden>
-        <div class="server-summary"><div id="serverAvatar" class="server-avatar">C</div><div class="server-summary-copy"><strong id="serverName">Server</strong><span id="serverMeta">Community</span></div><button id="serverMenu" class="icon-button" type="button" aria-label="Server actions"><i class="ph ph-dots-three"></i></button></div>
-        <button id="joinServer" class="secondary-button full-width join-server-button" type="button" hidden>Join this server</button><div class="channel-tools"><span>CHANNELS</span><button id="createChannel" class="icon-button" type="button" aria-label="Create channel"><i class="ph ph-plus"></i></button></div>
+        <div class="server-summary"><div id="serverAvatar" class="server-avatar">C</div><div class="server-summary-copy"><strong id="serverName">Server</strong><span id="serverMeta">Community</span></div><button id="serverSettings" class="icon-button" type="button" aria-label="Server settings"><i class="ph ph-gear"></i></button><button id="serverMenu" class="icon-button" type="button" aria-label="Create invite"><i class="ph ph-link-simple"></i></button></div>
+        <button id="joinServer" class="secondary-button full-width join-server-button" type="button" hidden>Join this server</button><div class="channel-tools"><span>CHANNELS</span><div class="channel-tool-actions"><button id="createCategory" class="icon-button" type="button" aria-label="Create category"><i class="ph ph-folder-plus"></i></button><button id="manageRoles" class="icon-button" type="button" aria-label="Manage roles"><i class="ph ph-shield-check"></i></button><button id="createChannel" class="icon-button" type="button" aria-label="Create channel"><i class="ph ph-plus"></i></button></div></div>
         <div id="channelList" class="channel-list"></div>
         <button id="leaveServer" class="quiet-button full-width leave-button" type="button">Leave server</button>
+        <button id="deleteServer" class="quiet-button full-width delete-server-link" type="button">Delete server</button>
       </div>
     </aside>
 
