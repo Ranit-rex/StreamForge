@@ -156,7 +156,7 @@ private suspend fun saveIncomingChatImage(context: Context, encoded: String): St
 
 /** Chat tab. Encrypted messages are relayed through CastDoo's Cloudflare chat server. */
 @Composable
-fun CastDooChatPage(onHome: () -> Unit) {
+fun CastDooChatPage(onHome: () -> Unit, onServers: () -> Unit = {}) {
     val context = LocalContext.current
     val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
@@ -966,6 +966,7 @@ private fun ChatList(
                     Text("Chats", color = Chat.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     if (unread > 0) Text("$unread unread", color = Chat.muted, fontSize = 12.sp)
                 }
+                HeaderIcon(Icons.Outlined.Groups, "Open servers") { onServers() }
             }
             if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved conversations remain available.")
             Spacer(Modifier.height(14.dp))
