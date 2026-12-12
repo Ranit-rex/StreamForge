@@ -51,7 +51,7 @@ data class CommunityServer(
     val rolePermissions: Map<String, List<String>> = emptyMap(),
     val featureSettings: Map<String, Boolean> = emptyMap(),
     val logoPreset: String = "",
-    val bannerPreset: String = "blue"
+    val bannerPreset: String = "castdoo"
 )
 
 data class CommunityState(val servers: List<CommunityServer>, val currentUserId: String = "local-user")
@@ -257,7 +257,7 @@ object CastDooCommunityLogic {
                         val a = obj.optJSONArray(key) ?: JSONArray(); (0 until a.length()).map { a.optString(it) }
                     } },
                     (s.optJSONObject("featureSettings") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key -> obj.optBoolean(key) } },
-                    s.optString("logoPreset", ""), s.optString("bannerPreset", "blue")
+                    s.optString("logoPreset", ""), s.optString("bannerPreset", "castdoo")
                 )
             }.filter { it.id.isNotBlank() }
             CommunityState(servers.filterNot { it.id in setOf("creator-lab", "gaming-lounge", "castdoo-hub") }, root.optString("currentUserId", "local-user"))
