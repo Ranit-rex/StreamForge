@@ -210,6 +210,7 @@ fun CastDooDiscoveryPrototype() {
             } ?: CommunityState(emptyList())
         )
     }
+    var registryLoading by remember { mutableStateOf(true) }
     var selectedServerId by remember { mutableStateOf(state.servers.firstOrNull()?.id.orEmpty()) }
     var selectedChannelId by remember { mutableStateOf(state.servers.firstOrNull()?.channels?.firstOrNull()?.id.orEmpty()) }
     var messageText by remember { mutableStateOf("") }
@@ -254,6 +255,34 @@ fun CastDooDiscoveryPrototype() {
         state = next
         prefs.edit().putString("state", CastDooCommunityLogic.encode(next)).apply()
     }
+
+    // Load the public server directory from the R2-backed registry. Local servers
+    // remain cached; registry records replace only matching IDs.
+    LaunchedEffect(context) {
+        try {
+            val remoteServers = CastDooServerRegistryClient.fetchServers(
+                context = context,
+                currentUserId = state.currentUserId,
+                currentUserName = "You"
+            )
+            if (remoteServers.isNotEmpty()) {
+                val remoteIds = remoteServers.map { it.id }.toSet()
+                val merged = state.servers.filterNot { it.id in remoteIds } + remoteServers
+                val next = state.copy(servers = merged)
+                state = next
+                prefs.edit().putString("state", CastDooCommunityLogic.encode(next)).apply()
+                if (selectedServerId.isBlank() || merged.none { it.id == selectedServerId }) {
+                    selectedServerId = remoteServers.first().id
+                    selectedChannelId = remoteServers.first().channels.firstOrNull()?.id.orEmpty()
+                }
+            }
+        } catch (error: Exception) {
+            android.util.Log.w("CastDooCommunity", "Server directory refresh failed; keeping cached servers", error)
+        } finally {
+            registryLoading = false
+        }
+    }
+
     fun updateServer(next: CommunityServer) {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
     }
@@ -548,7 +577,10 @@ fun CastDooDiscoveryPrototype() {
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("Your server list", color = DiscordText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("No demo servers are preloaded. Create a community or join with an invite.", color = DiscordMuted, fontSize = 13.sp)
+                Text(
+                    if (registryLoading) "Loading your servers from CastDoo..." else "No servers yet. Create a community or join with an invite.",
+                    color = DiscordMuted, fontSize = 13.sp
+                )
                 Spacer(Modifier.height(14.dp))
                 Button(onClick = { openFlow("create-server") }) { Text("Create server") }
                 TextButton(onClick = { openFlow("join"); inviteText = "" }) { Text("Join a server", color = DiscordBlue) }
