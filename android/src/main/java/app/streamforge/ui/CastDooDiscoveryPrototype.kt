@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.material.icons.outlined.Mic
@@ -80,6 +83,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -199,6 +205,13 @@ fun CastDooDiscoveryPrototype() {
     var showChannelPicker by remember { mutableStateOf(false) }
     var drawerOpen by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
+    var emojiSearch by remember { mutableStateOf("") }
+    var keyboardEnabled by remember { mutableStateOf(false) }
+    val messageFocusRequester = remember { FocusRequester() }
+    var channelActionTarget by remember { mutableStateOf<String?>(null) }
+    var showDeleteChannelConfirm by remember { mutableStateOf(false) }
+    val channelHistory = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val flowBackStack = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     var showPinnedOnly by remember { mutableStateOf(false) }
     var showMembers by remember { mutableStateOf(false) }
     var memberRoleMenuFor by remember { mutableStateOf("") }
@@ -222,13 +235,14 @@ fun CastDooDiscoveryPrototype() {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
     }
     fun openFlow(page: String) {
-        flowPage = page; settingsPage = null; drawerOpen = false
+        flowPage?.takeIf { it != page }?.let { flowBackStack.add(it) }
+        flowPage = page; settingsPage = null; drawerOpen = false; keyboardEnabled = false
         focusManager.clearFocus(force = true); keyboardController?.hide()
     }
     fun navigateBack() {
         when {
             selectedCreatorProfileId != null -> selectedCreatorProfileId = null
-            flowPage != null -> { flowPage = null; focusManager.clearFocus(force = true); keyboardController?.hide() }
+            flowPage != null -> { flowPage = if (flowBackStack.isNotEmpty()) flowBackStack.removeAt(flowBackStack.lastIndex) else null; focusManager.clearFocus(force = true); keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide() }
             settingsPage != null -> {
                 if (settingsBackStack.isNotEmpty()) settingsPage = settingsBackStack.removeAt(settingsBackStack.lastIndex)
                 else settingsPage = null
@@ -237,10 +251,12 @@ fun CastDooDiscoveryPrototype() {
             threadRootId != null -> threadRootId = null
             showPinnedOnly -> showPinnedOnly = false
             showMembers -> showMembers = false
-            else -> drawerOpen = true
+            channelHistory.isNotEmpty() -> selectedChannelId = channelHistory.removeAt(channelHistory.lastIndex)
+            else -> { /* Root back is handled by Android and exits the activity. */ }
         }
     }
-    BackHandler(enabled = true) { navigateBack() }
+    val hasCommunityBackTarget = selectedCreatorProfileId != null || flowPage != null || settingsPage != null || drawerOpen || threadRootId != null || showPinnedOnly || showMembers || channelHistory.isNotEmpty()
+    BackHandler(enabled = hasCommunityBackTarget) { navigateBack() }
 
     LaunchedEffect(settingsPage, flowPage, drawerOpen) {
         focusManager.clearFocus(force = true)
@@ -265,7 +281,7 @@ fun CastDooDiscoveryPrototype() {
         detectHorizontalDragGestures(
             onHorizontalDrag = { _, drag -> swipeDistance += drag },
             onDragEnd = {
-                if (kotlin.math.abs(swipeDistance) > 64f) navigateBack()
+                if (swipeDistance > 72f) navigateBack() else if (swipeDistance < -96f && !drawerOpen && settingsPage == null && flowPage == null) drawerOpen = true
                 swipeDistance = 0f
             }
         )
@@ -278,7 +294,7 @@ fun CastDooDiscoveryPrototype() {
                     "FORUM" -> Icons.Outlined.Forum
                     else -> Icons.Outlined.Tag
                 }
-                Column(Modifier.fillMaxWidth().background(DiscordHeader)) {
+                Column(Modifier.fillMaxWidth().shadow(3.dp).background(DiscordHeader)) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)
@@ -316,7 +332,7 @@ fun CastDooDiscoveryPrototype() {
                         }
                     }
                     // The one signature line: the server's own colour fading out under the header
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(Brush.horizontalGradient(listOf(accent, accent.copy(alpha = 0f)))))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(accent.copy(alpha = .38f)))
                     if (showPinnedOnly) Text("Showing pinned messages", color = accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().background(accent.copy(alpha = .08f)).padding(horizontal = 14.dp, vertical = 5.dp))
                 }
 
@@ -428,7 +444,7 @@ fun CastDooDiscoveryPrototype() {
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Row(
-                            Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(Color.White).border(1.dp, DiscordDivider, RoundedCornerShape(26.dp)).padding(horizontal = 5.dp, vertical = 5.dp),
+                            Modifier.weight(1f).shadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(DiscordPanel).border(1.dp, DiscordDivider.copy(alpha = .8f), RoundedCornerShape(24.dp)).padding(horizontal = 5.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
                             IconButton(onClick = { scope.launch { snackbar.showSnackbar("Attachments will be enabled with server connection.") } }, modifier = Modifier.size(36.dp)) {
@@ -437,18 +453,22 @@ fun CastDooDiscoveryPrototype() {
                             BasicTextField(
                                 value = messageText,
                                 onValueChange = { messageText = it.take(4000) },
-                                modifier = Modifier.weight(1f).padding(horizontal = 7.dp, vertical = 10.dp),
+                                modifier = Modifier.weight(1f).focusRequester(messageFocusRequester).padding(horizontal = 7.dp, vertical = 10.dp),
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = DiscordText, fontSize = 14.sp, lineHeight = 20.sp),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
                                 minLines = 1,
                                 maxLines = 5,
+                                readOnly = !keyboardEnabled,
                                 decorationBox = { inner ->
                                     if (messageText.isBlank()) Text("Message #${channel.name}", color = DiscordMuted, fontSize = 13.sp)
                                     inner()
                                 }
                             )
-                            IconButton(onClick = { showEmojiPicker = !showEmojiPicker }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { showEmojiPicker = !showEmojiPicker; keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide() }, modifier = Modifier.size(36.dp)) {
                                 Text("☺", color = if (showEmojiPicker) DiscordBlue else DiscordMuted, fontSize = 22.sp)
+                            }
+                            IconButton(onClick = { keyboardEnabled = true; showEmojiPicker = false; messageFocusRequester.requestFocus() }, modifier = Modifier.size(36.dp)) {
+                                Text("⌨", color = if (keyboardEnabled) DiscordBlue else DiscordMuted, fontSize = 18.sp)
                             }
                             IconButton(
                                 onClick = {
@@ -465,7 +485,7 @@ fun CastDooDiscoveryPrototype() {
                                         val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", outgoing, System.currentTimeMillis(), replyToId)
                                         updateServer(next)
                                     }
-                                    messageText = ""; replyToId = null; showEmojiPicker = false
+                                    messageText = ""; replyToId = null; showEmojiPicker = false; keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide()
                                 },
                                 enabled = messageText.isNotBlank() && CastDooCommunityLogic.canPost(channel, server, state.currentUserId),
                                 modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) accent else DiscordPanel)
@@ -498,10 +518,10 @@ fun CastDooDiscoveryPrototype() {
             ) + fadeOut(animationSpec = tween(300))
         ) {
             val drawerServer = server ?: return@AnimatedVisibility
-            Row(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .58f))) {
-                Row(Modifier.width(318.dp).fillMaxHeight()) {
+            Row(Modifier.fillMaxSize().background(DiscordCanvas.copy(alpha = .82f))) {
+                Row(Modifier.width(300.dp).fillMaxHeight()) {
                     Column(
-                        Modifier.width(70.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+                        Modifier.width(62.dp).fillMaxHeight().background(DiscordRail).verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -536,11 +556,8 @@ fun CastDooDiscoveryPrototype() {
                             }
                         }
                         Box(Modifier.width(28.dp).height(2.dp).clip(RoundedCornerShape(2.dp)).background(DiscordDivider))
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(DiscordGreen.copy(alpha = .14f)).clickable { openFlow("create-server"); serverName = ""; serverDescription = "" }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Add, "Create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
-                        }
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(DiscordGreen.copy(alpha = .14f)).clickable { openFlow("join"); inviteText = "" }, contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Groups, "Join server", tint = DiscordGreen, modifier = Modifier.size(21.dp))
+                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(16.dp)).background(DiscordGreen.copy(alpha = .14f)).clickable { openFlow("server-entry") }, contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Add, "Join or create server", tint = DiscordGreen, modifier = Modifier.size(23.dp))
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
@@ -1019,11 +1036,11 @@ Column(horizontalAlignment = Alignment.End) {
             IconButton(
                 onClick = { drawerOpen = true },
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 0.dp)
-                    .size(width = 22.dp, height = 54.dp)
-                    .clip(RoundedCornerShape(topEnd = 13.dp, bottomEnd = 13.dp))
-                    .background(DiscordActive.copy(alpha = .72f))
+                    .size(width = 18.dp, height = 44.dp)
+                    .clip(RoundedCornerShape(topEnd = 9.dp, bottomEnd = 9.dp))
+                    .background(DiscordActive.copy(alpha = .48f))
             ) {
-                Icon(Icons.Outlined.ChevronRight, "Open channel drawer", tint = DiscordBlue.copy(alpha = .85f), modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.ChevronRight, "Open channel drawer", tint = DiscordBlue.copy(alpha = .72f), modifier = Modifier.size(15.dp))
             }
         }
         androidx.compose.material3.SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter))
@@ -1147,7 +1164,7 @@ private fun CommunityMessageRow(
     val linkContext = LocalContext.current
     var showActions by remember(message.id) { mutableStateOf(false) }
     val nameColor = roleColor(authorRole)
-    Column(Modifier.fillMaxWidth().padding(top = if (grouped) 1.dp else 9.dp, bottom = 1.dp).pointerInput(message.id) {
+    Column(Modifier.fillMaxWidth().padding(top = if (grouped) 1.dp else 7.dp, bottom = 1.dp).clip(RoundedCornerShape(13.dp)).background(if (grouped) Color.Transparent else DiscordPanel.copy(alpha = .52f)).padding(horizontal = 7.dp, vertical = 5.dp).pointerInput(message.id) {
         detectTapGestures(onLongPress = { showActions = true })
     }, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         // The reply quote sits above the message with a small elbow, like Discord's
