@@ -30,3 +30,5 @@ jobs:
             "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health/db" \
             | tee /tmp/neon-db-health.json
           grep -q '"database":"connected"' /tmp/neon-db-health.json
+
+# Scheduled and push-triggered checks validate the deployed registry and database connection.
