@@ -56,7 +56,6 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.EmojiEmotions
-import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Info
@@ -222,7 +221,6 @@ fun CastDooDiscoveryPrototype() {
     var drawerOpen by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var emojiSearch by remember { mutableStateOf("") }
-    var keyboardEnabled by remember { mutableStateOf(false) }
     val messageFocusRequester = remember { FocusRequester() }
     var channelActionTarget by remember { mutableStateOf<String?>(null) }
     var showDeleteChannelConfirm by remember { mutableStateOf(false) }
@@ -253,13 +251,13 @@ fun CastDooDiscoveryPrototype() {
     fun openFlow(page: String) {
         if (flowPage == null) flowBackStack.clear()
         flowPage?.takeIf { it != page }?.let { flowBackStack.add(it) }
-        flowPage = page; settingsPage = null; drawerOpen = false; keyboardEnabled = false
+        flowPage = page; settingsPage = null; drawerOpen = false
         focusManager.clearFocus(force = true); keyboardController?.hide()
     }
     fun navigateBack() {
         when {
             selectedCreatorProfileId != null -> selectedCreatorProfileId = null
-            flowPage != null -> { flowPage = if (flowBackStack.isNotEmpty()) flowBackStack.removeAt(flowBackStack.lastIndex) else null; focusManager.clearFocus(force = true); keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide() }
+            flowPage != null -> { flowPage = if (flowBackStack.isNotEmpty()) flowBackStack.removeAt(flowBackStack.lastIndex) else null; focusManager.clearFocus(force = true); keyboardController?.hide() }
             settingsPage != null -> {
                 if (settingsBackStack.isNotEmpty()) settingsPage = settingsBackStack.removeAt(settingsBackStack.lastIndex)
                 else settingsPage = null
@@ -275,7 +273,7 @@ fun CastDooDiscoveryPrototype() {
     val hasCommunityBackTarget = selectedCreatorProfileId != null || flowPage != null || settingsPage != null || drawerOpen || threadRootId != null || showPinnedOnly || showMembers || channelHistory.isNotEmpty()
     BackHandler(enabled = hasCommunityBackTarget) { navigateBack() }
 
-    LaunchedEffect(settingsPage, flowPage, drawerOpen) {
+    LaunchedEffect(settingsPage, flowPage, drawerOpen, selectedServerId, selectedChannelId, showMembers, threadRootId, showPinnedOnly) {
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
@@ -479,17 +477,13 @@ fun CastDooDiscoveryPrototype() {
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(accent),
                                 minLines = 1,
                                 maxLines = 5,
-                                readOnly = !keyboardEnabled,
-                                decorationBox = { inner ->
+                                                                decorationBox = { inner ->
                                     if (messageText.isBlank()) Text("Message #${channel.name}", color = DiscordMuted, fontSize = 13.sp)
                                     inner()
                                 }
                             )
-                            IconButton(onClick = { showEmojiPicker = !showEmojiPicker; keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide() }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { showEmojiPicker = !showEmojiPicker; focusManager.clearFocus(force = true); keyboardController?.hide() }, modifier = Modifier.size(36.dp)) {
                                 Icon(Icons.Outlined.EmojiEmotions, "Open emoji and custom emoji picker", tint = if (showEmojiPicker) DiscordBlue else DiscordMuted, modifier = Modifier.size(21.dp))
-                            }
-                            IconButton(onClick = { keyboardEnabled = true; showEmojiPicker = false; messageFocusRequester.requestFocus() }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Outlined.Keyboard, "Open keyboard", tint = if (keyboardEnabled) DiscordBlue else DiscordMuted, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = {
@@ -506,7 +500,7 @@ fun CastDooDiscoveryPrototype() {
                                         val next = CastDooCommunityLogic.sendMessage(server, channel.id, state.currentUserId, "You", outgoing, System.currentTimeMillis(), replyToId)
                                         updateServer(next)
                                     }
-                                    messageText = ""; replyToId = null; showEmojiPicker = false; keyboardEnabled = false; focusManager.clearFocus(force = true); keyboardController?.hide()
+                                    messageText = ""; replyToId = null; showEmojiPicker = false; focusManager.clearFocus(force = true); keyboardController?.hide()
                                 },
                                 enabled = messageText.isNotBlank() && CastDooCommunityLogic.canPost(channel, server, state.currentUserId),
                                 modifier = Modifier.size(36.dp).clip(CircleShape).background(if (messageText.isNotBlank()) accent else DiscordPanel)
