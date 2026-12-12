@@ -30,6 +30,7 @@ async function requireOwner(sid, pid) {
 }
 async function run(action, b, profile) {
   const sid = clean(b.server_id, 64);
+  if (["create_category","create_channel","delete_channel","create_role","delete_role","create_invite"].includes(action)) await requireOwner(sid, profile.id);
   if (action === "list_servers") {
     const r = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE deleted_at IS NULL AND visibility='public' AND discoverable=true ORDER BY created_at DESC LIMIT 100");
     return { servers: r.rows };
