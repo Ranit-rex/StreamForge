@@ -1,6 +1,16 @@
-import pg from "pg";
-const { Pool } = pg;
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+import postgres from "./postgres/src/index.js";
+const sql = postgres(process.env.DATABASE_URL, { max: 5, idle_timeout: 30, connect_timeout: 10, prepare: false });
+const execute = async (client, query, params = []) => {
+  const rows = await client.unsafe(query, params);
+  return { rows, rowCount: rows.count ?? rows.length };
+};
+const pool = {
+  query: (query, params = []) => execute(sql, query, params),
+  connect: async () => {
+    const client = await sql.reserve();
+    return { query: (query, params = []) => execute(client, query, params), release: () => client.release() };
+  }
+};
 const SB = process.env.SUPABASE_URL;
 const KEY = process.env.SUPABASE_ANON_KEY;
 const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type", "access-control-allow-methods": "POST, OPTIONS, GET", "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -10,7 +20,7 @@ const slug = v => v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
 async function getProfile(req, serverId = "") {
-  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token || !SB || !KEY) fail("AUTH_REQUIRED");
   const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
     method: "POST",
@@ -32,10 +42,10 @@ async function requirePermission(sid, identity, permission) {
   if (!permissions.includes("*") && !permissions.includes(permission)) fail("PERMISSION_DENIED");
   return r.rows[0];
 }
-async function run(action, b, profile, token) {
-  const sid = clean(b.server_id, 64);
+async function run(action, b, identity) {
+  const profile = identity.profile, token = identity.token, sid = clean(b.server_id, 64);
   const requiredPermission = { create_category:"Manage channels", create_channel:"Manage channels", delete_channel:"Manage channels", create_role:"Manage roles", delete_role:"Manage roles", create_invite:"Create invites", ban_member:"Ban members", unban_member:"Ban members" }[action];
-  if (requiredPermission) await requirePermission(sid, profile.id, token, requiredPermission);
+  if (requiredPermission) await requirePermission(sid, identity, requiredPermission);
   if (action === "list_servers") {
     const r = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE deleted_at IS NULL AND visibility='public' AND discoverable=true ORDER BY created_at DESC LIMIT 100");
     return { servers: r.rows };
@@ -70,7 +80,7 @@ async function run(action, b, profile, token) {
     return { server: s.rows[0], categories: cats.rows, channels: channels.rows, roles: roles.rows };
   }
   if (action === "update_server") {
-    await requirePermission(sid, profile.id, token, "Manage server");
+    await requirePermission(sid, identity, "Manage server");
     const sets = [], vals = [], add = (k,v) => { vals.push(v); sets.push(k + "=$" + vals.length); };
     if ("name" in b) { const n = clean(b.name,80); if (n.length < 2) fail("INVALID_SERVER_NAME"); add("name",n); }
     if ("description" in b) add("description",clean(b.description,500));
