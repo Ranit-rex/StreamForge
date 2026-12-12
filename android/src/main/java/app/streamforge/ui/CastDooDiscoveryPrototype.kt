@@ -611,7 +611,7 @@ fun CastDooDiscoveryPrototype() {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
                             if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else {
-                                val banner = profileBanners.firstOrNull { it.id == drawerServer.bannerPreset }
+                                val banner = profileBanners.firstOrNull { it.id == drawerServer.bannerPreset } ?: profileBanners.firstOrNull()
                                 if (banner != null) ProfileBannerArt(banner, Modifier.fillMaxSize())
                                 else Box(Modifier.fillMaxSize().background(bannerPresetColor(drawerServer.bannerPreset)))
                             }
