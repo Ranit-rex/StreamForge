@@ -57,63 +57,7 @@ data class CommunityServer(
 data class CommunityState(val servers: List<CommunityServer>, val currentUserId: String = "local-user")
 
 object CastDooCommunityLogic {
-    fun demoState(): CommunityState {
-        val now = System.currentTimeMillis()
-        val members = listOf(
-            CommunityMember("local-user", "You", "Owner", true),
-            CommunityMember("mira", "Mira Sen", "Moderator", true),
-            CommunityMember("aarav", "Aarav Das", "Member", true),
-            CommunityMember("zoya", "Zoya Khan", "Creator", false),
-            CommunityMember("dev", "Dev Patel", "Member", false)
-        )
-        fun channel(id: String, name: String, kind: String = "TEXT", category: String = "GENERAL", topic: String = "") =
-            CommunityChannel(id, name, kind, category, topic)
-        val creator = CommunityServer(
-            "creator-lab", "Creator Lab", "A space for creators to share work, get feedback and meet collaborators.",
-            "CAST-CREATOR", listOf(
-                channel("welcome", "welcome", category = "START HERE", topic = "Start here and introduce yourself."),
-                channel("announcements", "announcements", "ANNOUNCEMENT", "START HERE", "Official community updates."),
-                channel("creator-chat", "creator-chat", category = "COMMUNITY", topic = "Talk about streaming and creator life."),
-                channel("showcase", "showcase", "FORUM", "COMMUNITY", "Share your latest work."),
-                channel("voice-lounge", "Voice lounge", "VOICE", "HANGOUT")
-            ), members
-        )
-        val gaming = CommunityServer(
-            "gaming-lounge", "Gaming Lounge", "Find teammates, share clips and talk games.",
-            "CAST-GAMING", listOf(
-                channel("general", "general", category = "CHAT"),
-                channel("looking-for-party", "looking-for-party", "FORUM", "CHAT"),
-                channel("clips", "clips", category = "MEDIA"),
-                channel("squad-voice", "Squad voice", "VOICE", "VOICE")
-            ), members
-        )
-        val feedback = CommunityServer(
-            "castdoo-hub", "CastDoo Hub", "Product feedback, help and community news.",
-            "CAST-HUB", listOf(
-                channel("hub-news", "news", "ANNOUNCEMENT", "UPDATES"),
-                channel("feedback", "feedback", "FORUM", "SUPPORT"),
-                channel("help-desk", "help-desk", category = "SUPPORT"),
-                channel("stage", "Community stage", "STAGE", "VOICE")
-            ), members
-        )
-        val seeded = creator.copy(channels = creator.channels.map { c ->
-            when (c.id) {
-                "welcome" -> c.copy(messages = listOf(
-                    CommunityMessage(1, "mira", "Mira Sen", "Welcome to Creator Lab. Introduce yourself and tell us what you are building.", now - 3_600_000),
-                    CommunityMessage(2, "aarav", "Aarav Das", "Hey everyone. I am testing my first mobile stream setup today.", now - 2_900_000, reactions = mapOf("👋" to 2, "🎮" to 1))
-                ))
-                "creator-chat" -> c.copy(messages = listOf(
-                    CommunityMessage(3, "zoya", "Zoya Khan", "What is one feature you wish every creator tool had?", now - 1_800_000),
-                    CommunityMessage(4, "local-user", "You", "A clean way to bring the audience together after a stream.", now - 1_500_000, replyTo = 3)
-                ))
-                "announcements" -> c.copy(messages = listOf(
-                    CommunityMessage(5, "mira", "Mira Sen", "This is the announcements channel. Only moderators and owners should post updates here.", now - 86_400_000, pinned = true)
-                ))
-                else -> c
-            }
-        })
-        return CommunityState(listOf(seeded, gaming, feedback))
-    }
+    fun demoState(): CommunityState = CommunityState(emptyList())
 
     fun createServer(state: CommunityState, name: String, description: String): CommunityState {
         val clean = name.trim().take(32)
@@ -220,6 +164,9 @@ object CastDooCommunityLogic {
     fun canManageRoles(server: CommunityServer, actorId: String): Boolean =
         hasPermission(server, actorId, "Manage roles")
 
+    fun canMentionEveryone(server: CommunityServer, actorId: String): Boolean =
+        hasPermission(server, actorId, "Mention everyone")
+
     fun canManageChannels(server: CommunityServer, actorId: String, channelId: String? = null): Boolean =
         hasPermission(server, actorId, "Manage channels", channelId)
 
@@ -313,7 +260,7 @@ object CastDooCommunityLogic {
                     s.optString("logoPreset", ""), s.optString("bannerPreset", "blue")
                 )
             }.filter { it.id.isNotBlank() }
-            if (servers.isEmpty()) demoState() else CommunityState(servers, root.optString("currentUserId", "local-user"))
-        } catch (_: Exception) { demoState() }
+            CommunityState(servers.filterNot { it.id in setOf("creator-lab", "gaming-lounge", "castdoo-hub") }, root.optString("currentUserId", "local-user"))
+        } catch (_: Exception) { CommunityState(emptyList()) }
     }
 }
