@@ -1,0 +1,42 @@
+name: CastDoo R2 Registry Android Check
+
+on:
+  push:
+    branches: [feature/r2-server-registry]
+    paths:
+      - "android/**"
+      - ".github/workflows/castdoo-registry-android-check.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castdoo-registry-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Android SDK 37
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          if [ ! -e "$SDK_ROOT/platforms/android-37" ]; then ln -s "$SDK_ROOT/platforms/android-37.0" "$SDK_ROOT/platforms/android-37"; fi
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.6.0"
+      - name: Run Android unit tests and debug build
+        run: gradle --no-daemon --stacktrace :android:testDebugUnitTest :android:assembleDebug
