@@ -10,7 +10,7 @@ const slug = v => v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").
 const fail = code => { throw Object.assign(new Error(code), { code }); };
 
 async function getProfile(req) {
-  const token = (req.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!token || !SB || !KEY) fail("AUTH_REQUIRED");
   const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
     method: "POST",
@@ -66,7 +66,7 @@ async function run(action, b, profile, token) {
     try {
       await c.query("BEGIN");
       const server = (await c.query("INSERT INTO public.castdoo_registry_servers(id,slug,name,description,owner_profile_id,visibility,discoverable,r2_manifest_key,member_count) VALUES($1,$2,$3,$4,$5,$6,$7,$8,1) RETURNING *", [id, serverSlug, name, description, profile.id, visibility, b.discoverable !== false, "servers/" + id + "/manifest.json"])).rows[0];
-      const role = (await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,'Owner','#E4B84B',100,'[\""*\""]'::jsonb,true) RETURNING *", [id])).rows[0];
+      const role = (await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,'Owner','#E4B84B',100,jsonb_build_array('*'),true) RETURNING *", [id])).rows[0];
       const category = (await c.query("INSERT INTO public.castdoo_registry_categories(server_id,name,position) VALUES($1,'TEXT CHANNELS',0) RETURNING *", [id])).rows[0];
       const channel = (await c.query("INSERT INTO public.castdoo_registry_channels(server_id,category_id,name,topic,position) VALUES($1,$2,'general','Start the conversation',0) RETURNING *", [id, category.id])).rows[0];
       await c.query("UPDATE public.castdoo_registry_servers SET default_channel_id=$1 WHERE id=$2", [channel.id, id]);
