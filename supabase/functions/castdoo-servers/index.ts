@@ -42,7 +42,7 @@ async function syncMemberSnapshot(serverId:string){
  const {data,error}=await admin.from("castdoo_server_members").select("profile_id,nickname,joined_at,profiles(public_id,display_name,username,avatar_url),castdoo_server_roles(name)").eq("server_id",serverId).order("joined_at",{ascending:true});
  if(error)throw error;
  const members=(data??[]).map((row:any)=>({profile_id:row.profile_id,public_id:row.profiles?.public_id??"",nickname:row.nickname??"",display_name:row.profiles?.display_name??"",username:row.profiles?.username??"",avatar_object_key:row.profiles?.avatar_url??"",role_name:row.castdoo_server_roles?.name??"Member",joined_at:row.joined_at}));
- const response=await fetch(endpoint.replace(/\\/$/,"")+"/internal/servers/"+serverId+"/members",{method:"POST",headers:{"content-type":"application/json","x-castdoo-sync":secret},body:JSON.stringify({members})});
+ const response=await fetch(endpoint.replace(/\/$/,"")+"/internal/servers/"+serverId+"/members",{method:"POST",headers:{"content-type":"application/json","x-castdoo-sync":secret},body:JSON.stringify({members})});
  if(!response.ok)throw new Error("R2_MEMBER_SNAPSHOT_FAILED");
  return {synced:true,member_count:members.length};
 }
