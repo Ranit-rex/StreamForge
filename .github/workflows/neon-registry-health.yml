@@ -1,0 +1,32 @@
+name: Neon registry health
+
+on:
+  push:
+    paths:
+      - ".github/workflows/neon-registry-health.yml"
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check Neon Function runtime
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 \
+            "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health" \
+            | tee /tmp/neon-health.json
+          grep -q '"ok":true' /tmp/neon-health.json
+      - name: Check Neon database connectivity
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 \
+            "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/health/db" \
+            | tee /tmp/neon-db-health.json
+          grep -q '"database":"connected"' /tmp/neon-db-health.json
