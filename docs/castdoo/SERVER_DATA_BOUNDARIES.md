@@ -54,7 +54,7 @@ No Admin, Moderator or Member role is created automatically for new servers. Mem
 
 ## Verified state (2026-12-12)
 
-- Neon Function `castdooregistry`: active deployment 13, Node.js 24, 2 GiB memory. The public `/health` and `/health/db` smoke checks both passed after correcting the ZIP entrypoint to `index.mjs`.
+- Neon Function `castdooregistry`: active deployment 13, Node.js 24, 2 GiB memory. The public `/health` and `/health/db` smoke checks, unauthenticated-request rejection (401), and CORS preflight (204) all passed after correcting the ZIP entrypoint to `index.mjs`.
 - Neon registry data: 7 server records (6 active), 7 categories, 7 channels and 28 roles; no broken default-channel references. No invite or ban records existed in the Supabase source at backfill time.
 - Supabase Edge Functions `castdoo-servers` (v18) and `castdoo-neon-identity` (v2) are ACTIVE.
 - Six existing server member snapshots were found in the `castdoo-server-registry` R2 bucket.
