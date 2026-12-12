@@ -112,8 +112,8 @@ async function run(action, b, identity) {
     return {channel:r.rows[0]};
   }
   if (action === "delete_channel") {
-    const id=clean(b.channel_id,64),r=await pool.query("SELECT id,name FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2",[sid,id]);
-    if(!r.rowCount)fail("CHANNEL_NOT_FOUND"); if(r.rows[0].name==="general")fail("DEFAULT_CHANNEL_REQUIRED");
+    const id=clean(b.channel_id,64),r=await pool.query("SELECT c.id,c.name,s.default_channel_id FROM public.castdoo_registry_channels c JOIN public.castdoo_registry_servers s ON s.id=c.server_id WHERE c.server_id=$1 AND c.id=$2",[sid,id]);
+    if(!r.rowCount)fail("CHANNEL_NOT_FOUND"); if(r.rows[0].id===r.rows[0].default_channel_id||r.rows[0].name==="general")fail("DEFAULT_CHANNEL_REQUIRED");
     await pool.query("DELETE FROM public.castdoo_registry_channels WHERE id=$1",[id]); return {deleted:true};
   }
   if (action === "create_role") {
