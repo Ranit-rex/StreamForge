@@ -422,6 +422,7 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
+                        // Server hub routes through the authenticated Supabase API backed by the Neon registry.
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onServers = { selectedTab = 25 })
                         25 -> CastDooServerHub(onBack = { selectedTab = 14 })
                         16 -> CastDooHomePage(
