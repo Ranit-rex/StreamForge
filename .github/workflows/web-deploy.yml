@@ -22,7 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate browser JavaScript
-        run: node --check browser/app.js
+        run: |
+          node --check browser/app.js
+          node --check browser/community.js
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
         with:
