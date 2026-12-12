@@ -910,7 +910,13 @@ fun CastDooDiscoveryPrototype() {
                                     }
                                 }
                             }
-                            "create-server" -> {
+                            "server-entry" -> {
+                                 Text("Your next community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                 Text("Join an invite or create a new server from one place.", color = DiscordMuted, fontSize = 12.sp)
+                                 Button(onClick = { openFlow("create-server"); serverName = ""; serverDescription = "" }, modifier = Modifier.fillMaxWidth()) { Text("＋  Create a server") }
+                                 TextButton(onClick = { openFlow("join"); inviteText = "" }, modifier = Modifier.fillMaxWidth()) { Text("Join with invite", color = DiscordBlue) }
+                             }
+                             "create-server" -> {
                                 Text("Start a new community", color = DiscordText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 OutlinedTextField(value = serverName, onValueChange = { serverName = it.take(32) }, label = { Text("Community name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(value = serverDescription, onValueChange = { serverDescription = it.take(120) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
@@ -930,10 +936,12 @@ fun CastDooDiscoveryPrototype() {
                                     else scope.launch { snackbar.showSnackbar("That invite code is not available in this local preview.") }
                                 }, modifier = Modifier.fillMaxWidth()) { Text("Join community") }
                             }
-                            "create-channel" -> {
+                            NaN"create-channel" -> {
                                 Text("Create a channel inside this server", color = DiscordMuted, fontSize = 12.sp)
                                 OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(32) }, label = { Text("Channel name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                 OutlinedTextField(value = channelCategory, onValueChange = { channelCategory = it.take(24) }, label = { Text("Category") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Text("Category", color = DiscordText, fontWeight = FontWeight.SemiBold)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { (server?.categories.orEmpty() + listOf("GENERAL", "CHAT", "VOICE", "MEDIA", "UPDATES")).distinct().forEach { category -> FilterChip(selected = channelCategory.equals(category, true), onClick = { channelCategory = category }, label = { Text(category) }) } }
                                 Text("Channel type", color = DiscordText, fontWeight = FontWeight.SemiBold)
                                 listOf("TEXT", "VOICE", "ANNOUNCEMENT", "FORUM", "STAGE").forEach { kind ->
                                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (channelKind == kind) DiscordActive else DiscordPanel).border(1.dp, if (channelKind == kind) DiscordBlue else DiscordDivider, RoundedCornerShape(10.dp)).clickable { channelKind = kind }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -964,7 +972,7 @@ fun CastDooDiscoveryPrototype() {
                                 server?.let { currentServer ->
                                     currentServer.members.sortedWith(compareByDescending<CommunityMember> { currentServer.featureSettings["role:${it.role}:hoist"] == true }.thenByDescending { it.online })
                                 }?.forEach { member ->
-                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).clickable { memberRoleMenuFor = member.id }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(42.dp)) {
                                             Box(Modifier.size(38.dp).align(Alignment.TopStart).clip(RoundedCornerShape(13.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
                                             Box(Modifier.size(13.dp).align(Alignment.BottomEnd).clip(CircleShape).background(DiscordPanel).padding(2.dp).clip(CircleShape).background(if (member.online) DiscordGreen else DiscordMuted.copy(alpha = .55f)))
@@ -977,13 +985,7 @@ Column(horizontalAlignment = Alignment.End) {
                                             if (server?.featureSettings?.get("role:${member.role}:hidden") != true) {
                                                 Text(member.role, color = roleColor(member.role), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             }
-                                            if (member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) {
-                                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    (server?.customRoles ?: emptyList()).filter { it != "Owner" }.forEach { role ->
-                                                        TextButton(onClick = { server?.let { updateServer(CastDooCommunityLogic.setMemberRole(it, state.currentUserId, member.id, role)) } }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(role, fontSize = 9.sp) }
-                                                    }
-                                                }
-                                            }
+                                            Text("Tap to view", color = DiscordMuted, fontSize = 9.sp)
                                         }
                                     }
                                 }
@@ -1040,6 +1042,19 @@ Column(horizontalAlignment = Alignment.End) {
                     Text("Messages in this local preview channel will also be removed.", color = DiscordMuted, fontSize = 12.sp)
                     Button(onClick = { val updated = server.copy(channels = server.channels.filterNot { it.id == permissionChannelId }); updateServer(updated); if (selectedChannelId == permissionChannelId) selectedChannelId = updated.channels.firstOrNull()?.id.orEmpty(); showDeleteChannelConfirm = false; permissionChannelId = "" }, modifier = Modifier.fillMaxWidth()) { Text("Delete channel") }
                     TextButton(onClick = { showDeleteChannelConfirm = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                }
+            }
+        }
+        if (memberRoleMenuFor.isNotBlank() && server != null) {
+            val selectedMember = server.members.firstOrNull { it.id == memberRoleMenuFor }
+            if (selectedMember != null) ModalBottomSheet(onDismissRequest = { memberRoleMenuFor = "" }, containerColor = DiscordPanel) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(selectedMember.name, color = roleColor(selectedMember.role), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("${selectedMember.role} · ${if (selectedMember.online) "Online" else "Offline"}", color = DiscordMuted, fontSize = 12.sp)
+                    if (CastDooCommunityLogic.canManageRoles(server, state.currentUserId) && selectedMember.role != "Owner") {
+                        Text("Assign role", color = DiscordText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        server.customRoles.filter { it != "Owner" }.forEach { role -> TextButton(onClick = { updateServer(CastDooCommunityLogic.setMemberRole(server, state.currentUserId, selectedMember.id, role)); memberRoleMenuFor = "" }, modifier = Modifier.fillMaxWidth()) { Text(if (selectedMember.role == role) "✓  $role" else role) } }
+                    }
                 }
             }
         }
