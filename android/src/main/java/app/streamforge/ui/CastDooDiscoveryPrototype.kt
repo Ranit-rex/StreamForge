@@ -257,6 +257,47 @@ fun CastDooDiscoveryPrototype() {
     fun updateServer(next: CommunityServer) {
         persist(state.copy(servers = state.servers.map { if (it.id == next.id) next else it }))
     }
+
+    suspend fun refreshRemoteMessages(serverId: String, channelId: String) {
+        try {
+            val response = CastDooServerApi.call(
+                context,
+                "list_messages",
+                CastDooServerApi.params("server_id" to serverId, "channel_id" to channelId, "limit" to 100)
+            )
+            val rows = response.optJSONArray("messages") ?: return
+            val remoteMessages = (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                val profile = row.optJSONObject("profiles")
+                val username = profile?.optString("username").orEmpty().trim()
+                val displayName = profile?.optString("display_name").orEmpty().trim()
+                val authorName = username.ifBlank { displayName }.ifBlank { "CastDoo member" }
+                val messageId = row.optString("id")
+                val createdAt = runCatching {
+                    java.time.Instant.parse(row.optString("created_at")).toEpochMilli()
+                }.getOrDefault(System.currentTimeMillis())
+                CommunityMessage(
+                    id = messageId.hashCode().toLong(),
+                    authorId = row.optString("sender_profile_id"),
+                    authorName = authorName,
+                    text = row.optString("content"),
+                    createdAt = createdAt,
+                    edited = row.optString("edited_at").isNotBlank(),
+                    deleted = row.optString("deleted_at").isNotBlank()
+                )
+            }
+            val current = state.servers.firstOrNull { it.id == serverId } ?: return
+            updateServer(
+                current.copy(
+                    channels = current.channels.map { item ->
+                        if (item.id == channelId) item.copy(messages = remoteMessages) else item
+                    }
+                )
+            )
+        } catch (_: Exception) {
+            // Keep the last visible messages during temporary network interruptions.
+        }
+    }
     fun openFlow(page: String) {
         if (flowPage == null) flowBackStack.clear()
         flowPage?.takeIf { it != page }?.let { flowBackStack.add(it) }
@@ -289,6 +330,15 @@ fun CastDooDiscoveryPrototype() {
     LaunchedEffect(selectedServerId, selectedChannelId) {
         if (selectedServerId.isNotBlank() && selectedChannelId.isNotBlank()) {
             prefs.edit().putString("last_channel:" + selectedServerId, selectedChannelId).apply()
+        }
+    }
+    LaunchedEffect(server?.id, channel?.id) {
+        val serverId = server?.id ?: return@LaunchedEffect
+        val channelId = channel?.id ?: return@LaunchedEffect
+        if (channel.kind == "VOICE" || channel.kind == "STAGE") return@LaunchedEffect
+        while (true) {
+            refreshRemoteMessages(serverId, channelId)
+            kotlinx.coroutines.delay(2500)
         }
     }
 
@@ -524,15 +574,10 @@ fun CastDooDiscoveryPrototype() {
                                         if (massPing && !CastDooCommunityLogic.canMentionEveryone(server, state.currentUserId)) {
                                             scope.launch { snackbar.showSnackbar("You don't have permission to mention everyone here.") }
                                         } else {
-                                            val ownName = server.members.firstOrNull { it.id == state.currentUserId }?.name?.takeIf { it.isNotBlank() } ?: "You"
                                             scope.launch {
                                                 try {
-                                                    val result = CastDooServerApi.call(context, "send_message", CastDooServerApi.params("server_id" to server.id, "channel_id" to channel.id, "content" to outgoing))
-                                                    val sent = result.optJSONObject("message")
-                                                    val createdAt = sent?.optString("created_at").orEmpty()
-                                                    val message = CommunityMessage(sent?.optString("id")?.hashCode()?.toLong() ?: System.currentTimeMillis(), state.currentUserId, ownName, outgoing, System.currentTimeMillis())
-                                                    val next = server.copy(channels = server.channels.map { item -> if (item.id == channel.id) item.copy(messages = item.messages + message) else item })
-                                                    updateServer(next)
+                                                    CastDooServerApi.call(context, "send_message", CastDooServerApi.params("server_id" to server.id, "channel_id" to channel.id, "content" to outgoing))
+                                                    refreshRemoteMessages(server.id, channel.id)
                                                     if (massPing) snackbar.showSnackbar("Message sent. Mention notifications are not enabled yet.")
                                                 } catch (e: Exception) {
                                                     snackbar.showSnackbar(e.message ?: "Message could not be sent.")
