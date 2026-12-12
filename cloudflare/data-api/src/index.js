@@ -61,10 +61,10 @@ export default {
         httpMetadata: { contentType: "application/json", cacheControl: "private, max-age=60" },
         customMetadata: { server_id: serverId, kind: "member-snapshot", schema_version: "1" }
       });
-      return json({ ok: true, key, member_count: members.length, bytes: bytes.byteLength });
+      console.log(JSON.stringify({ event: "member_snapshot_written", server_id: serverId, member_count: members.length, object_key: key, bytes: bytes.byteLength }));\n      return json({ ok: true, key, member_count: members.length, bytes: bytes.byteLength });
     } catch (error) {
       const message = error instanceof Error ? error.message : "SNAPSHOT_FAILED";
-      const status = ["AUTH_REQUIRED", "INVALID_TOKEN", "NOT_A_MEMBER", "SERVER_PRIVATE", "PERMISSION_DENIED"].includes(message) ? 403 : 500;
+      console.error(JSON.stringify({ event: "member_snapshot_failed", server_id: serverId, error: message }));\n      const status = ["AUTH_REQUIRED", "INVALID_TOKEN", "NOT_A_MEMBER", "SERVER_PRIVATE", "PERMISSION_DENIED"].includes(message) ? 403 : 500;
       return json({ ok: false, error: message }, status);
     }
   }
