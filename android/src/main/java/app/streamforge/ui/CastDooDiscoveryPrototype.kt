@@ -586,6 +586,7 @@ fun CastDooDiscoveryPrototype() {
                                                 ?: item.channels.firstOrNull()?.id.orEmpty()
                                             threadRootId = null; showPinnedOnly = false; replyToId = null
                                             joinedVoice = false
+                                            drawerOpen = false
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
