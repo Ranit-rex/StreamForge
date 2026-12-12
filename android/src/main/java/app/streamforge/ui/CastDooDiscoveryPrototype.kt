@@ -122,6 +122,14 @@ private val DiscordGreen = CastDooPalette.Success
 private fun accentOf(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(DiscordBlue)
 
 /** Role colours for names, the way Discord colours them: owner warm, moderator pink, creator lilac, members plain. */
+private fun bannerPresetColor(preset: String): Color = when (preset) {
+    "violet" -> Color(0xFFEDE7FA)
+    "pink" -> Color(0xFFF8E7EF)
+    "mint" -> Color(0xFFE4F3EC)
+    "sand" -> Color(0xFFF3EDE2)
+    else -> Color(0xFFE5EFFB)
+}
+
 private fun roleColor(role: String): Color = when (role) {
     "Owner" -> Color(0xFFB8741A)
     "Moderator" -> CommunityPink
@@ -553,7 +561,7 @@ fun CastDooDiscoveryPrototype() {
                                     if (item.logoUrl.isNotBlank()) {
                                         AsyncImage(model = item.logoUrl, contentDescription = "${item.name} server logo", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     } else {
-                                        Text(item.name.take(1).uppercase(), color = if (selected) Color.White else tileAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                        Text(item.logoPreset, fontSize = 20.sp)
                                     }
                                 }
                             }
@@ -566,7 +574,7 @@ fun CastDooDiscoveryPrototype() {
                     Column(Modifier.weight(1f).fillMaxHeight().background(DiscordPanel)) {
                         Box(Modifier.fillMaxWidth().height(104.dp)) {
                             if (drawerServer.bannerUrl.isNotBlank()) AsyncImage(model = drawerServer.bannerUrl, contentDescription = "Server banner", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                            else Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(accent, accent.copy(alpha = .55f)))))
+                            else Box(Modifier.fillMaxSize().background(bannerPresetColor(drawerServer.bannerPreset)))
                             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .45f)))))
                             Row(Modifier.align(Alignment.TopEnd).padding(2.dp)) {
                                 IconButton(onClick = { openFlow("server-menu") }, modifier = Modifier.size(32.dp)) { Icon(Icons.Outlined.MoreVert, "Server options", tint = Color.White, modifier = Modifier.size(18.dp)) }
@@ -697,7 +705,16 @@ fun CastDooDiscoveryPrototype() {
                                 "Profile" -> {
                                     OutlinedTextField(value = server.name, onValueChange = { updateServer(server.copy(name = it.take(32))) }, label = { Text("Server name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.description, onValueChange = { updateServer(server.copy(description = it.take(240))) }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                                    OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Server logo URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Text("Server logo preset", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf("✨", "🎮", "🎙️", "🌙", "🚀", "🎨", "🎯", "🛡️").forEach { emoji ->
+                                            Surface(color = if (server.logoPreset == emoji) DiscordActive else DiscordPanel, shape = RoundedCornerShape(12.dp), border = androidx.compose.foundation.BorderStroke(1.dp, if (server.logoPreset == emoji) DiscordBlue else DiscordDivider), modifier = Modifier.clickable { updateServer(server.copy(logoPreset = emoji, logoUrl = "")) }) { Text(emoji, fontSize = 22.sp, modifier = Modifier.padding(9.dp)) }
+                                        }
+                                    }
+                                    OutlinedTextField(value = server.logoUrl, onValueChange = { updateServer(server.copy(logoUrl = it.take(500))) }, label = { Text("Custom server logo URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                    Text("Banner preset", color = DiscordText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("blue", "violet", "pink", "mint", "sand").forEach { preset -> Box(Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(bannerPresetColor(preset)).border(2.dp, if (server.bannerPreset == preset) DiscordBlue else DiscordDivider, RoundedCornerShape(11.dp)).clickable { updateServer(server.copy(bannerPreset = preset, bannerUrl = "")) }) } }
+                                    OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Custom server banner URL (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     OutlinedTextField(value = server.bannerUrl, onValueChange = { updateServer(server.copy(bannerUrl = it.take(1000))) }, label = { Text("Server banner / background URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                                     if (server.bannerUrl.isNotBlank()) AsyncImage(model = server.bannerUrl, contentDescription = "Server banner preview", modifier = Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(12.dp)))
                                     if (server.logoUrl.isNotBlank()) AsyncImage(model = server.logoUrl, contentDescription = "Server logo preview", modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
