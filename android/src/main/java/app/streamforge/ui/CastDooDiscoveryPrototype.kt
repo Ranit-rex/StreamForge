@@ -433,9 +433,12 @@ fun CastDooDiscoveryPrototype() {
                         }
                     }
                     if (showEmojiPicker) {
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("😀","😂","😍","🥳","🔥","❤️","👍","🙏","👀","🎉","😎","😭").forEach { emoji ->
-                                Text(emoji, fontSize = 23.sp, modifier = Modifier.clickable { messageText += emoji; showEmojiPicker = false }.padding(3.dp))
+                        val emojiCatalog = listOf("😀" to "smile", "😃" to "happy", "😄" to "grin", "😂" to "laugh", "🤣" to "rofl", "😊" to "blush", "😍" to "heart eyes", "🥰" to "love", "😎" to "cool", "🥳" to "party", "😭" to "cry", "😢" to "sad", "😡" to "angry", "🤔" to "think", "😴" to "sleep", "🤯" to "mind blown", "👍" to "thumbs up", "👎" to "thumbs down", "👏" to "clap", "🙌" to "celebrate", "🙏" to "thanks", "🤝" to "handshake", "❤️" to "heart", "💛" to "yellow heart", "💚" to "green heart", "💙" to "blue heart", "💜" to "purple heart", "💔" to "broken heart", "🔥" to "fire", "✨" to "sparkles", "⭐" to "star", "🎉" to "party popper", "🚀" to "rocket", "💯" to "hundred", "👀" to "eyes", "💀" to "skull", "👻" to "ghost", "🐱" to "cat", "🐶" to "dog", "🍕" to "pizza", "☕" to "coffee", "⚽" to "football", "🎮" to "game", "🎧" to "headphones")
+                        val filteredEmoji = emojiCatalog.filter { it.second.contains(emojiSearch, true) || it.first.contains(emojiSearch) }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).clip(RoundedCornerShape(16.dp)).background(DiscordPanel).border(1.dp, DiscordDivider, RoundedCornerShape(16.dp)).padding(10.dp)) {
+                            OutlinedTextField(value = emojiSearch, onValueChange = { emojiSearch = it }, placeholder = { Text("Search emoji") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            LazyVerticalGrid(columns = GridCells.Adaptive(40.dp), modifier = Modifier.fillMaxWidth().height(156.dp), verticalArrangement = Arrangement.spacedBy(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                items(filteredEmoji) { entry -> Text(entry.first, fontSize = 23.sp, modifier = Modifier.fillMaxWidth().clickable { messageText += entry.first; showEmojiPicker = false; emojiSearch = "" }.padding(5.dp)) }
                             }
                         }
                     }
@@ -605,17 +608,12 @@ fun CastDooDiscoveryPrototype() {
                                             .background(if (active) accent.copy(alpha = .14f) else Color.Transparent)
                                             .combinedClickable(
                                                 onClick = {
+                                                    if (selectedChannelId != item.id) channelHistory.add(selectedChannelId)
                                                     selectedChannelId = item.id
                                                     threadRootId = null; showPinnedOnly = false; replyToId = null
                                                     joinedVoice = false; drawerOpen = false
                                                 },
-                                                onLongClick = {
-                                                    permissionChannelId = item.id
-                                                    permissionRole = "Member"
-                                                    settingsBackStack.clear()
-                                                    settingsPage = "Channel permissions"
-                                                    drawerOpen = false
-                                                }
+                                                onLongClick = { channelActionTarget = item.id }
                                             )
                                             .padding(horizontal = 10.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -762,13 +760,13 @@ fun CastDooDiscoveryPrototype() {
                                         Row(
                                             Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(9.dp))
                                                 .combinedClickable(
-                                                    onClick = { selectedChannelId = item.id; settingsPage = null },
-                                                    onLongClick = { permissionChannelId = item.id; permissionRole = "Member"; settingsBackStack.add("Channels"); settingsPage = "Channel permissions" }
+                                                    onClick = { if (selectedChannelId != item.id) channelHistory.add(selectedChannelId); selectedChannelId = item.id; settingsPage = null },
+                                                    onLongClick = { channelActionTarget = item.id }
                                                 ).padding(11.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text("# ${item.name}", color = DiscordText, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                                            Text("Hold to edit permissions · ${item.kind}", color = DiscordMuted, fontSize = 9.sp)
+                                            Text("Hold for channel actions · ${item.kind}", color = DiscordMuted, fontSize = 9.sp)
                                         }
                                     }
                                     Button(onClick = { channelName = ""; channelKind = "TEXT"; channelCategory = server.categories.firstOrNull() ?: "GENERAL"; openFlow("create-channel") }, modifier = Modifier.fillMaxWidth()) { Text("Add channel") }
@@ -1017,6 +1015,34 @@ Column(horizontalAlignment = Alignment.End) {
             }
         }
 
+        if (channelActionTarget != null && server != null) {
+            val targetChannel = server.channels.firstOrNull { it.id == channelActionTarget }
+            if (targetChannel != null) {
+                val canManage = CastDooCommunityLogic.canManageChannels(server, state.currentUserId, targetChannel.id)
+                ModalBottomSheet(onDismissRequest = { channelActionTarget = null }, containerColor = DiscordPanel) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("#${targetChannel.name}", color = DiscordText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text("${targetChannel.kind} · ${targetChannel.category}", color = DiscordMuted, fontSize = 11.sp)
+                        TextButton(onClick = { if (selectedChannelId != targetChannel.id) channelHistory.add(selectedChannelId); selectedChannelId = targetChannel.id; drawerOpen = false; channelActionTarget = null }, modifier = Modifier.fillMaxWidth()) { Text("Open channel") }
+                        if (canManage) {
+                            TextButton(onClick = { permissionChannelId = targetChannel.id; channelName = targetChannel.name; channelCategory = targetChannel.category; channelKind = targetChannel.kind; channelActionTarget = null; openFlow("edit-channel") }, modifier = Modifier.fillMaxWidth()) { Text("Edit channel") }
+                            TextButton(onClick = { permissionChannelId = targetChannel.id; permissionRole = server.members.firstOrNull { it.id == state.currentUserId }?.role ?: "Member"; channelActionTarget = null; settingsBackStack.clear(); settingsPage = "Channel permissions"; drawerOpen = false }, modifier = Modifier.fillMaxWidth()) { Text("Channel permissions") }
+                            if (server.channels.size > 1) TextButton(onClick = { permissionChannelId = targetChannel.id; channelActionTarget = null; showDeleteChannelConfirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete channel", color = Color(0xFFB42318)) }
+                        }
+                    }
+                }
+            }
+        }
+        if (showDeleteChannelConfirm && server != null && permissionChannelId.isNotBlank()) {
+            ModalBottomSheet(onDismissRequest = { showDeleteChannelConfirm = false }, containerColor = DiscordPanel) {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Delete this channel?", color = DiscordText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Messages in this local preview channel will also be removed.", color = DiscordMuted, fontSize = 12.sp)
+                    Button(onClick = { val updated = server.copy(channels = server.channels.filterNot { it.id == permissionChannelId }); updateServer(updated); if (selectedChannelId == permissionChannelId) selectedChannelId = updated.channels.firstOrNull()?.id.orEmpty(); showDeleteChannelConfirm = false; permissionChannelId = "" }, modifier = Modifier.fillMaxWidth()) { Text("Delete channel") }
+                    TextButton(onClick = { showDeleteChannelConfirm = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+                }
+            }
+        }
         if (selectedCreatorProfileId != null) {
             val profileSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
             ModalBottomSheet(
