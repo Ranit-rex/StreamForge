@@ -406,6 +406,16 @@ fun CastDooDiscoveryPrototype() {
                             }
                         }
                     }
+                    val slashCommands = listOf("/help", "/me ", "/shrug", "/spoiler ", "/tableflip")
+                    if (messageText.startsWith("/") && messageText.length < 24) {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            slashCommands.filter { it.startsWith(messageText, true) || messageText == "/" }.forEach { command ->
+                                Surface(color = DiscordActive, shape = RoundedCornerShape(16.dp), modifier = Modifier.clickable { messageText = command }) {
+                                    Text(command, color = DiscordBlue, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                                }
+                            }
+                        }
+                    }
                     if (showEmojiPicker) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("😀","😂","😍","🥳","🔥","❤️","👍","🙏","👀","🎉","😎","😭").forEach { emoji ->
@@ -936,7 +946,7 @@ fun CastDooDiscoveryPrototype() {
                                 Text("This is a local preview invite. Expiry and usage limits require server-side invite support.", color = DiscordMuted, fontSize = 11.sp)
                             }
                             "members" -> {
-                                server?.members?.sortedByDescending { it.online }?.forEach { member ->
+                                server?.members?.sortedWith(compareByDescending<CommunityMember> { server.featureSettings["role:${it.role}:hoist"] == true }.thenByDescending { it.online })?.forEach { member ->
                                     Row(Modifier.fillMaxWidth().background(DiscordPanel, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Box(Modifier.size(42.dp)) {
                                             Box(Modifier.size(38.dp).align(Alignment.TopStart).clip(RoundedCornerShape(13.dp)).background(roleColor(member.role).copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text(member.name.take(1).uppercase(), color = roleColor(member.role), fontWeight = FontWeight.Bold) }
@@ -947,7 +957,9 @@ fun CastDooDiscoveryPrototype() {
                                             Text(if (member.online) "Online" else "Offline", color = DiscordMuted, fontSize = 11.sp)
                                         }
 Column(horizontalAlignment = Alignment.End) {
-                                            Text(member.role, color = roleColor(member.role), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            if (server?.featureSettings?.get("role:${member.role}:hidden") != true) {
+                                                Text(member.role, color = roleColor(member.role), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
                                             if (member.role != "Owner" && server?.let { CastDooCommunityLogic.canManageServer(it, state.currentUserId) } == true) {
                                                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     (server?.customRoles ?: emptyList()).filter { it != "Owner" }.forEach { role ->
