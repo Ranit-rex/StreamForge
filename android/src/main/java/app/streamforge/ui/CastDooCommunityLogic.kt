@@ -49,7 +49,9 @@ data class CommunityServer(
     val customRoles: List<String> = listOf("Owner", "Moderator", "Creator", "Member"),
     val categories: List<String> = emptyList(),
     val rolePermissions: Map<String, List<String>> = emptyMap(),
-    val featureSettings: Map<String, Boolean> = emptyMap()
+    val featureSettings: Map<String, Boolean> = emptyMap(),
+    val logoPreset: String = "✨",
+    val bannerPreset: String = "blue"
 )
 
 data class CommunityState(val servers: List<CommunityServer>, val currentUserId: String = "local-user")
@@ -241,7 +243,7 @@ object CastDooCommunityLogic {
         state.servers.forEach { server ->
             val s = JSONObject().put("id", server.id).put("name", server.name).put("description", server.description)
                  .put("inviteCode", server.inviteCode).put("muted", server.muted)
-                .put("logoUrl", server.logoUrl).put("bannerUrl", server.bannerUrl)
+                .put("logoUrl", server.logoUrl).put("bannerUrl", server.bannerUrl).put("logoPreset", server.logoPreset).put("bannerPreset", server.bannerPreset)
                 .put("accentHex", server.accentHex).put("backgroundHex", server.backgroundHex).put("borderHex", server.borderHex)
                 .put("customRoles", JSONArray(server.customRoles))
                 .put("categories", JSONArray((server.categories + server.channels.map { it.category }).distinct()))
@@ -307,7 +309,8 @@ object CastDooCommunityLogic {
                     (s.optJSONObject("rolePermissions") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key ->
                         val a = obj.optJSONArray(key) ?: JSONArray(); (0 until a.length()).map { a.optString(it) }
                     } },
-                    (s.optJSONObject("featureSettings") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key -> obj.optBoolean(key) } }
+                    (s.optJSONObject("featureSettings") ?: JSONObject()).let { obj -> obj.keys().asSequence().associateWith { key -> obj.optBoolean(key) } },
+                    s.optString("logoPreset", "✨"), s.optString("bannerPreset", "blue")
                 )
             }.filter { it.id.isNotBlank() }
             if (servers.isEmpty()) demoState() else CommunityState(servers, root.optString("currentUserId", "local-user"))
