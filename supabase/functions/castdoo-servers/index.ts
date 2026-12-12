@@ -55,6 +55,16 @@ async function run(a:string,b:any,u:any){
   if(pub.error)throw pub.error;if(joined.error)throw joined.error;return {servers:pub.data??[],joined:(joined.data??[]).map((x:any)=>x.castdoo_servers).filter(Boolean)};
  }
  if(a==="create_server"){
+  if(u.provider==="supabase"){
+   const made=await registry("create_server",{name:b.name,description:b.description,visibility:b.visibility,discoverable:b.discoverable});
+   const s=made.server,r=made.roles[0],cat=made.category,ch=made.channel;
+   const anchor=await admin.from("castdoo_servers").insert({id:s.id,slug:s.slug,name:s.name,description:s.description,owner_profile_id:me.id,visibility:s.visibility,discoverable:s.discoverable,default_channel_id:ch.id,r2_manifest_key:s.r2_manifest_key,member_count:1}).select("*").single();if(anchor.error)throw anchor.error;
+   const rr=await admin.from("castdoo_server_roles").insert({id:r.id,server_id:s.id,name:r.name,color:r.color,position:r.position,permissions:r.permissions,is_system:true});if(rr.error)throw rr.error;
+   const cc=await admin.from("castdoo_server_categories").insert({id:cat.id,server_id:s.id,name:cat.name,position:cat.position});if(cc.error)throw cc.error;
+   const hh=await admin.from("castdoo_server_channels").insert({id:ch.id,server_id:s.id,category_id:cat.id,name:ch.name,topic:ch.topic,position:ch.position,read_only:ch.read_only,slow_mode_seconds:ch.slow_mode_seconds});if(hh.error)throw hh.error;
+   const mm=await admin.from("castdoo_server_members").insert({server_id:s.id,profile_id:me.id,role_id:r.id});if(mm.error)throw mm.error;
+   await syncMemberSnapshot(s.id);return {server:anchor.data,roles:[r],category:cat,channel:ch};
+  }
   const name=clean(b.name,80),description=clean(b.description,500);if(name.length<2)fail("INVALID_SERVER_NAME");
   const id=crypto.randomUUID(),base=slug(name),s=base.length>=3?base:(base+"-hub").slice(0,48),serverSlug=`${s}-${crypto.randomUUID().slice(0,6)}`;
   const {data:server,error}=await admin.from("castdoo_servers").insert({id,slug:serverSlug,name,description,owner_profile_id:me.id,visibility:["public","private","unlisted"].includes(b.visibility)?b.visibility:"public",discoverable:b.discoverable!==false,r2_manifest_key:`servers/${id}/manifest.json`,member_count:1}).select("*").single();if(error)throw error;
