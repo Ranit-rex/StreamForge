@@ -8,6 +8,8 @@ Neon is the relational store for server configuration only:
 - categories and channels
 - invite and ban metadata
 
+The production schema is versioned in `neon/migrations/001_castdoo_server_registry.sql` and uses the `castdoo_registry_*` table family. The older `castdoo_*` tables are legacy migration/staging structures and must not be treated as the new app contract.
+
 **Chat messages are not stored in Neon.** Do not create message tables, copy message rows, or route message reads/writes through the Neon API. Live chat remains on the existing Supabase/Firebase messaging path.
 
 ## Membership
@@ -34,3 +36,11 @@ No Admin, Moderator, or Member role is created automatically. Members without an
 ## Migration safety
 
 Do not delete source Supabase/Firebase rows until the corresponding R2 snapshot/archive has been written, verified, and replay/retry behavior has been tested. Existing Neon member rows are migration staging data only until R2 snapshot verification; they must not be used as the app's membership authority.
+
+## Current integration state
+
+- The Neon production branch has the six `castdoo_registry_*` tables created and verified.
+- The schema contains no message table; a catalog check returned zero table names containing `message`.
+- The Cloudflare R2 snapshot Worker is deployed, but its member-sync secret is not yet configured and no R2 member snapshot has been verified.
+- The Android app still calls the Supabase `castdoo-servers` Edge Function. It is not yet switched to the Neon registry API. Do not describe the app or web client as Neon-connected until authenticated CRUD and end-to-end tests pass.
+- Existing Supabase/Firebase messages and membership data have not been deleted or migrated.
