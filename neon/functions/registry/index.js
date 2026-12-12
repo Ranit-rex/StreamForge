@@ -1,4 +1,4 @@
-import postgres from "./postgres/src/index.js";
+import postgres from "./vendor/postgres/src/index.js";
 const sql = postgres(process.env.DATABASE_URL, { max: 5, idle_timeout: 30, connect_timeout: 10, prepare: false });
 const execute = async (client, query, params = []) => {
   const rows = await client.unsafe(query, params);
