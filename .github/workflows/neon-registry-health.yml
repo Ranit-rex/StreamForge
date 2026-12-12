@@ -34,3 +34,5 @@ jobs:
 # Scheduled and push-triggered checks validate the deployed registry and database connection.
 
 # Re-run the public runtime and database smoke checks after registry deployment.
+
+# Verify the corrected index.mjs archive is serving requests.
