@@ -189,6 +189,7 @@ internal fun CastDooHomePage(
             add(HomeChip("Recordings", Icons.Outlined.VideoLibrary, 3, Color(0xFFF8EADF), Color(0xFFB8631C)))
             if (aiEnabled) add(HomeChip("CastDoo AI", Icons.Outlined.AutoAwesome, 5, Color(0xFFE6E1F7), Color(0xFF5B4BD6)))
             add(HomeChip("Chat", Icons.Outlined.ChatBubbleOutline, 14, Color(0xFFF6E4ED), Color(0xFFC0467A)))
+            add(HomeChip("Servers", Icons.Outlined.Groups, 24, Color(0xFFE3EAF8), Color(0xFF315FAE)))
             add(HomeChip("Settings", Icons.Outlined.Settings, 4, Color(0xFFDCEEE6), Color(0xFF1F7A5C)))
             add(HomeChip("Creator", Icons.Outlined.Groups, 18, CastDooPalette.LavenderTint, Color(0xFF5B4BD6)))
             add(HomeChip("Help", Icons.Outlined.Forum, 19, CastDooPalette.BlueTint, Color(0xFF1763C6)))
