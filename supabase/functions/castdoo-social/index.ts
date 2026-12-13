@@ -216,7 +216,17 @@ async function login(input: Record<string, unknown>) {
   }
   const { data, error } = await publicAuth.auth.signInWithPassword({ email, password });
   if (error || !data.session) throw new Error("INVALID_CREDENTIALS");
-  const { data: profile } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,created_at").eq("auth_user_id", data.user.id).single();
+  const { data: profile, error: profileError } = await admin.from("profiles")
+    .select("id,auth_provider,public_id,username,display_name,avatar_url,created_at")
+    .eq("auth_user_id", data.user.id).single();
+  if (profileError || !profile) throw profileError ?? new Error("PROFILE_NOT_READY");
+
+  // Backfill the canonical profile into Neon on login as well as signup.
+  // This repairs accounts created before the Auth/Discovery database split.
+  await discoveryDb().query(
+    "insert into public.profiles (id,auth_provider,auth_user_id,public_id,username,display_name,avatar_url) values ($1::uuid,$2,$3::uuid,$4,$5,$6,$7) on conflict (auth_user_id) do update set public_id=excluded.public_id,username=excluded.username,display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=now()",
+    [profile.id, profile.auth_provider, data.user.id, profile.public_id, profile.username, profile.display_name, profile.avatar_url]
+  );
   return { session: data.session, user: data.user, profile };
 }
 
