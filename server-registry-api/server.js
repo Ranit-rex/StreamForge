@@ -3,7 +3,8 @@ import {
   S3Client,
   GetObjectCommand,
   PutObjectCommand,
-  HeadObjectCommand
+  HeadObjectCommand,
+  ListObjectsV2Command
 } from "@aws-sdk/client-s3";
 
 const PORT = Number(process.env.PORT || 3000);
@@ -12,6 +13,9 @@ const ACCOUNT_ID = (process.env.R2_ACCOUNT_ID || "").trim();
 const ACCESS_KEY_ID = (process.env.R2_ACCESS_KEY_ID || "").trim();
 const SECRET_ACCESS_KEY = (process.env.R2_SECRET_ACCESS_KEY || "").trim();
 const ADMIN_KEY = (process.env.SERVER_REGISTRY_ADMIN_KEY || "").trim();
+const SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
+const NEON_REGISTRY_URL = "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/";
 
 if (!ACCOUNT_ID || !ACCESS_KEY_ID || !SECRET_ACCESS_KEY) {
   throw new Error("R2_ACCOUNT_ID, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY are required.");
@@ -100,8 +104,8 @@ function send(res, status, payload) {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "access-control-allow-origin": "*",
-    "access-control-allow-headers": "content-type,authorization,x-server-registry-key",
-    "access-control-allow-methods": "GET,POST,OPTIONS"
+    "access-control-allow-headers": "content-type,authorization,apikey,x-server-registry-key",
+    "access-control-allow-methods": "GET,POST,DELETE,OPTIONS"
   });
   res.end(JSON.stringify(payload));
 }
@@ -167,12 +171,209 @@ async function ensureSeed() {
   }
 }
 
+
+function messagePrefix(serverId, channelId) {
+  return "servers/" + serverId + "/channels/" + channelId + "/messages/";
+}
+function validUuid(value) { return /^[0-9a-f-]{36}$/i.test(value || ""); }
+async function castdooAction(action, serverId, token, extra = {}) {
+  const response = await fetch(SUPABASE_URL + "/functions/v1/castdoo-servers", {
+    method: "POST",
+    headers: { "content-type": "application/json", apikey: SUPABASE_ANON_KEY, authorization: "Bearer " + token },
+    body: JSON.stringify({ action, server_id: serverId, ...extra })
+  });
+  const data = await response.json().catch(() => ({ ok: false, error: "CASTDOO_RESPONSE_INVALID" }));
+  if (!response.ok || !data.ok) throw new Error(data.error || "CASTDOO_AUTHORIZATION_FAILED");
+  return data;
+}
+async function neonAction(action, serverId, token, extra = {}) {
+  const response = await fetch(NEON_REGISTRY_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + token },
+    body: JSON.stringify({ action, server_id: serverId, ...extra })
+  });
+  const data = await response.json().catch(() => ({ ok: false, error: "NEON_REGISTRY_INVALID_RESPONSE" }));
+  if (!response.ok || !data.ok) throw new Error(data.error || "NEON_REGISTRY_FAILED");
+  return data;
+}
+async function getIdentity(token) {
+  const response = await fetch(SUPABASE_URL + "/functions/v1/castdoo-neon-identity", {
+    method: "POST",
+    headers: { apikey: SUPABASE_ANON_KEY, authorization: "Bearer " + token, "content-type": "application/json" },
+    body: JSON.stringify({})
+  });
+  const data = await response.json().catch(() => ({ ok: false, error: "IDENTITY_RESPONSE_INVALID" }));
+  if (!response.ok || !data.ok || !data.profile?.id) throw new Error(data.error || "INVALID_TOKEN");
+  return data.profile;
+}
+async function readR2Json(key) {
+  const result = await s3.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+  return JSON.parse(await result.Body.transformToString());
+}
+async function writeR2Json(key, value, metadata = {}) {
+  await s3.send(new PutObjectCommand({
+    Bucket: BUCKET, Key: key, Body: JSON.stringify(value),
+    ContentType: "application/json; charset=utf-8", CacheControl: "private, no-store",
+    Metadata: metadata
+  }));
+}
+async function importLegacyMessages(serverId, channelId, token) {
+  const markerKey = "servers/" + serverId + "/channels/" + channelId + "/_legacy_imported.json";
+  if (await objectExists(markerKey)) return;
+  const legacy = await castdooAction("export_legacy_messages", serverId, token, { channel_id: channelId, limit: 500 });
+  const messages = Array.isArray(legacy.messages) ? legacy.messages : [];
+  for (let offset = 0; offset < messages.length; offset += 25) {
+    await Promise.all(messages.slice(offset, offset + 25).map(async message => {
+      const stamp = Date.parse(message.created_at || "");
+      if (!Number.isFinite(stamp) || !message.id) return;
+      const reverseTime = String(9999999999999 - stamp).padStart(13, "0");
+      const safeId = String(message.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+      const key = messagePrefix(serverId, channelId) + reverseTime + "_" + (safeId || crypto.randomUUID()) + ".json";
+      await writeR2Json(key, message, {
+        server_id: serverId, channel_id: channelId, message_id: String(message.id),
+        sender_profile_id: String(message.sender_profile_id || ""), kind: "channel-message"
+      });
+    }));
+  }
+  await writeR2Json(markerKey, {
+    server_id: serverId, channel_id: channelId, imported_at: new Date().toISOString(), imported_count: messages.length
+  }, { server_id: serverId, channel_id: channelId, kind: "legacy-import-marker" });
+}
+async function readMessages(prefix, limit) {
+  const listed = await s3.send(new ListObjectsV2Command({
+    Bucket: BUCKET, Prefix: prefix, MaxKeys: Math.min(100, Math.max(1, limit))
+  }));
+  const messages = await Promise.all((listed.Contents || []).map(async object => {
+    if (!object.Key || object.Key.endsWith("/_legacy_imported.json")) return null;
+    try { return await readR2Json(object.Key); } catch { return null; }
+  }));
+  return messages.filter(Boolean).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function handleMessages(req, res, url, match, token) {
+  const [, serverId, channelId, messageId = ""] = match;
+  if (!validUuid(serverId) || !validUuid(channelId)) return send(res, 400, { ok: false, error: "INVALID_SERVER_OR_CHANNEL_ID" });
+  const prefix = messagePrefix(serverId, channelId);
+  if (req.method === "GET" && !messageId) {
+    await neonAction("check_permission", serverId, token, { permission: "View channels" });
+    await importLegacyMessages(serverId, channelId, token);
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 80));
+    return send(res, 200, { ok: true, messages: await readMessages(prefix, limit) });
+  }
+  if (req.method === "POST" && !messageId) {
+    const input = await readBody(req);
+    const content = typeof input.content === "string" ? input.content.trim() : "";
+    if (!content) return send(res, 400, { ok: false, error: "EMPTY_MESSAGE" });
+    if (content.length > 4000) return send(res, 413, { ok: false, error: "MESSAGE_TOO_LARGE" });
+    const prepared = await neonAction("prepare_message", serverId, token, { channel_id: channelId });
+    const identity = prepared.profile;
+    const createdAt = new Date().toISOString();
+    const id = crypto.randomUUID();
+    const reverseTime = String(9999999999999 - Date.now()).padStart(13, "0");
+    const key = prefix + reverseTime + "_" + id + ".json";
+    const message = {
+      id, server_id: serverId, channel_id: channelId, sender_profile_id: identity.id,
+      content, created_at: createdAt, edited_at: null, deleted_at: null,
+      profiles: {
+        display_name: String(identity.display_name || "").slice(0, 80),
+        username: String(identity.username || "").slice(0, 32),
+        avatar_url: String(identity.avatar_url || "").slice(0, 500)
+      }
+    };
+    await writeR2Json(key, message, {
+      server_id: serverId, channel_id: channelId, message_id: id,
+      sender_profile_id: String(identity.id), kind: "channel-message"
+    });
+    return send(res, 200, { ok: true, message });
+  }
+  if (req.method === "DELETE" && validUuid(messageId)) {
+    const identity = await getIdentity(token);
+    await neonAction("check_permission", serverId, token, { permission: "View channels" });
+    const listed = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, MaxKeys: 1000 }));
+    const object = (listed.Contents || []).find(item => item.Key?.endsWith("_" + messageId + ".json"));
+    if (!object?.Key) return send(res, 404, { ok: false, error: "MESSAGE_NOT_FOUND" });
+    const message = await readR2Json(object.Key);
+    if (message.sender_profile_id !== identity.id) {
+      await neonAction("check_permission", serverId, token, { permission: "Manage messages" });
+    }
+    message.content = "";
+    message.deleted_at = new Date().toISOString();
+    await writeR2Json(object.Key, message, {
+      server_id: serverId, channel_id: channelId, message_id: messageId,
+      sender_profile_id: String(message.sender_profile_id || ""), kind: "channel-message"
+    });
+    return send(res, 200, { ok: true, deleted: true });
+  }
+  return send(res, 405, { ok: false, error: "METHOD_NOT_ALLOWED" });
+}
+async function handleMemberSnapshot(req, res, serverId, token) {
+  if (!validUuid(serverId)) return send(res, 400, { ok: false, error: "INVALID_SERVER_ID" });
+  const input = await readBody(req);
+  const [server, memberResult] = await Promise.all([
+    castdooAction("get_server", serverId, token),
+    castdooAction("list_members", serverId, token)
+  ]);
+  const exclude = String(input.exclude_profile_id || "");
+  if (exclude && exclude !== String(server.current_profile_id || "")) {
+    return send(res, 403, { ok: false, error: "INVALID_MEMBER_EXCLUSION" });
+  }
+  const members = (memberResult.members || [])
+    .filter(member => !exclude || String(member.profile_id) !== exclude)
+    .map(member => ({
+      profile_id: String(member.profile_id || ""),
+      public_id: String(member.profiles?.public_id || ""),
+      nickname: String(member.nickname || "").slice(0, 32),
+      display_name: String(member.profiles?.display_name || "").slice(0, 80),
+      username: String(member.profiles?.username || "").slice(0, 32),
+      avatar_url: String(member.profiles?.avatar_url || "").slice(0, 500),
+      role_name: String(member.castdoo_server_roles?.name || "Member").slice(0, 32),
+      joined_at: String(member.joined_at || "")
+    }));
+  if (members.some(member => !member.profile_id)) return send(res, 400, { ok: false, error: "MEMBER_ID_REQUIRED" });
+  const key = "servers/" + serverId + "/members/snapshot.json";
+  const payload = { schema_version: 1, server_id: serverId, generated_at: new Date().toISOString(), member_count: members.length, members };
+  const bytes = Buffer.from(JSON.stringify(payload));
+  await s3.send(new PutObjectCommand({
+    Bucket: BUCKET, Key: key, Body: bytes, ContentType: "application/json",
+    CacheControl: "private, max-age=60",
+    Metadata: { server_id: serverId, kind: "member-snapshot", schema_version: "1" }
+  }));
+  return send(res, 200, { ok: true, key, member_count: members.length, bytes: bytes.byteLength });
+}
+
 async function handler(req, res) {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url, "http://localhost");
 
   if (req.method === "GET" && url.pathname === "/health") {
     return send(res, 200, { ok: true, service: "castdoo-server-registry", storage: "cloudflare-r2", bucket: BUCKET });
+  }
+
+
+  const token = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "").trim();
+  const messageMatch = url.pathname.match(/^\\/internal\\/servers\\/([0-9a-f-]{36})\\/channels\\/([0-9a-f-]{36})\\/messages(?:\\/([0-9a-f-]{36}))?$/i);
+  if (messageMatch) {
+    if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
+    try { return await handleMessages(req, res, url, messageMatch, token); }
+    catch (error) {
+      const message = String(error?.message || "MESSAGE_API_FAILED");
+      const status = message === "SLOW_MODE" ? 429 :
+        ["AUTH_REQUIRED", "INVALID_TOKEN", "NOT_A_MEMBER", "BANNED_FROM_SERVER", "PERMISSION_DENIED", "SERVER_PRIVATE"].includes(message) ? 403 :
+        ["CHANNEL_READ_ONLY", "CHANNEL_NOT_FOUND", "EMPTY_MESSAGE"].includes(message) ? 400 :
+        message === "MESSAGE_TOO_LARGE" ? 413 : 500;
+      console.error("r2_channel_message_error", { server_id: messageMatch[1], channel_id: messageMatch[2], error: message });
+      return send(res, status, { ok: false, error: message });
+    }
+  }
+  const memberMatch = url.pathname.match(/^\\/internal\\/servers\\/([0-9a-f-]{36})\\/members$/i);
+  if (req.method === "POST" && memberMatch) {
+    if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
+    try { return await handleMemberSnapshot(req, res, memberMatch[1], token); }
+    catch (error) {
+      const message = String(error?.message || "SNAPSHOT_FAILED");
+      console.error("member_snapshot_failed", { server_id: memberMatch[1], error: message });
+      const status = ["AUTH_REQUIRED", "INVALID_TOKEN", "NOT_A_MEMBER", "SERVER_PRIVATE", "PERMISSION_DENIED"].includes(message) ? 403 : 500;
+      return send(res, status, { ok: false, error: message });
+    }
   }
 
   if (req.method === "GET" && url.pathname === "/api/servers") {
