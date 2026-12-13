@@ -798,7 +798,7 @@ async function handler(req,res) {
       const input = await body(req);
       const email = String(input.email || "").trim().toLowerCase();
       if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: "Enter a valid email address." });
-      const rows = await infraSupabase("discovery_allowed_emails", { on_conflict: "email", select: "email,added_at,added_by" }, "POST", { email, added_by: "admin" });
+      const existing = await infraSupabase("discovery_allowed_emails", { email: "eq." + email, select: "email", limit: "1" });\n      const rows = existing.length ? existing : await infraSupabase("discovery_allowed_emails", { select: "email,added_at,added_by" }, "POST", { email, added_by: "admin" });
       await infraSupabase("castdoo_infra_audit_logs", {}, "POST", { actor: "admin", action: "discovery.email.added", target_id: email, details: {} });
       return send(res, 200, { email: rows[0]?.email || email });
     } catch (error) { return infraError(res, error, "Could not add Discovery email"); }
