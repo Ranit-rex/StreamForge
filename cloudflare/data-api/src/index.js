@@ -120,7 +120,7 @@ export default {
       try { return await handleMessages(request,env,url,parts,token); }
       catch(error) {
         const message=error instanceof Error?error.message:"MESSAGE_API_FAILED";
-        const status=message==="SLOW_MODE"?429:["AUTH_REQUIRED","INVALID_TOKEN","NOT_A_MEMBER","BANNED_FROM_SERVER","PERMISSION_DENIED","SERVER_PRIVATE"].includes(message)?403:500;
+        const status=message==="SLOW_MODE"?429:["AUTH_REQUIRED","INVALID_TOKEN","NOT_A_MEMBER","BANNED_FROM_SERVER","PERMISSION_DENIED","SERVER_PRIVATE"].includes(message)?403:["CHANNEL_READ_ONLY","CHANNEL_NOT_FOUND"].includes(message)?400:500;
         console.error(JSON.stringify({event:"r2_channel_message_error",server_id:parts[3],channel_id:parts[5],error:message}));
         return json({ok:false,error:message},status);
       }
