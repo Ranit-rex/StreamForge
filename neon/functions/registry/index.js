@@ -96,7 +96,7 @@ async function syncLegacyMembers(sid, identity) {
         const values=batch.map((member,index)=>{
           const base=2+index*4;
           params.push(member.profile_id,member.role_id,member.nickname,member.joined_at);
-          return `($1,${base},${base+1}::uuid,${base+2},${base+3}::timestamptz,now())`;
+          return `($1,$${base},$${base+1}::uuid,$${base+2},$${base+3}::timestamptz,now())`;
         });
         await c.query(
           "INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) VALUES "+values.join(",")+" ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()",
@@ -114,7 +114,7 @@ async function syncLegacyMembers(sid, identity) {
         const values=batch.map((ban,index)=>{
           const base=2+index*4;
           params.push(ban.profile_id,ban.actor_profile_id,ban.reason,ban.expires_at);
-          return `($1,${base},${base+1},${base+2},${base+3}::timestamptz)`;
+          return `($1,$${base},$${base+1},$${base+2},$${base+3}::timestamptz)`;
         });
         await c.query(
           "INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES "+values.join(",")+" ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at",
