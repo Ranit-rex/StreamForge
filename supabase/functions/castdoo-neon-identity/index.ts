@@ -46,6 +46,19 @@ async function serverContext(serverId:string,profileId:string){
  const role=(memberResult.data as any)?.castdoo_server_roles;
  return {server_id:serverId,is_owner:serverResult.data.owner_profile_id===profileId,is_member:!!memberResult.data,role_id:memberResult.data?.role_id??null,role_name:role?.name??"Member",permissions:Array.isArray(role?.permissions)?role.permissions:["View channels","Send messages"],is_banned:!!banResult.data,member_count:countResult.count??0};
 }
+async function legacyServerData(serverId:string,profileId:string){
+ const context=await serverContext(serverId,profileId);
+ const {data:server,error:serverError}=await admin.from("castdoo_servers").select("owner_profile_id").eq("id",serverId).is("deleted_at",null).maybeSingle();
+ if(serverError)throw serverError;
+ if(!server||(!context.is_member&&server.owner_profile_id!==profileId))throw new Error("PERMISSION_DENIED");
+ const [members,roles,bans]=await Promise.all([
+  admin.from("castdoo_server_members").select("profile_id,role_id,nickname,joined_at").eq("server_id",serverId).order("joined_at").limit(1000),
+  admin.from("castdoo_server_roles").select("id,name,color,position,permissions,is_system").eq("server_id",serverId).order("position"),
+  admin.from("castdoo_server_bans").select("profile_id,actor_profile_id,reason,expires_at").eq("server_id",serverId).limit(1000)
+ ]);
+ for(const result of [members,roles,bans])if(result.error)throw result.error;
+ return {server_id:serverId,members:members.data??[],roles:roles.data??[],bans:bans.data??[]};
+}
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
@@ -53,10 +66,15 @@ Deno.serve(async req=>{
   const who=await identity(req),profile=await resolveProfile(who),body=await req.json().catch(()=>({}));
   const serverId=clean(body.server_id,64);
   const membership=serverId?await serverContext(serverId,profile.id):null;
+  if(body.action==="list_legacy_members"){
+   if(!serverId)throw new Error("INVALID_SERVER_ID");
+   const legacy=await legacyServerData(serverId,profile.id);
+   return json({ok:true,profile,provider:who.provider,membership,...legacy});
+  }
   return json({ok:true,profile,provider:who.provider,membership});
  }catch(e){
   const code=e instanceof Error?e.message:"IDENTITY_LOOKUP_FAILED";
-  const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","INVALID_SERVER_ID","SERVER_NOT_FOUND"];
+  const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","INVALID_SERVER_ID","SERVER_NOT_FOUND","PERMISSION_DENIED"];
   return json({ok:false,error:known.includes(code)?code:"IDENTITY_LOOKUP_FAILED"},known.includes(code)?401:500);
  }
 });
