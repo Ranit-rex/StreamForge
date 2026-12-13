@@ -243,7 +243,7 @@ async function runAction(action: string, input: Record<string, unknown>, req: Re
 
   if (action.startsWith("discovery_") || action.startsWith("admin_discovery_")) {
     const caller = await verifyCaller(req);
-    await requireDiscoveryAccess(caller);
+    if (action.startsWith("discovery_")) await requireDiscoveryAccess(caller);
     const me = await profileFor(caller);
     return await runDiscovery(action, input, caller, me);
   }
