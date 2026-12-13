@@ -234,6 +234,30 @@ internal suspend fun castDooSearchCreatorProfiles(context: Context, query: Strin
         }
 }
 
+
+private const val CASTDOO_DISCOVERY_GATEWAY_URL = "https://castdoo-community-api.gameyt444.workers.dev/discovery"
+
+/** Discovery posts use the dedicated Cloudflare Worker gateway; other social APIs stay on Supabase. */
+internal suspend fun castDooDiscoveryCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+    val token = castDooSocialToken(context)
+    val request = Request.Builder()
+        .url(CASTDOO_DISCOVERY_GATEWAY_URL)
+        .addHeader("apikey", CASTDOO_SOCIAL_KEY)
+        .addHeader("Authorization", "Bearer $token")
+        .addHeader("Content-Type", "application/json")
+        .post(payload.toString().toRequestBody(castDooSocialJson))
+        .build()
+    castDooSocialHttp.newCall(request).execute().use { response ->
+        val raw = response.body?.string().orEmpty()
+        val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+        if (!response.isSuccessful) {
+            val message = json.optString("message").ifBlank { json.optString("error") }.ifBlank { "Discovery service unavailable." }
+            throw IllegalStateException(message)
+        }
+        json
+    }
+}
+
 internal suspend fun castDooSocialCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()
