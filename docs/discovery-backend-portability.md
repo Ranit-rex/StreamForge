@@ -42,14 +42,14 @@ Do not blindly retry writes against another provider after a timeout: the first 
 
 The central media service is deployed in the Dc Cloudflare account and is the only service with R2 bucket bindings/credentials.
 
-- `castdoo-media`: user-uploaded photos, videos, voice notes and attachments.
+- `castdoo-media`: private user uploads (currently image uploads; other media types can be added under the same contract).
 - `castdoo-content`: Discovery and creator content, thumbnails and generated variants.
-- API Workers in Riderog or other accounts request upload authorization and media operations from the central media API.
+- API Workers in Riderog or other accounts call the central media API over HTTPS; the media service streams the bytes into R2 and returns stable media IDs/URLs.
 - The media API validates the Supabase session and Discovery beta access, validates MIME type and size, generates opaque object IDs, and streams uploads into the correct private R2 bucket. Discovery media is served through the Worker; user media is private and owner-scoped.
 - Store media metadata and object keys in the relevant application database; store bytes only in R2.
 - Use stable media IDs/delivery URLs so changing the storage implementation does not change post IDs or client contracts.
 - Strip EXIF location metadata from images, generate thumbnails, and apply retention/deletion cleanup.
-- R2 bucket access remains private unless a deliberate public-delivery policy is implemented.
+- R2 buckets remain private. Discovery media is deliberately delivered through the Media API's opaque URL; private user media requires the owner's authenticated session.
 
 ## Current Discovery rollout
 
