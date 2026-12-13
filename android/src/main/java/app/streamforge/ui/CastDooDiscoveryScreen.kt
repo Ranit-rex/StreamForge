@@ -34,11 +34,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val DiscoveryInk = Color(0xFF172033)
-private val DiscoveryMuted = Color(0xFF778197)
-private val DiscoveryCanvas = Color(0xFFF5F6FA)
-private val DiscoveryAccent = Color(0xFF5367D9)
-private val DiscoveryLine = Color(0xFFE8EAF0)
+private val DiscoveryInk = Color(0xFF171923)
+private val DiscoveryMuted = Color(0xFF747987)
+private val DiscoveryCanvas = Color.White
+private val DiscoveryAccent = Color(0xFF3657D6)
+private val DiscoveryLine = Color(0xFFE9EAF0)
 
 @Composable
 internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
@@ -108,50 +108,45 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(DiscoveryCanvas)) {
+    Column(Modifier.fillMaxSize().background(Color.White)) {
         Row(
-            Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 18.dp, vertical = 15.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 17.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Discovery", color = DiscoveryInk, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("A feed from the CastDoo community", color = DiscoveryMuted, fontSize = 12.sp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Discovery", color = DiscoveryInk, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("Ideas, updates and creators", color = DiscoveryMuted, fontSize = 13.sp)
             }
             IconButton(onClick = { scope.launch { loadPage(reset = true) } }, enabled = !loadingInitial && !loadingMore) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh feed", tint = DiscoveryAccent)
+                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh feed", tint = DiscoveryInk)
             }
         }
+        HorizontalDivider(color = DiscoveryLine)
 
-        Surface(
-            color = Color.White,
-            shape = RoundedCornerShape(18.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, DiscoveryLine),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE9EDFF)), contentAlignment = Alignment.Center) {
+                Text("C", color = DiscoveryAccent, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Have something to share?", color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Write a post for your community", color = DiscoveryMuted, fontSize = 12.sp)
+            }
+            Button(
+                onClick = { composerOpen = true },
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent, contentColor = Color.White),
+                contentPadding = PaddingValues(horizontal = 15.dp, vertical = 9.dp)
             ) {
-                Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFFE9ECFF)), contentAlignment = Alignment.Center) {
-                    Text("C", color = DiscoveryAccent, fontWeight = FontWeight.Bold)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Share something", color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Post an update for the community", color = DiscoveryMuted, fontSize = 11.sp)
-                }
-                FilledTonalButton(
-                    onClick = { composerOpen = true },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0xFFEEF0FF), contentColor = DiscoveryAccent),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 9.dp)
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Create post", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("Post", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        HorizontalDivider(color = DiscoveryLine)
 
         if (error.isNotBlank()) {
             Text(error, color = Color(0xFFB42336), fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp))
@@ -160,40 +155,40 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             if (loadingInitial && posts.isEmpty()) {
                 items(4) {
-                    Surface(color = Color.White, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(Modifier.size(38.dp).clip(CircleShape).background(Color(0xFFEDEFF5)))
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(Modifier.width(116.dp).height(10.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEDEFF5)))
-                                    Box(Modifier.width(76.dp).height(8.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F2F6)))
-                                }
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFEDEFF5)))
+                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Box(Modifier.width(122.dp).height(11.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEDEFF5)))
+                                Box(Modifier.width(82.dp).height(9.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F2F6)))
                             }
-                            Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFF1F2F6)))
-                            Box(Modifier.width(110.dp).height(9.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F2F6)))
                         }
+                        Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFF1F2F6)))
+                        Box(Modifier.fillMaxWidth(0.68f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFF1F2F6)))
                     }
+                    HorizontalDivider(color = DiscoveryLine)
                 }
             }
 
             if (!loadingInitial && posts.isEmpty() && error.isBlank()) {
                 item {
-                    Surface(color = Color.White, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(28.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("Your feed starts here", color = DiscoveryInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Be the first to share an update with the CastDoo community.", color = DiscoveryMuted, fontSize = 13.sp)
-                            Button(onClick = { composerOpen = true }, colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)) {
-                                Text("Create the first post")
-                            }
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 64.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFFF0F2FF)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, tint = DiscoveryAccent, modifier = Modifier.size(27.dp))
+                        }
+                        Text("Your feed starts here", color = DiscoveryInk, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Share the first update and start a conversation with the community.", color = DiscoveryMuted, fontSize = 13.sp)
+                        Button(onClick = { composerOpen = true }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)) {
+                            Text("Create a post")
                         }
                     }
                 }
@@ -203,13 +198,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 val author = post.optJSONObject("author") ?: JSONObject()
                 val name = author.optString("display_name").ifBlank { author.optString("username").ifBlank { "CastDoo creator" } }
                 val username = author.optString("username")
-                Surface(
-                    color = Color.White,
-                    shape = RoundedCornerShape(18.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, DiscoveryLine),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(horizontal = 15.dp, vertical = 14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 17.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val avatar = author.optString("avatar_url")
                             if (avatar.startsWith("https://")) {
@@ -223,15 +212,14 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                 Text(name, color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(if (username.isNotBlank()) "@$username" else "CastDoo creator", color = DiscoveryMuted, fontSize = 11.sp)
                             }
-                            TextButton(onClick = { onOpenCreator(author.optString("public_id")) }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                                Text("Profile", color = DiscoveryAccent, fontSize = 11.sp)
+                            TextButton(onClick = { onOpenCreator(author.optString("public_id")) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
+                                Text("View", color = DiscoveryAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
-                            Icon(Icons.Outlined.MoreHoriz, contentDescription = "Post options", tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
+                            
                         }
-                        Spacer(Modifier.height(13.dp))
-                        Text(post.optString("body"), color = DiscoveryInk, fontSize = 14.sp, lineHeight = 21.sp)
                         Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(color = Color(0xFFF0F1F5))
+                        Text(post.optString("body"), color = DiscoveryInk, fontSize = 15.sp, lineHeight = 23.sp)
+                        Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val liked = post.optBoolean("liked_by_me")
                             TextButton(
@@ -272,19 +260,19 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                 contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
                             ) { Text("Report", color = DiscoveryMuted, fontSize = 11.sp) }
                         }
-                    }
                 }
+                HorizontalDivider(color = DiscoveryLine)
             }
 
             if (loadingMore) item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DiscoveryAccent)
                     Spacer(Modifier.width(10.dp))
                     Text("Loading more posts", color = DiscoveryMuted, fontSize = 12.sp)
                 }
             }
             if (!hasMore && posts.isNotEmpty()) item {
-                Text("You’re all caught up", color = DiscoveryMuted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text("You’re all caught up", color = DiscoveryMuted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
