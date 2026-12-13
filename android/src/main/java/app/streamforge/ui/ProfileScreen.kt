@@ -169,7 +169,14 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         dismissButton = { TextButton(onClick = { showSignOut = false }) { Text("Cancel") } }
     )
 
-    var tab by remember { mutableStateOf(ProfileTab.Videos) }
+    var tab by remember { mutableStateOf(ProfileTab.Posts) }
+    val ownDiscoveryPosts = remember(user?.uid, supabaseProfile?.toString()) { mutableStateListOf<JSONObject>() }
+    var ownPostsProfileId by remember(user?.uid, supabaseProfile?.toString()) { mutableStateOf("") }
+    var ownPostsLoading by remember(user?.uid, supabaseProfile?.toString()) { mutableStateOf(false) }
+    var ownPostsError by remember(user?.uid, supabaseProfile?.toString()) { mutableStateOf("") }
+    var ownPostsPage by remember(user?.uid, supabaseProfile?.toString()) { mutableIntStateOf(0) }
+    var ownPostsHasMore by remember(user?.uid, supabaseProfile?.toString()) { mutableStateOf(false) }
+    var selectedOwnPost by remember(user?.uid, supabaseProfile?.toString()) { mutableStateOf<JSONObject?>(null) }
     var showConnections by remember { mutableStateOf(false) }
     var showStyle by remember { mutableStateOf(false) }
     remember { CastDooProfileStyle.load(context); CastDooMyProfile.load(context); 0 }
@@ -178,6 +185,14 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     LaunchedEffect(CastDooMyProfile.savedName) { if (CastDooMyProfile.savedName.isNotBlank()) displayName = CastDooMyProfile.savedName }
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
         runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
+    }
+
+    LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
+        ownDiscoveryPosts.clear()
+        ownPostsProfileId = ""
+        ownPostsPage = 0
+        ownPostsHasMore = false
+        loadOwnDiscoveryPosts(reset = true)
     }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
@@ -207,6 +222,40 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     val streakDays = remember { CastDooDailyStreak.streak(context) }
     val memberSince = createdAt.takeIf { it != "—" }?.takeLast(4) ?: "New"
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
+
+    suspend fun loadOwnDiscoveryPosts(reset: Boolean) {
+        if (ownPostsLoading) return
+        ownPostsLoading = true
+        ownPostsError = ""
+        try {
+            if (reset || ownPostsProfileId.isBlank()) {
+                castDooLoadSocial(context)
+                ownPostsProfileId = CastDooSocialCache.myProfile?.id.orEmpty()
+            }
+            if (ownPostsProfileId.isBlank()) throw IllegalStateException("Your CastDoo creator profile is still syncing. Pull to retry.")
+            val page = if (reset) 0 else ownPostsPage + 1
+            val result = castDooSocialCall(
+                context,
+                JSONObject().put("action", "discovery_profile_posts")
+                    .put("profile_id", ownPostsProfileId)
+                    .put("page", page)
+            )
+            val rows = result.optJSONArray("posts") ?: org.json.JSONArray()
+            if (reset) ownDiscoveryPosts.clear()
+            val known = ownDiscoveryPosts.mapTo(mutableSetOf()) { it.optString("id") }
+            for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { post ->
+                if (known.add(post.optString("id"))) ownDiscoveryPosts.add(JSONObject(post.toString()))
+            }
+            ownPostsPage = page
+            ownPostsHasMore = result.optBoolean("has_more")
+        } catch (error: Exception) {
+            ownPostsError = error.localizedMessage ?: "Could not load your posts."
+        } finally {
+            ownPostsLoading = false
+        }
+    }
+
+    val profileScope = rememberCoroutineScope()
 
     fun shareProfile() { showShareQr = true }
 
@@ -251,9 +300,77 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             CreatorButton("Connections", Modifier.weight(0.9f)) { CastDooSocialCache.initialConnectionsTab = "Suggested"; showConnections = true }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = ProfileBlue)
-        CreatorTabs(listOf(CreatorTab("Videos", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), tab.ordinal) { tab = ProfileTab.values()[it] }
+        CreatorTabs(listOf(CreatorTab("Posts", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), tab.ordinal) { tab = ProfileTab.values()[it] }
         when (tab) {
-            ProfileTab.Videos -> ProfileComingSoon("Videos", "Clips you share will show up here.", Icons.Outlined.VideoLibrary)
+            ProfileTab.Posts -> Column(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your posts", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    if (ownPostsLoading) {
+                        CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = ProfileBlue)
+                    } else {
+                        IconButton(onClick = { profileScope.launch { loadOwnDiscoveryPosts(reset = true) } }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh posts", tint = ProfileBlue)
+                        }
+                    }
+                }
+                if (ownPostsError.isNotBlank() && ownDiscoveryPosts.isEmpty()) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Posts couldn't load", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(ownPostsError, color = ProfileMuted, fontSize = 12.sp)
+                        TextButton(onClick = { profileScope.launch { loadOwnDiscoveryPosts(reset = true) } }) {
+                            Text("Try again", color = ProfileBlue)
+                        }
+                    }
+                } else if (ownDiscoveryPosts.isEmpty() && !ownPostsLoading) {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Outlined.GridView, contentDescription = null, tint = ProfileBlue, modifier = Modifier.size(30.dp))
+                        Text("No posts yet", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("Your photos, videos and updates from Discovery will appear here.", color = ProfileMuted, fontSize = 12.sp)
+                    }
+                } else {
+                    ownDiscoveryPosts.chunked(3).forEach { rowPosts ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            rowPosts.forEach { post ->
+                                CreatorPostTile(
+                                    post = post,
+                                    modifier = Modifier.weight(1f).aspectRatio(1f),
+                                    onClick = {
+                                        val url = post.optString("media_url")
+                                        val uri = runCatching { Uri.parse(url) }.getOrNull()
+                                        val type = uri?.getQueryParameter("type").orEmpty()
+                                        val video = type.startsWith("video/") || url.endsWith(".mp4") || url.endsWith(".webm")
+                                        val valid = uri?.let {
+                                            it.scheme == "https" &&
+                                                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+                                                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+                                        } == true
+                                        if (valid && video) {
+                                            runCatching {
+                                                val mime = type.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
+                                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri!!, mime))
+                                            }
+                                        } else {
+                                            selectedOwnPost = JSONObject(post.toString())
+                                        }
+                                    }
+                                )
+                            }
+                            repeat(3 - rowPosts.size) { Spacer(Modifier.weight(1f).aspectRatio(1f)) }
+                        }
+                    }
+                    if (ownPostsHasMore) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !ownPostsLoading,
+                            onClick = { profileScope.launch { loadOwnDiscoveryPosts(reset = false) } }
+                        ) { Text(if (ownPostsLoading) "Loading…" else "Load more posts", color = ProfileBlue) }
+                    }
+                }
+            }
             ProfileTab.Live -> ProfileComingSoon("Live", "Your streams and replays will show up here.", Icons.Outlined.Sensors)
             ProfileTab.About -> {
                 ProfileGroup("About") {
@@ -277,6 +394,38 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             }
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    selectedOwnPost?.let { selected ->
+        val mediaUrl = selected.optString("media_url")
+        val uri = runCatching { Uri.parse(mediaUrl) }.getOrNull()
+        val mediaType = uri?.getQueryParameter("type").orEmpty()
+        val validImage = uri?.let {
+            it.scheme == "https" &&
+                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true &&
+                !mediaType.startsWith("video/")
+        } == true
+        AlertDialog(
+            onDismissRequest = { selectedOwnPost = null },
+            title = { Text("Your post") },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (validImage) AsyncImage(
+                        model = mediaUrl,
+                        contentDescription = "Your post image",
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Fit
+                    )
+                    if (selected.optString("body").isNotBlank()) Text(selected.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text("\${selected.optInt("like_count")} likes · \${selected.optInt("reply_count")} replies", color = ProfileMuted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedOwnPost = null }) { Text("Close") } }
+        )
     }
 
     if (showShareQr) CastDooProfileShareDialog(displayName, publicId) { showShareQr = false }
@@ -331,7 +480,7 @@ private fun ProfileActionButton(label: String, modifier: Modifier, onClick: () -
 }
 
 private enum class ProfileTab(val label: String, val icon: ImageVector) {
-    Videos("Videos", Icons.Outlined.GridView),
+    Posts("Posts", Icons.Outlined.GridView),
     Live("Live", Icons.Outlined.Sensors),
     About("About", Icons.Outlined.Person)
 }
