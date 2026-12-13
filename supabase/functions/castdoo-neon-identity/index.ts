@@ -63,7 +63,12 @@ Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
  if(req.method!=="POST")return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
  try{
-  const who=await identity(req),profile=await resolveProfile(who),body=await req.json().catch(()=>({}));
+  const declared=Number(req.headers.get("content-length")||0);
+  if(declared>8192)return json({ok:false,error:"REQUEST_TOO_LARGE"},413);
+  const raw=await req.text();
+  if(new TextEncoder().encode(raw).byteLength>8192)return json({ok:false,error:"REQUEST_TOO_LARGE"},413);
+  let body:any={};try{body=raw?JSON.parse(raw):{}}catch{return json({ok:false,error:"INVALID_JSON"},400)}
+  const who=await identity(req),profile=await resolveProfile(who);
   const serverId=clean(body.server_id,64);
   const membership=serverId?await serverContext(serverId,profile.id):null;
   if(body.action==="list_legacy_members"){
