@@ -39,9 +39,10 @@ async function getProfile(req, serverId = "") {
 async function getMembership(sid, profileId, legacy = null) {
   let member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
   if (!member.rowCount) {
-    const owner=await pool.query("SELECT owner_profile_id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+    const owner=await pool.query("SELECT owner_profile_id,settings ? 'legacy_members_synced_at' AS legacy_synced FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     const isOwner=owner.rowCount && owner.rows[0].owner_profile_id===profileId;
-    if (isOwner || (legacy?.server_id===sid && legacy?.is_member===true)) {
+    const canBootstrapLegacy=owner.rowCount && owner.rows[0].legacy_synced!==true && legacy?.server_id===sid && legacy?.is_member===true;
+    if (isOwner || canBootstrapLegacy) {
       let roleId=null;
       if(isOwner){
         const ownerRole=await pool.query("SELECT id FROM public.castdoo_registry_roles WHERE server_id=$1 AND name='Owner' ORDER BY position DESC LIMIT 1", [sid]);
@@ -62,8 +63,7 @@ async function getMembership(sid, profileId, legacy = null) {
 async function syncLegacyMembers(sid, identity) {
   const state=await pool.query("SELECT settings->>'legacy_members_synced_at' AS synced_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
   if(!state.rowCount) fail("SERVER_NOT_FOUND");
-  const lastSync=Date.parse(state.rows[0].synced_at||"");
-  if(Number.isFinite(lastSync)&&Date.now()-lastSync<6*60*60*1000) return;
+  if(state.rows[0].synced_at) return;
   if (!SB || !KEY || !identity.token) fail("LEGACY_SYNC_UNAVAILABLE");
   const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
     method:"POST",
