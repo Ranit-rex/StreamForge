@@ -37,11 +37,21 @@ async function getProfile(req, serverId = "") {
 }
 async function getMembership(sid, profileId, legacy = null) {
   let member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
-  if (!member.rowCount && legacy?.server_id===sid && legacy?.is_member===true) {
-    const role = legacy.role_id ? await pool.query("SELECT id FROM public.castdoo_registry_roles WHERE server_id=$1 AND id=$2", [sid,legacy.role_id]) : {rowCount:0,rows:[]};
-    const roleId = role.rowCount ? role.rows[0].id : null;
-    await pool.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id) VALUES($1,$2,$3) ON CONFLICT(server_id,profile_id) DO NOTHING", [sid,profileId,roleId]);
-    member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
+  if (!member.rowCount) {
+    const owner=await pool.query("SELECT owner_profile_id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+    const isOwner=owner.rowCount && owner.rows[0].owner_profile_id===profileId;
+    if (isOwner || (legacy?.server_id===sid && legacy?.is_member===true)) {
+      let roleId=null;
+      if(isOwner){
+        const ownerRole=await pool.query("SELECT id FROM public.castdoo_registry_roles WHERE server_id=$1 AND name='Owner' ORDER BY position DESC LIMIT 1", [sid]);
+        if(ownerRole.rowCount) roleId=ownerRole.rows[0].id;
+      }else if(legacy.role_id){
+        const role=await pool.query("SELECT id FROM public.castdoo_registry_roles WHERE server_id=$1 AND id=$2", [sid,legacy.role_id]);
+        if(role.rowCount) roleId=role.rows[0].id;
+      }
+      await pool.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id) VALUES($1,$2,$3) ON CONFLICT(server_id,profile_id) DO NOTHING", [sid,profileId,roleId]);
+      member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
+    }
   }
   const ban = await pool.query("SELECT profile_id FROM public.castdoo_registry_bans WHERE server_id=$1 AND profile_id=$2 AND (expires_at IS NULL OR expires_at>now())", [sid, profileId]);
   if (!member.rowCount) return { is_member:false, is_banned:!!ban.rowCount, permissions:[] };
