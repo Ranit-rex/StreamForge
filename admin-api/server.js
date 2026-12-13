@@ -812,11 +812,11 @@ async function handler(req,res) {
         `SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,
           s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,
           s.member_count,s.created_at,s.updated_at,
-          (SELECT count(*)::int FROM public.castdoo_app_members m WHERE m.server_id=s.id) AS actual_member_count,
-          (SELECT count(*)::int FROM public.castdoo_app_categories c WHERE c.server_id=s.id) AS category_count,
-          (SELECT count(*)::int FROM public.castdoo_app_channels c WHERE c.server_id=s.id) AS channel_count,
-          (SELECT count(*)::int FROM public.castdoo_app_roles r WHERE r.server_id=s.id) AS role_count
-         FROM public.castdoo_app_servers s
+          (SELECT count(*)::int FROM public.castdoo_registry_members m WHERE m.server_id=s.id) AS actual_member_count,
+          (SELECT count(*)::int FROM public.castdoo_registry_categories c WHERE c.server_id=s.id) AS category_count,
+          (SELECT count(*)::int FROM public.castdoo_registry_channels c WHERE c.server_id=s.id) AS channel_count,
+          (SELECT count(*)::int FROM public.castdoo_registry_roles r WHERE r.server_id=s.id) AS role_count
+         FROM public.castdoo_registry_servers s
          WHERE s.deleted_at IS NULL AND ($1::timestamptz IS NULL OR (s.created_at,s.id)<($1::timestamptz,$2::uuid))
          ORDER BY s.created_at DESC,s.id DESC LIMIT $3`,
         [cursorDate, cursorId, limit + 1]
@@ -849,12 +849,13 @@ async function handler(req,res) {
         const cursorDate = cursor?.joinedAt && !Number.isNaN(Date.parse(cursor.joinedAt)) ? new Date(cursor.joinedAt).toISOString() : null;
         const cursorId = cursorDate && /^[0-9a-f-]{36}$/i.test(String(cursor.profileId || "")) ? String(cursor.profileId) : null;
         const rows = await sql.unsafe(
-          `SELECT m.profile_id::text AS profile_id,m.nickname,m.joined_at,m.last_seen_at,m.timed_out_until,
+          `SELECT m.profile_id::text AS profile_id,m.nickname,m.joined_at,
+            NULL::timestamptz AS last_seen_at,NULL::timestamptz AS timed_out_until,
             m.role_id::text AS role_id,COALESCE(r.name,'Member') AS role_name,COALESCE(r.color,'#A7B0C0') AS role_color,
             COALESCE(r.permissions,'[]'::jsonb) AS permissions
-           FROM public.castdoo_app_members m
-           LEFT JOIN public.castdoo_app_roles r ON r.server_id=m.server_id AND r.id=m.role_id
-           WHERE m.server_id=$1::uuid AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)<($2::timestamptz,$3::uuid))
+           FROM public.castdoo_registry_members m
+           LEFT JOIN public.castdoo_registry_roles r ON r.server_id=m.server_id AND r.id=m.role_id
+           WHERE m.server_id=$1::uuid AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)<($2::timestamptz,$3::text))
            ORDER BY m.joined_at DESC,m.profile_id DESC LIMIT $4`,
           [serverId, cursorDate, cursorId, limit + 1]
         );
@@ -866,7 +867,7 @@ async function handler(req,res) {
           profile: profiles.get(String(row.profile_id)) || null
         }));
         const last = page[page.length - 1];
-        const countRows = await sql.unsafe("SELECT count(*)::int AS total FROM public.castdoo_app_members WHERE server_id=$1::uuid", [serverId]);
+        const countRows = await sql.unsafe("SELECT count(*)::int AS total FROM public.castdoo_registry_members WHERE server_id=$1::uuid", [serverId]);
         return send(res, 200, {
           serverId, total: Number(countRows[0]?.total || 0), members,
           nextCursor: hasMore && last ? adminCursorEncode({ joinedAt: last.joined_at, profileId: last.profile_id }) : null,
@@ -877,15 +878,15 @@ async function handler(req,res) {
         `SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,
           s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,
           s.member_count,s.settings,s.created_at,s.updated_at,
-          (SELECT count(*)::int FROM public.castdoo_app_members m WHERE m.server_id=s.id) AS actual_member_count
-         FROM public.castdoo_app_servers s WHERE s.id=$1::uuid AND s.deleted_at IS NULL LIMIT 1`,
+          (SELECT count(*)::int FROM public.castdoo_registry_members m WHERE m.server_id=s.id) AS actual_member_count
+         FROM public.castdoo_registry_servers s WHERE s.id=$1::uuid AND s.deleted_at IS NULL LIMIT 1`,
         [serverId]
       );
       if (!rows.length) return send(res, 404, { error: "Community server not found" });
       const [categories, channels, roles, owners] = await Promise.all([
-        sql.unsafe("SELECT id::text AS id,name,position,created_at FROM public.castdoo_app_categories WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
-        sql.unsafe("SELECT id::text AS id,category_id::text AS category_id,name,topic,channel_type,position,read_only,slow_mode_seconds,created_at FROM public.castdoo_app_channels WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
-        sql.unsafe("SELECT id::text AS id,name,color,position,permissions,is_system,created_at FROM public.castdoo_app_roles WHERE server_id=$1::uuid ORDER BY position DESC,name", [serverId]),
+        sql.unsafe("SELECT id::text AS id,name,position,created_at FROM public.castdoo_registry_categories WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
+        sql.unsafe("SELECT id::text AS id,category_id::text AS category_id,name,topic,channel_type,position,read_only,slow_mode_seconds,created_at FROM public.castdoo_registry_channels WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
+        sql.unsafe("SELECT id::text AS id,name,color,position,permissions,is_system,created_at FROM public.castdoo_registry_roles WHERE server_id=$1::uuid ORDER BY position DESC,name", [serverId]),
         communityProfiles([rows[0].owner_profile_id])
       ]);
       const server = {
