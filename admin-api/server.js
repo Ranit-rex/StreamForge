@@ -2,6 +2,7 @@ import http from "node:http";
 import { MongoClient, ObjectId } from "mongodb";
 import crypto from "node:crypto";
 import webpush from "web-push";
+import postgres from "postgres";
 import { initializeApp, cert, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -144,6 +145,12 @@ async function authorized(req) {
 }
 const SUPABASE_URL = (process.env.SUPABASE_URL || "").trim().replace(/\/$/, "");
 const SUPABASE_SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || "").trim();
+const NEON_DATABASE_URL = (process.env.NEON_DATABASE_URL || "").trim();
+let communityNeonSql;
+function communityDatabase() {
+  if (!NEON_DATABASE_URL) throw Object.assign(new Error("Community server database is not configured on the Admin API."), { status: 503 });
+  return communityNeonSql ??= postgres(NEON_DATABASE_URL, { max: 5, idle_timeout: 30, connect_timeout: 10, prepare: false });
+}
 async function verifiedAppIdentity(req) {
   const firebase = await firebaseUser(req).catch(() => null);
   if (firebase?.uid) return { id: firebase.uid, provider: "firebase", email: String(firebase.email || "").trim().toLowerCase() };
@@ -767,6 +774,130 @@ async function handler(req,res) {
   };
   const infraError = (res, error, fallback) => send(res, error.status || 500, { error: error.status ? error.message : fallback });
   const infraRange = value => ({ "1h": 60, "24h": 1440, "7d": 10080, "30d": 43200 }[value] || 1440);
+  const adminCursorEncode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const adminCursorDecode = value => {
+    if (!value) return null;
+    try { const parsed = JSON.parse(Buffer.from(String(value), "base64url").toString("utf8")); return parsed && typeof parsed === "object" ? parsed : null; }
+    catch { return null; }
+  };
+  const communityProfiles = async ids => {
+    const unique = [...new Set(ids.map(value => String(value || "")).filter(value => /^[0-9a-f-]{36}$/i.test(value)))];
+    if (!unique.length) return new Map();
+    try {
+      const rows = await infraSupabase("profiles", {
+        select: "id,public_id,username,display_name,avatar_url",
+        id: "in.(" + unique.join(",") + ")",
+        limit: String(unique.length)
+      });
+      return new Map((rows || []).map(row => [String(row.id), {
+        publicId: String(row.public_id || ""),
+        username: String(row.username || ""),
+        displayName: String(row.display_name || row.username || "CastDoo member"),
+        avatarUrl: String(row.avatar_url || "")
+      }]));
+    } catch (error) {
+      console.error("admin_community_profile_lookup_failed", error.message);
+      return new Map();
+    }
+  };
+
+  if (req.method === "GET" && url.pathname === "/api/admin/community/servers") {
+    try {
+      const sql = communityDatabase();
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
+      const cursor = adminCursorDecode(url.searchParams.get("cursor"));
+      const cursorDate = cursor?.createdAt && !Number.isNaN(Date.parse(cursor.createdAt)) ? new Date(cursor.createdAt).toISOString() : null;
+      const cursorId = cursorDate && /^[0-9a-f-]{36}$/i.test(String(cursor.id || "")) ? String(cursor.id) : null;
+      const rows = await sql.unsafe(
+        `SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,
+          s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,
+          s.member_count,s.created_at,s.updated_at,
+          (SELECT count(*)::int FROM public.castdoo_app_members m WHERE m.server_id=s.id) AS actual_member_count,
+          (SELECT count(*)::int FROM public.castdoo_app_categories c WHERE c.server_id=s.id) AS category_count,
+          (SELECT count(*)::int FROM public.castdoo_app_channels c WHERE c.server_id=s.id) AS channel_count,
+          (SELECT count(*)::int FROM public.castdoo_app_roles r WHERE r.server_id=s.id) AS role_count
+         FROM public.castdoo_app_servers s
+         WHERE s.deleted_at IS NULL AND ($1::timestamptz IS NULL OR (s.created_at,s.id)<($1::timestamptz,$2::uuid))
+         ORDER BY s.created_at DESC,s.id DESC LIMIT $3`,
+        [cursorDate, cursorId, limit + 1]
+      );
+      const hasMore = rows.length > limit;
+      const page = rows.slice(0, limit);
+      const owners = await communityProfiles(page.map(row => row.owner_profile_id));
+      const servers = page.map(row => ({
+        ...row,
+        member_count: Number(row.actual_member_count ?? row.member_count ?? 0),
+        owner: owners.get(String(row.owner_profile_id)) || null
+      }));
+      const last = page[page.length - 1];
+      return send(res, 200, {
+        servers,
+        nextCursor: hasMore && last ? adminCursorEncode({ createdAt: last.created_at, id: last.id }) : null,
+        pageSize: limit
+      });
+    } catch (error) { return infraError(res, error, "Could not load CastDoo community servers"); }
+  }
+
+  const communityServerMatch = url.pathname.match(/^\\/api\\/admin\\/community\\/servers\\/([0-9a-f-]{36})(?:\\/(members))?$/i);
+  if (req.method === "GET" && communityServerMatch) {
+    const serverId = communityServerMatch[1];
+    try {
+      const sql = communityDatabase();
+      if (communityServerMatch[2] === "members") {
+        const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 50));
+        const cursor = adminCursorDecode(url.searchParams.get("cursor"));
+        const cursorDate = cursor?.joinedAt && !Number.isNaN(Date.parse(cursor.joinedAt)) ? new Date(cursor.joinedAt).toISOString() : null;
+        const cursorId = cursorDate && /^[0-9a-f-]{36}$/i.test(String(cursor.profileId || "")) ? String(cursor.profileId) : null;
+        const rows = await sql.unsafe(
+          `SELECT m.profile_id::text AS profile_id,m.nickname,m.joined_at,m.last_seen_at,m.timed_out_until,
+            m.role_id::text AS role_id,COALESCE(r.name,'Member') AS role_name,COALESCE(r.color,'#A7B0C0') AS role_color,
+            COALESCE(r.permissions,'[]'::jsonb) AS permissions
+           FROM public.castdoo_app_members m
+           LEFT JOIN public.castdoo_app_roles r ON r.server_id=m.server_id AND r.id=m.role_id
+           WHERE m.server_id=$1::uuid AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)<($2::timestamptz,$3::uuid))
+           ORDER BY m.joined_at DESC,m.profile_id DESC LIMIT $4`,
+          [serverId, cursorDate, cursorId, limit + 1]
+        );
+        const hasMore = rows.length > limit;
+        const page = rows.slice(0, limit);
+        const profiles = await communityProfiles(page.map(row => row.profile_id));
+        const members = page.map(row => ({
+          ...row,
+          profile: profiles.get(String(row.profile_id)) || null
+        }));
+        const last = page[page.length - 1];
+        const countRows = await sql.unsafe("SELECT count(*)::int AS total FROM public.castdoo_app_members WHERE server_id=$1::uuid", [serverId]);
+        return send(res, 200, {
+          serverId, total: Number(countRows[0]?.total || 0), members,
+          nextCursor: hasMore && last ? adminCursorEncode({ joinedAt: last.joined_at, profileId: last.profile_id }) : null,
+          pageSize: limit
+        });
+      }
+      const rows = await sql.unsafe(
+        `SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,
+          s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,
+          s.member_count,s.settings,s.created_at,s.updated_at,
+          (SELECT count(*)::int FROM public.castdoo_app_members m WHERE m.server_id=s.id) AS actual_member_count
+         FROM public.castdoo_app_servers s WHERE s.id=$1::uuid AND s.deleted_at IS NULL LIMIT 1`,
+        [serverId]
+      );
+      if (!rows.length) return send(res, 404, { error: "Community server not found" });
+      const [categories, channels, roles, owners] = await Promise.all([
+        sql.unsafe("SELECT id::text AS id,name,position,created_at FROM public.castdoo_app_categories WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
+        sql.unsafe("SELECT id::text AS id,category_id::text AS category_id,name,topic,channel_type,position,read_only,slow_mode_seconds,created_at FROM public.castdoo_app_channels WHERE server_id=$1::uuid ORDER BY position,name", [serverId]),
+        sql.unsafe("SELECT id::text AS id,name,color,position,permissions,is_system,created_at FROM public.castdoo_app_roles WHERE server_id=$1::uuid ORDER BY position DESC,name", [serverId]),
+        communityProfiles([rows[0].owner_profile_id])
+      ]);
+      const server = {
+        ...rows[0],
+        member_count: Number(rows[0].actual_member_count ?? rows[0].member_count ?? 0),
+        owner: owners.get(String(rows[0].owner_profile_id)) || null,
+        categories, channels, roles
+      };
+      return send(res, 200, { server });
+    } catch (error) { return infraError(res, error, "Could not load community server details"); }
+  }
+
 
   if (req.method === "GET" && url.pathname === "/api/admin/infrastructure/overview") {
     try {
