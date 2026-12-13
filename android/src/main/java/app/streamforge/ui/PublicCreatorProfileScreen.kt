@@ -381,9 +381,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                                         val type = uri?.getQueryParameter("type").orEmpty()
                                         val isVideo = type.startsWith("video/") || url.endsWith(".mp4") || url.endsWith(".webm")
                                         val valid = uri?.let {
-                                            it.scheme == "https" &&
-                                                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
-                                                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+                                            (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)
                                         } == true
                                         if (valid && isVideo) {
                                             runCatching {
@@ -443,9 +441,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         val uri = runCatching { Uri.parse(mediaUrl) }.getOrNull()
         val mediaType = uri?.getQueryParameter("type").orEmpty()
         val validImage = uri?.let {
-            it.scheme == "https" &&
-                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
-                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true &&
+            (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true) &&
                 !mediaType.startsWith("video/")
         } == true
         AlertDialog(
@@ -487,9 +483,7 @@ internal fun CreatorPostTile(post: JSONObject, modifier: Modifier = Modifier, on
     val mediaType = remember(mediaUrl) { uri?.getQueryParameter("type").orEmpty() }
     val isVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
     val validMedia = uri?.let {
-        it.scheme == "https" &&
-            it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
-            it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+        (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)
     } == true
     Box(
         modifier.clip(RoundedCornerShape(9.dp)).background(CastDooPalette.BlueTint).clickable(onClick = onClick)
