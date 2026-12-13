@@ -55,6 +55,26 @@ import kotlin.coroutines.resumeWithException
 
 
 private const val CASTDOO_MEDIA_API_URL = "https://castdoo-media-api.castdoo-dc.workers.dev"
+private const val CASTDOO_SERVICE_DIRECTORY_URL = "https://castdoo-community-api.gameyt444.workers.dev/v1/services"
+
+private suspend fun resolveCastDooMediaApiUrl(context: Context): String = withContext(Dispatchers.IO) {
+    val prefs = context.getSharedPreferences("castdoo_service_directory_v1", Context.MODE_PRIVATE)
+    val cached = prefs.getString("media_base_url", null)?.trimEnd('/')
+    val updatedAt = prefs.getLong("updated_at", 0L)
+    if (!cached.isNullOrBlank() && System.currentTimeMillis() - updatedAt < 15 * 60 * 1000L) return@withContext cached
+    val request = Request.Builder().url(CASTDOO_SERVICE_DIRECTORY_URL).get().build()
+    runCatching {
+        castDooMediaHttp.newBuilder().callTimeout(12, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IllegalStateException("Service directory unavailable.")
+            val directory = JSONObject(response.body?.string().orEmpty())
+            val base = directory.optJSONObject("services")?.optJSONObject("media")?.optString("base_url").orEmpty().trimEnd('/')
+            val parsed = Uri.parse(base)
+            if (parsed.scheme != "https" || parsed.host.isNullOrBlank()) throw IllegalStateException("Invalid media service URL.")
+            prefs.edit().putString("media_base_url", base).putLong("updated_at", System.currentTimeMillis()).apply()
+            base
+        }
+    }.getOrElse { cached?.takeIf { it.startsWith("https://") } ?: CASTDOO_MEDIA_API_URL }
+}
 private val castDooMediaHttp = OkHttpClient.Builder()
     .connectTimeout(20, TimeUnit.SECONDS)
     .writeTimeout(120, TimeUnit.SECONDS)
@@ -90,8 +110,9 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
         }
         if (copied <= 0L) throw IllegalArgumentException("The selected file is empty.")
         val token = castDooSocialToken(context)
+        val mediaApiUrl = resolveCastDooMediaApiUrl(context)
         val request = Request.Builder()
-            .url("$CASTDOO_MEDIA_API_URL/v1/discovery")
+            .url("$mediaApiUrl/v1/discovery")
             .addHeader("apikey", CASTDOO_SOCIAL_KEY)
             .addHeader("Authorization", "Bearer $token")
             .post(temp.asRequestBody(mime.toMediaType()))
