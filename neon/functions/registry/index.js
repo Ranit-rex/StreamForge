@@ -116,13 +116,24 @@ async function run(action, b, identity) {
     await pool.query("UPDATE public.castdoo_registry_servers SET deleted_at=now(),discoverable=false,updated_at=now() WHERE id=$1",[sid]);
     return { deleted:true };
   }
+  if (action === "prepare_message") {
+    await requirePermission(sid, identity, "Send messages");
+    const channelId=clean(b.channel_id,64);
+    const channel=await pool.query("SELECT id,server_id,name,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,channelId]);
+    if(!channel.rowCount) fail("CHANNEL_NOT_FOUND");
+    if(channel.rows[0].read_only) fail("CHANNEL_READ_ONLY");
+    const seconds=Math.min(21600,Math.max(1,Number(channel.rows[0].slow_mode_seconds)||1));
+    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - make_interval(secs=>$4::double precision) RETURNING last_sent_at", [sid,channelId,identity.profile.id,seconds]);
+    if(!reserved.rowCount) fail("SLOW_MODE");
+    return { channel:channel.rows[0], profile:identity.profile, reserved:true };
+  }
   if (action === "reserve_message_slot") {
     await requirePermission(sid, identity, "Send messages");
     const channelId=clean(b.channel_id,64);
     const channel=await pool.query("SELECT id FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,channelId]);
     if(!channel.rowCount) fail("CHANNEL_NOT_FOUND");
     const seconds=Math.min(21600,Math.max(1,Number(b.cooldown_seconds)||1));
-    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - make_interval(secs=>$4) RETURNING last_sent_at", [sid,channelId,profile.id,seconds]);
+    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - make_interval(secs=>$4::double precision) RETURNING last_sent_at", [sid,channelId,profile.id,seconds]);
     if(!reserved.rowCount) fail("SLOW_MODE");
     return { reserved:true, last_sent_at:reserved.rows[0].last_sent_at };
   }
@@ -289,7 +300,7 @@ export default { async fetch(req) {
   try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","SLOW_MODE","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","CHANNEL_READ_ONLY","SLOW_MODE","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
