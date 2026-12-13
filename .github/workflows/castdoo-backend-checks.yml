@@ -11,6 +11,7 @@ on:
       - "supabase/functions/castdoo-servers/**"
       - "supabase/functions/castdoo-neon-identity/**"
       - ".github/workflows/castdoo-backend-checks.yml"
+      - "deno.json"
   workflow_dispatch:
 
 permissions:
