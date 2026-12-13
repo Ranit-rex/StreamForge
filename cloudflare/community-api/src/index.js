@@ -1,13 +1,10 @@
-const SERVICES = {
-  community: "https://castdoo-data-api.castdoo-dc.workers.dev",
-  realtime: "https://castdoo-chat-relay-01.gameyt444.workers.dev"
-};
+const SUPABASE_SOCIAL_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social";
 
 const cors = {
   "access-control-allow-origin": "*",
-  "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "access-control-allow-headers": "authorization,content-type,x-requested-with",
-  "access-control-expose-headers": "content-type,etag,x-castdoo-upstream",
+  "access-control-allow-methods": "POST,OPTIONS,GET",
+  "access-control-allow-headers": "authorization,apikey,content-type,x-requested-with",
+  "access-control-expose-headers": "content-type,etag,x-castdoo-service",
   "access-control-max-age": "86400"
 };
 
@@ -22,23 +19,6 @@ function json(data, status = 200) {
   });
 }
 
-function withCors(response, service) {
-  // A WebSocket upgrade response owns a live socket; cloning it into a
-  // regular Response would silently break the connection.
-  if (response.webSocket) return response;
-
-  const headers = new Headers(response.headers);
-  for (const [key, value] of Object.entries(cors)) headers.set(key, value);
-  headers.set("x-castdoo-gateway", "castdoo-community-api");
-  headers.set("x-castdoo-upstream", service);
-  headers.set("cache-control", "no-store");
-  return new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers
-  });
-}
-
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -50,50 +30,58 @@ export default {
     if (url.pathname === "/health") {
       return json({
         ok: true,
-        service: "castdoo-community-api",
-        role: "discord-like-community-api-gateway",
-        routes: {
-          servers_channels_messages: SERVICES.community,
-          dm_group_chat_voice: SERVICES.realtime
-        },
-        storage: "central-r2-via-community-data-api",
-        metadata: "neon-via-community-data-api"
+        service: "castdoo-discovery-api",
+        purpose: "Discovery feed, posts, replies, likes and reports",
+        metadata: "existing Supabase Discovery database",
+        media_storage: "R2 integration pending"
       });
     }
 
-    let upstream;
-    let service;
-    if (url.pathname.startsWith("/internal/servers/")) {
-      upstream = SERVICES.community;
-      service = "community-data";
-    } else if (url.pathname.startsWith("/v1/") || url.pathname.startsWith("/api/voice/")) {
-      upstream = SERVICES.realtime;
-      service = "chat-realtime";
-    } else {
+    if (url.pathname !== "/discovery" && url.pathname !== "/discovery/") {
       return json({ ok: false, error: "ROUTE_NOT_FOUND" }, 404);
     }
+    if (request.method !== "POST") {
+      return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
+    }
 
-    const target = new URL(url.pathname + url.search, upstream);
-    const headers = new Headers(request.headers);
-    headers.delete("host");
-    headers.set("x-castdoo-gateway", "castdoo-community-api");
+    const authorization = request.headers.get("authorization");
+    const apikey = request.headers.get("apikey");
+    if (!authorization || !apikey) {
+      return json({ ok: false, error: "AUTHORIZATION_REQUIRED" }, 401);
+    }
+
+    const headers = new Headers({
+      "authorization": authorization,
+      "apikey": apikey,
+      "content-type": request.headers.get("content-type") || "application/json",
+      "accept": "application/json",
+      "x-castdoo-gateway": "castdoo-community-api"
+    });
 
     try {
-      const init = {
-        method: request.method,
+      const upstream = await fetch(SUPABASE_SOCIAL_URL, {
+        method: "POST",
         headers,
+        body: request.body,
         redirect: "manual"
-      };
-      if (!["GET", "HEAD"].includes(request.method)) init.body = request.body;
+      });
+      const responseHeaders = new Headers(upstream.headers);
+      for (const [key, value] of Object.entries(cors)) {
+        responseHeaders.set(key, value);
+      }
+      responseHeaders.set("cache-control", "no-store");
+      responseHeaders.set("x-castdoo-service", "discovery-social");
 
-      const response = await fetch(new Request(target, init));
-      return withCors(response, service);
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: responseHeaders
+      });
     } catch (error) {
       return json({
         ok: false,
-        error: "UPSTREAM_UNAVAILABLE",
-        service,
-        message: String(error?.message || error).slice(0, 180)
+        error: "DISCOVERY_UPSTREAM_UNAVAILABLE",
+        message: String(error?.message || error).slice(0, 160)
       }, 502);
     }
   }
