@@ -96,7 +96,7 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
             .toRequestBody("application/json; charset=utf-8".toMediaType())
         val initRequest = Request.Builder()
             .url("$CASTDOO_DISCOVERY_URL/media/upload")
-            .addHeader("apikey", CASTDOO_SOCIAL_KEY)
+            .addHeader("apikey", CASTDOO_DISCOVERY_KEY)
             .addHeader("Authorization", "Bearer $token")
             .post(initBody)
             .build()
