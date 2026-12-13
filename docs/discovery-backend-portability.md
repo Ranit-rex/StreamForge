@@ -1,51 +1,72 @@
-# Discovery backend portability contract
+# CastDoo distributed API and central storage architecture
 
-## Current deployment
+## Architecture rule
 
-- Client applications call the Discovery API through the Riderog Cloudflare Worker `castdoo-community-api` at `/discovery`. The Worker forwards the authenticated request to the existing Supabase Edge Function `castdoo-social` while preserving the current action/response contract.
-- Supabase Postgres remains the source of truth for post text and metadata, replies, likes, reports, follows and creator profile relationships during this compatibility phase. Do not move or rewrite these records as part of the gateway rollout.
-- Android keeps feed JSON and its cursor in app-private SharedPreferences. It persists a process ID and list position so returning to Discovery in the same process does not reload fetched posts.
-- Playovia keeps feed pages in IndexedDB. Creator-profile navigation remains client-side.
-- The API returns a cursor for the next 15 feed posts. Creator profiles return 10 posts per page. The UI groups five posts into one visible card.
+CastDoo is designed as a multi-account, multi-provider system. Cloudflare account boundaries are deployment boundaries, not product boundaries. More Workers/APIs may be added under other Cloudflare accounts or on other platforms without changing the client-facing contracts.
 
-## API contract
+**Compute is distributed; object storage is centralized.**
 
-Keep client requests provider-neutral. Clients should depend on actions and response fields, not Supabase table names or SQL functions.
+- Multiple Cloudflare accounts may host API Workers.
+- APIs may later run on Cloudflare Workers, Cloud Run, AWS Lambda, Supabase Edge Functions, or another provider.
+- Only the Dc Cloudflare account owns the central Cloudflare R2 buckets.
+- Other accounts and platforms call the central media API over authenticated HTTPS. They do not create their own R2 buckets or store media locally.
+- Clients never receive R2 credentials and never depend on bucket-specific URLs.
 
-Current actions:
-- `discovery_my_profile`
-- `discovery_feed`
-- `discovery_profile_posts`
-- `discovery_replies`
-- `discovery_create_post`
-- `discovery_reply`
-- `discovery_like` / `discovery_unlike`
-- `discovery_delete_post`
-- `discovery_report_post`
-- `follow` / `unfollow`
+## Service boundaries
 
-A future backend must preserve the response contract for post IDs, author profile IDs, timestamps, body, media metadata, counts, liked state, follow state, `next_cursor` and `has_more`. Cursor values are opaque to clients.
+Route by capability, not by Cloudflare account:
 
-## Media storage contract
+| Capability | Service boundary | Storage / state |
+|---|---|---|
+| Discovery feed, posts, replies, likes | Discovery API | Neon/Supabase metadata during migration |
+| Photos, videos, voice notes, attachments | Central Media API in Dc | R2 `castdoo-media` / `castdoo-content` |
+| DMs and group realtime | Existing chat relay | Existing Durable Objects and encrypted envelopes |
+| Server/channel chat | Existing data API | Existing R2 message objects and Neon registry |
+| Party rooms | Existing Party Workers | Existing room ownership and routing; do not alter |
+| Future features | Independent APIs by capability | Choose database/state store separately; central R2 for file bytes |
 
-Do not store uploaded image bytes in Postgres or on the API VPS.
+A service may be deployed more than once for capacity or resilience. Each deployment must implement the same versioned API contract.
 
-- Store image objects in an S3-compatible object store.
-- Store only an object key, media type, byte size, dimensions and checksum in the database.
-- The API creates short-lived upload authorization, validates ownership and file limits, and records the resulting object key.
-- The API returns a stable media delivery URL or media ID. Clients must not depend on provider-specific bucket URLs.
-- Generate thumbnail and display-size variants, strip EXIF location metadata, and enforce MIME sniffing and size limits.
-- Deletion removes the database reference and schedules object cleanup. Failed cleanup must be retryable.
+## Service discovery and provider portability
 
-Cloudflare R2 is the preferred low-cost object store for Discovery image/video/audio bytes. The central `castdoo-content` bucket currently lives in the Dc Cloudflare account; the Riderog account does not have R2 enabled. Use a server-side storage gateway/binding in the Dc account rather than exposing R2 credentials to clients. Keep bucket name, endpoint, credentials and public delivery hostname in server-side configuration only. R2 upload/download and client media-picker integration are not yet deployed.
+- `GET /v1/services` on `castdoo-community-api` publishes the non-secret service directory and contract version.
+- Each API deployment is configured independently with provider-specific environment variables. No credentials or secrets are placed in the app or in this public directory.
+- The client keeps a stable bootstrap URL and can refresh service locations/configuration without an APK release.
+- Use explicit capability names (for example `discovery`, `media`, `chat`, `voice`) rather than account names in client code.
+- Maintain a provider adapter behind each capability. The Android and web clients depend only on the CastDoo request/response contract.
+- Health checks and deployment status are tracked per API deployment. A new provider is added as another implementation, not as a rewrite of every client.
 
-## Future migration
+Do not blindly retry writes against another provider after a timeout: the first provider may already have committed the request. Use idempotency keys and explicit ownership/replication before enabling write failover. Read failover may be added for idempotent reads after consistency behavior is defined.
 
-1. Keep the client API contract unchanged and move the API base URL through one configuration value per client.
-2. Implement the same actions on the replacement server, initially reading from the existing database.
-3. Move Postgres data with IDs preserved. Do not regenerate post, profile or media IDs.
-4. Copy image objects while preserving object keys. Verify object counts and checksums before changing delivery.
-5. Switch the API base URL after Android and web smoke tests pass.
-6. Keep the old API read-only for a rollback window, then retire it after request logs show no remaining traffic.
+## Central media API
 
-The API server and object store are separate components. Replacing Supabase must not require moving image bytes or changing post IDs.
+The central media service is deployed in the Dc Cloudflare account and is the only service with R2 bucket bindings/credentials.
+
+- `castdoo-media`: user-uploaded photos, videos, voice notes and attachments.
+- `castdoo-content`: Discovery and creator content, thumbnails and generated variants.
+- API Workers in Riderog or other accounts request upload authorization and media operations from the central media API.
+- The media API validates the user's identity, ownership, MIME type, file size, quotas and object key. It issues short-lived upload/download authorization or proxies the transfer.
+- Store media metadata and object keys in the relevant application database; store bytes only in R2.
+- Use stable media IDs/delivery URLs so changing the storage implementation does not change post IDs or client contracts.
+- Strip EXIF location metadata from images, generate thumbnails, and apply retention/deletion cleanup.
+- R2 bucket access remains private unless a deliberate public-delivery policy is implemented.
+
+## Current Discovery rollout
+
+- Android Discovery calls the Riderog Worker at `https://castdoo-community-api.gameyt444.workers.dev/discovery`.
+- The Worker forwards the existing authenticated action/response contract to `castdoo-social`.
+- The upstream is configurable with `DISCOVERY_UPSTREAM_URL`; the provider label is `DISCOVERY_PROVIDER`. This lets the same Worker source run against a future Cloud Run, Lambda, or other API adapter.
+- `GET /v1/services` publishes the service directory. The central media endpoint is intentionally marked pending until the Dc media API is deployed.
+- Supabase remains the source of truth for current Discovery post text/metadata, replies, likes, reports, follows and creator profile relationships. No existing rows are moved or regenerated.
+- DMs, server/channel chat and Party routing are not routed through this Discovery Worker.
+
+## Migration and rollout rules
+
+1. Add a new provider implementation with the same versioned contract.
+2. Run contract tests and read/write smoke tests against a staging dataset.
+3. Preserve user, profile, post and media IDs when moving metadata.
+4. Preserve R2 object keys or provide a verified mapping.
+5. Compare row/object counts and checksums before switching traffic.
+6. Switch the service directory only after Android and web smoke tests pass.
+7. Keep the old provider available for a rollback window.
+8. Never change Party room affinity or route Party traffic through a generic community gateway.
