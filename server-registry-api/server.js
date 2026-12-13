@@ -386,7 +386,10 @@ async function handler(req, res) {
 
 
   const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-  const messageMatch = url.pathname.match(/^\/internal\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})\/messages(?:\/([0-9a-f-]{36}))?$/i);
+  const routePath = url.pathname.replace(/\/+$/, "");
+  const routeStart = routePath.indexOf("/internal/servers/");
+  const normalizedPath = routeStart >= 0 ? routePath.slice(routeStart) : routePath;
+  const messageMatch = normalizedPath.match(/^\/internal\/servers\/([^/]+)\/channels\/([^/]+)\/messages(?:\/([^/]+))?$/i);
   if (messageMatch) {
     if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
     try { return await handleMessages(req, res, url, messageMatch, token); }
@@ -400,7 +403,7 @@ async function handler(req, res) {
       return send(res, status, { ok: false, error: message });
     }
   }
-  const memberMatch = url.pathname.match(/^\/internal\/servers\/([0-9a-f-]{36})\/members$/i);
+  const memberMatch = normalizedPath.match(/^\/internal\/servers\/([^/]+)\/members$/i);
   if (req.method === "POST" && memberMatch) {
     if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
     try { return await handleMemberSnapshot(req, res, memberMatch[1], token); }
@@ -475,6 +478,7 @@ async function handler(req, res) {
     }
   }
 
+  console.warn("r2_unmatched_route", { method: req.method, path: url.pathname });
   return send(res, 404, { error: "Route not found." });
 }
 
