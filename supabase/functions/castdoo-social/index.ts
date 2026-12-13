@@ -35,7 +35,7 @@ async function verifyCaller(req: Request) {
     });
     const uid = String(verified.payload.sub ?? "");
     if (!uid) throw new Error("INVALID_TOKEN");
-    return { provider: "firebase" as const, subject: uid, displayName: clean(verified.payload.name, 60), email: clean(verified.payload.email, 254).toLowerCase(), emailVerified: verified.payload.email_verified === true, accessToken: token };
+    return { provider: "firebase" as const, subject: uid, displayName: clean(verified.payload.name, 60), email: clean(verified.payload.email, 254).toLowerCase(), emailVerified: verified.payload.email_verified === true, isAdmin: verified.payload.admin === true, accessToken: token };
   }
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) throw new Error("INVALID_TOKEN");
@@ -230,14 +230,66 @@ async function checkMessageAccess(senderId: string, recipientId: string) {
 }
 
 
+const DISCOVERY_PRIVATE_BETA_EMAILS = new Set([
+  "mranit66@gmail.com",
+  "firegamingugw@gmail.com",
+  "vicranityt444@gmail.com",
+  "teamsrg91@gmail.com",
+]);
+
 async function requireDiscoveryAccess(caller: Awaited<ReturnType<typeof verifyCaller>>) {
   if (!caller.email || !caller.emailVerified) throw new Error("DISCOVERY_EMAIL_UNVERIFIED");
-  const { data: settings, error: settingsError } = await admin.from("discovery_settings").select("access_mode").eq("id", true).single();
-  if (settingsError) throw settingsError;
-  if (settings?.access_mode === "public") return;
-  const { data, error } = await admin.from("discovery_allowed_emails").select("email").eq("email", caller.email).maybeSingle();
-  if (error) throw error;
-  if (!data) throw new Error("DISCOVERY_ACCESS_DENIED");
+  if (!DISCOVERY_PRIVATE_BETA_EMAILS.has(caller.email.trim().toLowerCase())) {
+    throw new Error("DISCOVERY_ACCESS_DENIED");
+  }
+}
+
+async function runDiscoveryAdmin(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
+  if (caller.provider !== "firebase" || !caller.isAdmin || !caller.emailVerified) throw new Error("ADMIN_REQUIRED");
+  const audit = async (event: string, target: string, details: Record<string, unknown> = {}) => {
+    const { error } = await admin.from("castdoo_infra_audit_logs").insert({
+      actor: caller.email || caller.subject, action: event, target_id: target, details
+    });
+    if (error) console.error("discovery_admin_audit_failed", error.message);
+  };
+  if (action === "admin_discovery_get") {
+    const [settings, emails] = await Promise.all([
+      admin.from("discovery_settings").select("access_mode,updated_at").eq("id", true).single(),
+      admin.from("discovery_allowed_emails").select("email,added_at,added_by").order("added_at", { ascending: false }).limit(500)
+    ]);
+    if (settings.error) throw settings.error;
+    if (emails.error) throw emails.error;
+    return { access_mode: settings.data?.access_mode || "private", emails: emails.data || [] };
+  }
+  if (action === "admin_discovery_set_mode") {
+    const mode = clean(input.access_mode, 10);
+    if (mode !== "private" && mode !== "public") throw new Error("INVALID_DISCOVERY_MODE");
+    const { data, error } = await admin.from("discovery_settings").update({ access_mode: mode, updated_at: new Date().toISOString() }).eq("id", true).select("access_mode").single();
+    if (error) throw error;
+    await audit("discovery.access_mode.updated", "discovery", { access_mode: mode });
+    return { access_mode: data.access_mode };
+  }
+  if (action === "admin_discovery_add_email") {
+    const email = clean(input.email, 254).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("INVALID_DISCOVERY_EMAIL");
+    const { data: existing, error: findError } = await admin.from("discovery_allowed_emails").select("email").eq("email", email).maybeSingle();
+    if (findError) throw findError;
+    if (!existing) {
+      const { error } = await admin.from("discovery_allowed_emails").insert({ email, added_by: caller.email });
+      if (error) throw error;
+      await audit("discovery.email.added", email);
+    }
+    return { email };
+  }
+  if (action === "admin_discovery_remove_email") {
+    const email = clean(input.email, 254).toLowerCase();
+    if (!email || email.length > 254) throw new Error("INVALID_DISCOVERY_EMAIL");
+    const { error } = await admin.from("discovery_allowed_emails").delete().eq("email", email);
+    if (error) throw error;
+    await audit("discovery.email.removed", email);
+    return { removed: true, email };
+  }
+  throw new Error("UNKNOWN_ACTION");
 }
 
 async function runSocial(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
@@ -245,10 +297,60 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
 
   if (action.startsWith("discovery_")) await requireDiscoveryAccess(caller);
 
-  if (action === "discovery_feed" || action === "discovery_profile_posts") {
+  if (action === "discovery_feed") {
+    const limit = 10;
+    const queryTerm = clean(input.query, 100);
+    const mode = clean(input.mode, 20).toLowerCase() === "latest" ? "latest" : "for_you";
+    let cursor: Record<string, unknown> = {};
+    if (typeof input.cursor === "string" && input.cursor) {
+      try { cursor = JSON.parse(input.cursor) as Record<string, unknown>; } catch { throw new Error("INVALID_FEED_CURSOR"); }
+    } else if (input.cursor && typeof input.cursor === "object") {
+      cursor = input.cursor as Record<string, unknown>;
+    }
+    const asOf = typeof cursor.as_of === "string" && Number.isFinite(Date.parse(cursor.as_of))
+      ? new Date(cursor.as_of).toISOString() : new Date().toISOString();
+    const cursorScore = cursor.score === undefined || cursor.score === null ? null : Number(cursor.score);
+    const cursorCreatedAt = typeof cursor.created_at === "string" ? cursor.created_at : null;
+    const cursorId = typeof cursor.id === "string" ? cursor.id : null;
+    if (cursorScore !== null && (!Number.isFinite(cursorScore) || !cursorCreatedAt || !cursorId)) throw new Error("INVALID_FEED_CURSOR");
+
+    const { data: rows, error } = await admin.rpc("discovery_ranked_feed", {
+      p_viewer: me.id,
+      p_query: queryTerm,
+      p_mode: mode,
+      p_as_of: asOf,
+      p_cursor_score: cursorScore,
+      p_cursor_created_at: cursorCreatedAt,
+      p_cursor_id: cursorId,
+      p_limit: limit + 1
+    });
+    if (error) throw error;
+    const hasMore = (rows ?? []).length > limit;
+    const pageRows = (rows ?? []).slice(0, limit);
+    if (!pageRows.length) return { posts: [], has_more: false, next_cursor: null, mode, query: queryTerm };
+    const authors = [...new Set(pageRows.map((row: any) => row.author_profile_id))];
+    const { data: profiles, error: profileError } = await admin.from("profiles")
+      .select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authors);
+    if (profileError) throw profileError;
+    const profileMap = new Map((profiles ?? []).map((profile: any) => [profile.id, profile]));
+    const posts = pageRows.map((row: any) => ({
+      id: row.id, author_profile_id: row.author_profile_id, parent_post_id: row.parent_post_id,
+      repost_of: row.repost_of, body: row.body, media_url: row.media_url, created_at: row.created_at,
+      edited_at: row.edited_at, author: profileMap.get(row.author_profile_id) ?? null,
+      like_count: Number(row.like_count ?? 0), reply_count: Number(row.reply_count ?? 0),
+      liked_by_me: Boolean(row.liked_by_me)
+    }));
+    const last = pageRows[pageRows.length - 1] as any;
+    const nextCursor = hasMore ? JSON.stringify({
+      as_of: asOf, score: Number(last.score), created_at: last.created_at, id: last.id
+    }) : null;
+    return { posts, has_more: hasMore, next_cursor: nextCursor, mode, query: queryTerm };
+  }
+
+  if (action === "discovery_profile_posts") {
     const page = Math.max(0, Math.min(10000, Number(input.page) || 0));
-    const limit = 20;
-    const profileId = action === "discovery_profile_posts" ? clean(input.profile_id, 36) : "";
+    const limit = 10;
+    const profileId = clean(input.profile_id, 36);
     let query = admin.from("discovery_posts")
       .select("id,author_profile_id,parent_post_id,repost_of,body,media_url,created_at,edited_at")
       .is("deleted_at", null).is("parent_post_id", null)
@@ -259,26 +361,36 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const ids = (rows ?? []).map((row: any) => row.id);
     const authors = [...new Set((rows ?? []).map((row: any) => row.author_profile_id))];
     if (!ids.length) return { posts: [], has_more: false };
-    const [profiles, likes, mine, replies, blocks] = await Promise.all([
+    const [profiles, likes, mine, replies] = await Promise.all([
       admin.from("profiles").select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authors),
       admin.from("discovery_post_likes").select("post_id").in("post_id", ids),
       admin.from("discovery_post_likes").select("post_id").eq("profile_id", me.id).in("post_id", ids),
-      admin.from("discovery_posts").select("parent_post_id").in("parent_post_id", ids).is("deleted_at", null),
-      admin.from("profile_blocks").select("blocker_profile_id,blocked_profile_id")
-        .or(`blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${me.id}`)
+      admin.from("discovery_posts").select("parent_post_id").in("parent_post_id", ids).is("deleted_at", null)
     ]);
-    for (const result of [profiles, likes, mine, replies, blocks]) if (result.error) throw result.error;
-    const blockedIds = new Set((blocks.data ?? []).map((x: any) => x.blocker_profile_id === me.id ? x.blocked_profile_id : x.blocker_profile_id));
+    for (const result of [profiles, likes, mine, replies]) if (result.error) throw result.error;
     const profileMap = new Map((profiles.data ?? []).map((x: any) => [x.id, x]));
     const likeCounts = new Map<string, number>(), replyCounts = new Map<string, number>();
     for (const x of likes.data ?? []) likeCounts.set(x.post_id, (likeCounts.get(x.post_id) ?? 0) + 1);
     for (const x of replies.data ?? []) replyCounts.set(x.parent_post_id, (replyCounts.get(x.parent_post_id) ?? 0) + 1);
     const liked = new Set((mine.data ?? []).map((x: any) => x.post_id));
-    const posts = (rows ?? []).filter((x: any) => !blockedIds.has(x.author_profile_id)).map((x: any) => ({
+    const posts = (rows ?? []).map((x: any) => ({
       ...x, author: profileMap.get(x.author_profile_id) ?? null,
       like_count: likeCounts.get(x.id) ?? 0, reply_count: replyCounts.get(x.id) ?? 0, liked_by_me: liked.has(x.id)
     }));
     return { posts, has_more: (rows ?? []).length === limit };
+  }
+
+  if (action === "discovery_impressions") {
+    const postIds = Array.isArray(input.post_ids)
+      ? [...new Set(input.post_ids.slice(0, 20).map((id: unknown) => clean(id, 36)).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id)))]
+      : [];
+    if (!postIds.length) return { recorded: 0 };
+    const dwellMs = Math.max(0, Math.min(30000, Number(input.dwell_ms) || 0));
+    const { error } = await admin.rpc("record_discovery_impressions", {
+      p_viewer: me.id, p_post_ids: postIds, p_dwell_ms: dwellMs
+    });
+    if (error) throw error;
+    return { recorded: postIds.length };
   }
 
   if (action === "discovery_replies") {
@@ -672,11 +784,12 @@ Deno.serve(async (req: Request) => {
       } });
     }
     const caller = await verifyCaller(req);
+    if (action.startsWith("admin_discovery_")) return json(await runDiscoveryAdmin(action, input, caller));
     return json(await runSocial(action, input, caller));
   } catch (error) {
     const code = error instanceof Error ? error.message : "INTERNAL_ERROR";
     const known: Record<string, [number,string]> = {
-      AUTH_REQUIRED:[401,"Sign in required"], DISCOVERY_ACCESS_DENIED:[403,"Discovery is currently private. Your email has not been approved yet."], DISCOVERY_EMAIL_UNVERIFIED:[403,"Verify your email before using Discovery."], INVALID_POST:[400,"Write a post or select a valid post."], POST_NOT_FOUND:[404,"Post not found or unavailable."], INVALID_POST_REPORT:[400,"Choose a valid report reason."], POST_ALREADY_REPORTED:[409,"You already reported this post."], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
+      AUTH_REQUIRED:[401,"Sign in required"], ADMIN_REQUIRED:[403,"A verified CastDoo Firebase admin account is required."], INVALID_DISCOVERY_MODE:[400,"Access mode must be private or public."], INVALID_DISCOVERY_EMAIL:[400,"Enter a valid email address."], DISCOVERY_ACCESS_DENIED:[403,"Discovery is currently private. Your email has not been approved yet."], DISCOVERY_EMAIL_UNVERIFIED:[403,"Verify your email before using Discovery."], INVALID_FEED_CURSOR:[400,"The feed cursor is invalid. Refresh Discovery to continue."], INVALID_POST:[400,"Write a post or select a valid post."], POST_NOT_FOUND:[404,"Post not found or unavailable."], INVALID_POST_REPORT:[400,"Choose a valid report reason."], POST_ALREADY_REPORTED:[409,"You already reported this post."], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
       CHALLENGE_REQUIRED:[400,"Complete the signup security check"], CHALLENGE_INVALID:[400,"Signup security check expired; retry"],
       DEVICE_ID_REQUIRED:[400,"Device registration is required"], RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
       CAPTCHA_FAILED:[400,"Robot check failed"], INVALID_EMAIL:[400,"Enter a valid email"], INVALID_USERNAME:[400,"Username must be 3–24 letters, numbers, dots or underscores"],
