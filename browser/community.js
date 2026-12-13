@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.117.3";
 const CONFIG={
   firebaseApiKey:"AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
   firebaseProjectId:"castdoo",
