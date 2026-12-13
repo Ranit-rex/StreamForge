@@ -1,6 +1,10 @@
 package app.streamforge.ui
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -30,6 +34,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ModeComment
@@ -50,6 +56,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -175,6 +183,10 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     var notice by remember { mutableStateOf("") }
     var composerOpen by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var selectedMediaUri by remember { mutableStateOf<Uri?>(null) }
+    var uploadedMediaUrl by remember { mutableStateOf("") }
+    var uploadingMedia by remember { mutableStateOf(false) }
+    var mediaUploadError by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<JSONObject?>(null) }
     var replyDraft by remember { mutableStateOf("") }
     var replying by remember { mutableStateOf(false) }
@@ -182,6 +194,31 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     var replyError by remember { mutableStateOf("") }
     val replyItems = remember { mutableStateListOf<JSONObject>() }
     val snackbar = remember { SnackbarHostState() }
+
+    val discoveryMediaPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedMediaUri = uri
+            uploadedMediaUrl = ""
+            mediaUploadError = ""
+            scope.launch {
+                uploadingMedia = true
+                try {
+                    val uploaded = castDooUploadDiscoveryMedia(context, uri)
+                    uploadedMediaUrl = uploaded.optString("media_url")
+                    notice = "Media uploaded. Add a caption and post."
+                } catch (e: Exception) {
+                    selectedMediaUri = null
+                    mediaUploadError = e.message ?: "Could not upload media."
+                } finally {
+                    uploadingMedia = false
+                }
+            }
+        }
+    }
+
+
 
     // Who "you" are in the composer: the avatar and name from your own creator profile
     remember { CastDooProfileStyle.load(context); 0 }
@@ -330,7 +367,9 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         scope.launch {
             sending = true
             try {
-                val created = castDooDiscoveryCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
+                val payload = JSONObject().put("action", "discovery_create_post").put("body", draft.trim())
+                if (uploadedMediaUrl.isNotBlank()) payload.put("media_url", uploadedMediaUrl)
+                val created = castDooDiscoveryCall(context, payload)
                 val newPost = created.optJSONObject("post")
                 if (newPost != null) {
                     val localPost = JSONObject(newPost.toString())
@@ -339,6 +378,9 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     cacheRevision++
                 }
                 draft = ""
+                selectedMediaUri = null
+                uploadedMediaUrl = ""
+                mediaUploadError = ""
                 composerOpen = false
                 listState.scrollToItem(0)
             } catch (e: Exception) { error = e.message ?: "Post failed." }
@@ -619,11 +661,11 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     TextButton(onClick = { composerOpen = false }, enabled = !sending) { Text("Cancel", color = DiscoveryMuted) }
                     Spacer(Modifier.weight(1f))
                     Button(
-                        enabled = draft.isNotBlank() && !sending,
+                        enabled = (draft.isNotBlank() || uploadedMediaUrl.isNotBlank()) && !sending && !uploadingMedia,
                         onClick = { publishPost() },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)
-                    ) { Text(if (sending) "Posting…" else "Post", fontWeight = FontWeight.SemiBold) }
+                    ) { Text(if (sending) "Posting…" else if (uploadingMedia) "Uploading…" else "Post", fontWeight = FontWeight.SemiBold) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DiscoveryAvatar(CastDooProfileStyle.avatarId, myPhoto, myName, DiscoveryAvatarSize.dp)
@@ -641,10 +683,59 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                         }
                     )
                 }
-                Text(
-                    "${draft.length} / 2000", color = if (draft.length > 1850) CastDooPalette.Danger else DiscoveryMuted, fontSize = 12.sp,
-                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        enabled = !sending && !uploadingMedia,
+                        onClick = { discoveryMediaPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
+                    ) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (selectedMediaUri == null) "Add photo or video" else "Change media")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("${draft.length} / 2000", color = if (draft.length > 1850) CastDooPalette.Danger else DiscoveryMuted, fontSize = 12.sp)
+                }
+                selectedMediaUri?.let { uri ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)
+                            .border(1.dp, DiscoveryLine, RoundedCornerShape(14.dp)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        val mime = remember(uri) { context.contentResolver.getType(uri).orEmpty() }
+                        if (mime.startsWith("image/")) {
+                            AsyncImage(model = uri, contentDescription = "Selected Discovery image",
+                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
+                        } else {
+                            Box(Modifier.size(64.dp).clip(RoundedCornerShape(9.dp)).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = DiscoveryAccent, modifier = Modifier.size(28.dp))
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(if (mime.startsWith("video/")) "Video attachment" else "Photo attachment",
+                                color = DiscoveryInk, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(if (uploadingMedia) "Uploading to CastDoo…" else if (uploadedMediaUrl.isNotBlank()) "Ready to publish" else "Preparing upload",
+                                color = DiscoveryMuted, fontSize = 11.sp)
+                        }
+                        if (!uploadingMedia) IconButton(onClick = { selectedMediaUri = null; uploadedMediaUrl = "" }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", tint = DiscoveryMuted)
+                        }
+                    }
+                }
+                if (mediaUploadError.isNotBlank()) {
+                    Text(mediaUploadError, color = CastDooPalette.Danger, fontSize = 12.sp)
+                    TextButton(enabled = selectedMediaUri != null && !uploadingMedia, onClick = {
+                        selectedMediaUri?.let { uri ->
+                            scope.launch {
+                                uploadingMedia = true
+                                mediaUploadError = ""
+                                try { uploadedMediaUrl = castDooUploadDiscoveryMedia(context, uri).optString("media_url") }
+                                catch (e: Exception) { mediaUploadError = e.message ?: "Could not upload media." }
+                                finally { uploadingMedia = false }
+                            }
+                        }
+                    }) { Text("Retry upload") }
+                }
             }
         }
     }
