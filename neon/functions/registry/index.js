@@ -173,6 +173,7 @@ async function run(action, b, identity) {
     return { deleted:true };
   }
   if (action === "prepare_message") {
+    await syncLegacyMembers(sid, identity);
     await requirePermission(sid, identity, "Send messages");
     const channelId=clean(b.channel_id,64);
     const channel=await pool.query("SELECT id,server_id,name,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,channelId]);
@@ -194,12 +195,14 @@ async function run(action, b, identity) {
     return { reserved:true, last_sent_at:reserved.rows[0].last_sent_at };
   }
   if (action === "get_channel") {
+    await syncLegacyMembers(sid, identity);
     await requirePermission(sid, identity, "View channels");
     const channel=await pool.query("SELECT id,server_id,name,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,clean(b.channel_id,64)]);
     if(!channel.rowCount) fail("CHANNEL_NOT_FOUND");
     return { channel:channel.rows[0] };
   }
   if (action === "check_permission") {
+    await syncLegacyMembers(sid, identity);
     const permission=clean(b.permission,64);
     const allowed=["View channels","Send messages","Manage messages","Manage channels","Manage members","Kick members","Ban members","Create invites","Manage invites","Manage roles","Manage server"];
     if(!allowed.includes(permission)) fail("INVALID_PERMISSION");
