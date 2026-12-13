@@ -299,7 +299,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf(
-                        "home" to "Home", "users" to "Users", "growth" to "Analytics",
+                        "home" to "Home", "users" to "Users", "community" to "Servers", "growth" to "Analytics",
                         "rooms" to "Live rooms", "posters" to "Home posters", "support" to "Support calls", "safety" to "Safety", "testing" to "Testing", "settings" to "Settings"
                     ).forEach { (key, label) ->
                         FilterChip(selected = section == key, onClick = { section = key }, label = { Text(label) })
@@ -308,6 +308,7 @@ private fun AdminRoot(savedToken: String, saveToken: (String) -> Unit, clearToke
                 Spacer(Modifier.height(18.dp))
                 when (section) {
                     "growth" -> AdminAnalytics(token)
+                    "community" -> AdminCommunityServers(token)
                     "rooms" -> AdminRooms(token)
                     "posters" -> AdminHomePosters(token)
                     "support" -> AdminSupportCalls(token)
@@ -767,6 +768,201 @@ private fun InteractiveActivityGraph(values: List<Float>, selected: Int, onSelec
             drawCircle(Color(0xFF55D6A1), 7f, points[selected])
         } else if (points.isNotEmpty()) {
             drawCircle(Color(0xFF55D6FF), 5f, points.last())
+        }
+    }
+}
+
+@Composable
+private fun AdminCommunityServers(token: String) {
+    var servers by remember { mutableStateOf(JSONArray()) }
+    var serverCursor by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Loading community servers…") }
+    var selectedId by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf<JSONObject?>(null) }
+    var members by remember { mutableStateOf(JSONArray()) }
+    var memberCursor by remember { mutableStateOf("") }
+    var totalMembers by remember { mutableIntStateOf(0) }
+    var detailStatus by remember { mutableStateOf("") }
+    var loadingMembers by remember { mutableStateOf(false) }
+
+    fun loadServers(cursor: String? = null, append: Boolean = false) {
+        val path = "/api/admin/community/servers?limit=50" +
+            if (!cursor.isNullOrBlank()) "&cursor=" + android.net.Uri.encode(cursor) else ""
+        adminRequest(token, "GET", path, JSONObject()) { ok, response ->
+            if (ok) {
+                val page = response.optJSONArray("servers") ?: JSONArray()
+                if (append) {
+                    val combined = JSONArray()
+                    for (i in 0 until servers.length()) combined.put(servers.opt(i))
+                    for (i in 0 until page.length()) combined.put(page.opt(i))
+                    servers = combined
+                } else servers = page
+                serverCursor = response.optString("nextCursor", "")
+                status = servers.length().toString() + " community servers loaded" +
+                    if (serverCursor.isNotBlank()) " · more available" else ""
+            } else status = response.optString("error", "Community server directory unavailable")
+        }
+    }
+
+    fun loadMembers(serverId: String, cursor: String? = null, append: Boolean = false) {
+        loadingMembers = true
+        val path = "/api/admin/community/servers/" + android.net.Uri.encode(serverId) +
+            "/members?limit=50" +
+            if (!cursor.isNullOrBlank()) "&cursor=" + android.net.Uri.encode(cursor) else ""
+        adminRequest(token, "GET", path, JSONObject()) { ok, response ->
+            loadingMembers = false
+            if (ok) {
+                val page = response.optJSONArray("members") ?: JSONArray()
+                if (append) {
+                    val combined = JSONArray()
+                    for (i in 0 until members.length()) combined.put(members.opt(i))
+                    for (i in 0 until page.length()) combined.put(page.opt(i))
+                    members = combined
+                } else members = page
+                totalMembers = response.optInt("total", members.length())
+                memberCursor = response.optString("nextCursor", "")
+            } else detailStatus = response.optString("error", "Could not load members")
+        }
+    }
+
+    fun selectServer(serverId: String) {
+        selectedId = serverId
+        details = null
+        members = JSONArray()
+        memberCursor = ""
+        detailStatus = "Loading server details…"
+        adminRequest(token, "GET", "/api/admin/community/servers/" + android.net.Uri.encode(serverId), JSONObject()) { ok, response ->
+            if (ok) {
+                details = response.optJSONObject("server")
+                detailStatus = if (details == null) "Server details are unavailable." else ""
+            } else detailStatus = response.optString("error", "Could not load server details")
+        }
+        loadMembers(serverId)
+    }
+
+    LaunchedEffect(token) { loadServers() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Community servers", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF9BAABD), fontSize = 11.sp)
+            }
+            TextButton(onClick = { loadServers() }) { Text("Refresh") }
+        }
+        if (servers.length() == 0) AdminCard("No community servers", status)
+        for (index in 0 until servers.length()) {
+            val server = servers.optJSONObject(index) ?: continue
+            val id = server.optString("id")
+            val selected = selectedId == id
+            Card(
+                Modifier.fillMaxWidth().clickable { selectServer(id) },
+                colors = CardDefaults.cardColors(containerColor = if (selected) Color(0xFF1C3448) else Color(0xFF151F2B)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(server.optString("name", "Untitled server"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(server.optString("visibility", "unknown").uppercase(), color = Color(0xFF55D6FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        server.optString("slug") + " · " + server.optInt("member_count") + " members · " +
+                            server.optInt("channel_count") + " channels · " + server.optInt("role_count") + " roles",
+                        color = Color(0xFF9BAABD), fontSize = 11.sp
+                    )
+                    Text("ID  " + id, color = Color(0xFF73839A), fontSize = 9.sp)
+                }
+            }
+        }
+        if (serverCursor.isNotBlank()) {
+            OutlinedButton(onClick = { loadServers(serverCursor, true) }, modifier = Modifier.fillMaxWidth()) {
+                Text("Load more servers")
+            }
+        }
+
+        if (selectedId.isNotBlank()) {
+            Divider(color = Color(0xFF29384A))
+            Text("SERVER DETAILS", color = Color(0xFF55D6FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            val server = details
+            if (server == null) {
+                Text(detailStatus.ifBlank { "Loading server information…" }, color = Color(0xFF9BAABD), fontSize = 12.sp)
+            } else {
+                AdminCard(server.optString("name"), server.optString("description").ifBlank { "No description" })
+                AdminCard(
+                    "Server information",
+                    "Slug: " + server.optString("slug") +
+                        "\nID: " + server.optString("id") +
+                        "\nVisibility: " + server.optString("visibility") +
+                        "\nDiscoverable: " + server.optBoolean("discoverable") +
+                        "\nOwner profile: " + server.optString("owner_profile_id") +
+                        "\nCreated: " + server.optString("created_at") +
+                        "\nMembers: " + server.optInt("member_count")
+                )
+                val categories = server.optJSONArray("categories") ?: JSONArray()
+                val channels = server.optJSONArray("channels") ?: JSONArray()
+                val roles = server.optJSONArray("roles") ?: JSONArray()
+                AdminCard("Structure", categories.length().toString() + " categories · " + channels.length() + " channels · " + roles.length() + " roles")
+                for (i in 0 until categories.length()) {
+                    val category = categories.optJSONObject(i) ?: continue
+                    val categoryId = category.optString("id")
+                    val channelNames = (0 until channels.length()).mapNotNull { j ->
+                        channels.optJSONObject(j)?.takeIf { it.optString("category_id") == categoryId }?.optString("name")
+                    }
+                    Text(category.optString("name") + "  ·  " + channelNames.joinToString(", "), color = Color(0xFFDCE7F5), fontSize = 12.sp)
+                }
+                Text("Roles", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                for (i in 0 until roles.length()) {
+                    val role = roles.optJSONObject(i) ?: continue
+                    Text(
+                        role.optString("name") + " · " + role.optString("color") + " · " +
+                            (role.optJSONArray("permissions")?.length() ?: 0) + " permissions",
+                        color = Color(0xFF9BAABD), fontSize = 11.sp
+                    )
+                }
+            }
+
+            Divider(color = Color(0xFF29384A))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text("Members", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                    Text(totalMembers.toString() + " total · " + members.length() + " loaded", color = Color(0xFF9BAABD), fontSize = 11.sp)
+                }
+                TextButton(onClick = { loadMembers(selectedId) }, enabled = !loadingMembers) { Text("Refresh") }
+            }
+            if (members.length() == 0 && !loadingMembers) {
+                Text(detailStatus.ifBlank { "No members returned for this server." }, color = Color(0xFF9BAABD), fontSize = 12.sp)
+            }
+            for (i in 0 until members.length()) {
+                val member = members.optJSONObject(i) ?: continue
+                val profile = member.optJSONObject("profile")
+                val displayName = member.optString("nickname").ifBlank {
+                    profile?.optString("displayName").orEmpty().ifBlank {
+                        profile?.optString("username").orEmpty().ifBlank { "CastDoo member" }
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(displayName, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(member.optString("role_name", "Member"), color = Color(0xFF55D6A1), fontSize = 11.sp)
+                    }
+                    Text(
+                        (profile?.optString("publicId").orEmpty().takeIf { !it.isNullOrBlank() }?.let { "CastDoo ID $it · " } ?: "") +
+                            (profile?.optString("username").orEmpty().let { if (it.isBlank()) "" else "@$it · " }) +
+                            "Profile " + member.optString("profile_id"),
+                        color = Color(0xFF9BAABD), fontSize = 10.sp
+                    )
+                    Text("Joined " + member.optString("joined_at") + " · Last seen " +
+                        member.optString("last_seen_at", "unknown"), color = Color(0xFF73839A), fontSize = 9.sp)
+                }
+                if (i < members.length() - 1) Divider(color = Color(0xFF29384A))
+            }
+            if (memberCursor.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { loadMembers(selectedId, memberCursor, true) },
+                    enabled = !loadingMembers,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (loadingMembers) "Loading…" else "Load more members") }
+            }
         }
     }
 }
