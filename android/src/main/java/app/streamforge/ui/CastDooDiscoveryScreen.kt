@@ -651,7 +651,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(180); runCatching { focus.requestFocus() } }
         ModalBottomSheet(
-            onDismissRequest = { if (!sending) composerOpen = false },
+            onDismissRequest = { if (!sending && !uploadingMedia) composerOpen = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = DiscoveryCanvas
         ) {
@@ -660,7 +660,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     TextButton(onClick = { composerOpen = false }, enabled = !sending) { Text("Cancel", color = DiscoveryMuted) }
                     Spacer(Modifier.weight(1f))
                     Button(
-                        enabled = (draft.isNotBlank() || uploadedMediaUrl.isNotBlank()) && !sending && !uploadingMedia,
+                        enabled = (draft.isNotBlank() || uploadedMediaUrl.isNotBlank()) && !sending && !uploadingMedia && (selectedMediaUri == null || uploadedMediaUrl.isNotBlank()),
                         onClick = { publishPost() },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)
