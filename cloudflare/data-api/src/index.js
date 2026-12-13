@@ -44,7 +44,7 @@ function messagePrefix(serverId, channelId) {
 async function importLegacyMessages(env, serverId, channelId, token) {
   const markerKey="servers/"+serverId+"/channels/"+channelId+"/_legacy_imported.json";
   if(await env.ARCHIVES.head(markerKey)) return;
-  const legacy=await castdooAction("export_legacy_messages",serverId,token,{channel_id:channelId,limit:1000});
+  const legacy=await castdooAction("export_legacy_messages",serverId,token,{channel_id:channelId,limit:500});
   const messages=Array.isArray(legacy.messages)?legacy.messages:[];
   for(let offset=0;offset<messages.length;offset+=25) {
     const batch=messages.slice(offset,offset+25);
@@ -155,10 +155,13 @@ export default {
     }
     const serverId = parts[3];
     if (!validServerId(serverId)) return json({ ok:false,error:"INVALID_SERVER_ID" },400);
-    let body;
-    try { body = await request.json(); } catch { return json({ ok:false,error:"INVALID_JSON" },400); }
+    const declared=Number(request.headers.get("content-length")||0);
+    if(declared>4096)return json({ok:false,error:"REQUEST_TOO_LARGE"},413);
+    let raw,body;
+    try { raw=await request.text(); if(new TextEncoder().encode(raw).byteLength>4096)return json({ok:false,error:"REQUEST_TOO_LARGE"},413); body=JSON.parse(raw); }
+    catch { return json({ ok:false,error:"INVALID_JSON" },400); }
     try {
-      // Member snapshot remains a compatibility path until the Neon backfill is approved.
+      // Member snapshot is rebuilt from the Neon-backed member-list endpoint.
       const [server, memberResult] = await Promise.all([
         castdooAction("get_server", serverId, token),
         castdooAction("list_members", serverId, token)
