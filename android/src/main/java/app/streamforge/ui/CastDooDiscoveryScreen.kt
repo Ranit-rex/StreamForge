@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -209,6 +210,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     uploadedMediaUrl = uploaded.optString("media_url")
                     notice = "Media uploaded. Add a caption and post."
                 } catch (e: Exception) {
+                    if (e is CancellationException) throw e;
                     mediaUploadError = e.message ?: "Could not upload media."
                 } finally {
                     uploadingMedia = false
@@ -256,6 +258,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             hasMore = result.optBoolean("has_more", nextCursor != null)
             error = ""
         } catch (e: Exception) {
+                    if (e is CancellationException) throw e;
             if (preserveExisting) { nextCursor = previousCursor; hasMore = previousHasMore }
             error = e.message ?: "Could not load Discovery."
         } finally {
@@ -338,7 +341,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
                     .put("liked_by_me", !liked).put("like_count", result.optInt("like_count"))
                 cacheRevision++
-            } catch (e: Exception) { error = e.message ?: "Like failed." }
+            } catch (e: Exception) {
+                    if (e is CancellationException) throw e; error = e.message ?: "Like failed." }
         }
     }
 
@@ -348,7 +352,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 castDooDiscoveryCall(context, JSONObject().put("action", "discovery_report_post")
                     .put("post_id", post.optString("id")).put("reason", "Inappropriate content"))
                 notice = "Post reported for review."
-            } catch (e: Exception) { error = e.message ?: "Report failed." }
+            } catch (e: Exception) {
+                    if (e is CancellationException) throw e; error = e.message ?: "Report failed." }
         }
     }
 
@@ -382,7 +387,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 mediaUploadError = ""
                 composerOpen = false
                 listState.scrollToItem(0)
-            } catch (e: Exception) { error = e.message ?: "Post failed." }
+            } catch (e: Exception) {
+                    if (e is CancellationException) throw e; error = e.message ?: "Post failed." }
             finally { sending = false }
         }
     }
@@ -396,6 +402,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             replyItems.clear()
             for (i in 0 until array.length()) array.optJSONObject(i)?.let { replyItems.add(JSONObject(it.toString())) }
         } catch (e: Exception) {
+                    if (e is CancellationException) throw e;
             replyError = e.message ?: "Could not load replies."
         } finally {
             loadingReplies = false
@@ -417,7 +424,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 replyDraft = ""
                 cacheRevision++
                 loadReplies(target.optString("id"))
-            } catch (e: Exception) { replyError = e.message ?: "Reply failed." }
+            } catch (e: Exception) {
+                    if (e is CancellationException) throw e; replyError = e.message ?: "Reply failed." }
             finally { replying = false }
         }
     }
@@ -591,7 +599,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                             posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
                                         }
                                         cacheRevision++
-                                    } catch (e: Exception) { error = e.message ?: "Follow failed." }
+                                    } catch (e: Exception) {
+                    if (e is CancellationException) throw e; error = e.message ?: "Follow failed." }
                                 }
                             },
                             onDelete = {
@@ -601,7 +610,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                         posts.removeAll { it.optString("id") == post.optString("id") }
                                         cacheRevision++
                                         notice = "Post deleted."
-                                    } catch (e: Exception) { error = e.message ?: "Could not delete post." }
+                                    } catch (e: Exception) {
+                    if (e is CancellationException) throw e; error = e.message ?: "Could not delete post." }
                                 }
                             }
                         )
@@ -720,7 +730,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                 uploadingMedia = true
                                 mediaUploadError = ""
                                 try { uploadedMediaUrl = castDooUploadDiscoveryMedia(context, uri).optString("media_url") }
-                                catch (e: Exception) { mediaUploadError = e.message ?: "Could not upload media." }
+                                catch (e: Exception) {
+                    if (e is CancellationException) throw e; mediaUploadError = e.message ?: "Could not upload media." }
                                 finally { uploadingMedia = false }
                             }
                         }
