@@ -60,7 +60,7 @@ private val castDooMediaHttp = OkHttpClient.Builder()
     .readTimeout(120, TimeUnit.SECONDS)
     .build()
 
-/** Streams one selected image/video through the shared Supabase API into R2. */
+/** Requests a signed R2 upload URL, then sends the media bytes directly to R2. */
 internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JSONObject = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val mime = resolver.getType(uri)?.substringBefore(";")?.lowercase()
