@@ -80,11 +80,11 @@ import java.util.TimeZone
  */
 
 private val DiscoveryInk = CastDooPalette.LightText
-private val DiscoveryMuted = CastDooPalette.LightMuted
+private val DiscoveryMuted = Color(0xFF454859)
 private val DiscoveryCanvas = CastDooPalette.LightSurface
 private val DiscoveryAccent = CastDooPalette.Accent
 private val DiscoveryPink = CastDooPalette.AccentPink
-private val DiscoveryLine = CastDooPalette.LightRule.copy(alpha = .7f)
+private val DiscoveryLine = CastDooPalette.LightRule.copy(alpha = .6f)
 private const val DiscoveryAvatarSize = 44
 
 // ───────────────────────── Small pure helpers ─────────────────────────
@@ -281,14 +281,13 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
     val showCompose by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
     val spin by rememberInfiniteTransition(label = "refresh").animateFloat(
         initialValue = 0f, targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)), label = "refreshAngle"
     )
 
-    Box(Modifier.fillMaxSize().background(DiscoveryCanvas)) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 8.dp),
@@ -305,7 +304,6 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     )
                 }
             }
-            HorizontalDivider(color = if (scrolled) DiscoveryLine else Color.Transparent)
 
             if (error.isNotBlank()) {
                 Row(
@@ -332,20 +330,20 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     ) {
                         DiscoveryAvatar(CastDooProfileStyle.avatarId, myPhoto, myName, DiscoveryAvatarSize.dp)
                         Box(
-                            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(50)).background(Color.White)
-                                .border(1.dp, DiscoveryLine, RoundedCornerShape(50)).clickable { composerOpen = true }.padding(horizontal = 16.dp),
+                            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = .8f))
+                                .border(1.dp, Color.White, RoundedCornerShape(50)).clickable { composerOpen = true }.padding(horizontal = 16.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Text("Share something with the community", color = DiscoveryMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    HorizontalDivider(color = DiscoveryLine)
+                    HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = DiscoveryLine)
                 }
 
                 if (loadingInitial && posts.isEmpty()) {
                     items(4) {
                         DiscoverySkeletonRow()
-                        HorizontalDivider(color = DiscoveryLine)
+                        HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = DiscoveryLine)
                     }
                 }
 
@@ -384,7 +382,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                         onShare = { sharePost(post) },
                         onReport = { reportPost(post) }
                     )
-                    HorizontalDivider(color = DiscoveryLine)
+                    HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = DiscoveryLine)
                 }
 
                 if (loadingMore) item {
@@ -405,7 +403,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             visible = showCompose,
             enter = scaleIn() + fadeIn(),
             exit = scaleOut() + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp)
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 92.dp)
         ) {
             FloatingActionButton(
                 onClick = { composerOpen = true },
@@ -553,7 +551,7 @@ private fun DiscoverySkeletonRow() {
         initialValue = 0.45f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "skeletonAlpha"
     )
-    val tone = CastDooPalette.LightSurfaceRaised
+    val tone = Color.White.copy(alpha = .55f)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).graphicsLayer { alpha = pulse },
         horizontalArrangement = Arrangement.spacedBy(12.dp)
