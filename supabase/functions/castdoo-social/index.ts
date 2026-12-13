@@ -246,6 +246,7 @@ const r2 = R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY
       region: "auto",
       endpoint: "https://" + R2_ACCOUNT_ID + ".r2.cloudflarestorage.com",
       forcePathStyle: true,
+      requestChecksumCalculation: "WHEN_REQUIRED",
       credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY }
     })
   : null;
