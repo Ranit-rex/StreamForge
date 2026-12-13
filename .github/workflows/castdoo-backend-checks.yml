@@ -1,0 +1,37 @@
+name: CastDoo backend static checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "browser/community.js"
+      - "cloudflare/data-api/**"
+      - "neon/functions/registry/**"
+      - "neon/migrations/**"
+      - "supabase/functions/castdoo-servers/**"
+      - "supabase/functions/castdoo-neon-identity/**"
+      - ".github/workflows/castdoo-backend-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check browser and Cloudflare Worker JavaScript syntax
+        run: |
+          node --check browser/community.js
+          node --check cloudflare/data-api/src/index.js
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: |
+          deno check supabase/functions/castdoo-servers/index.ts
+          deno check supabase/functions/castdoo-neon-identity/index.ts
