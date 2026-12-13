@@ -913,6 +913,8 @@ private fun DiscoveryPostRow(
     val ownPost = myProfileId.isNotBlank() && post.text("author_profile_id") == myProfileId
     val following = post.optBoolean("is_following")
     val body = post.text("body")
+    val mediaUrl = post.text("media_url")
+    val mediaIsVideo = mediaUrl.contains("?type=video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
     val liked = post.optBoolean("liked_by_me")
     val replyCount = post.optInt("reply_count")
     val postId = post.optString("id")
@@ -988,6 +990,33 @@ private fun DiscoveryPostRow(
             )
             if (overflows && !expanded) {
                 Text("Show more", color = DiscoveryAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { expanded = true }.padding(top = 2.dp, bottom = 2.dp))
+            }
+            if (mediaUrl.startsWith("https://castdoo-media-api.castdoo-dc.workers.dev/v1/discovery/")) {
+                if (mediaIsVideo) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
+                            .clip(RoundedCornerShape(16.dp)).background(Color(0xFF171923))
+                            .clickable {
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mediaUrl))) }
+                            }.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Video attachment", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Tap to play", color = Color.White.copy(alpha = .72f), fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    AsyncImage(
+                        model = mediaUrl,
+                        contentDescription = "Discovery post image",
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
+                            .heightIn(max = 320.dp).clip(RoundedCornerShape(16.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
             Row(Modifier.offset(x = (-10).dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PostAction(Icons.Outlined.ModeComment, "Reply to post", replyCount, DiscoveryMuted, onClick = onReply)
