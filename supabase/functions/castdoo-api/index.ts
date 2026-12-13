@@ -129,6 +129,11 @@ async function runAction(action: string, input: Record<string, unknown>, req: Re
     } else {
       await database().query("delete from public.profile_follows where follower_profile_id=$1 and followed_profile_id=$2", [me.id,target]);
     }
+    await database().query(
+      `update public.profiles p set
+         followers_count=(select count(*)::int from public.profile_follows f where f.followed_profile_id=p.id),
+         following_count=(select count(*)::int from public.profile_follows f where f.follower_profile_id=p.id)
+       where p.id in ($1::uuid,$2::uuid)`, [me.id,target]);
     const counts = await database().query("select followers_count,following_count from public.profiles where id=$1", [me.id]);
     return { following: action === "follow", ...(counts[0] ?? {}) };
   }
@@ -158,9 +163,10 @@ async function runAction(action: string, input: Record<string, unknown>, req: Re
   if (action === "presence") {
     const status = ["online","away","offline"].includes(String(input.status)) ? String(input.status) : "online";
     const rows = await database().query(
-      `insert into public.user_presence(profile_id,status,last_seen_at) values($1,$2,now())
-       on conflict(profile_id) do update set status=excluded.status,last_seen_at=excluded.last_seen_at
-       returning profile_id,status,last_seen_at`, [me.id,status]);
+      `update public.profiles set is_online=$2,last_seen_at=now(),updated_at=now()
+       where id=$1 returning id as profile_id,
+       case when is_online then 'online' else 'offline' end as status,last_seen_at`,
+      [me.id,status !== "offline"]);
     return { presence: rows[0] };
   }
 
