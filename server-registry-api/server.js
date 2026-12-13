@@ -219,25 +219,55 @@ async function writeR2Json(key, value, metadata = {}) {
 }
 async function importLegacyMessages(serverId, channelId, token) {
   const markerKey = "servers/" + serverId + "/channels/" + channelId + "/_legacy_imported.json";
-  if (await objectExists(markerKey)) return;
-  const legacy = await castdooAction("export_legacy_messages", serverId, token, { channel_id: channelId, limit: 500 });
-  const messages = Array.isArray(legacy.messages) ? legacy.messages : [];
-  for (let offset = 0; offset < messages.length; offset += 25) {
-    await Promise.all(messages.slice(offset, offset + 25).map(async message => {
-      const stamp = Date.parse(message.created_at || "");
-      if (!Number.isFinite(stamp) || !message.id) return;
-      const reverseTime = String(9999999999999 - stamp).padStart(13, "0");
-      const safeId = String(message.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
-      const key = messagePrefix(serverId, channelId) + reverseTime + "_" + (safeId || crypto.randomUUID()) + ".json";
-      await writeR2Json(key, message, {
-        server_id: serverId, channel_id: channelId, message_id: String(message.id),
-        sender_profile_id: String(message.sender_profile_id || ""), kind: "channel-message"
-      });
+  let marker = null;
+  try { marker = await readR2Json(markerKey); } catch {}
+  if (marker?.done === true) return false;
+  let before = marker?.next_before || null;
+  let beforeId = marker?.next_before_id || null;
+  let importedCount = Math.max(0, Number(marker?.imported_count) || 0);
+  if (marker && importedCount > 0 && !before) {
+    const listed = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: messagePrefix(serverId, channelId), MaxKeys: 1000 }));
+    const existing = await Promise.all((listed.Contents || []).filter(item => item.Key && !item.Key.endsWith("/_legacy_imported.json")).map(async item => {
+      try { return await readR2Json(item.Key); } catch { return null; }
     }));
+    const oldest = existing.filter(Boolean).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
+    if (oldest) { before = String(oldest.created_at); beforeId = String(oldest.id || ""); }
+    else return false;
+  }
+  let done = false;
+  for (let page = 0; page < 20; page++) {
+    const legacy = await castdooAction("export_legacy_messages", serverId, token, {
+      channel_id: channelId, limit: 1000, ...(before ? { before } : {}), ...(beforeId ? { before_id: beforeId } : {})
+    });
+    const messages = Array.isArray(legacy.messages) ? legacy.messages : [];
+    if (!messages.length) { done = true; break; }
+    for (let offset = 0; offset < messages.length; offset += 25) {
+      await Promise.all(messages.slice(offset, offset + 25).map(async message => {
+        const stamp = Date.parse(message.created_at || "");
+        if (!Number.isFinite(stamp) || !message.id) return;
+        const reverseTime = String(9999999999999 - stamp).padStart(13, "0");
+        const safeId = String(message.id).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 80);
+        const key = messagePrefix(serverId, channelId) + reverseTime + "_" + (safeId || crypto.randomUUID()) + ".json";
+        await writeR2Json(key, message, {
+          server_id: serverId, channel_id: channelId, message_id: String(message.id),
+          sender_profile_id: String(message.sender_profile_id || ""), kind: "channel-message"
+        });
+      }));
+    }
+    importedCount += messages.length;
+    if (messages.length < 1000) { done = true; break; }
+    before = String(messages[0].created_at);
+    beforeId = String(messages[0].id || "");
+    await writeR2Json(markerKey, {
+      server_id: serverId, channel_id: channelId, imported_at: new Date().toISOString(),
+      imported_count: importedCount, next_before: before, next_before_id: beforeId, done: false
+    }, { server_id: serverId, channel_id: channelId, kind: "legacy-import-marker" });
   }
   await writeR2Json(markerKey, {
-    server_id: serverId, channel_id: channelId, imported_at: new Date().toISOString(), imported_count: messages.length
+    server_id: serverId, channel_id: channelId, imported_at: new Date().toISOString(),
+    imported_count: importedCount, next_before: done ? null : before, next_before_id: done ? null : beforeId, done
   }, { server_id: serverId, channel_id: channelId, kind: "legacy-import-marker" });
+  return !done;
 }
 async function readMessages(prefix, limit) {
   const listed = await s3.send(new ListObjectsV2Command({
@@ -255,9 +285,9 @@ async function handleMessages(req, res, url, match, token) {
   const prefix = messagePrefix(serverId, channelId);
   if (req.method === "GET" && !messageId) {
     await neonAction("check_permission", serverId, token, { permission: "View channels" });
-    await importLegacyMessages(serverId, channelId, token);
+    const legacyImportPending = await importLegacyMessages(serverId, channelId, token);
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 80));
-    return send(res, 200, { ok: true, messages: await readMessages(prefix, limit) });
+    return send(res, 200, { ok: true, messages: await readMessages(prefix, limit), legacy_import_pending: legacyImportPending });
   }
   if (req.method === "POST" && !messageId) {
     const input = await readBody(req);
