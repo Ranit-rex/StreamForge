@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "npm:jose@5";
-import postgres from "npm:postgres@3.4.5";
+import { neon as neonHttp } from "npm:@neondatabase/serverless@1.2.2";
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "npm:@aws-sdk/client-s3@3.750.0";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.750.0";
 
@@ -235,9 +235,7 @@ async function checkMessageAccess(senderId: string, recipientId: string) {
 
 
 const NEON_DATABASE_URL = Deno.env.get("NEON_DATABASE_URL") ?? "";
-const neon = NEON_DATABASE_URL ? postgres(NEON_DATABASE_URL, {
-  max: 4, idle_timeout: 20, connect_timeout: 10, prepare: false
-}) : null;
+const neon = NEON_DATABASE_URL ? neonHttp(NEON_DATABASE_URL) : null;
 
 const R2_ACCOUNT_ID = Deno.env.get("R2_ACCOUNT_ID") ?? "b5c1d2e842281d0dc79fa58e1bb6f78f";
 const R2_BUCKET = Deno.env.get("R2_BUCKET_NAME") ?? "castdoo-media";
@@ -286,10 +284,10 @@ async function hydrateDiscoveryRows(rows: any[]) {
 async function requireDiscoveryAccess(caller: Awaited<ReturnType<typeof verifyCaller>>) {
   if (!caller.email || !caller.emailVerified) throw new Error("DISCOVERY_EMAIL_UNVERIFIED");
   const db = discoveryDb();
-  const settings = await db.unsafe("select access_mode from public.discovery_settings where id = true limit 1");
+  const settings = await db.query("select access_mode from public.discovery_settings where id = true limit 1");
   const mode = settings[0]?.access_mode ?? "private";
   if (mode === "public") return;
-  const allowed = await db.unsafe("select email from public.discovery_allowed_emails where lower(email) = $1 limit 1", [caller.email.trim().toLowerCase()]);
+  const allowed = await db.query("select email from public.discovery_allowed_emails where lower(email) = $1 limit 1", [caller.email.trim().toLowerCase()]);
   if (!allowed.length) throw new Error("DISCOVERY_ACCESS_DENIED");
 }
 
@@ -298,7 +296,7 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   const db = discoveryDb();
   const audit = async (event: string, target: string, details: Record<string, unknown> = {}) => {
     try {
-      await db.unsafe(
+      await db.query(
         "insert into public.discovery_audit_logs (actor, action, target_id, details) values ($1, $2, $3, $4::jsonb)",
         [caller.email || caller.subject, event, target, JSON.stringify(details)]
       );
@@ -308,15 +306,15 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   };
   if (action === "admin_discovery_get") {
     const [settings, emails] = await Promise.all([
-      db.unsafe("select access_mode, updated_at from public.discovery_settings where id = true limit 1"),
-      db.unsafe("select email, added_at, added_by from public.discovery_allowed_emails order by added_at desc limit 500")
+      db.query("select access_mode, updated_at from public.discovery_settings where id = true limit 1"),
+      db.query("select email, added_at, added_by from public.discovery_allowed_emails order by added_at desc limit 500")
     ]);
     return { access_mode: settings[0]?.access_mode ?? "private", emails };
   }
   if (action === "admin_discovery_set_mode") {
     const mode = clean(input.access_mode, 10);
     if (mode !== "private" && mode !== "public") throw new Error("INVALID_DISCOVERY_MODE");
-    const rows = await db.unsafe(
+    const rows = await db.query(
       "insert into public.discovery_settings (id, access_mode, updated_at) values (true, $1, now()) on conflict (id) do update set access_mode = excluded.access_mode, updated_at = now() returning access_mode",
       [mode]
     );
@@ -326,7 +324,7 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   if (action === "admin_discovery_add_email") {
     const email = clean(input.email, 254).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("INVALID_DISCOVERY_EMAIL");
-    const inserted = await db.unsafe(
+    const inserted = await db.query(
       "insert into public.discovery_allowed_emails (email, added_by) values ($1, $2) on conflict (email) do nothing returning email",
       [email, caller.email]
     );
@@ -336,7 +334,7 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   if (action === "admin_discovery_remove_email") {
     const email = clean(input.email, 254).toLowerCase();
     if (!email || email.length > 254) throw new Error("INVALID_DISCOVERY_EMAIL");
-    const removed = await db.unsafe("delete from public.discovery_allowed_emails where email = $1 returning email", [email]);
+    const removed = await db.query("delete from public.discovery_allowed_emails where email = $1 returning email", [email]);
     if (removed.length) await audit("discovery.email.removed", email);
     return { removed: removed.length > 0, email };
   }
@@ -432,7 +430,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       "from diversified d where $8::numeric is null or (d.ranked_score, d.created_at, d.id) < ($8::numeric, $9::timestamptz, $10::uuid)",
       "order by d.ranked_score desc, d.created_at desc, d.id desc limit greatest(1, least($11::integer, 30))"
     ].join("\n");
-    const rows = await db.unsafe(feedSql, [
+    const rows = await db.query(feedSql, [
       me.id, queryTerm, mode, asOf, followedIds, blockedIds, matchedAuthorIds,
       cursorScore, cursorCreatedAt, cursorId, limit + 1
     ]);
@@ -452,7 +450,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const page = Math.max(0, Math.min(10000, Number(input.page) || 0));
     const limit = 10;
     const profileId = clean(input.profile_id, 36) || null;
-    const rows = await db.unsafe(
+    const rows = await db.query(
       "select p.id, p.author_profile_id, p.parent_post_id, p.repost_of, p.body, p.media_url, p.media_object_key, p.media_type, p.media_mime_type, p.media_size_bytes, p.thumbnail_object_key, p.created_at, p.edited_at, " +
       "coalesce(l.like_count,0)::bigint as like_count, coalesce(r.reply_count,0)::bigint as reply_count, coalesce(l.mine,false) as liked_by_me " +
       "from public.discovery_posts p " +
@@ -472,7 +470,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       : [];
     if (!postIds.length) return { recorded: 0 };
     const dwellMs = Math.max(0, Math.min(30000, Number(input.dwell_ms) || 0));
-    await db.unsafe(
+    await db.query(
       "insert into public.discovery_post_impressions (profile_id, post_id, last_viewed_at, view_count, total_dwell_ms) " +
       "select $1::uuid, p.post_id, now(), 1, $3::integer from unnest($2::uuid[]) as p(post_id) " +
       "where exists (select 1 from public.discovery_posts d where d.id=p.post_id and d.deleted_at is null and d.parent_post_id is null) " +
@@ -488,7 +486,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const db = discoveryDb();
     const parent = clean(input.post_id, 36);
     if (!parent) throw new Error("INVALID_POST");
-    const rows = await db.unsafe(
+    const rows = await db.query(
       "select id, author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at " +
       "from public.discovery_posts where parent_post_id=$1::uuid and deleted_at is null order by created_at asc limit 100",
       [parent]
@@ -527,7 +525,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     if ((!body && !mediaUrl) || (action === "discovery_reply" && (!body || !parent))) throw new Error("INVALID_POST");
 
     if (parent) {
-      const targetRows = await db.unsafe("select id, author_profile_id from public.discovery_posts where id=$1::uuid and deleted_at is null limit 1", [parent]);
+      const targetRows = await db.query("select id, author_profile_id from public.discovery_posts where id=$1::uuid and deleted_at is null limit 1", [parent]);
       const target = targetRows[0];
       if (!target) throw new Error("POST_NOT_FOUND");
       const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id")
@@ -535,7 +533,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       if (blockError) throw blockError;
       if (blocked?.length) throw new Error("USER_BLOCKED");
     }
-    const inserted = await db.unsafe(
+    const inserted = await db.query(
       "insert into public.discovery_posts (id, author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes) " +
       "values (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8) returning id, author_profile_id, parent_post_id, repost_of, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at",
       [me.id, parent || null, body || "", legacyMediaUrl, objectKey, mediaType, mediaMimeType, mediaSizeBytes]
@@ -554,18 +552,18 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const postId = clean(input.post_id, 36);
     if (!postId) throw new Error("INVALID_POST");
     if (action === "discovery_like") {
-      await db.unsafe("insert into public.discovery_post_likes (post_id, profile_id) values ($1::uuid, $2::uuid) on conflict (post_id, profile_id) do nothing", [postId, me.id]);
+      await db.query("insert into public.discovery_post_likes (post_id, profile_id) values ($1::uuid, $2::uuid) on conflict (post_id, profile_id) do nothing", [postId, me.id]);
     } else {
-      await db.unsafe("delete from public.discovery_post_likes where post_id=$1::uuid and profile_id=$2::uuid", [postId, me.id]);
+      await db.query("delete from public.discovery_post_likes where post_id=$1::uuid and profile_id=$2::uuid", [postId, me.id]);
     }
-    const counts = await db.unsafe("select count(*)::bigint as like_count from public.discovery_post_likes where post_id=$1::uuid", [postId]);
+    const counts = await db.query("select count(*)::bigint as like_count from public.discovery_post_likes where post_id=$1::uuid", [postId]);
     return { liked: action === "discovery_like", like_count: Number(counts[0]?.like_count ?? 0) };
   }
 
   if (action === "discovery_delete_post") {
     const db = discoveryDb();
     const postId = clean(input.post_id, 36);
-    const rows = await db.unsafe(
+    const rows = await db.query(
       "update public.discovery_posts set deleted_at=now() where id=$1::uuid and author_profile_id=$2::uuid and deleted_at is null returning media_object_key",
       [postId, me.id]
     );
@@ -582,7 +580,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const postId = clean(input.post_id, 36), reason = clean(input.reason, 80), details = clean(input.details, 1000);
     if (!postId || !reason) throw new Error("INVALID_POST_REPORT");
     try {
-      const rows = await db.unsafe(
+      const rows = await db.query(
         "insert into public.discovery_post_reports (id, post_id, reporter_profile_id, reason, details) values (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4) returning id, status, created_at",
         [postId, me.id, reason, details]
       );
