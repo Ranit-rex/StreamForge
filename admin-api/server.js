@@ -773,6 +773,46 @@ async function handler(req,res) {
     return raw ? JSON.parse(raw) : [];
   };
   const infraError = (res, error, fallback) => send(res, error.status || 500, { error: error.status ? error.message : fallback });
+
+  if (req.method === "GET" && url.pathname === "/api/admin/discovery") {
+    try {
+      const [settings, emails] = await Promise.all([
+        infraSupabase("discovery_settings", { select: "access_mode,updated_at", id: "eq.true", limit: "1" }),
+        infraSupabase("discovery_allowed_emails", { select: "email,added_at,added_by", order: "added_at.desc", limit: "500" })
+      ]);
+      return send(res, 200, { access_mode: settings[0]?.access_mode || "private", emails });
+    } catch (error) { return infraError(res, error, "Could not load Discovery access settings"); }
+  }
+  if (req.method === "PUT" && url.pathname === "/api/admin/discovery/settings") {
+    try {
+      const input = await body(req);
+      const mode = String(input.access_mode || "");
+      if (!["private", "public"].includes(mode)) return send(res, 400, { error: "Access mode must be private or public." });
+      const rows = await infraSupabase("discovery_settings", { id: "eq.true", select: "access_mode,updated_at" }, "PATCH", { access_mode: mode, updated_at: new Date().toISOString() });
+      await infraSupabase("castdoo_infra_audit_logs", {}, "POST", { actor: "admin", action: "discovery.access_mode.updated", target_id: "discovery", details: { access_mode: mode } });
+      return send(res, 200, { access_mode: rows[0]?.access_mode || mode });
+    } catch (error) { return infraError(res, error, "Could not update Discovery access mode"); }
+  }
+  if (req.method === "POST" && url.pathname === "/api/admin/discovery/allowlist") {
+    try {
+      const input = await body(req);
+      const email = String(input.email || "").trim().toLowerCase();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return send(res, 400, { error: "Enter a valid email address." });
+      const rows = await infraSupabase("discovery_allowed_emails", { on_conflict: "email", select: "email,added_at,added_by" }, "POST", { email, added_by: "admin" });
+      await infraSupabase("castdoo_infra_audit_logs", {}, "POST", { actor: "admin", action: "discovery.email.added", target_id: email, details: {} });
+      return send(res, 200, { email: rows[0]?.email || email });
+    } catch (error) { return infraError(res, error, "Could not add Discovery email"); }
+  }
+  if (req.method === "DELETE" && url.pathname.startsWith("/api/admin/discovery/allowlist/")) {
+    try {
+      const email = decodeURIComponent(url.pathname.slice("/api/admin/discovery/allowlist/".length)).trim().toLowerCase();
+      if (!email || email.length > 254) return send(res, 400, { error: "Invalid email address." });
+      await infraSupabase("discovery_allowed_emails", { email: "eq." + email }, "DELETE");
+      await infraSupabase("castdoo_infra_audit_logs", {}, "POST", { actor: "admin", action: "discovery.email.removed", target_id: email, details: {} });
+      return send(res, 200, { removed: true, email });
+    } catch (error) { return infraError(res, error, "Could not remove Discovery email"); }
+  }
+
   const infraRange = value => ({ "1h": 60, "24h": 1440, "7d": 10080, "30d": 43200 }[value] || 1440);
   const adminCursorEncode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
   const adminCursorDecode = value => {
