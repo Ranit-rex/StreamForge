@@ -297,6 +297,16 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
 
   if (action.startsWith("discovery_")) await requireDiscoveryAccess(caller);
 
+  if (action === "discovery_my_profile") {
+    return { profile: {
+      id: me.id, public_id: me.public_id, username: me.username,
+      display_name: me.display_name, avatar_url: me.avatar_url,
+      avatar_id: me.avatar_id, banner_id: me.banner_id
+    } };
+  }
+
+  if (action === "discovery_media_access") return { allowed: true };
+
   if (action === "discovery_feed") {
     const limit = 10;
     const queryTerm = clean(input.query, 100);
