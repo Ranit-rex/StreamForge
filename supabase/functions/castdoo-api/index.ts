@@ -121,7 +121,7 @@ async function runDiscovery(action: string, input: Record<string, unknown>, call
     const cursor = typeof input.cursor === "string" ? (()=>{try{return JSON.parse(input.cursor as string)}catch{throw new Error("INVALID_FEED_CURSOR")}})() : (input.cursor && typeof input.cursor==="object" ? input.cursor as any : {});
     const offset = action === "discovery_profile_posts" ? page * limit : Math.max(0, Math.min(10000, Number(cursor.offset)||0));
     const rows = await db.query(
-      \`with blocked as (
+      `with blocked as (
          select case when blocker_profile_id=$1::uuid then blocked_profile_id else blocker_profile_id end as id
          from public.profile_blocks where blocker_profile_id=$1::uuid or blocked_profile_id=$1::uuid
        ), base as (
@@ -139,7 +139,7 @@ async function runDiscovery(action: string, input: Record<string, unknown>, call
        select * from base
        order by case when $4::text='latest' then created_at end desc nulls last,
          case when $4::text<>'latest' then (like_count + reply_count*2) end desc nulls last,
-         created_at desc,id desc limit $5::int offset $6::int\`,
+         created_at desc,id desc limit $5::int offset $6::int`,
       [me.id, profileId || null, query, mode, limit+1, offset]);
     const hasMore = rows.length > limit;
     const posts = await hydrateDiscoveryRows(rows.slice(0,limit));
@@ -226,7 +226,7 @@ async function runDiscovery(action: string, input: Record<string, unknown>, call
       return {access_mode:rows[0]?.access_mode??mode};
     }
     if(action==="admin_discovery_add_email") {
-      const email=clean(input.email,254).toLowerCase(); if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error("INVALID_DISCOVERY_EMAIL");
+      const email=clean(input.email,254).toLowerCase(); if(!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) throw new Error("INVALID_DISCOVERY_EMAIL");
       await db.query("insert into public.discovery_allowed_emails(email,added_by) values($1,$2) on conflict(email) do nothing",[email,caller.email]);
       return {email};
     }
