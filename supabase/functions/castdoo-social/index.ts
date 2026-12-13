@@ -874,110 +874,30 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-
-  const requestUrl = new URL(req.url);
-  const uploadPath = requestUrl.pathname.endsWith("/media/upload");
-  if (req.method === "POST" && uploadPath) {
-    try {
-      const caller = await verifyCaller(req);
-      await requireDiscoveryAccess(caller);
-      const me = await profileFor(caller);
-      const input = await req.json() as Record<string, unknown>;
-      const mime = clean(input.content_type, 100).toLowerCase();
-      const sizeBytes = Number(input.size_bytes);
-      const isImage = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mime);
-      const isVideo = ["video/mp4", "video/webm"].includes(mime);
-      if (!isImage && !isVideo) return json({ error: "UNSUPPORTED_MEDIA_TYPE", message: "Choose JPG, PNG, WebP, GIF, MP4 or WebM." }, 415);
-      const maxBytes = isVideo ? 100 * 1024 * 1024 : 15 * 1024 * 1024;
-      if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxBytes) {
-        return json({ error: "MEDIA_TOO_LARGE", message: "The selected file is empty or too large." }, 413);
-      }
-      const extensionByMime: Record<string, string> = {
-        "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
-        "video/mp4": "mp4", "video/webm": "webm"
-      };
-      const objectKey = "discovery/" + me.id + "/" + crypto.randomUUID() + "." + extensionByMime[mime];
-      const uploadUrl = await getSignedUrl(discoveryR2(), new PutObjectCommand({
-        Bucket: R2_BUCKET, Key: objectKey, ContentType: mime
-      }), { expiresIn: 600 });
-      return json({
-        media_url: "r2://" + objectKey,
-        media_object_key: objectKey,
-        upload_url: uploadUrl,
-        upload_headers: { "Content-Type": mime },
-        media_type: isVideo ? "video" : "image",
-        media_mime_type: mime,
-        media_size_bytes: sizeBytes,
-        expires_in: 600
-      });
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "MEDIA_REQUEST_FAILED";
-      const status = code === "AUTH_REQUIRED" || code === "INVALID_TOKEN" ? 401
-        : code === "DISCOVERY_ACCESS_DENIED" || code === "DISCOVERY_EMAIL_UNVERIFIED" ? 403
-        : code === "R2_NOT_CONFIGURED" ? 503 : 400;
-      return json({ error: code, message: code }, status);
-    }
-  }
   if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  const path = new URL(req.url).pathname;
+  if (path.endsWith("/media/upload")) return json({ error: "API_MIGRATED", message: "Discovery media now uses the new CastDoo API." }, 410);
   try {
     const input = await req.json() as Record<string, unknown>;
     const action = clean(input.action, 40);
     if (action === "challenge") return json(await createSignupChallenge(input, req));
     if (action === "signup") return json(await signup(input, req), 201);
     if (action === "login") return json(await login(input), 200);
-    if (action === "creator_profile") {
-      const publicId = clean(input.public_id, 7).toUpperCase();
-      if (!/^[A-Z0-9]{5,7}$/.test(publicId)) throw new Error("INVALID_CREATOR_ID");
-      const { data, error } = await admin.from("profiles")
-        .select("id,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,followers_count,following_count,dm_enabled,created_at")
-        .eq("public_id", publicId)
-        .maybeSingle();
-      if (error) throw error;
-      if (!data) throw new Error("CREATOR_NOT_FOUND");
-      const authHeader = (req.headers.get("authorization") ?? "").trim();
-      if (!authHeader) return json({ profile: data });
-      const viewer = await profileFor(await verifyCaller(req));
-      if (viewer.id === data.id) return json({ profile: { ...data, is_following: false, follows_you: false, can_message: false } });
-      const [outgoing, incoming, blocked] = await Promise.all([
-        admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", viewer.id).eq("followed_profile_id", data.id).maybeSingle(),
-        admin.from("profile_follows").select("follower_profile_id").eq("followed_profile_id", viewer.id).eq("follower_profile_id", data.id).maybeSingle(),
-        admin.from("profile_blocks").select("blocker_profile_id")
-          .or(`and(blocker_profile_id.eq.${viewer.id},blocked_profile_id.eq.${data.id}),and(blocker_profile_id.eq.${data.id},blocked_profile_id.eq.${viewer.id})`).limit(1)
-      ]);
-      if (outgoing.error) throw outgoing.error;
-      if (incoming.error) throw incoming.error;
-      if (blocked.error) throw blocked.error;
-      const isFollowing = Boolean(outgoing.data);
-      const followsYou = Boolean(incoming.data);
-      return json({ profile: {
-        ...data, is_following: isFollowing, follows_you: followsYou,
-        can_message: Boolean(data.dm_enabled && !blocked.data?.length && (isFollowing || followsYou))
-      } });
-    }
-    const caller = await verifyCaller(req);
-    if (action.startsWith("admin_discovery_")) return json(await runDiscoveryAdmin(action, input, caller));
-    return json(await runSocial(action, input, caller));
+    return json({ error: "API_MIGRATED", message: "This legacy endpoint is reserved for Login and Signup. Use the new CastDoo API for social and Discovery features." }, 410);
   } catch (error) {
     const code = error instanceof Error ? error.message : "INTERNAL_ERROR";
     const known: Record<string, [number,string]> = {
-      NEON_NOT_CONFIGURED:[503,"Discovery database is not configured"], R2_NOT_CONFIGURED:[503,"Media storage is not configured"], MEDIA_TOO_LARGE:[413,"The selected file is too large"], UNSUPPORTED_MEDIA_TYPE:[415,"Unsupported media type"],
-      AUTH_REQUIRED:[401,"Sign in required"], ADMIN_REQUIRED:[403,"A verified CastDoo Firebase admin account is required."], INVALID_DISCOVERY_MODE:[400,"Access mode must be private or public."], INVALID_DISCOVERY_EMAIL:[400,"Enter a valid email address."], DISCOVERY_ACCESS_DENIED:[403,"Discovery is currently private. Your email has not been approved yet."], DISCOVERY_EMAIL_UNVERIFIED:[403,"Verify your email before using Discovery."], INVALID_FEED_CURSOR:[400,"The feed cursor is invalid. Refresh Discovery to continue."], INVALID_POST:[400,"Write a post or select a valid post."], POST_NOT_FOUND:[404,"Post not found or unavailable."], INVALID_POST_REPORT:[400,"Choose a valid report reason."], POST_ALREADY_REPORTED:[409,"You already reported this post."], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
-      CHALLENGE_REQUIRED:[400,"Complete the signup security check"], CHALLENGE_INVALID:[400,"Signup security check expired; retry"],
-      DEVICE_ID_REQUIRED:[400,"Device registration is required"], RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
-      CAPTCHA_FAILED:[400,"Robot check failed"], INVALID_EMAIL:[400,"Enter a valid email"], INVALID_USERNAME:[400,"Username must be 3–24 letters, numbers, dots or underscores"],
-      WEAK_PASSWORD:[400,"Password needs 8+ characters, uppercase, lowercase and a number"], USERNAME_TAKEN:[409,"Username is already taken"],
-      INVALID_CREDENTIALS:[401,"Invalid login details"], CREDENTIALS_REQUIRED:[400,"Enter username/email and password"],
-      SEARCH_TOO_SHORT:[400,"Enter at least 2 characters"], INVALID_CREATOR_ID:[400,"Invalid CastDoo creator ID"], INVALID_PROFILE_STYLE:[400,"Invalid creator profile style"], CREATOR_NOT_FOUND:[404,"This creator profile could not be found"], INVALID_RECIPIENT:[400,"Invalid friend"], USER_BLOCKED:[403,"This interaction is unavailable"],
-      ALREADY_FRIENDS:[409,"You are already friends"], REQUEST_ALREADY_SENT:[409,"Friend request already sent"], INCOMING_REQUEST_EXISTS:[409,"This user has already sent you a request"], FRIEND_LIMIT_REACHED:[409,"Friend limit reached. Remove a friend first."], FRIENDSHIP_NOT_FOUND:[404,"Friendship not found"], FIREBASE_PROFILE_NOT_READY:[409,"Firebase profile is not ready"], FIREBASE_PROFILE_ID_CONFLICT:[409,"Your Firebase CastDoo ID is already linked to another profile"], INVALID_RESPONSE:[400,"Invalid response"], REQUEST_NOT_FOUND:[404,"Friend request not found"],
-      CHAT_MIGRATED:[410,"Messaging moved to CastDoo secure chat. Update the app."], INVALID_MESSAGE:[400,"Message is empty or invalid"], NOT_FRIENDS:[403,"Friend system is no longer available"], INVALID_CONVERSATION:[400,"Invalid conversation"],
-      FOLLOW_REQUIRED:[403,"You or this creator must follow the other account before messaging"], DM_DISABLED:[403,"This creator has direct messages turned off"], MESSAGE_NOT_ALLOWED:[403,"Direct messaging is not available for this account"],
-      INVALID_DISPLAY_NAME:[400,"Display name must be 1–60 characters"], BIO_TOO_LONG:[400,"Bio must be 120 characters or fewer"],
-      NAME_CHANGE_LIMIT:[429,"You can change your name or username only twice per month"], BIO_CHANGE_LIMIT:[429,"You can change your bio only five times per month"],
-      PROFILE_NOT_FOUND:[404,"Profile not found"],
-      INVALID_TARGET:[400,"Invalid user"], INVALID_REPORT:[400,"Select a valid user and report reason"], REPORT_RATE_LIMITED:[429,"Too many reports. Try again later."], UNKNOWN_ACTION:[400,"Unknown action"], ID_ALLOCATION_FAILED:[500,"Could not allocate a CastDoo ID"],
+      AUTH_CLIENT_NOT_CONFIGURED:[503,"Authentication is not configured"],
+      INVALID_EMAIL:[400,"Enter a valid email"], INVALID_USERNAME:[400,"Username must be 3–24 letters, numbers, dots or underscores"],
+      WEAK_PASSWORD:[400,"Password needs 8+ characters, uppercase, lowercase and a number"],
+      USERNAME_TAKEN:[409,"Username is already taken"], INVALID_CREDENTIALS:[401,"Invalid login details"],
+      CREDENTIALS_REQUIRED:[400,"Enter username/email and password"], CHALLENGE_REQUIRED:[400,"Complete the signup security check"],
+      CHALLENGE_INVALID:[400,"Signup security check expired; retry"], DEVICE_ID_REQUIRED:[400,"Device registration is required"],
+      RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
+      CAPTCHA_FAILED:[400,"Robot check failed"]
     };
-    const [status,message] = known[code] ?? [500,"Request failed"];
-    console.error("castdoo-social error", code);
-    return json({ error: code, message }, status);
+    const [status,message] = known[code] ?? [400,code];
+    console.error("castdoo-auth",code);
+    return json({error:code,message},status);
   }
 });
