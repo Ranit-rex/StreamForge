@@ -570,51 +570,42 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     }
                 }
 
-                items(posts.chunked(5), key = { group -> "feed-card:" + group.firstOrNull()?.optString("id").orEmpty() }) { group ->
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
-                            .clip(RoundedCornerShape(14.dp)).background(Color.White)
-                            .border(1.dp, DiscoveryLine, RoundedCornerShape(14.dp))
-                    ) {
-                        group.forEachIndexed { index, post ->
-                            DiscoveryPostRow(
-                                post = post,
-                                myProfileId = myProfileId,
-                                onOpenCreator = onOpenCreator,
-                                onLike = { toggleLike(post) },
-                                onReply = { replyTarget = JSONObject(post.toString()); replyDraft = ""; replyItems.clear(); replyError = "" },
-                                onShare = { sharePost(post) },
-                                onReport = { reportPost(post) },
-                                onFollow = {
-                                    val authorId = post.optString("author_profile_id")
-                                    val following = post.optBoolean("is_following")
-                                    scope.launch {
-                                        try {
-                                            castDooDiscoveryCall(context, JSONObject().put("action", if (following) "unfollow" else "follow")
-                                                .put("target_profile_id", authorId))
-                                            posts.indices.filter { posts[it].optString("author_profile_id") == authorId }.forEach { idx ->
-                                                posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
-                                            }
-                                            cacheRevision++
-                                        } catch (e: Exception) { error = e.message ?: "Follow failed." }
-                                    }
-                                },
-                                onDelete = {
-                                    scope.launch {
-                                        try {
-                                            castDooDiscoveryCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
-                                            posts.removeAll { it.optString("id") == post.optString("id") }
-                                            cacheRevision++
-                                            notice = "Post deleted."
-                                        } catch (e: Exception) { error = e.message ?: "Could not delete post." }
-                                    }
+                items(posts, key = { post -> post.optString("id") }) { post ->
+                    Column(Modifier.fillMaxWidth().background(Color.White)) {
+                        DiscoveryPostRow(
+                            post = post,
+                            myProfileId = myProfileId,
+                            onOpenCreator = onOpenCreator,
+                            onLike = { toggleLike(post) },
+                            onReply = { replyTarget = JSONObject(post.toString()); replyDraft = ""; replyItems.clear(); replyError = "" },
+                            onShare = { sharePost(post) },
+                            onReport = { reportPost(post) },
+                            onFollow = {
+                                val authorId = post.optString("author_profile_id")
+                                val following = post.optBoolean("is_following")
+                                scope.launch {
+                                    try {
+                                        castDooDiscoveryCall(context, JSONObject().put("action", if (following) "unfollow" else "follow")
+                                            .put("target_profile_id", authorId))
+                                        posts.indices.filter { posts[it].optString("author_profile_id") == authorId }.forEach { idx ->
+                                            posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
+                                        }
+                                        cacheRevision++
+                                    } catch (e: Exception) { error = e.message ?: "Follow failed." }
                                 }
-                            )
-                            if (index < group.lastIndex) HorizontalDivider(
-                                modifier = Modifier.padding(start = 70.dp, end = 14.dp),
-                                color = DiscoveryLine
-                            )
-                        }
+                            },
+                            onDelete = {
+                                scope.launch {
+                                    try {
+                                        castDooDiscoveryCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
+                                        posts.removeAll { it.optString("id") == post.optString("id") }
+                                        cacheRevision++
+                                        notice = "Post deleted."
+                                    } catch (e: Exception) { error = e.message ?: "Could not delete post." }
+                                }
+                            }
+                        )
+                        HorizontalDivider(modifier = Modifier.padding(start = 70.dp, end = 14.dp), color = DiscoveryLine)
                     }
                 }
 
@@ -1017,8 +1008,8 @@ private fun DiscoveryPostRow(
                         model = mediaUrl,
                         contentDescription = "Discovery post image",
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
-                            .heightIn(max = 320.dp).clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Crop
+                            .heightIn(max = 560.dp).clip(RoundedCornerShape(16.dp)),
+                        contentScale = ContentScale.Fit
                     )
                 }
             }
