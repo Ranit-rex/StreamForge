@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ModeComment
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -141,8 +142,12 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val posts = remember { mutableStateListOf<JSONObject>() }
     val listState = rememberLazyListState()
-    var page by remember { mutableIntStateOf(0) }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
     var hasMore by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
+    var feedMode by remember { mutableStateOf("for_you") }
+    var feedReady by remember { mutableStateOf(false) }
+    val impressedPostIds = remember { mutableSetOf<String>() }
     var loadingInitial by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
@@ -165,18 +170,19 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         if (loadingMore || (loadingInitial && !reset)) return
         if (reset) {
             loadingInitial = true
-            page = 0
+            nextCursor = null
             hasMore = true
         } else {
-            if (!hasMore) return
+            if (!hasMore || nextCursor.isNullOrBlank()) return
             loadingMore = true
         }
         try {
-            val requestedPage = if (reset) 0 else page + 1
-            val result = castDooSocialCall(
-                context,
-                JSONObject().put("action", "discovery_feed").put("page", requestedPage)
-            )
+            val payload = JSONObject()
+                .put("action", "discovery_feed")
+                .put("mode", feedMode)
+                .put("query", searchQuery.trim())
+            if (!reset) payload.put("cursor", nextCursor)
+            val result = castDooSocialCall(context, payload)
             val array = result.optJSONArray("posts") ?: JSONArray()
             val batch = buildList {
                 for (i in 0 until array.length()) array.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
@@ -185,18 +191,25 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             batch.forEach { next ->
                 if (posts.none { it.optString("id") == next.optString("id") }) posts.add(next)
             }
-            page = requestedPage
-            hasMore = result.optBoolean("has_more", batch.size >= 10)
+            nextCursor = result.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
+            hasMore = result.optBoolean("has_more", nextCursor != null)
             error = ""
         } catch (e: Exception) {
             error = e.message ?: "Could not load Discovery."
         } finally {
             loadingInitial = false
             loadingMore = false
+            feedReady = true
         }
     }
 
     LaunchedEffect(Unit) { loadPage(reset = true) }
+
+    LaunchedEffect(searchQuery, feedMode) {
+        if (!feedReady) return@LaunchedEffect
+        delay(350)
+        loadPage(reset = true)
+    }
 
     LaunchedEffect(listState, posts.size, hasMore, loadingMore, loadingInitial) {
         if (loadingInitial) return@LaunchedEffect
@@ -208,6 +221,23 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             hasMore && !loadingMore && total > 0 && last >= total - 3
         }.collect {
             loadPage(reset = false)
+        }
+    }
+
+    LaunchedEffect(listState, posts.size) {
+        androidx.compose.runtime.snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? String)?.takeIf { it.length == 36 }
+            }.distinct()
+        }.distinctUntilChanged().collect { visibleIds ->
+            val unseen = visibleIds.filter { impressedPostIds.add(it) }
+            if (unseen.isNotEmpty()) {
+                runCatching {
+                    castDooSocialCall(context, JSONObject()
+                        .put("action", "discovery_impressions")
+                        .put("post_ids", JSONArray(unseen)))
+                }
+            }
         }
     }
 
@@ -303,6 +333,54 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                         modifier = Modifier.graphicsLayer { rotationZ = if (loadingInitial || loadingMore) spin else 0f }
                     )
                 }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = .82f))
+                    .border(1.dp, DiscoveryLine, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 13.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Outlined.Search, contentDescription = null, tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
+                Box(Modifier.weight(1f)) {
+                    if (searchQuery.isBlank()) Text("Search posts, people and topics", color = DiscoveryMuted, fontSize = 13.sp)
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it.take(100) },
+                        singleLine = true,
+                        textStyle = TextStyle(color = DiscoveryInk, fontSize = 14.sp),
+                        cursorBrush = SolidColor(DiscoveryAccent),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (searchQuery.isNotBlank()) {
+                    TextButton(onClick = { searchQuery = "" }, contentPadding = PaddingValues(0.dp)) {
+                        Text("Clear", color = DiscoveryAccent, fontSize = 12.sp)
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 3.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("for_you" to "For You", "latest" to "Latest").forEach { (value, label) ->
+                    Column(
+                        Modifier.clickable { if (feedMode != value) feedMode = value },
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(label, color = if (feedMode == value) DiscoveryInk else DiscoveryMuted,
+                            fontSize = 13.sp, fontWeight = if (feedMode == value) FontWeight.Bold else FontWeight.Medium)
+                        Box(Modifier.width(if (feedMode == value) 34.dp else 0.dp).height(2.dp)
+                            .clip(CircleShape).background(DiscoveryAccent))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(if (feedMode == "for_you") "RECOMMENDED" else "NEWEST FIRST",
+                    color = DiscoveryMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
 
             if (error.isNotBlank()) {
