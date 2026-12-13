@@ -156,7 +156,7 @@ private suspend fun saveIncomingChatImage(context: Context, encoded: String): St
 
 /** Chat tab. Encrypted messages are relayed through CastDoo's Cloudflare chat server. */
 @Composable
-fun CastDooChatPage(onHome: () -> Unit, onServers: () -> Unit = {}) {
+fun CastDooChatPage(onHome: () -> Unit) {
     val context = LocalContext.current
     val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
@@ -587,7 +587,7 @@ fun CastDooChatPage(onHome: () -> Unit, onServers: () -> Unit = {}) {
     val open = openId?.let { id -> convos.firstOrNull { it.id == id } }
     if (open == null) {
         ChatList(
-            convos = convos, typing = typing, connection = connection, onHome = onHome, onServers = onServers,
+            convos = convos, typing = typing, connection = connection, onHome = onHome,
             onOpen = { id -> update { markOpened(it, id) }; openId = id },
             onStart = { contact -> update { markOpened(ensureConvo(it, contact), contact.id) }; openId = contact.id },
             onCreateGroup = { name, contacts ->
@@ -843,7 +843,7 @@ private fun TypingDots() {
 
 @Composable
 private fun ChatList(
-    convos: List<ChatConvo>, typing: Map<String, Boolean>, connection: String, onHome: () -> Unit, onServers: () -> Unit,
+    convos: List<ChatConvo>, typing: Map<String, Boolean>, connection: String, onHome: () -> Unit,
     onOpen: (String) -> Unit, onStart: (ChatContact) -> Unit,
     onCreateGroup: (String, List<ChatContact>) -> Unit,
     onChange: ((List<ChatConvo>) -> List<ChatConvo>) -> Unit
@@ -966,7 +966,6 @@ private fun ChatList(
                     Text("Chats", color = Chat.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     if (unread > 0) Text("$unread unread", color = Chat.muted, fontSize = 12.sp)
                 }
-                HeaderIcon(Icons.Outlined.Groups, "Open servers") { onServers() }
             }
             if (connection == "No internet access") CastDooOfflineBanner("Chat unavailable", "Reconnect to the internet to send and receive encrypted messages. Saved conversations remain available.")
             Spacer(Modifier.height(14.dp))
