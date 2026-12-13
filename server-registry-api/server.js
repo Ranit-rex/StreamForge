@@ -350,7 +350,7 @@ async function handler(req, res) {
 
 
   const token = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "").trim();
-  const messageMatch = url.pathname.match(/^\\/internal\\/servers\\/([0-9a-f-]{36})\\/channels\\/([0-9a-f-]{36})\\/messages(?:\\/([0-9a-f-]{36}))?$/i);
+  const messageMatch = url.pathname.match(/^\/internal\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})\/messages(?:\/([0-9a-f-]{36}))?$/i);
   if (messageMatch) {
     if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
     try { return await handleMessages(req, res, url, messageMatch, token); }
@@ -364,7 +364,7 @@ async function handler(req, res) {
       return send(res, status, { ok: false, error: message });
     }
   }
-  const memberMatch = url.pathname.match(/^\\/internal\\/servers\\/([0-9a-f-]{36})\\/members$/i);
+  const memberMatch = url.pathname.match(/^\/internal\/servers\/([0-9a-f-]{36})\/members$/i);
   if (req.method === "POST" && memberMatch) {
     if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
     try { return await handleMemberSnapshot(req, res, memberMatch[1], token); }
