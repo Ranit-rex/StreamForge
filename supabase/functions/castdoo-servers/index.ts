@@ -50,11 +50,14 @@ async function dataApiRequest(path:string,token:string,method="GET",body?:unknow
  return data;
 }
 async function broadcastServerMessage(serverId:string,channelId:string,registry:(action:string,payload:any)=>Promise<any>){
- const config=await registry("get_server",{server_id:serverId});
- if(config.server?.visibility!=="public")return;
- const channel=admin.channel("server:"+serverId+":channel:"+channelId);
- try{await channel.send({type:"broadcast",event:"message",payload:{server_id:serverId,channel_id:channelId}});}
- finally{await admin.removeChannel(channel);}
+ let channel:any=null;
+ try{
+  const config=await registry("get_server",{server_id:serverId});
+  if(config.server?.visibility!=="public")return;
+  channel=admin.channel("server:"+serverId+":channel:"+channelId);
+  await channel.send({type:"broadcast",event:"message",payload:{server_id:serverId,channel_id:channelId}});
+ }catch(error){console.warn("castdoo-realtime-broadcast",error)}
+ finally{if(channel){try{await admin.removeChannel(channel)}catch(error){console.warn("castdoo-realtime-cleanup",error)}}}
 }
 async function run(a:string,b:any,u:any){
  const me=await profile(u),sid=clean(b.server_id,64);
