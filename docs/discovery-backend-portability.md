@@ -53,9 +53,8 @@ The central media service is deployed in the Dc Cloudflare account and is the on
 
 ## Current Discovery rollout
 
-- Android Discovery calls the Riderog Worker at `https://castdoo-community-api.gameyt444.workers.dev/discovery`.
-- The Worker forwards the existing authenticated action/response contract to `castdoo-social`.
-- The upstream is configurable with `DISCOVERY_UPSTREAM_URL`; the provider label is `DISCOVERY_PROVIDER`. This lets the same Worker source run against a future Cloud Run, Lambda, or other API adapter.
+- Android Discovery and social actions call the existing Supabase Edge Function `castdoo-social` directly as one API service.
+- The Riderog `castdoo-community-api` Worker remains only as the non-secret service directory for resolving the existing R2 media API; it is not a central API gateway.
 - `GET /v1/services` publishes the service directory and active central media endpoint at `https://castdoo-media-api.castdoo-dc.workers.dev`.
 - Supabase remains the source of truth for current Discovery post text/metadata, replies, likes, reports, follows and creator profile relationships. No existing rows are moved or regenerated.
 - DMs, server/channel chat and Party routing are not routed through this Discovery Worker.
