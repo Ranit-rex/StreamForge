@@ -388,7 +388,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                                         if (valid && isVideo) {
                                             runCatching {
                                                 val mime = type.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
-                                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime))
+                                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri!!, mime))
                                             }
                                         } else {
                                             selectedCreatorPost = JSONObject(post.toString())
