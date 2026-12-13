@@ -91,20 +91,36 @@ async function syncLegacyMembers(sid, identity) {
         const joinedAt=member.joined_at&&!Number.isNaN(Date.parse(member.joined_at))?new Date(member.joined_at).toISOString():new Date().toISOString();
         return {profile_id:profileId,role_id:member.role_id?roleMap.get(String(member.role_id))||null:null,nickname:clean(member.nickname,32)||null,joined_at:joinedAt};
       }).filter(member=>member.profile_id);
-      if(members.length) await c.query(
-        "INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) SELECT $1,m.profile_id,m.role_id,m.nickname,m.joined_at,now() FROM jsonb_to_recordset($2::jsonb) AS m(profile_id text,role_id uuid,nickname text,joined_at timestamptz) ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()",
-        [sid,JSON.stringify(members)]
-      );
+      for(let offset=0;offset<members.length;offset+=200) {
+        const batch=members.slice(offset,offset+200),params=[sid];
+        const values=batch.map((member,index)=>{
+          const base=2+index*4;
+          params.push(member.profile_id,member.role_id,member.nickname,member.joined_at);
+          return `($1,${base},${base+1}::uuid,${base+2},${base+3}::timestamptz,now())`;
+        });
+        await c.query(
+          "INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) VALUES "+values.join(",")+" ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()",
+          params
+        );
+      }
       const bans=(payload.bans||[]).map(ban=>({
         profile_id:clean(ban.profile_id,64),
         actor_profile_id:clean(ban.actor_profile_id,64)||identity.profile.id,
         reason:clean(ban.reason,300),
         expires_at:ban.expires_at&&!Number.isNaN(Date.parse(ban.expires_at))?new Date(ban.expires_at).toISOString():null
       })).filter(ban=>ban.profile_id);
-      if(bans.length) await c.query(
-        "INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) SELECT $1,b.profile_id,b.actor_profile_id,b.reason,b.expires_at FROM jsonb_to_recordset($2::jsonb) AS b(profile_id text,actor_profile_id text,reason text,expires_at timestamptz) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at",
-        [sid,JSON.stringify(bans)]
-      );
+      for(let offset=0;offset<bans.length;offset+=200) {
+        const batch=bans.slice(offset,offset+200),params=[sid];
+        const values=batch.map((ban,index)=>{
+          const base=2+index*4;
+          params.push(ban.profile_id,ban.actor_profile_id,ban.reason,ban.expires_at);
+          return `($1,${base},${base+1},${base+2},${base+3}::timestamptz)`;
+        });
+        await c.query(
+          "INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES "+values.join(",")+" ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at",
+          params
+        );
+      }
       await c.query("COMMIT");
     } catch(error) {
       await c.query("ROLLBACK");
