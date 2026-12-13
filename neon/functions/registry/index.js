@@ -58,6 +58,47 @@ async function getMembership(sid, profileId, legacy = null) {
   const permissions = Array.isArray(member.rows[0].permissions) ? member.rows[0].permissions : ["View channels","Send messages"];
   return { ...member.rows[0], is_member:true, is_banned:!!ban.rowCount, permissions };
 }
+async function syncLegacyMembers(sid, identity) {
+  if (!SB || !KEY || !identity.token) fail("LEGACY_SYNC_UNAVAILABLE");
+  const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
+    method:"POST",
+    headers:{apikey:KEY,authorization:"Bearer "+identity.token,"content-type":"application/json"},
+    body:JSON.stringify({action:"list_legacy_members",server_id:sid})
+  });
+  const payload=await response.json().catch(()=>({ok:false,error:"LEGACY_SYNC_RESPONSE_INVALID"}));
+  if(!response.ok||!payload.ok) fail(payload.error||"LEGACY_SYNC_FAILED");
+  const c=await pool.connect();
+  try {
+    await c.query("BEGIN");
+    const roleMap=new Map();
+    for(const role of (payload.roles||[]).slice(0,100)) {
+      const name=clean(role.name,32);
+      if(!name) continue;
+      const permissions=Array.isArray(role.permissions)?role.permissions.filter(x=>typeof x==="string").slice(0,32):["View channels","Send messages"];
+      const color=/^#[0-9a-fA-F]{6}$/.test(clean(role.color,7))?role.color:"#A7B0C0";
+      const saved=await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(server_id,name) DO UPDATE SET color=EXCLUDED.color,position=EXCLUDED.position,permissions=EXCLUDED.permissions,is_system=EXCLUDED.is_system RETURNING id,name", [sid,name,color,Math.min(100,Math.max(0,Number(role.position)||0)),JSON.stringify(permissions),role.is_system===true]);
+      roleMap.set(String(role.id),saved.rows[0].id);
+    }
+    for(const member of (payload.members||[]).slice(0,1000)) {
+      const profileId=clean(member.profile_id,64);
+      if(!profileId) continue;
+      const roleId=member.role_id?roleMap.get(String(member.role_id))||null:null;
+      const joinedAt=member.joined_at&&!Number.isNaN(Date.parse(member.joined_at))?new Date(member.joined_at).toISOString():new Date().toISOString();
+      await c.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()", [sid,profileId,roleId,clean(member.nickname,32)||null,joinedAt]);
+    }
+    for(const ban of (payload.bans||[]).slice(0,1000)) {
+      const profileId=clean(ban.profile_id,64);
+      if(!profileId) continue;
+      const expires=ban.expires_at&&!Number.isNaN(Date.parse(ban.expires_at))?new Date(ban.expires_at).toISOString():null;
+      await c.query("INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at", [sid,profileId,clean(ban.actor_profile_id,64)||identity.profile.id,clean(ban.reason,300),expires]);
+    }
+    await c.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),updated_at=now() WHERE id=$1", [sid]);
+    await c.query("COMMIT");
+  } catch(error) {
+    await c.query("ROLLBACK");
+    throw error;
+  } finally { c.release(); }
+}
 async function requirePermission(sid, identity, permission) {
   const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
   if (!r.rowCount) fail("SERVER_NOT_FOUND");
@@ -181,6 +222,7 @@ async function run(action, b, identity) {
     return { left:true };
   }
   if (action === "list_members") {
+    await syncLegacyMembers(sid, identity);
     await requirePermission(sid, identity, "View channels");
     const r = await pool.query("SELECT m.profile_id,m.nickname,m.joined_at,m.role_id,r.name AS role_name,r.color AS role_color FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 ORDER BY m.joined_at LIMIT 200", [sid]);
     return { members:r.rows };
@@ -310,7 +352,7 @@ export default { async fetch(req) {
   try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","CHANNEL_READ_ONLY","SLOW_MODE","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","CHANNEL_READ_ONLY","SLOW_MODE","LEGACY_SYNC_UNAVAILABLE","LEGACY_SYNC_FAILED","PERMISSION_DENIED","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
