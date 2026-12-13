@@ -412,7 +412,9 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
   if (action === "discovery_create_post" || action === "discovery_reply") {
     const body = clean(input.body, 2000);
     const parent = action === "discovery_reply" ? clean(input.post_id, 36) : "";
-    if (!body || (action === "discovery_reply" && !parent)) throw new Error("INVALID_POST");
+    const mediaUrl = action === "discovery_create_post" ? clean(input.media_url, 500) : "";
+    const validMediaUrl = !mediaUrl || /^https:\/\/castdoo-media-api\.castdoo-dc\.workers\.dev\/v1\/discovery\/[0-9a-f-]{36}(?:\?type=video\/(?:mp4|webm))?$/i.test(mediaUrl);
+    if ((!body && !mediaUrl) || !validMediaUrl || (action === "discovery_reply" && (!body || !parent))) throw new Error("INVALID_POST");
     if (parent) {
       const { data: target, error: targetError } = await admin.from("discovery_posts").select("id,author_profile_id")
         .eq("id", parent).is("deleted_at", null).maybeSingle();
@@ -424,8 +426,8 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       if (blocked?.length) throw new Error("USER_BLOCKED");
     }
     const { data, error } = await admin.from("discovery_posts").insert({
-      author_profile_id: me.id, parent_post_id: parent || null, body
-    }).select("id,author_profile_id,parent_post_id,body,created_at").single();
+      author_profile_id: me.id, parent_post_id: parent || null, body: body || "", media_url: mediaUrl || null
+    }).select("id,author_profile_id,parent_post_id,body,media_url,created_at").single();
     if (error) throw error;
     return { post: { ...data, author: { id: me.id, display_name: me.display_name, username: me.username, avatar_url: me.avatar_url } } };
   }
