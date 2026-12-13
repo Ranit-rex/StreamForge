@@ -207,7 +207,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 .put("mode", feedMode)
                 .put("query", searchQuery.trim())
             if (!reset) payload.put("cursor", nextCursor)
-            val result = castDooSocialCall(context, payload)
+            val result = castDooDiscoveryCall(context, payload)
             val array = result.optJSONArray("posts") ?: JSONArray()
             val batch = buildList {
                 for (i in 0 until array.length()) array.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
@@ -231,7 +231,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
 
     LaunchedEffect(Unit) {
         runCatching {
-            val mine = castDooSocialCall(context, JSONObject().put("action", "discovery_my_profile"))
+            val mine = castDooDiscoveryCall(context, JSONObject().put("action", "discovery_my_profile"))
             myProfileId = mine.optJSONObject("profile")?.optString("id").orEmpty()
             cachePrefs.edit().putString("my_profile_id", myProfileId).apply()
         }
@@ -297,7 +297,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         scope.launch {
             try {
                 val action = if (liked) "discovery_unlike" else "discovery_like"
-                val result = castDooSocialCall(context, JSONObject().put("action", action).put("post_id", post.optString("id")))
+                val result = castDooDiscoveryCall(context, JSONObject().put("action", action).put("post_id", post.optString("id")))
                 val index = posts.indexOfFirst { it.optString("id") == post.optString("id") }
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
                     .put("liked_by_me", !liked).put("like_count", result.optInt("like_count"))
@@ -309,7 +309,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     fun reportPost(post: JSONObject) {
         scope.launch {
             try {
-                castDooSocialCall(context, JSONObject().put("action", "discovery_report_post")
+                castDooDiscoveryCall(context, JSONObject().put("action", "discovery_report_post")
                     .put("post_id", post.optString("id")).put("reason", "Inappropriate content"))
                 notice = "Post reported for review."
             } catch (e: Exception) { error = e.message ?: "Report failed." }
@@ -330,7 +330,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         scope.launch {
             sending = true
             try {
-                val created = castDooSocialCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
+                val created = castDooDiscoveryCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
                 val newPost = created.optJSONObject("post")
                 if (newPost != null) {
                     val localPost = JSONObject(newPost.toString())
@@ -350,7 +350,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         loadingReplies = true
         replyError = ""
         try {
-            val result = castDooSocialCall(context, JSONObject().put("action", "discovery_replies").put("post_id", postId))
+            val result = castDooDiscoveryCall(context, JSONObject().put("action", "discovery_replies").put("post_id", postId))
             val array = result.optJSONArray("replies") ?: JSONArray()
             replyItems.clear()
             for (i in 0 until array.length()) array.optJSONObject(i)?.let { replyItems.add(JSONObject(it.toString())) }
@@ -368,7 +368,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         scope.launch {
             replying = true
             try {
-                castDooSocialCall(context, JSONObject().put("action", "discovery_reply")
+                castDooDiscoveryCall(context, JSONObject().put("action", "discovery_reply")
                     .put("post_id", target.optString("id")).put("body", body))
                 val index = posts.indexOfFirst { it.optString("id") == target.optString("id") }
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
@@ -549,7 +549,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                     val following = post.optBoolean("is_following")
                                     scope.launch {
                                         try {
-                                            castDooSocialCall(context, JSONObject().put("action", if (following) "unfollow" else "follow")
+                                            castDooDiscoveryCall(context, JSONObject().put("action", if (following) "unfollow" else "follow")
                                                 .put("target_profile_id", authorId))
                                             posts.indices.filter { posts[it].optString("author_profile_id") == authorId }.forEach { idx ->
                                                 posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
@@ -561,7 +561,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                 onDelete = {
                                     scope.launch {
                                         try {
-                                            castDooSocialCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
+                                            castDooDiscoveryCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
                                             posts.removeAll { it.optString("id") == post.optString("id") }
                                             cacheRevision++
                                             notice = "Post deleted."
