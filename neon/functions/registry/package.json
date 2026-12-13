@@ -1,7 +1,8 @@
 {
   "name": "castdoo-neon-registry",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "type": "module",
-  "license": "UNLICENSE"
+  "license": "UNLICENSE",
+  "description": "CastDoo Neon registry with atomic 250ms chat throttle and cursor pagination"
 }
