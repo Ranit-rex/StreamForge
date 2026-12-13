@@ -421,7 +421,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                         contentScale = ContentScale.Fit
                     )
                     if (selected.optString("body").isNotBlank()) Text(selected.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
-                    Text("\${selected.optInt("like_count")} likes · \${selected.optInt("reply_count")} replies", color = ProfileMuted, fontSize = 11.sp)
+                    Text("${selected.optInt("like_count")} likes · ${selected.optInt("reply_count")} replies", color = ProfileMuted, fontSize = 11.sp)
                 }
             },
             confirmButton = { TextButton(onClick = { selectedOwnPost = null }) { Text("Close") } }
