@@ -344,7 +344,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                                         val url = post.optString("media_url")
                                         val uri = runCatching { Uri.parse(url) }.getOrNull()
                                         val type = uri?.getQueryParameter("type").orEmpty()
-                                        val video = type.startsWith("video/") || url.endsWith(".mp4") || url.endsWith(".webm")
+                                        val video = post.optString("media_type") == "video" || type.startsWith("video/") || uri?.path?.endsWith(".mp4", ignoreCase = true) == true || uri?.path?.endsWith(".webm", ignoreCase = true) == true
                                         val valid = uri?.let {
                                             (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)
                                         } == true
@@ -401,8 +401,8 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         val uri = runCatching { Uri.parse(mediaUrl) }.getOrNull()
         val mediaType = uri?.getQueryParameter("type").orEmpty()
         val validImage = uri?.let {
-            (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true) &&
-                !mediaType.startsWith("video/")
+            ((it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)) &&
+                selected.optString("media_type") != "video" && !mediaType.startsWith("video/")
         } == true
         AlertDialog(
             onDismissRequest = { selectedOwnPost = null },
