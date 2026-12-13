@@ -6,6 +6,7 @@ on:
     paths:
       - "browser/community.js"
       - "cloudflare/data-api/**"
+      - "cloudflare/community-api/**"
       - "neon/functions/registry/**"
       - "neon/migrations/**"
       - "supabase/functions/castdoo-servers/**"
@@ -29,6 +30,7 @@ jobs:
         run: |
           node --check browser/community.js
           node --check cloudflare/data-api/src/index.js
+          node --check cloudflare/community-api/src/index.js
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
