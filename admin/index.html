@@ -8,7 +8,7 @@
 <nav class="tabs"><button class="tab active" data-tab="ann">Announcements</button><button class="tab" data-tab="push">Push notifications</button><button class="tab" data-tab="discovery">Discovery access</button><button class="tab" data-tab="version">Version & config</button><button class="tab" data-tab="about">System</button><button class="tab" data-tab="infra">Infrastructure</button></nav>
 <section id="ann" class="panel"><h2>Send in-app announcement</h2><div class="field"><label>Title</label><input id="title" maxlength="100" placeholder="Maintenance update"></div><div class="field"><label>Message</label><textarea id="message" maxlength="2000" placeholder="Write a message for your users…"></textarea></div><div class="row"><div class="field"><label>Audience</label><select id="audience"><option value="all">All users</option><option value="android">Android users</option></select></div><div class="field"><label>Status</label><select id="active"><option value="true">Active</option><option value="false">Draft / inactive</option></select></div></div><button class="primary" id="publish">Save announcement</button><div id="annmsg" class="notice">Saved announcements appear here and can be fetched by the main app after its integration.</div><div id="annlist"></div></section>
 <section id="push" class="panel hidden"><h2>Push notifications</h2><p>Send a phone notification to registered StreamForge devices.</p><div class="grid" style="margin:14px 0"><div class="stat"><small>UnifiedPush status</small><div class="num" id="fcmStatus">—</div></div><div class="stat"><small>Registered devices</small><div class="num" id="deviceCount">—</div></div></div><div class="field"><label>Notification title</label><input id="pushTitle" maxlength="100" placeholder="StreamForge update"></div><div class="field"><label>Notification message</label><textarea id="pushMessage" maxlength="2000" placeholder="Write your notification…"></textarea></div><button class="primary" id="sendPush">Send push notification</button><div id="pushMsg" class="notice">Push delivery needs VAPID keys on Render and Android devices registered through a UnifiedPush distributor such as ntfy.</div></section>
-<section id="discovery" class="panel hidden"><h2>Discovery access</h2><p>Private beta allowlist. Only verified emails added here can access Discovery until you switch it to Public.</p><div class="row"><div class="field"><label>Access mode</label><select id="discoveryMode"><option value="private">Private · approved emails only</option><option value="public">Public · all verified users</option></select></div><div class="field" style="align-self:end"><button class="primary" id="saveDiscoveryMode">Save access mode</button></div></div><div id="discoveryMsg" class="notice">Loading Discovery settings…</div><div class="field"><label>Add approved email</label><div class="row"><input id="discoveryEmail" type="email" maxlength="254" placeholder="creator@example.com"><button id="addDiscoveryEmail" class="primary">Add email</button></div></div><div id="discoveryEmails"></div></section>\n<section id="version" class="panel hidden"><h2>Release & remote config</h2><div class="row"><div class="field"><label>Version name</label><input id="versionName" value="1.0.0"></div><div class="field"><label>Version code</label><input id="versionCode" type="number" min="1" value="1"></div></div><div class="field"><label>Minimum supported version code</label><input id="minimumVersionCode" type="number" min="1" value="1"></div><label class="check"><input id="forceUpdate" type="checkbox"> Force update below minimum version</label><label class="check"><input id="maintenanceMode" type="checkbox"> Maintenance mode</label><div class="field"><label>Maintenance message</label><input id="maintenanceMessage" maxlength="300" placeholder="We’ll be back shortly."></div><label class="check"><input id="featureAnnouncements" type="checkbox" checked> Enable announcements</label><button class="primary" id="saveConfig">Save app configuration</button><div id="cfgmsg" class="notice">The main app must fetch this config before these settings affect users.</div></section>
+<section id="discovery" class="panel hidden"><h2>Discovery access</h2><div class="field"><button class="primary" id="connectDiscoveryAdmin">Connect Google admin account</button><span id="discoveryAdminAuthMsg" class="notice">Use a verified CastDoo Firebase account with the admin permission to manage Discovery directly through Supabase.</span></div><p>Private beta allowlist. Only verified emails added here can access Discovery until you switch it to Public.</p><div class="row"><div class="field"><label>Access mode</label><select id="discoveryMode"><option value="private">Private · approved emails only</option><option value="public">Public · all verified users</option></select></div><div class="field" style="align-self:end"><button class="primary" id="saveDiscoveryMode">Save access mode</button></div></div><div id="discoveryMsg" class="notice">Loading Discovery settings…</div><div class="field"><label>Add approved email</label><div class="row"><input id="discoveryEmail" type="email" maxlength="254" placeholder="creator@example.com"><button id="addDiscoveryEmail" class="primary">Add email</button></div></div><div id="discoveryEmails"></div></section>\n<section id="version" class="panel hidden"><h2>Release & remote config</h2><div class="row"><div class="field"><label>Version name</label><input id="versionName" value="1.0.0"></div><div class="field"><label>Version code</label><input id="versionCode" type="number" min="1" value="1"></div></div><div class="field"><label>Minimum supported version code</label><input id="minimumVersionCode" type="number" min="1" value="1"></div><label class="check"><input id="forceUpdate" type="checkbox"> Force update below minimum version</label><label class="check"><input id="maintenanceMode" type="checkbox"> Maintenance mode</label><div class="field"><label>Maintenance message</label><input id="maintenanceMessage" maxlength="300" placeholder="We’ll be back shortly."></div><label class="check"><input id="featureAnnouncements" type="checkbox" checked> Enable announcements</label><button class="primary" id="saveConfig">Save app configuration</button><div id="cfgmsg" class="notice">The main app must fetch this config before these settings affect users.</div></section>
 <section id="about" class="panel hidden"><h2>System status</h2><div id="systeminfo" class="notice">Checking API and database…</div><p class="footer">Analytics are based on events actually sent by the main app. Push delivery uses MongoDB and UnifiedPush/Web Push; announcements are stored in MongoDB.</p>
 <section id="infra" class="panel hidden">
  <div class="top"><div><h2>Infrastructure & API telemetry</h2><p>Provider samples, API requests, errors, latency, room polling and traffic.</p></div><div class="actions"><select id="infraRange"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select><button id="infraRefresh">Refresh</button></div></div>
@@ -31,8 +31,39 @@
  </div>
  <div class="panel" style="margin-top:14px"><h2>Server stats export</h2><p>Download provider metrics and app telemetry as a non-empty CSV file.</p><div class="row"><button class="primary" id="infraDownloadToday">Download today's CSV</button><select id="infraServerFilter"><option value="">All servers</option></select></div><div id="infraArchives" class="notice">Loading archived reports…</div></div>
 </section></section></section></main>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script>
-const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null;
+const $=id=>document.getElementById(id);let API="",KEY="",infraTimer=null,discoveryAdminToken="";
+const DISCOVERY_FN="https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social";
+const DISCOVERY_ANON="sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
+const firebaseConfig={apiKey:"AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",authDomain:"castdoo.firebaseapp.com",projectId:"castdoo",appId:"1:464964505379:android:9673e87c44c1588e088696"};
+if(!firebase.apps.length)firebase.initializeApp(firebaseConfig);
+const discoveryAuth=firebase.auth();
+async function discoveryAdminCall(action,payload={}) {
+ const user=discoveryAuth.currentUser;if(!user)throw Error("Connect your Google admin account first.");
+ const token=await user.getIdToken();
+ const r=await fetch(DISCOVERY_FN,{method:"POST",headers:{"content-type":"application/json","apikey":DISCOVERY_ANON,"authorization":"Bearer "+token},body:JSON.stringify({action,...payload})});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(data.message||data.error||"Supabase request failed ("+r.status+")");
+ return data;
+}
+async function connectDiscoveryAdmin(){
+ $("discoveryAdminAuthMsg").textContent="Opening Google sign-in…";
+ try{
+  const result=await discoveryAuth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+  const tokenResult=await result.user.getIdTokenResult(true);
+  if(tokenResult.claims.admin!==true){await discoveryAuth.signOut();throw Error("This Google account does not have the CastDoo Firebase admin permission.");}
+  discoveryAdminToken=await result.user.getIdToken();
+  $("discoveryAdminAuthMsg").textContent="Connected as "+(result.user.email||"CastDoo admin")+".";
+  await loadDiscovery();
+ }catch(e){$("discoveryAdminAuthMsg").textContent=e.message;}
+}
+$("connectDiscoveryAdmin").onclick=connectDiscoveryAdmin;
+discoveryAuth.onAuthStateChanged(async user=>{
+ if(!user){discoveryAdminToken="";return;}
+ try{const claims=await user.getIdTokenResult();if(claims.claims.admin===true){discoveryAdminToken=await user.getIdToken();$("discoveryAdminAuthMsg").textContent="Connected as "+(user.email||"CastDoo admin")+".";if(!$("discovery").classList.contains("hidden"))loadDiscovery();}else{$("discoveryAdminAuthMsg").textContent="Signed in, but this account is not a CastDoo admin.";}}
+ catch(e){$("discoveryAdminAuthMsg").textContent=e.message;}
+});
 async function call(path,options={}){const r=await fetch(API+path,{...options,headers:{"content-type":"application/json","x-admin-key":KEY,...options.headers}});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Request failed");return data}
 function showLogin(msg){$("login").classList.remove("hidden");$("app").classList.add("hidden");$("logout").classList.add("hidden");$("loginmsg").textContent=msg||"Your key stays in this browser session only."}
 async function connect(){API=$("api").value.trim().replace(/\/$/,"");KEY=$("key").value.trim();$("loginmsg").textContent="Connecting…";try{await refresh();$("login").classList.add("hidden");$("app").classList.remove("hidden");$("logout").classList.remove("hidden");if(infraTimer)clearInterval(infraTimer);infraTimer=setInterval(()=>{if(!$("infra").classList.contains("hidden"))loadInfra()},15000)}catch(e){$("loginmsg").textContent=e.message}}
@@ -52,7 +83,7 @@ $("saveConfig").onclick=async()=>{try{await call("/api/config",{method:"PATCH",b
 
 async function loadDiscovery(){
  try{
-  const d=await call("/api/admin/discovery");
+  const d=await discoveryAdminCall("admin_discovery_get");
   $("discoveryMode").value=d.access_mode||"private";
   $("discoveryMsg").textContent=(d.access_mode==="public"?"Discovery is public for all verified signed-in users.":"Private beta is active. Only approved verified emails can enter.")+" · "+(d.emails||[]).length+" approved email(s).";
   $("discoveryEmails").innerHTML=(d.emails||[]).length?d.emails.map(x=>'<div class="item"><div><b>'+esc(x.email)+'</b><small>Added '+esc(new Date(x.added_at).toLocaleString())+'</small></div><button class="danger" data-discovery-remove="'+esc(x.email)+'">Remove</button></div>').join(""):'<div class="notice">No approved emails yet. Add the beta testers above.</div>';
@@ -61,16 +92,16 @@ async function loadDiscovery(){
 $("saveDiscoveryMode").onclick=async()=>{
  const mode=$("discoveryMode").value;
  if(mode==="public"&&!confirm("Make Discovery public to every signed-in user with a verified email?"))return;
- try{await call("/api/admin/discovery/settings",{method:"PUT",body:JSON.stringify({access_mode:mode})});$("discoveryMsg").textContent="Access mode saved.";await loadDiscovery()}catch(e){$("discoveryMsg").textContent=e.message}
+ try{await discoveryAdminCall("admin_discovery_set_mode",{access_mode:mode});$("discoveryMsg").textContent="Access mode saved in Supabase.";await loadDiscovery()}catch(e){$("discoveryMsg").textContent=e.message}
 };
 $("addDiscoveryEmail").onclick=async()=>{
  const email=$("discoveryEmail").value.trim().toLowerCase();if(!email){$("discoveryMsg").textContent="Enter an email first.";return}
- try{await call("/api/admin/discovery/allowlist",{method:"POST",body:JSON.stringify({email})});$("discoveryEmail").value="";$("discoveryMsg").textContent="Email approved.";await loadDiscovery()}catch(e){$("discoveryMsg").textContent=e.message}
+ try{await discoveryAdminCall("admin_discovery_add_email",{email});$("discoveryEmail").value="";$("discoveryMsg").textContent="Email approved in Supabase.";await loadDiscovery()}catch(e){$("discoveryMsg").textContent=e.message}
 };
 $("discoveryEmails").onclick=async e=>{
  const email=e.target.dataset.discoveryRemove;if(!email)return;
  if(!confirm("Remove "+email+" from Discovery beta access?"))return;
- try{await call("/api/admin/discovery/allowlist/"+encodeURIComponent(email),{method:"DELETE"});await loadDiscovery()}catch(err){$("discoveryMsg").textContent=err.message}
+ try{await discoveryAdminCall("admin_discovery_remove_email",{email});await loadDiscovery()}catch(err){$("discoveryMsg").textContent=err.message}
 };
 
 async function loadInfra(){
