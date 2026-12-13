@@ -187,13 +187,6 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         runCatching { castDooSyncProfileStyle(context, CastDooProfileStyle.bannerId, CastDooProfileStyle.avatarId) }
     }
 
-    LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
-        ownDiscoveryPosts.clear()
-        ownPostsProfileId = ""
-        ownPostsPage = 0
-        ownPostsHasMore = false
-        loadOwnDiscoveryPosts(reset = true)
-    }
     val refresh: () -> Unit = {
         val uid = auth.currentUser?.uid
         if (uid == null) {
@@ -253,6 +246,14 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
         } finally {
             ownPostsLoading = false
         }
+    }
+
+    LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
+        ownDiscoveryPosts.clear()
+        ownPostsProfileId = ""
+        ownPostsPage = 0
+        ownPostsHasMore = false
+        loadOwnDiscoveryPosts(reset = true)
     }
 
     val profileScope = rememberCoroutineScope()
