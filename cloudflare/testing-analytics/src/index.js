@@ -20,7 +20,7 @@ async function readBody(request) {
   return raw ? JSON.parse(raw) : {};
 }
 async function verifiedUser(request, env) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const provider = String(request.headers.get("x-castdoo-auth-provider") || "google").toLowerCase();
   if (!token || token.length > 12000) return null;
   if (provider === "supabase") {
