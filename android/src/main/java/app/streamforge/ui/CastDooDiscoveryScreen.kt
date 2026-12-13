@@ -1013,7 +1013,7 @@ private fun DiscoveryPostRow(
                     .clip(RoundedCornerShape(16.dp)).background(Color(0xFF111827))
                     .clickable {
                         runCatching {
-                            val videoMime = mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
+                            val videoMime = post.optString("media_mime_type").takeIf { it == "video/mp4" || it == "video/webm" } ?: mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: if (mediaUri?.path?.endsWith(".webm", ignoreCase = true) == true) "video/webm" else "video/mp4"
                             context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri!!, videoMime))
                         }
                     },
