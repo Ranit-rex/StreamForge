@@ -71,12 +71,13 @@ async function run(a:string,b:any,u:any){
   {
    const made=await registry("create_server",{name:b.name,description:b.description,visibility:b.visibility,discoverable:b.discoverable});
    const s=made.server,r=made.roles[0],cat=made.category,ch=made.channel;
-   const anchor=await admin.from("castdoo_servers").insert({id:s.id,slug:s.slug,name:s.name,description:s.description,owner_profile_id:me.id,visibility:s.visibility,discoverable:s.discoverable,default_channel_id:ch!.id,r2_manifest_key:s.r2_manifest_key,member_count:1}).select("*").single();if(anchor.error)throw anchor.error;
-   const rr=await admin.from("castdoo_server_roles").insert({id:r.id,server_id:s.id,name:r.name,color:r.color,position:r.position,permissions:r.permissions,is_system:true});if(rr.error)throw rr.error;
-   const cc=await admin.from("castdoo_server_categories").insert({id:cat.id,server_id:s.id,name:cat.name,position:cat.position});if(cc.error)throw cc.error;
-   const hh=await admin.from("castdoo_server_channels").insert({id:ch.id,server_id:s.id,category_id:cat!.id,name:ch.name,topic:ch.topic,position:ch.position,read_only:ch.read_only,slow_mode_seconds:ch.slow_mode_seconds});if(hh.error)throw hh.error;
-   const mm=await admin.from("castdoo_server_members").insert({server_id:s.id,profile_id:me.id,role_id:r.id});if(mm.error)throw mm.error;
-   await syncMemberSnapshot(s.id,u.token);return {server:anchor.data,roles:[r],category:cat,channel:ch};
+   const anchor=await admin.from("castdoo_servers").upsert({id:s.id,slug:s.slug,name:s.name,description:s.description,owner_profile_id:me.id,visibility:s.visibility,discoverable:s.discoverable,default_channel_id:null,r2_manifest_key:s.r2_manifest_key,member_count:1},{onConflict:"id"}).select("*").single();if(anchor.error)throw anchor.error;
+   const rr=await admin.from("castdoo_server_roles").upsert({id:r.id,server_id:s.id,name:r.name,color:r.color,position:r.position,permissions:r.permissions,is_system:true},{onConflict:"id"});if(rr.error)throw rr.error;
+   const cc=await admin.from("castdoo_server_categories").upsert({id:cat.id,server_id:s.id,name:cat.name,position:cat.position},{onConflict:"id"});if(cc.error)throw cc.error;
+   const hh=await admin.from("castdoo_server_channels").upsert({id:ch.id,server_id:s.id,category_id:cat!.id,name:ch.name,topic:ch.topic,position:ch.position,read_only:ch.read_only,slow_mode_seconds:ch.slow_mode_seconds},{onConflict:"id"});if(hh.error)throw hh.error;
+   const defaultChannel=await admin.from("castdoo_servers").update({default_channel_id:ch.id}).eq("id",s.id).select("*").single();if(defaultChannel.error)throw defaultChannel.error;
+   const mm=await admin.from("castdoo_server_members").upsert({server_id:s.id,profile_id:me.id,role_id:r.id},{onConflict:"server_id,profile_id"});if(mm.error)throw mm.error;
+   await syncMemberSnapshot(s.id,u.token);return {server:defaultChannel.data,roles:[r],category:cat,channel:ch};
   }
   const name=clean(b.name,80),description=clean(b.description,500);if(name.length<2)fail("INVALID_SERVER_NAME");
   const id=crypto.randomUUID(),base=slug(name),s=base.length>=3?base:(base+"-hub").slice(0,48),serverSlug=`${s}-${crypto.randomUUID().slice(0,6)}`;
