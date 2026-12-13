@@ -35,11 +35,15 @@ async function getProfile(req, serverId = "") {
   if (!response.ok || !payload.ok || !payload.profile?.id) fail(payload.error || "INVALID_TOKEN");
   return { profile: payload.profile, token, membership: payload.membership || null };
 }
-async function getMembership(sid, profileId) {
-  const [member, ban] = await Promise.all([
-    pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]),
-    pool.query("SELECT profile_id FROM public.castdoo_registry_bans WHERE server_id=$1 AND profile_id=$2 AND (expires_at IS NULL OR expires_at>now())", [sid, profileId])
-  ]);
+async function getMembership(sid, profileId, legacy = null) {
+  let member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
+  if (!member.rowCount && legacy?.server_id===sid && legacy?.is_member===true) {
+    const role = legacy.role_id ? await pool.query("SELECT id FROM public.castdoo_registry_roles WHERE server_id=$1 AND id=$2", [sid,legacy.role_id]) : {rowCount:0,rows:[]};
+    const roleId = role.rowCount ? role.rows[0].id : null;
+    await pool.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id) VALUES($1,$2,$3) ON CONFLICT(server_id,profile_id) DO NOTHING", [sid,profileId,roleId]);
+    member = await pool.query("SELECT m.server_id,m.profile_id,m.role_id,m.nickname,m.joined_at,r.name AS role_name,r.permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid, profileId]);
+  }
+  const ban = await pool.query("SELECT profile_id FROM public.castdoo_registry_bans WHERE server_id=$1 AND profile_id=$2 AND (expires_at IS NULL OR expires_at>now())", [sid, profileId]);
   if (!member.rowCount) return { is_member:false, is_banned:!!ban.rowCount, permissions:[] };
   const permissions = Array.isArray(member.rows[0].permissions) ? member.rows[0].permissions : ["View channels","Send messages"];
   return { ...member.rows[0], is_member:true, is_banned:!!ban.rowCount, permissions };
@@ -48,7 +52,7 @@ async function requirePermission(sid, identity, permission) {
   const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
   if (!r.rowCount) fail("SERVER_NOT_FOUND");
   if (r.rows[0].owner_profile_id === identity.profile.id) return r.rows[0];
-  const membership = await getMembership(sid, identity.profile.id);
+  const membership = await getMembership(sid, identity.profile.id, identity.membership);
   if (membership.is_banned) fail("BANNED_FROM_SERVER");
   if (!membership.is_member) fail("NOT_A_MEMBER");
   if (!membership.permissions.includes("*") && !membership.permissions.includes(permission)) fail("PERMISSION_DENIED");
@@ -84,7 +88,7 @@ async function run(action, b, identity) {
   if (action === "get_server") {
     const s = await pool.query("SELECT id,slug,name,description,owner_profile_id,icon_object_key,banner_object_key,visibility,discoverable,default_channel_id,member_count,created_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     if (!s.rowCount) fail("SERVER_NOT_FOUND");
-    const membership = await getMembership(sid, profile.id);
+    const membership = await getMembership(sid, profile.id, identity.membership);
     if (membership.is_banned) fail("BANNED_FROM_SERVER");
     if (s.rows[0].visibility !== "public" && s.rows[0].owner_profile_id !== profile.id && !membership.is_member) fail("SERVER_PRIVATE");
     const [cats, channels, roles] = await Promise.all([
