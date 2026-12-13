@@ -138,8 +138,8 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
     }
 }
 
-private const val CASTDOO_SOCIAL_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social"
-private const val CASTDOO_SOCIAL_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
+private const val CASTDOO_SOCIAL_URL = "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api"
+private const val CASTDOO_SOCIAL_KEY = "sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S"
 private const val CASTDOO_DISCOVERY_URL = "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api"
 private const val CASTDOO_DISCOVERY_KEY = "sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S"
 private val castDooSocialHttp = OkHttpClient.Builder()
