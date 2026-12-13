@@ -187,6 +187,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     var discoveryPostsError by remember(profileId) { mutableStateOf("") }
     var discoveryPostsPage by remember(profileId) { mutableIntStateOf(0) }
     var discoveryPostsHasMore by remember(profileId) { mutableStateOf(false) }
+    var selectedCreatorPost by remember(profileId) { mutableStateOf<JSONObject?>(null) }
     val profileScrollState = rememberScrollState()
 
     LaunchedEffect(profileId) {
@@ -333,46 +334,100 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = CastDooPalette.Accent)
         if (error.isNotBlank()) Text(error, color = CastDooPalette.Danger, fontSize = 12.sp)
         if (feedback.isNotBlank()) Text(feedback, color = CastDooPalette.Accent, fontSize = 12.sp)
-        CreatorTabs(listOf(CreatorTab("Videos", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), listOf("Posts", "Live", "About").indexOf(tab)) { tab = listOf("Posts", "Live", "About")[it] }
+        CreatorTabs(listOf(CreatorTab("Posts", Icons.Outlined.GridView), CreatorTab("Live", Icons.Outlined.Sensors), CreatorTab("About", Icons.Outlined.Person)), listOf("Posts", "Live", "About").indexOf(tab)) { tab = listOf("Posts", "Live", "About")[it] }
         when (tab) {
-            "Posts" -> Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            "Posts" -> Column(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Posts", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
                     if (discoveryPostsLoading) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = CastDooPalette.Accent)
+                    else if (discoveryPostsError.isNotBlank()) TextButton(onClick = {
+                        scope.launch {
+                            discoveryPostsLoading = true
+                            discoveryPostsError = ""
+                            try {
+                                val result = castDooSocialCall(context, JSONObject().put("action", "discovery_profile_posts")
+                                    .put("profile_id", socialProfileId).put("page", 0))
+                                val rows = result.optJSONArray("posts") ?: JSONArray()
+                                discoveryPosts.clear()
+                                for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { discoveryPosts.add(JSONObject(it.toString())) }
+                                discoveryPostsPage = 0
+                                discoveryPostsHasMore = result.optBoolean("has_more")
+                            } catch (e: Exception) {
+                                discoveryPostsError = e.localizedMessage ?: "Could not load creator posts."
+                            } finally {
+                                discoveryPostsLoading = false
+                            }
+                        }
+                    }) { Text("Retry", color = CastDooPalette.Accent) }
                 }
-                if (discoveryPostsError.isNotBlank() && discoveryPosts.isEmpty()) Text(discoveryPostsError, color = CastDooPalette.Muted, fontSize = 12.sp)
-                if (discoveryPosts.isEmpty() && !discoveryPostsLoading) CreatorPublicEmpty("No posts yet", "Posts shared by this creator will appear here.")
-                discoveryPosts.chunked(5).forEach { group ->
-                    Surface(
-                        color = CastDooPalette.Surface,
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            group.forEachIndexed { index, post ->
-                                val postAuthor = post.optJSONObject("author") ?: JSONObject()
-                                val postName = postAuthor.optString("display_name").ifBlank { postAuthor.optString("username").ifBlank { name } }
-                                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(postName, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Spacer(Modifier.weight(1f))
-                                        Text(discoveryTimeLabel(post.optString("created_at"), System.currentTimeMillis()), color = CastDooPalette.Muted, fontSize = 10.sp)
+                if (discoveryPostsError.isNotBlank() && discoveryPosts.isEmpty()) {
+                    CreatorPublicEmpty("Posts couldn't load", discoveryPostsError)
+                } else if (discoveryPosts.isEmpty() && !discoveryPostsLoading) {
+                    CreatorPublicEmpty("No posts yet", "Photos, videos and updates shared by this creator will appear here.")
+                } else {
+                    discoveryPosts.chunked(3).forEach { rowPosts ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            rowPosts.forEach { post ->
+                                CreatorPostTile(
+                                    post = post,
+                                    modifier = Modifier.weight(1f).aspectRatio(1f),
+                                    onClick = {
+                                        val url = post.optString("media_url")
+                                        val uri = runCatching { Uri.parse(url) }.getOrNull()
+                                        val type = uri?.getQueryParameter("type").orEmpty()
+                                        val isVideo = type.startsWith("video/") || url.endsWith(".mp4") || url.endsWith(".webm")
+                                        val valid = uri?.let {
+                                            it.scheme == "https" &&
+                                                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+                                                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+                                        } == true
+                                        if (valid && isVideo) {
+                                            runCatching {
+                                                val mime = type.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
+                                                context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime))
+                                            }
+                                        } else {
+                                            selectedCreatorPost = JSONObject(post.toString())
+                                        }
                                     }
-                                    Text(post.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                        Text("${post.optInt("like_count")} likes", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                        Text("${post.optInt("reply_count")} replies", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                    }
-                                }
-                                if (index < group.lastIndex) HorizontalDivider(color = CastDooPalette.Rule)
+                                )
+                            }
+                            repeat(3 - rowPosts.size) {
+                                Spacer(Modifier.weight(1f).aspectRatio(1f))
                             }
                         }
                     }
-                }
-                if (!discoveryPostsHasMore && discoveryPosts.isNotEmpty()) {
-                    Text("You're all caught up", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (discoveryPostsHasMore) {
+                        TextButton(
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !discoveryPostsLoading,
+                            onClick = {
+                                scope.launch {
+                                    discoveryPostsLoading = true
+                                    val nextPage = discoveryPostsPage + 1
+                                    try {
+                                        val result = castDooSocialCall(context, JSONObject().put("action", "discovery_profile_posts")
+                                            .put("profile_id", socialProfileId).put("page", nextPage))
+                                        val rows = result.optJSONArray("posts") ?: JSONArray()
+                                        val known = discoveryPosts.mapTo(mutableSetOf()) { it.optString("id") }
+                                        for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { post ->
+                                            if (known.add(post.optString("id"))) discoveryPosts.add(JSONObject(post.toString()))
+                                        }
+                                        discoveryPostsPage = nextPage
+                                        discoveryPostsHasMore = result.optBoolean("has_more")
+                                    } catch (e: Exception) {
+                                        discoveryPostsError = e.localizedMessage ?: "Could not load more posts."
+                                    } finally {
+                                        discoveryPostsLoading = false
+                                    }
+                                }
+                            }
+                        ) { Text(if (discoveryPostsLoading) "Loading…" else "Load more posts", color = CastDooPalette.Accent) }
+                    }
                 }
             }
             "Live" -> CreatorPublicEmpty("Live", "Live streams and replays will appear here.")
@@ -383,7 +438,95 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
             }
         }
     }
+    selectedCreatorPost?.let { selected ->
+        val mediaUrl = selected.optString("media_url")
+        val uri = runCatching { Uri.parse(mediaUrl) }.getOrNull()
+        val mediaType = uri?.getQueryParameter("type").orEmpty()
+        val validImage = uri?.let {
+            it.scheme == "https" &&
+                it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+                it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true &&
+                !mediaType.startsWith("video/")
+        } == true
+        AlertDialog(
+            onDismissRequest = { selectedCreatorPost = null },
+            title = { Text("Creator post", color = CastDooPalette.Text) },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (validImage) {
+                        AsyncImage(
+                            model = mediaUrl,
+                            contentDescription = "Creator post image",
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).clip(RoundedCornerShape(12.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
+                    if (selected.optString("body").isNotBlank()) {
+                        Text(selected.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                    }
+                    Text(
+                        "\${selected.optInt("like_count")} likes · \${selected.optInt("reply_count")} replies",
+                        color = CastDooPalette.Muted, fontSize = 11.sp
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedCreatorPost = null }) { Text("Close") } }
+        )
+    }
     if (shareQrOpen) CastDooProfileShareDialog(name, resolvedId) { shareQrOpen = false }
+}
+
+
+@Composable
+private fun CreatorPostTile(post: JSONObject, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val mediaUrl = post.optString("media_url")
+    val uri = remember(mediaUrl) { runCatching { Uri.parse(mediaUrl) }.getOrNull() }
+    val mediaType = remember(mediaUrl) { uri?.getQueryParameter("type").orEmpty() }
+    val isVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
+    val validMedia = uri?.let {
+        it.scheme == "https" &&
+            it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+            it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+    } == true
+    Box(
+        modifier.clip(RoundedCornerShape(9.dp)).background(CastDooPalette.BlueTint).clickable(onClick = onClick)
+    ) {
+        when {
+            validMedia && !isVideo -> AsyncImage(
+                model = mediaUrl,
+                contentDescription = "Creator post",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            validMedia && isVideo -> Box(
+                Modifier.fillMaxSize().background(Color(0xFF151923)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("▶", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text("VIDEO", color = Color.White.copy(alpha = .9f), fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp))
+            }
+            else -> Box(Modifier.fillMaxSize().padding(9.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    post.optString("body").ifBlank { "Post" },
+                    color = CastDooPalette.Text, fontSize = 11.sp, lineHeight = 15.sp,
+                    maxLines = 6, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .background(Color.Black.copy(alpha = .48f)).padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("♥ \${post.optInt("like_count")}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text("· \${post.optInt("reply_count")} replies", color = Color.White.copy(alpha = .9f), fontSize = 9.sp)
+        }
+    }
 }
 
 @Composable
