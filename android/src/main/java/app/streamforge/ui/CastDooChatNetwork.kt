@@ -23,7 +23,7 @@ import kotlin.coroutines.resumeWithException
 
 internal object CastDooChatNetwork {
     private val messageSendScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    const val BASE_URL = "https://castdoo-community-api.gameyt444.workers.dev"
+    const val BASE_URL = "https://castdoo-chat-relay-01.gameyt444.workers.dev"
     private const val SUPABASE_CHAT_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-chat"
     private const val SUPABASE_CHAT_API_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
     private val jsonType = "application/json; charset=utf-8".toMediaType()
