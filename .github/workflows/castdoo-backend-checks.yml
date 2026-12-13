@@ -10,6 +10,7 @@ on:
       - "cloudflare/media-api/**"
       - "neon/functions/registry/**"
       - "neon/migrations/**"
+      - "supabase/functions/castdoo-social/**"
       - "supabase/functions/castdoo-servers/**"
       - "supabase/functions/castdoo-neon-identity/**"
       - ".github/workflows/castdoo-backend-checks.yml"
@@ -38,5 +39,6 @@ jobs:
           deno-version: v2.x
       - name: Type-check Supabase Edge Functions
         run: |
+          deno check supabase/functions/castdoo-social/index.ts
           deno check supabase/functions/castdoo-servers/index.ts
           deno check supabase/functions/castdoo-neon-identity/index.ts
