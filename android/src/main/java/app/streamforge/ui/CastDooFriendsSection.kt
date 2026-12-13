@@ -1,6 +1,7 @@
 package app.streamforge.ui
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
@@ -41,13 +42,75 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+
+private const val CASTDOO_MEDIA_API_URL = "https://castdoo-media-api.castdoo-dc.workers.dev"
+private val castDooMediaHttp = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .writeTimeout(120, TimeUnit.SECONDS)
+    .readTimeout(120, TimeUnit.SECONDS)
+    .build()
+
+/** Streams one selected image/video to central R2 without loading the full file into RAM. */
+internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JSONObject = withContext(Dispatchers.IO) {
+    val resolver = context.contentResolver
+    val mime = resolver.getType(uri)?.substringBefore(";")?.lowercase()
+        ?: throw IllegalArgumentException("Could not identify this file type.")
+    val isImage = mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+    val isVideo = mime in setOf("video/mp4", "video/webm")
+    if (!isImage && !isVideo) throw IllegalArgumentException("Choose a JPG, PNG, WebP, GIF, MP4 or WebM file.")
+    val maxBytes = if (isVideo) 100L * 1024L * 1024L else 15L * 1024L * 1024L
+    val temp = File.createTempFile("castdoo_discovery_", ".upload", context.cacheDir)
+    try {
+        var copied = 0L
+        val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Could not open the selected file.")
+        input.use { stream ->
+            FileOutputStream(temp).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    copied += count
+                    if (copied > maxBytes) throw IllegalArgumentException(
+                        if (isVideo) "Video must be 100 MB or smaller." else "Image must be 15 MB or smaller."
+                    )
+                    output.write(buffer, 0, count)
+                }
+            }
+        }
+        if (copied <= 0L) throw IllegalArgumentException("The selected file is empty.")
+        val token = castDooSocialToken(context)
+        val request = Request.Builder()
+            .url("$CASTDOO_MEDIA_API_URL/v1/discovery")
+            .addHeader("apikey", CASTDOO_SOCIAL_KEY)
+            .addHeader("Authorization", "Bearer $token")
+            .post(temp.asRequestBody(mime.toMediaType()))
+            .build()
+        castDooMediaHttp.newCall(request).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            if (!response.isSuccessful) {
+                val message = json.optString("message").ifBlank { json.optString("error") }
+                    .ifBlank { "Media upload failed (" + response.code + ")." }
+                throw IllegalStateException(message)
+            }
+            if (json.optString("media_url").isBlank()) throw IllegalStateException("Media API did not return a media URL.")
+            json
+        }
+    } finally {
+        temp.delete()
+    }
+}
 
 private const val CASTDOO_SOCIAL_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social"
 private const val CASTDOO_SOCIAL_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
