@@ -9,7 +9,7 @@ const CONFIG={
 };
 const realtimeClient=createClient(CONFIG.supabaseUrl,CONFIG.supabaseKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
-const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,realtimeChannel:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],memberCursor:null,messages:[],poll:null,realtimeChannel:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
 const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
@@ -102,7 +102,7 @@ async function loadServers(){
  if(state.selectedServer){const latest=state.servers.find(s=>s.id===state.selectedServer.id);if(latest)await selectServer(latest,false);else clearSelection();}
 }
 async function selectServer(server,openPanel=true){
- state.selectedServer=server;state.selectedChannel=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();
+ state.selectedServer=server;state.selectedChannel=null;state.members=[];state.memberCursor=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();
  $("appView").classList.toggle("show-panel",openPanel);
  $("serverListView").hidden=true;$("channelListView").hidden=false;$("panelTitle").textContent=server.name;
  $("serverName").textContent=server.name;$("serverAvatar").textContent=initials(server.name);$("serverMeta").textContent=(server.member_count||0)+" members";
@@ -113,7 +113,7 @@ async function selectServer(server,openPanel=true){
   state.selectedServer=cfg.server;state.categories=cfg.categories||[];state.channels=cfg.channels||[];state.roles=cfg.roles||[];state.isMember=!!cfg.is_member;state.currentProfileId=cfg.current_profile_id||null;
   $("serverMeta").textContent=(cfg.server.member_count||0)+" members";
   $("joinServer").hidden=state.isMember;$("createChannel").hidden=!state.isMember;$("leaveServer").hidden=!state.isMember;$("serverMenu").hidden=!state.isMember;
-  renderChannels();if(state.isMember)await loadMembers();else{$("memberList").replaceChildren();$("membersEmpty").hidden=false;}
+  renderChannels();if(state.isMember)await loadMembers();else{$("memberList").replaceChildren();$("membersEmpty").hidden=false;state.members=[];state.memberCursor=null;if($("memberLoadMore"))$("memberLoadMore").hidden=true;}
  }catch(e){setMessage("chatError","Could not open this server. "+e.message);}
 }
 function renderChannels(){
@@ -186,12 +186,17 @@ async function connectChannelRealtime(){
   }
  });
 }
-async function loadMembers(){
+async function loadMembers(append=false){
  if(!state.selectedServer)return;
- const data=await api("list_members",{server_id:state.selectedServer.id});
- state.members=data.members||[];$("memberCount").textContent=String(state.members.length);
- const host=$("memberList");host.replaceChildren();$("membersEmpty").hidden=state.members.length>0;
- state.members.forEach(m=>{
+ const data=await api("list_members",{server_id:state.selectedServer.id,limit:50,cursor:append?state.memberCursor:null});
+ const page=data.members||[];
+ state.members=append?[...state.members,...page]:page;
+ state.memberCursor=data.next_cursor||null;
+ $("memberCount").textContent=String(Number(data.total??state.members.length));
+ const host=$("memberList");
+ if(!append)host.replaceChildren();
+ $("membersEmpty").hidden=state.members.length>0;
+ state.members.slice(append?state.members.length-page.length:0).forEach(m=>{
   const item=node("div","member-item"),avatar=node("span","member-avatar");
   if(m.profiles?.avatar_url){const img=node("img");img.src=m.profiles.avatar_url;img.alt="";avatar.append(img);}else avatar.textContent=initials(m.profiles?.display_name||m.profiles?.username);
   const details=node("span","member-details");details.append(node("span","member-name",m.nickname||m.profiles?.display_name||m.profiles?.username||"Member"),node("small","member-role",m.castdoo_server_roles?.name||"Member"));
@@ -199,6 +204,11 @@ async function loadMembers(){
   if(m.profile_id!==state.currentProfileId){const manage=node("button","member-manage","Manage");manage.type="button";manage.addEventListener("click",()=>manageMemberDialog(m));item.append(manage);}
   host.append(item);
  });
+ let more=$("memberLoadMore");
+ if(!more){more=node("button","member-manage","Load more members");more.id="memberLoadMore";more.type="button";more.style.display="block";more.style.width="100%";more.style.marginTop="10px";host.after(more);}
+ more.hidden=!state.memberCursor;
+ more.disabled=false;
+ more.onclick=()=>loadMembers(true).catch(error=>setMessage("chatError","Could not load more members. "+error.message));
 }
 $("messageForm").addEventListener("submit",async e=>{
  e.preventDefault();const content=$("messageInput").value.trim();if(!content||!state.selectedChannel||!state.selectedServer)return;
