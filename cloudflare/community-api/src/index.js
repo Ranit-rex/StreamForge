@@ -1,4 +1,4 @@
-const DEFAULT_DISCOVERY_UPSTREAM = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social";
+const DEFAULT_DISCOVERY_UPSTREAM = "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api";
 const DEFAULT_MEDIA_API = "https://castdoo-media-api.castdoo-dc.workers.dev";
 const cors = {
   "access-control-allow-origin": "*",
@@ -16,7 +16,7 @@ function serviceDirectory(request, env) {
   return {
     ok: true, contract_version: 1, control_plane: "castdoo-community-api",
     services: {
-      discovery: { base_url: origin + "/discovery", provider: env.DISCOVERY_PROVIDER || "supabase-edge", status: "active" },
+      discovery: { base_url: origin + "/discovery", provider: env.DISCOVERY_PROVIDER || "castdoo-api", status: "active" },
       media: { base_url: mediaUrl, provider: env.MEDIA_PROVIDER || "cloudflare-r2-central", status: "active" }
     },
     storage_policy: { model: "single-central-object-storage", provider: "cloudflare-r2", account_role: "Dc", client_direct_bucket_access: false }
@@ -29,13 +29,16 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     if (url.pathname === "/health") return json({ ok: true, service: "castdoo-community-api", role: "discovery-api-edge", provider: env.DISCOVERY_PROVIDER || "supabase-edge", media_provider: env.MEDIA_PROVIDER || "cloudflare-r2-central", media_status: "active", contract_version: 1 });
     if (url.pathname === "/v1/services" && request.method === "GET") return json(serviceDirectory(request, env));
-    if (url.pathname !== "/discovery" && url.pathname !== "/discovery/") return json({ ok: false, error: "ROUTE_NOT_FOUND" }, 404);
+    const isDiscovery = url.pathname === "/discovery" || url.pathname === "/discovery/";
+    const isMediaUpload = url.pathname === "/discovery/media/upload";
+    if (!isDiscovery && !isMediaUpload) return json({ ok: false, error: "ROUTE_NOT_FOUND" }, 404);
     if (request.method !== "POST") return json({ ok: false, error: "METHOD_NOT_ALLOWED" }, 405);
     const authorization = request.headers.get("authorization"), apikey = request.headers.get("apikey");
     if (!authorization || !apikey) return json({ ok: false, error: "AUTHORIZATION_REQUIRED" }, 401);
     const headers = new Headers({ authorization, apikey, "content-type": request.headers.get("content-type") || "application/json", accept: "application/json", "x-castdoo-gateway": "castdoo-community-api" });
     try {
-      const upstream = await fetch(discoveryUpstream, { method: "POST", headers, body: request.body, redirect: "manual" });
+      const upstreamUrl = isMediaUpload ? discoveryUpstream.replace(/\\/$/, "") + "/media/upload" : discoveryUpstream;
+      const upstream = await fetch(upstreamUrl, { method: "POST", headers, body: request.body, redirect: "manual" });
       const responseHeaders = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) responseHeaders.set(key, value);
       responseHeaders.set("cache-control", "no-store");
