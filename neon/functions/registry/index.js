@@ -59,6 +59,10 @@ async function getMembership(sid, profileId, legacy = null) {
   return { ...member.rows[0], is_member:true, is_banned:!!ban.rowCount, permissions };
 }
 async function syncLegacyMembers(sid, identity) {
+  const state=await pool.query("SELECT settings->>'legacy_members_synced_at' AS synced_at FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
+  if(!state.rowCount) fail("SERVER_NOT_FOUND");
+  const lastSync=Date.parse(state.rows[0].synced_at||"");
+  if(Number.isFinite(lastSync)&&Date.now()-lastSync<6*60*60*1000) return;
   if (!SB || !KEY || !identity.token) fail("LEGACY_SYNC_UNAVAILABLE");
   const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
     method:"POST",
@@ -92,7 +96,7 @@ async function syncLegacyMembers(sid, identity) {
       const expires=ban.expires_at&&!Number.isNaN(Date.parse(ban.expires_at))?new Date(ban.expires_at).toISOString():null;
       await c.query("INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at", [sid,profileId,clean(ban.actor_profile_id,64)||identity.profile.id,clean(ban.reason,300),expires]);
     }
-    await c.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),updated_at=now() WHERE id=$1", [sid]);
+    await c.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),settings=COALESCE(settings,'{}'::jsonb)||jsonb_build_object('legacy_members_synced_at',now()),updated_at=now() WHERE id=$1", [sid]);
     await c.query("COMMIT");
   } catch(error) {
     await c.query("ROLLBACK");
