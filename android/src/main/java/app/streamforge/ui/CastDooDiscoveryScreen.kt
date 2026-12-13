@@ -71,6 +71,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 /*
  * Discover is a thread timeline: one flat column of posts, the author's avatar on the left with a
@@ -135,6 +136,9 @@ private fun discoveryRichText(text: String, tint: Color): AnnotatedString = buil
     append(text.substring(cursor))
 }
 
+// One process ID lets the feed distinguish returning to the screen from a real app restart.
+private object DiscoveryRuntimeSession { val id: String = UUID.randomUUID().toString() }
+
 // ───────────────────────── Screen ─────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -142,15 +146,28 @@ private fun discoveryRichText(text: String, tint: Color): AnnotatedString = buil
 internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val posts = remember { mutableStateListOf<JSONObject>() }
-    val listState = rememberLazyListState()
-    var nextCursor by remember { mutableStateOf<String?>(null) }
-    var hasMore by remember { mutableStateOf(true) }
-    var searchQuery by remember { mutableStateOf("") }
-    var feedMode by remember { mutableStateOf("for_you") }
+    val cachePrefs = remember { context.getSharedPreferences("castdoo_discovery_feed_v1", android.content.Context.MODE_PRIVATE) }
+    val sameProcessSession = remember { cachePrefs.getString("process_id", null) == DiscoveryRuntimeSession.id }
+    val posts = remember {
+        mutableStateListOf<JSONObject>().apply {
+            runCatching {
+                val cached = JSONArray(cachePrefs.getString("posts", "[]") ?: "[]")
+                for (i in 0 until cached.length()) cached.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
+            }
+        }
+    }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (sameProcessSession) cachePrefs.getInt("scroll_index", 0) else 0,
+        initialFirstVisibleItemScrollOffset = if (sameProcessSession) cachePrefs.getInt("scroll_offset", 0) else 0
+    )
+    var nextCursor by remember { mutableStateOf(cachePrefs.getString("cursor", null)) }
+    var hasMore by remember { mutableStateOf(cachePrefs.getBoolean("has_more", true)) }
+    var searchQuery by remember { mutableStateOf(cachePrefs.getString("query", "") ?: "") }
+    var feedMode by remember { mutableStateOf(cachePrefs.getString("mode", "for_you") ?: "for_you") }
     var feedReady by remember { mutableStateOf(false) }
+    var myProfileId by remember { mutableStateOf(cachePrefs.getString("my_profile_id", "") ?: "") }
     val impressedPostIds = remember { mutableSetOf<String>() }
-    var loadingInitial by remember { mutableStateOf(true) }
+    var loadingInitial by remember { mutableStateOf(posts.isEmpty()) }
     var loadingMore by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -171,7 +188,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     val myPhoto = remember { runCatching { FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull().orEmpty() }
     val myName = myProfile?.displayName.orEmpty().ifBlank { CastDooMyProfile.name }.ifBlank { "You" }
 
-    suspend fun loadPage(reset: Boolean) {
+    suspend fun loadPage(reset: Boolean, preserveExisting: Boolean = false) {
         if (loadingMore || (loadingInitial && !reset)) return
         if (reset) {
             loadingInitial = true
@@ -192,10 +209,10 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             val batch = buildList {
                 for (i in 0 until array.length()) array.optJSONObject(i)?.let { add(JSONObject(it.toString())) }
             }
-            if (reset) posts.clear()
-            batch.forEach { next ->
-                if (posts.none { it.optString("id") == next.optString("id") }) posts.add(next)
-            }
+            if (reset && !preserveExisting) posts.clear()
+            val knownIds = posts.mapTo(mutableSetOf()) { it.optString("id") }
+            val fresh = batch.filter { knownIds.add(it.optString("id")) }
+            if (preserveExisting) posts.addAll(0, fresh) else posts.addAll(fresh)
             nextCursor = result.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
             hasMore = result.optBoolean("has_more", nextCursor != null)
             error = ""
@@ -208,7 +225,40 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(Unit) { loadPage(reset = true) }
+    LaunchedEffect(Unit) {
+        runCatching {
+            val mine = castDooSocialCall(context, JSONObject().put("action", "discovery_my_profile"))
+            myProfileId = mine.optJSONObject("profile")?.optString("id").orEmpty()
+            cachePrefs.edit().putString("my_profile_id", myProfileId).apply()
+        }
+        if (!sameProcessSession || posts.isEmpty()) loadPage(reset = true, preserveExisting = true)
+        else {
+            loadingInitial = false
+            feedReady = true
+        }
+    }
+
+    LaunchedEffect(posts.size, nextCursor, hasMore, feedMode, searchQuery, myProfileId) {
+        val serialized = JSONArray()
+        posts.forEach { serialized.put(JSONObject(it.toString())) }
+        cachePrefs.edit()
+            .putString("posts", serialized.toString())
+            .putString("cursor", nextCursor)
+            .putBoolean("has_more", hasMore)
+            .putString("mode", feedMode)
+            .putString("query", searchQuery)
+            .putString("my_profile_id", myProfileId)
+            .putString("process_id", DiscoveryRuntimeSession.id)
+            .apply()
+    }
+
+    LaunchedEffect(listState) {
+        androidx.compose.runtime.snapshotFlow {
+            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+        }.distinctUntilChanged().collect { (index, offset) ->
+            cachePrefs.edit().putInt("scroll_index", index).putInt("scroll_offset", offset).apply()
+        }
+    }
 
     LaunchedEffect(searchQuery, feedMode) {
         if (!feedReady) return@LaunchedEffect
@@ -487,16 +537,50 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     }
                 }
 
-                items(posts, key = { it.optString("id") }) { post ->
-                    DiscoveryPostRow(
-                        post = post,
-                        onOpenCreator = onOpenCreator,
-                        onLike = { toggleLike(post) },
-                        onReply = { replyTarget = JSONObject(post.toString()); replyDraft = ""; replyItems.clear(); replyError = "" },
-                        onShare = { sharePost(post) },
-                        onReport = { reportPost(post) }
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(start = 72.dp), color = DiscoveryLine)
+                items(posts.chunked(5), key = { group -> "feed-card:" + group.firstOrNull()?.optString("id").orEmpty() }) { group ->
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clip(RoundedCornerShape(14.dp)).background(Color.White)
+                            .border(1.dp, DiscoveryLine, RoundedCornerShape(14.dp))
+                    ) {
+                        group.forEachIndexed { index, post ->
+                            DiscoveryPostRow(
+                                post = post,
+                                myProfileId = myProfileId,
+                                onOpenCreator = onOpenCreator,
+                                onLike = { toggleLike(post) },
+                                onReply = { replyTarget = JSONObject(post.toString()); replyDraft = ""; replyItems.clear(); replyError = "" },
+                                onShare = { sharePost(post) },
+                                onReport = { reportPost(post) },
+                                onFollow = {
+                                    val authorId = post.optString("author_profile_id")
+                                    val following = post.optBoolean("is_following")
+                                    scope.launch {
+                                        try {
+                                            castDooSocialCall(context, JSONObject().put("action", if (following) "unfollow" else "follow")
+                                                .put("target_profile_id", authorId))
+                                            posts.indices.filter { posts[it].optString("author_profile_id") == authorId }.forEach { idx ->
+                                                posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
+                                            }
+                                        } catch (e: Exception) { error = e.message ?: "Follow failed." }
+                                    }
+                                },
+                                onDelete = {
+                                    scope.launch {
+                                        try {
+                                            castDooSocialCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
+                                            posts.removeAll { it.optString("id") == post.optString("id") }
+                                            notice = "Post deleted."
+                                        } catch (e: Exception) { error = e.message ?: "Could not delete post." }
+                                    }
+                                }
+                            )
+                            if (index < group.lastIndex) HorizontalDivider(
+                                modifier = Modifier.padding(start = 70.dp, end = 14.dp),
+                                color = DiscoveryLine
+                            )
+                        }
+                    }
                 }
 
                 if (loadingMore) item {
@@ -728,16 +812,21 @@ private fun PostAction(icon: ImageVector, description: String, count: Int, tint:
 @Composable
 private fun DiscoveryPostRow(
     post: JSONObject,
+    myProfileId: String,
     onOpenCreator: (String) -> Unit,
     onLike: () -> Unit,
     onReply: () -> Unit,
     onShare: () -> Unit,
-    onReport: () -> Unit
+    onReport: () -> Unit,
+    onFollow: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val author = post.optJSONObject("author") ?: JSONObject()
     val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "CastDoo creator" } }
     val username = author.text("username")
     val publicId = author.text("public_id")
+    val ownPost = myProfileId.isNotBlank() && post.text("author_profile_id") == myProfileId
+    val following = post.optBoolean("is_following")
     val body = post.text("body")
     val liked = post.optBoolean("liked_by_me")
     val replyCount = post.optInt("reply_count")
@@ -780,17 +869,27 @@ private fun DiscoveryPostRow(
                     Modifier.weight(1f).clickable(enabled = publicId.isNotBlank()) { openAuthor() },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text(if (username.isNotBlank()) "@$username" else "creator", color = DiscoveryMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    if (time.isNotEmpty()) Text("· $time", color = DiscoveryMuted, fontSize = 13.sp, maxLines = 1)
+                    Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (username.isNotBlank()) "@$username" else "creator", color = DiscoveryMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (time.isNotEmpty()) Text("· $time", color = DiscoveryMuted, fontSize = 12.sp, maxLines = 1)
+                }
+                if (!ownPost && publicId.isNotBlank()) {
+                    TextButton(onClick = onFollow, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
+                        Text(if (following) "Following" else "Follow", color = DiscoveryAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
                         Icon(Icons.Outlined.MoreVert, contentDescription = "Post options", tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (publicId.isNotBlank()) DropdownMenuItem(text = { Text("View profile") }, onClick = { menuOpen = false; openAuthor() })
-                        DropdownMenuItem(text = { Text("Report post") }, onClick = { menuOpen = false; onReport() })
+                        if (ownPost) {
+                            DropdownMenuItem(text = { Text("Delete post", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; onDelete() })
+                        } else {
+                            if (publicId.isNotBlank()) DropdownMenuItem(text = { Text("View profile") }, onClick = { menuOpen = false; openAuthor() })
+                            DropdownMenuItem(text = { Text(if (following) "Unfollow creator" else "Follow creator") }, onClick = { menuOpen = false; onFollow() })
+                            DropdownMenuItem(text = { Text("Report post") }, onClick = { menuOpen = false; onReport() })
+                        }
                     }
                 }
             }
