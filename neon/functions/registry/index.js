@@ -1,3 +1,4 @@
+// Neon is authoritative for server membership and permissions; message bodies stay in private R2 objects.
 import postgres from "./vendor/postgres/src/index.js";
 let sql;
 const getSql = () => {
