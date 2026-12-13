@@ -42,9 +42,9 @@ async function syncMemberSnapshot(serverId:string,token:string,excludeProfileId?
  if(!response.ok||!result.ok)throw new Error("R2_MEMBER_SNAPSHOT_FAILED:"+String(result.error??response.status));
  return {synced:true,member_count:result.member_count,key:result.key};
 }
-const DATA_API="https://castdoo-data-api.castdoo-dc.workers.dev";
+const R2_API="https://castdoo-server-registry.onrender.com";
 async function dataApiRequest(path:string,token:string,method="GET",body?:unknown){
- const response=await fetch(DATA_API+path,{method,headers:{"authorization":"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const response=await fetch(R2_API+path,{method,headers:{"authorization":"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>({ok:false,error:"R2_DATA_API_INVALID_RESPONSE"}));
  if(!response.ok||!data.ok)throw new Error(data.error??"R2_DATA_API_FAILED");
  return data;
