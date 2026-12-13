@@ -20,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
+import coil.compose.rememberAsyncImagePainter
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -906,7 +908,7 @@ private fun DiscoveryPostRow(
     onReport: () -> Unit,
     onFollow: () -> Unit,
     onDelete: () -> Unit
- ) {
+) {
     val context = LocalContext.current
     val author = post.optJSONObject("author") ?: JSONObject()
     val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "CastDoo creator" } }
@@ -916,19 +918,26 @@ private fun DiscoveryPostRow(
     val following = post.optBoolean("is_following")
     val body = post.text("body")
     val mediaUrl = post.text("media_url")
-    val mediaType = remember(mediaUrl) { Uri.parse(mediaUrl).getQueryParameter("type").orEmpty() }
+    val mediaUri = remember(mediaUrl) { runCatching { Uri.parse(mediaUrl) }.getOrNull() }
+    val mediaType = remember(mediaUrl) { mediaUri?.getQueryParameter("type").orEmpty() }
     val mediaIsVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
+    val validMedia = mediaUri?.let {
+        it.scheme == "https" &&
+            it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
+            it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+    } == true
     val liked = post.optBoolean("liked_by_me")
     val replyCount = post.optInt("reply_count")
     val postId = post.optString("id")
-    val time = remember(postId, post.text("created_at")) { discoveryTimeLabel(post.text("created_at"), System.currentTimeMillis()) }
+    val time = remember(postId, post.text("created_at")) {
+        discoveryTimeLabel(post.text("created_at"), System.currentTimeMillis())
+    }
     val openAuthor = { if (publicId.isNotBlank()) onOpenCreator(publicId) }
 
     var expanded by remember(postId) { mutableStateOf(false) }
     var overflows by remember(postId) { mutableStateOf(false) }
     var menuOpen by remember(postId) { mutableStateOf(false) }
 
-    // A small pop when you like something, but not for posts that load already liked
     val pop = remember { Animatable(1f) }
     var seenLiked by remember(postId) { mutableStateOf(liked) }
     LaunchedEffect(liked) {
@@ -940,99 +949,123 @@ private fun DiscoveryPostRow(
     }
     val likeTint by animateColorAsState(if (liked) DiscoveryPink else DiscoveryMuted, label = "likeTint")
 
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    Column(
+        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        Column(Modifier.width(DiscoveryAvatarSize.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(enabled = publicId.isNotBlank()) { openAuthor() }) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Box(Modifier.clip(RoundedCornerShape(14.dp)).clickable(enabled = publicId.isNotBlank()) { openAuthor() }) {
                 DiscoveryAvatar(author.text("avatar_id").ifBlank { "photo" }, author.text("avatar_url"), name, DiscoveryAvatarSize.dp)
             }
-            if (replyCount > 0) {
-                DiscoverySpine(Modifier.weight(1f).padding(top = 6.dp))
-                Box(Modifier.padding(vertical = 5.dp).size(9.dp).clip(CircleShape).background(DiscoveryPink.copy(alpha = .55f)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    buildString {
+                        append(if (username.isNotBlank()) "@$username" else "creator")
+                        if (time.isNotEmpty()) append(" · $time")
+                    },
+                    color = DiscoveryMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).clickable(enabled = publicId.isNotBlank()) { openAuthor() },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (username.isNotBlank()) "@$username" else "creator", color = DiscoveryMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (time.isNotEmpty()) Text("· $time", color = DiscoveryMuted, fontSize = 12.sp, maxLines = 1)
+            if (!ownPost && publicId.isNotBlank()) {
+                TextButton(onClick = onFollow, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
+                    Text(if (following) "Following" else "Follow", color = DiscoveryAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                if (!ownPost && publicId.isNotBlank()) {
-                    TextButton(onClick = onFollow, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) {
-                        Text(if (following) "Following" else "Follow", color = DiscoveryAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+                    Icon(Icons.Outlined.MoreVert, contentDescription = "Post options", tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
                 }
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "Post options", tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        if (ownPost) {
-                            DropdownMenuItem(text = { Text("Delete post", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; onDelete() })
-                        } else {
-                            if (publicId.isNotBlank()) DropdownMenuItem(text = { Text("View profile") }, onClick = { menuOpen = false; openAuthor() })
-                            DropdownMenuItem(text = { Text(if (following) "Unfollow creator" else "Follow creator") }, onClick = { menuOpen = false; onFollow() })
-                            DropdownMenuItem(text = { Text("Report post") }, onClick = { menuOpen = false; onReport() })
-                        }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (ownPost) {
+                        DropdownMenuItem(text = { Text("Delete post", color = CastDooPalette.Danger) }, onClick = { menuOpen = false; onDelete() })
+                    } else {
+                        if (publicId.isNotBlank()) DropdownMenuItem(text = { Text("View profile") }, onClick = { menuOpen = false; openAuthor() })
+                        DropdownMenuItem(text = { Text(if (following) "Unfollow creator" else "Follow creator") }, onClick = { menuOpen = false; onFollow() })
+                        DropdownMenuItem(text = { Text("Report post") }, onClick = { menuOpen = false; onReport() })
                     }
                 }
             }
+        }
+
+        if (body.isNotBlank()) {
             Text(
                 discoveryRichText(body, DiscoveryAccent),
                 color = DiscoveryInk, fontSize = 16.sp, lineHeight = 23.sp,
                 maxLines = if (expanded) Int.MAX_VALUE else 8,
                 overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
-                modifier = Modifier.padding(end = 8.dp)
+                modifier = Modifier.fillMaxWidth()
             )
             if (overflows && !expanded) {
-                Text("Show more", color = DiscoveryAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { expanded = true }.padding(top = 2.dp, bottom = 2.dp))
+                Text(
+                    "Show more", color = DiscoveryAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { expanded = true }.padding(vertical = 2.dp)
+                )
             }
-            if (mediaUrl.startsWith("https://castdoo-media-api.castdoo-dc.workers.dev/v1/discovery/")) {
-                if (mediaIsVideo) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
-                            .clip(RoundedCornerShape(16.dp)).background(Color(0xFF171923))
-                            .clickable {
-                                runCatching {
-                                    val mediaUri = Uri.parse(mediaUrl)
-                                    val videoMime = mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
-                                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri, videoMime))
-                                }
-                            }.padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("Video attachment", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text("Tap to play", color = Color.White.copy(alpha = .72f), fontSize = 12.sp)
+        }
+
+        if (validMedia && mediaIsVideo) {
+            Box(
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF111827))
+                    .clickable {
+                        runCatching {
+                            val videoMime = mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri, videoMime))
                         }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        Modifier.size(58.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
                     }
-                } else {
-                    AsyncImage(
-                        model = mediaUrl,
-                        contentDescription = "Discovery post image",
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
-                            .heightIn(max = 560.dp).clip(RoundedCornerShape(16.dp)),
-                        contentScale = ContentScale.Fit
-                    )
+                    Text("PLAY VIDEO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Row(Modifier.offset(x = (-10).dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                PostAction(Icons.Outlined.ModeComment, "Reply to post", replyCount, DiscoveryMuted, onClick = onReply)
-                PostAction(
-                    if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, "Like post", post.optInt("like_count"), likeTint,
-                    iconModifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }, onClick = onLike
+        } else if (validMedia) {
+            val painter = rememberAsyncImagePainter(model = mediaUrl)
+            val intrinsic = painter.intrinsicSize
+            val naturalRatio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
+                intrinsic.width.isFinite() && intrinsic.height.isFinite()
+            ) intrinsic.width / intrinsic.height else 1f
+            // Instagram-like feed bounds: responsive full card width, natural ratio,
+            // with a 4:5 portrait floor and a wide landscape ceiling.
+            val displayRatio = naturalRatio.coerceIn(0.8f, 1.91f)
+            Box(
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(displayRatio)
+                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFFF1F4F8))
+            ) {
+                Image(
+                    painter = painter,
+                    contentDescription = "Discovery post image",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
                 )
-                PostAction(Icons.Outlined.Share, "Share post", 0, DiscoveryMuted, onClick = onShare)
             }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 1.dp),
+            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PostAction(Icons.Outlined.ModeComment, "Reply to post", replyCount, DiscoveryMuted, onClick = onReply)
+            PostAction(
+                if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                "Like post", post.optInt("like_count"), likeTint,
+                iconModifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
+                onClick = onLike
+            )
+            PostAction(Icons.Outlined.Share, "Share post", 0, DiscoveryMuted, onClick = onShare)
         }
     }
 }
