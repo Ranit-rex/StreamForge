@@ -379,11 +379,6 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         if (postId.isNotBlank()) {
             replyItems.clear()
             loadReplies(postId)
-            while (true) {
-                delay(10000)
-                if (replyTarget?.optString("id") != postId) break
-                loadReplies(postId)
-            }
         }
     }
 
