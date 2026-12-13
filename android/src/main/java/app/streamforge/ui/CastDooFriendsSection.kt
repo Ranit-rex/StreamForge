@@ -61,7 +61,7 @@ private suspend fun resolveCastDooMediaApiUrl(context: Context): String = withCo
     val prefs = context.getSharedPreferences("castdoo_service_directory_v1", Context.MODE_PRIVATE)
     val cached = prefs.getString("media_base_url", null)?.trimEnd('/')
     val updatedAt = prefs.getLong("updated_at", 0L)
-    if (!cached.isNullOrBlank() && System.currentTimeMillis() - updatedAt < 15 * 60 * 1000L) return@withContext cached
+    if (cached != null && cached.isNotBlank() && System.currentTimeMillis() - updatedAt < 15 * 60 * 1000L) return@withContext cached
     val request = Request.Builder().url(CASTDOO_SERVICE_DIRECTORY_URL).get().build()
     runCatching {
         castDooMediaHttp.newBuilder().callTimeout(12, TimeUnit.SECONDS).build().newCall(request).execute().use { response ->
