@@ -838,7 +838,7 @@ async function handler(req,res) {
     } catch (error) { return infraError(res, error, "Could not load CastDoo community servers"); }
   }
 
-  const communityServerMatch = url.pathname.match(/^\\/api\\/admin\\/community\\/servers\\/([0-9a-f-]{36})(?:\\/(members))?$/i);
+  const communityServerMatch = url.pathname.match(/^\/api\/admin\/community\/servers\/([0-9a-f-]{36})(?:\/(members))?$/i);
   if (req.method === "GET" && communityServerMatch) {
     const serverId = communityServerMatch[1];
     try {
