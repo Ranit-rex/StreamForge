@@ -1030,20 +1030,22 @@ private fun DiscoveryPostRow(
                 }
             }
         } else if (validMedia) {
-            val painter = rememberAsyncImagePainter(model = mediaUrl)
-            val intrinsic = painter.intrinsicSize
-            val naturalRatio = if (intrinsic.width > 0f && intrinsic.height > 0f &&
-                intrinsic.width.isFinite() && intrinsic.height.isFinite()
-            ) intrinsic.width / intrinsic.height else 1f
-            // Instagram-like feed bounds: responsive full card width, natural ratio,
-            // with a 4:5 portrait floor and a wide landscape ceiling.
-            val displayRatio = naturalRatio.coerceIn(0.8f, 1.91f)
+            // Decode feed images to a bounded size. The old rememberAsyncImagePainter
+            // path requested the original bitmap, which could exhaust Android memory
+            // when a large camera image was opened in the Discovery feed.
+            val imageRequest = remember(mediaUrl, context) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(mediaUrl)
+                    .size(1080, 1350)
+                    .crossfade(false)
+                    .build()
+            }
             Box(
-                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(displayRatio)
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(0.8f)
                     .clip(RoundedCornerShape(16.dp)).background(Color(0xFFF1F4F8))
             ) {
-                Image(
-                    painter = painter,
+                AsyncImage(
+                    model = imageRequest,
                     contentDescription = "Discovery post image",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
