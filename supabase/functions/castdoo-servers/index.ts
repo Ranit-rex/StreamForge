@@ -84,8 +84,8 @@ async function run(a:string,b:any,u:any){
   const roles=[["Owner","#E4B84B",100,["*"]]].map(([name,color,position,permissions]:any)=>({server_id:id,name,color,position,permissions,is_system:true}));
   const {data:rr,error:re}=await admin.from("castdoo_server_roles").insert(roles).select("id,name");if(re)throw re;if(!rr?.length)throw new Error("OWNER_ROLE_CREATE_FAILED");
   const {data:cat,error:ce}=await admin.from("castdoo_server_categories").insert({server_id:id,name:"TEXT CHANNELS",position:0}).select("id").single();if(ce)throw ce;if(!cat)throw new Error("CATEGORY_CREATE_FAILED");
-  const {data:ch,error:che}=await admin.from("castdoo_server_channels").insert({server_id:id,category_id:cat.id,name:"general",topic:"Start the conversation",position:0}).select("id").single();if(che)throw che;if(!ch)throw new Error("CHANNEL_CREATE_FAILED");
-  const {error:de}=await admin.from("castdoo_servers").update({default_channel_id:ch.id}).eq("id",id);if(de)throw de;
+  const {data:ch,error:che}=await admin.from("castdoo_server_channels").insert({server_id:id,category_id:cat!.id,name:"general",topic:"Start the conversation",position:0}).select("id").single();if(che)throw che;if(!ch)throw new Error("CHANNEL_CREATE_FAILED");
+  const {error:de}=await admin.from("castdoo_servers").update({default_channel_id:ch!.id}).eq("id",id);if(de)throw de;
   const {error:meErr}=await admin.from("castdoo_server_members").insert({server_id:id,profile_id:me.id,role_id:rr!.find((x:any)=>x.name==="Owner")!.id});if(meErr)throw meErr;
   await syncMemberSnapshot(id,u.token);
   return {server,roles:rr,category:cat,channel:ch};
