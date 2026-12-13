@@ -36,15 +36,15 @@ async function profile(c:any){
 async function permission(s:string,u:string,p:string,registry:(action:string,payload:any)=>Promise<any>){await registry("check_permission",{server_id:s,permission:p})}
 async function count(s:string){const {count,error}=await admin.from("castdoo_server_members").select("*",{count:"exact",head:true}).eq("server_id",s);if(error)throw error;return count??0}
 async function syncMemberSnapshot(serverId:string,token:string,excludeProfileId?:string){
- const endpoint=Deno.env.get("R2_MEMBER_SYNC_URL")??"https://castdoo-data-api.castdoo-dc.workers.dev";
+ const endpoint="https://castdoo-server-registry.onrender.com";
  const response=await fetch(endpoint.replace(/\/$/,"")+"/internal/servers/"+serverId+"/members",{method:"POST",headers:{"content-type":"application/json","authorization":"Bearer "+token},body:JSON.stringify({exclude_profile_id:excludeProfileId??null})});
  const result=await response.json().catch(()=>({ok:false,error:"R2_MEMBER_SNAPSHOT_FAILED"}));
  if(!response.ok||!result.ok)throw new Error("R2_MEMBER_SNAPSHOT_FAILED:"+String(result.error??response.status));
  return {synced:true,member_count:result.member_count,key:result.key};
 }
-const DATA_API=Deno.env.get("R2_MEMBER_SYNC_URL")??"https://castdoo-data-api.castdoo-dc.workers.dev";
+const DATA_API="https://castdoo-server-registry.onrender.com";
 async function dataApiRequest(path:string,token:string,method="GET",body?:unknown){
- const response=await fetch(DATA_API.replace(/\\/$/,"")+path,{method,headers:{"authorization":"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
+ const response=await fetch(DATA_API+path,{method,headers:{"authorization":"Bearer "+token,"content-type":"application/json"},...(body===undefined?{}:{body:JSON.stringify(body)})});
  const data=await response.json().catch(()=>({ok:false,error:"R2_DATA_API_INVALID_RESPONSE"}));
  if(!response.ok||!data.ok)throw new Error(data.error??"R2_DATA_API_FAILED");
  return data;
