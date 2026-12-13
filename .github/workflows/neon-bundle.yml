@@ -56,3 +56,5 @@ jobs:
           git add neon/functions/registry/dist/function.zip.b64
           git commit -m "Build Neon registry deployment bundle" || exit 0
           git push origin HEAD:main
+
+# Keep the deployment archive rebuilt whenever the registry source changes.
