@@ -423,7 +423,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const body = clean(input.body, 2000);
     const parent = action === "discovery_reply" ? clean(input.post_id, 36) : "";
     const mediaUrl = action === "discovery_create_post" ? clean(input.media_url, 500) : "";
-    const validMediaUrl = !mediaUrl || /^https:\/\/castdoo-media-api\.castdoo-dc\.workers\.dev\/v1\/discovery\/[0-9a-f-]{36}(?:\?type=video\/(?:mp4|webm))?$/i.test(mediaUrl);
+    const validMediaUrl = !mediaUrl || /^https:\/\/castdoo-media-api\.castdoo-dc\.workers\.dev\/v1\/discovery\/[0-9a-f-]{36}(?:\?type=video(?:\/|%2f)(?:mp4|webm))?$/i.test(mediaUrl);
     if ((!body && !mediaUrl) || !validMediaUrl || (action === "discovery_reply" && (!body || !parent))) throw new Error("INVALID_POST");
     if (parent) {
       const { data: target, error: targetError } = await admin.from("discovery_posts").select("id,author_profile_id")
