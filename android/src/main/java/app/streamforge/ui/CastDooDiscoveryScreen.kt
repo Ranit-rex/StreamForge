@@ -920,7 +920,7 @@ private fun DiscoveryPostRow(
     val mediaUrl = post.text("media_url")
     val mediaUri = remember(mediaUrl) { runCatching { Uri.parse(mediaUrl) }.getOrNull() }
     val mediaType = remember(mediaUrl) { mediaUri?.getQueryParameter("type").orEmpty() }
-    val mediaIsVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
+    val mediaIsVideo = post.optString("media_type") == "video" || mediaType.startsWith("video/") || mediaUri?.path?.endsWith(".mp4", ignoreCase = true) == true || mediaUri?.path?.endsWith(".webm", ignoreCase = true) == true
     val validMedia = mediaUri?.let {
         (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)
     } == true
