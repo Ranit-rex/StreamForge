@@ -916,7 +916,8 @@ private fun DiscoveryPostRow(
     val following = post.optBoolean("is_following")
     val body = post.text("body")
     val mediaUrl = post.text("media_url")
-    val mediaIsVideo = mediaUrl.contains("?type=video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
+    val mediaType = remember(mediaUrl) { Uri.parse(mediaUrl).getQueryParameter("type").orEmpty() }
+    val mediaIsVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
     val liked = post.optBoolean("liked_by_me")
     val replyCount = post.optInt("reply_count")
     val postId = post.optString("id")
@@ -1001,7 +1002,7 @@ private fun DiscoveryPostRow(
                             .clickable {
                                 runCatching {
                                     val mediaUri = Uri.parse(mediaUrl)
-                                    val videoMime = if (mediaUrl.contains("?type=video/webm")) "video/webm" else "video/mp4"
+                                    val videoMime = mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
                                     context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri, videoMime))
                                 }
                             }.padding(18.dp),
