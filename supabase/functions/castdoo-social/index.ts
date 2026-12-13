@@ -35,11 +35,11 @@ async function verifyCaller(req: Request) {
     });
     const uid = String(verified.payload.sub ?? "");
     if (!uid) throw new Error("INVALID_TOKEN");
-    return { provider: "firebase" as const, subject: uid, displayName: clean(verified.payload.name, 60), accessToken: token };
+    return { provider: "firebase" as const, subject: uid, displayName: clean(verified.payload.name, 60), email: clean(verified.payload.email, 254).toLowerCase(), emailVerified: verified.payload.email_verified === true, accessToken: token };
   }
   const { data, error } = await admin.auth.getUser(token);
   if (error || !data.user) throw new Error("INVALID_TOKEN");
-  return { provider: "supabase" as const, subject: data.user.id, displayName: clean(data.user.user_metadata?.display_name ?? data.user.user_metadata?.name, 60), accessToken: token };
+  return { provider: "supabase" as const, subject: data.user.id, displayName: clean(data.user.user_metadata?.display_name ?? data.user.user_metadata?.name, 60), email: clean(data.user.email, 254).toLowerCase(), emailVerified: Boolean(data.user.email_confirmed_at), accessToken: token };
 }
 
 async function profileFor(caller: Awaited<ReturnType<typeof verifyCaller>>) {
@@ -229,8 +229,130 @@ async function checkMessageAccess(senderId: string, recipientId: string) {
   return { allowed: Boolean(relation?.length), reason: relation?.length ? "" : "FOLLOW_REQUIRED" };
 }
 
+
+async function requireDiscoveryAccess(caller: Awaited<ReturnType<typeof verifyCaller>>) {
+  if (!caller.email || !caller.emailVerified) throw new Error("DISCOVERY_EMAIL_UNVERIFIED");
+  const { data: settings, error: settingsError } = await admin.from("discovery_settings").select("access_mode").eq("id", true).single();
+  if (settingsError) throw settingsError;
+  if (settings?.access_mode === "public") return;
+  const { data, error } = await admin.from("discovery_allowed_emails").select("email").eq("email", caller.email).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error("DISCOVERY_ACCESS_DENIED");
+}
+
 async function runSocial(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
   const me = await profileFor(caller);
+
+  if (action.startsWith("discovery_")) await requireDiscoveryAccess(caller);
+
+  if (action === "discovery_feed" || action === "discovery_profile_posts") {
+    const page = Math.max(0, Math.min(10000, Number(input.page) || 0));
+    const limit = 20;
+    const profileId = action === "discovery_profile_posts" ? clean(input.profile_id, 36) : "";
+    let query = admin.from("discovery_posts")
+      .select("id,author_profile_id,parent_post_id,repost_of,body,media_url,created_at,edited_at")
+      .is("deleted_at", null).is("parent_post_id", null)
+      .order("created_at", { ascending: false }).range(page * limit, page * limit + limit - 1);
+    if (profileId) query = query.eq("author_profile_id", profileId);
+    const { data: rows, error } = await query;
+    if (error) throw error;
+    const ids = (rows ?? []).map((row: any) => row.id);
+    const authors = [...new Set((rows ?? []).map((row: any) => row.author_profile_id))];
+    if (!ids.length) return { posts: [], has_more: false };
+    const [profiles, likes, mine, replies, blocks] = await Promise.all([
+      admin.from("profiles").select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authors),
+      admin.from("discovery_post_likes").select("post_id").in("post_id", ids),
+      admin.from("discovery_post_likes").select("post_id").eq("profile_id", me.id).in("post_id", ids),
+      admin.from("discovery_posts").select("parent_post_id").in("parent_post_id", ids).is("deleted_at", null),
+      admin.from("profile_blocks").select("blocker_profile_id,blocked_profile_id")
+        .or(`blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${me.id}`)
+    ]);
+    for (const result of [profiles, likes, mine, replies, blocks]) if (result.error) throw result.error;
+    const blockedIds = new Set((blocks.data ?? []).map((x: any) => x.blocker_profile_id === me.id ? x.blocked_profile_id : x.blocker_profile_id));
+    const profileMap = new Map((profiles.data ?? []).map((x: any) => [x.id, x]));
+    const likeCounts = new Map<string, number>(), replyCounts = new Map<string, number>();
+    for (const x of likes.data ?? []) likeCounts.set(x.post_id, (likeCounts.get(x.post_id) ?? 0) + 1);
+    for (const x of replies.data ?? []) replyCounts.set(x.parent_post_id, (replyCounts.get(x.parent_post_id) ?? 0) + 1);
+    const liked = new Set((mine.data ?? []).map((x: any) => x.post_id));
+    const posts = (rows ?? []).filter((x: any) => !blockedIds.has(x.author_profile_id)).map((x: any) => ({
+      ...x, author: profileMap.get(x.author_profile_id) ?? null,
+      like_count: likeCounts.get(x.id) ?? 0, reply_count: replyCounts.get(x.id) ?? 0, liked_by_me: liked.has(x.id)
+    }));
+    return { posts, has_more: (rows ?? []).length === limit };
+  }
+
+  if (action === "discovery_replies") {
+    const parent = clean(input.post_id, 36);
+    if (!parent) throw new Error("INVALID_POST");
+    const { data: rows, error } = await admin.from("discovery_posts")
+      .select("id,author_profile_id,parent_post_id,body,media_url,created_at")
+      .eq("parent_post_id", parent).is("deleted_at", null).order("created_at", { ascending: true }).limit(100);
+    if (error) throw error;
+    const authors = [...new Set((rows ?? []).map((x: any) => x.author_profile_id))];
+    const { data: profiles, error: profileError } = authors.length
+      ? await admin.from("profiles").select("id,public_id,username,display_name,avatar_url").in("id", authors)
+      : { data: [], error: null };
+    if (profileError) throw profileError;
+    const map = new Map((profiles ?? []).map((x: any) => [x.id, x]));
+    return { replies: (rows ?? []).map((x: any) => ({ ...x, author: map.get(x.author_profile_id) ?? null })) };
+  }
+
+  if (action === "discovery_create_post" || action === "discovery_reply") {
+    const body = clean(input.body, 2000);
+    const parent = action === "discovery_reply" ? clean(input.post_id, 36) : "";
+    if (!body || (action === "discovery_reply" && !parent)) throw new Error("INVALID_POST");
+    if (parent) {
+      const { data: target, error: targetError } = await admin.from("discovery_posts").select("id,author_profile_id")
+        .eq("id", parent).is("deleted_at", null).maybeSingle();
+      if (targetError) throw targetError;
+      if (!target) throw new Error("POST_NOT_FOUND");
+      const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id")
+        .or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target.author_profile_id}),and(blocker_profile_id.eq.${target.author_profile_id},blocked_profile_id.eq.${me.id})`).limit(1);
+      if (blockError) throw blockError;
+      if (blocked?.length) throw new Error("USER_BLOCKED");
+    }
+    const { data, error } = await admin.from("discovery_posts").insert({
+      author_profile_id: me.id, parent_post_id: parent || null, body
+    }).select("id,author_profile_id,parent_post_id,body,created_at").single();
+    if (error) throw error;
+    return { post: { ...data, author: { id: me.id, display_name: me.display_name, username: me.username, avatar_url: me.avatar_url } } };
+  }
+
+  if (action === "discovery_like" || action === "discovery_unlike") {
+    const postId = clean(input.post_id, 36);
+    if (!postId) throw new Error("INVALID_POST");
+    if (action === "discovery_like") {
+      const { error } = await admin.from("discovery_post_likes").insert({ post_id: postId, profile_id: me.id });
+      if (error && error.code !== "23505") throw error;
+    } else {
+      const { error } = await admin.from("discovery_post_likes").delete().eq("post_id", postId).eq("profile_id", me.id);
+      if (error) throw error;
+    }
+    const { count, error } = await admin.from("discovery_post_likes").select("post_id", { count: "exact", head: true }).eq("post_id", postId);
+    if (error) throw error;
+    return { liked: action === "discovery_like", like_count: count ?? 0 };
+  }
+
+  if (action === "discovery_delete_post") {
+    const postId = clean(input.post_id, 36);
+    const { data, error } = await admin.from("discovery_posts").update({ deleted_at: new Date().toISOString() })
+      .eq("id", postId).eq("author_profile_id", me.id).is("deleted_at", null).select("id").maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error("POST_NOT_FOUND");
+    return { deleted: true };
+  }
+
+  if (action === "discovery_report_post") {
+    const postId = clean(input.post_id, 36), reason = clean(input.reason, 80), details = clean(input.details, 1000);
+    if (!postId || !reason) throw new Error("INVALID_POST_REPORT");
+    const { data, error } = await admin.from("discovery_post_reports").insert({
+      post_id: postId, reporter_profile_id: me.id, reason, details
+    }).select("id,status,created_at").single();
+    if (error?.code === "23505") throw new Error("POST_ALREADY_REPORTED");
+    if (error) throw error;
+    return { report: data };
+  }
+
   if (action === "sync_profile") {
     const allowedBanners = new Set(["castdoo","sunrise","ocean","aurora","dusk","mint","berry","graphite","neon","galaxy","gold","holo"]);
     const allowedAvatars = new Set(["photo","robo","kitty","ghosty","foxy","pandy","alien","astro","ninja","octo"]);
@@ -554,7 +676,7 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     const code = error instanceof Error ? error.message : "INTERNAL_ERROR";
     const known: Record<string, [number,string]> = {
-      AUTH_REQUIRED:[401,"Sign in required"], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
+      AUTH_REQUIRED:[401,"Sign in required"], DISCOVERY_ACCESS_DENIED:[403,"Discovery is currently private. Your email has not been approved yet."], DISCOVERY_EMAIL_UNVERIFIED:[403,"Verify your email before using Discovery."], INVALID_POST:[400,"Write a post or select a valid post."], POST_NOT_FOUND:[404,"Post not found or unavailable."], INVALID_POST_REPORT:[400,"Choose a valid report reason."], POST_ALREADY_REPORTED:[409,"You already reported this post."], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
       CHALLENGE_REQUIRED:[400,"Complete the signup security check"], CHALLENGE_INVALID:[400,"Signup security check expired; retry"],
       DEVICE_ID_REQUIRED:[400,"Device registration is required"], RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
       CAPTCHA_FAILED:[400,"Robot check failed"], INVALID_EMAIL:[400,"Enter a valid email"], INVALID_USERNAME:[400,"Username must be 3–24 letters, numbers, dots or underscores"],
