@@ -9,7 +9,7 @@ const CONFIG={
 };
 const realtimeClient=createClient(CONFIG.supabaseUrl,CONFIG.supabaseKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
-const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],memberCursor:null,messages:[],poll:null,realtimeChannel:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],memberCursor:null,legacyImportPending:false,realtimeSubscribed:false,messages:[],poll:null,realtimeChannel:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
 const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
@@ -102,7 +102,7 @@ async function loadServers(){
  if(state.selectedServer){const latest=state.servers.find(s=>s.id===state.selectedServer.id);if(latest)await selectServer(latest,false);else clearSelection();}
 }
 async function selectServer(server,openPanel=true){
- state.selectedServer=server;state.selectedChannel=null;state.members=[];state.memberCursor=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();
+ state.selectedServer=server;state.selectedChannel=null;state.members=[];state.memberCursor=null;state.legacyImportPending=false;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();
  $("appView").classList.toggle("show-panel",openPanel);
  $("serverListView").hidden=true;$("channelListView").hidden=false;$("panelTitle").textContent=server.name;
  $("serverName").textContent=server.name;$("serverAvatar").textContent=initials(server.name);$("serverMeta").textContent=(server.member_count||0)+" members";
@@ -157,11 +157,13 @@ function renderMessages(){
 async function loadMessages(silent=false){
  if(!state.selectedServer||!state.selectedChannel)return;
  const data=await api("list_messages",{server_id:state.selectedServer.id,channel_id:state.selectedChannel.id,limit:80});
- state.messages=data.messages||[];renderMessages();if(!silent)setMessage("chatError","");
+ state.messages=data.messages||[];state.legacyImportPending=!!data.legacy_import_pending;
+ renderMessages();if(!silent)setMessage("chatError","");
+ if(!state.legacyImportPending&&state.realtimeSubscribed&&state.poll){clearInterval(state.poll);state.poll=null;}
 }
 async function closeRealtimeChannel(){
  if(!state.realtimeChannel)return;
- const channel=state.realtimeChannel;state.realtimeChannel=null;
+ const channel=state.realtimeChannel;state.realtimeChannel=null;state.realtimeSubscribed=false;
  try{await realtimeClient.removeChannel(channel);}catch{}
 }
 function startMessagePolling(){
@@ -173,16 +175,17 @@ async function connectChannelRealtime(){
  if(state.selectedServer.visibility!=="public"){startMessagePolling();return;}
  const topic="server:"+state.selectedServer.id+":channel:"+state.selectedChannel.id;
  const channel=realtimeClient.channel(topic,{config:{broadcast:{self:false}}});
- state.realtimeChannel=channel;
+ state.realtimeChannel=channel;state.realtimeSubscribed=false;
  channel.on("broadcast",{event:"message"},event=>{
   if(event?.payload?.server_id===state.selectedServer?.id&&event?.payload?.channel_id===state.selectedChannel?.id){
    loadMessages(true).catch(()=>{});
   }
  }).subscribe(status=>{
   if(status==="SUBSCRIBED"){
-   if(state.poll){clearInterval(state.poll);state.poll=null;}
+   state.realtimeSubscribed=true;
+   if(state.legacyImportPending)startMessagePolling();else if(state.poll){clearInterval(state.poll);state.poll=null;}
   }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
-   startMessagePolling();
+   state.realtimeSubscribed=false;startMessagePolling();
   }
  });
 }
