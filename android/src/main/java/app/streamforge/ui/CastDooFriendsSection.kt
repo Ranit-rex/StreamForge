@@ -319,13 +319,11 @@ internal suspend fun castDooSearchCreatorProfiles(context: Context, query: Strin
 }
 
 
-private const val CASTDOO_DISCOVERY_GATEWAY_URL = "https://castdoo-community-api.gameyt444.workers.dev/discovery"
-
-/** Discovery posts use the dedicated Cloudflare Worker gateway; other social APIs stay on Supabase. */
+/** Discovery and social actions share the existing Supabase social API service. */
 internal suspend fun castDooDiscoveryCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()
-        .url(CASTDOO_DISCOVERY_GATEWAY_URL)
+        .url(CASTDOO_SOCIAL_URL)
         .addHeader("apikey", CASTDOO_SOCIAL_KEY)
         .addHeader("Authorization", "Bearer $token")
         .addHeader("Content-Type", "application/json")
