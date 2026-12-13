@@ -813,7 +813,7 @@ Deno.serve(async (req: Request) => {
       FOLLOW_REQUIRED:[403,"You or this creator must follow the other account before messaging"], DM_DISABLED:[403,"This creator has direct messages turned off"], MESSAGE_NOT_ALLOWED:[403,"Direct messaging is not available for this account"],
       INVALID_DISPLAY_NAME:[400,"Display name must be 1–60 characters"], BIO_TOO_LONG:[400,"Bio must be 120 characters or fewer"],
       NAME_CHANGE_LIMIT:[429,"You can change your name or username only twice per month"], BIO_CHANGE_LIMIT:[429,"You can change your bio only five times per month"],
-      USERNAME_TAKEN:[409,"That username is already taken"], PROFILE_NOT_FOUND:[404,"Profile not found"],
+      PROFILE_NOT_FOUND:[404,"Profile not found"],
       INVALID_TARGET:[400,"Invalid user"], INVALID_REPORT:[400,"Select a valid user and report reason"], REPORT_RATE_LIMITED:[429,"Too many reports. Try again later."], UNKNOWN_ACTION:[400,"Unknown action"], ID_ALLOCATION_FAILED:[500,"Could not allocate a CastDoo ID"],
     };
     const [status,message] = known[code] ?? [500,"Request failed"];
