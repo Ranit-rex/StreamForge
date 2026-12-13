@@ -192,7 +192,12 @@ async function signup(input: Record<string, unknown>, req: Request) {
   if (updateError) throw updateError;
   const { data: signed, error: signError } = await publicAuth.auth.signInWithPassword({ email, password });
   if (signError || !signed.session) throw signError ?? new Error("SIGNIN_AFTER_SIGNUP_FAILED");
-  const { data: profile } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,created_at").eq("auth_user_id", created.user.id).single();
+  const { data: profile, error: profileError } = await admin.from("profiles").select("id,auth_provider,public_id,username,display_name,avatar_url,created_at").eq("auth_user_id", created.user.id).single();
+  if (profileError || !profile) throw profileError ?? new Error("PROFILE_NOT_READY");
+  await discoveryDb().query(
+    "insert into public.profiles (id,auth_provider,auth_user_id,public_id,username,display_name,avatar_url) values ($1::uuid,$2,$3::uuid,$4,$5,$6,$7) on conflict (auth_user_id) do update set username=excluded.username,display_name=excluded.display_name,avatar_url=excluded.avatar_url,updated_at=now()",
+    [profile.id, profile.auth_provider, created.user.id, profile.public_id, profile.username, profile.display_name, profile.avatar_url]
+  );
   return { session: signed.session, user: signed.user, profile };
 }
 
