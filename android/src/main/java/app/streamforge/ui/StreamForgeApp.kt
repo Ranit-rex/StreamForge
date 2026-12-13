@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.AccountCircle
 import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
@@ -364,14 +365,14 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22 || selectedTab == 24) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 14.dp },
                             vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 6.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab != 14 && selectedTab != 5) {
+                    if (selectedTab != 14 && selectedTab != 5 && selectedTab != 24) {
                         StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
                     }
                     if (selectedTab == 0 || selectedTab == 2) {
@@ -420,6 +421,7 @@ fun StreamForgeApp(
                         )
                         3 -> RecordingLibrary()
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
+                        24 -> CastDooDiscoveryScreen(onOpenCreator = { id -> selectedCreatorId = id; selectedTab = 22 })
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
@@ -792,11 +794,12 @@ fun StreamForgeApp(
                     val destinations = buildList {
                         add(Triple(0, "Studio", Icons.Outlined.Videocam))
                         add(Triple(16, "Home", Icons.Outlined.Home))
+                        add(Triple(24, "Discover", Icons.Outlined.Explore))
                         add(Triple(9, "Party", Icons.Outlined.Groups))
                         add(Triple(18, "Creator", Icons.Outlined.AccountCircle))
                     }
                     destinations.forEach { (tab, label, icon) ->
-                        val isSelected = if (tab == 18) selectedTab == 18 else selectedTab == tab
+                        val isSelected = selectedTab == tab
                         NavigationBarItem(
                             selected = isSelected,
                             onClick = {
