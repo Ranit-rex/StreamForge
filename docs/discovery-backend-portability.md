@@ -29,7 +29,7 @@ A service may be deployed more than once for capacity or resilience. Each deploy
 
 ## Service discovery and provider portability
 
-- `GET /v1/services` on `castdoo-community-api` publishes the non-secret service directory and contract version.
+- `GET /v1/services` on `castdoo-community-api` publishes the non-secret service directory and contract version. The Android Discovery media uploader resolves the media base URL from this directory and caches it for 15 minutes, with a stable fallback URL.
 - Each API deployment is configured independently with provider-specific environment variables. No credentials or secrets are placed in the app or in this public directory.
 - The client keeps a stable bootstrap URL and can refresh service locations/configuration without an APK release.
 - Use explicit capability names (for example `discovery`, `media`, `chat`, `voice`) rather than account names in client code.
@@ -43,7 +43,7 @@ Do not blindly retry writes against another provider after a timeout: the first 
 The central media service is deployed in the Dc Cloudflare account and is the only service with R2 bucket bindings/credentials.
 
 - `castdoo-media`: private user uploads (currently image uploads; other media types can be added under the same contract).
-- `castdoo-content`: Discovery and creator content, thumbnails and generated variants.
+- `castdoo-content`: Discovery and creator content, thumbnails and generated variants. The current API accepts JPEG, PNG, WebP and GIF images (15 MB max), plus MP4 and WebM videos (100 MB max) through `POST /v1/discovery`; public delivery uses `GET /v1/discovery/{media_id}`.
 - API Workers in Riderog or other accounts call the central media API over HTTPS; the media service streams the bytes into R2 and returns stable media IDs/URLs.
 - The media API validates the Supabase session and Discovery beta access, validates MIME type and size, generates opaque object IDs, and streams uploads into the correct private R2 bucket. Discovery media is served through the Worker; user media is private and owner-scoped.
 - Store media metadata and object keys in the relevant application database; store bytes only in R2.
