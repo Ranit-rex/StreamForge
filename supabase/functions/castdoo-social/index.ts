@@ -299,7 +299,7 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   const audit = async (event: string, target: string, details: Record<string, unknown> = {}) => {
     try {
       await db.unsafe(
-        "insert into public.discovery_audit_logs (actor, action, target_id, details) values ($1, $2, $3, $4::jsonb)",
+        "insert into public.discovery_audit_logs (id, actor, action, target_id, details) values (nextval('public.discovery_audit_logs_id_seq'), $1, $2, $3, $4::jsonb)",
         [caller.email || caller.subject, event, target, JSON.stringify(details)]
       );
     } catch (error) {
@@ -536,8 +536,8 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       if (blocked?.length) throw new Error("USER_BLOCKED");
     }
     const inserted = await db.unsafe(
-      "insert into public.discovery_posts (author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes) " +
-      "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8) returning id, author_profile_id, parent_post_id, repost_of, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at",
+      "insert into public.discovery_posts (id, author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes) " +
+      "values (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8) returning id, author_profile_id, parent_post_id, repost_of, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at",
       [me.id, parent || null, body || "", legacyMediaUrl, objectKey, mediaType, mediaMimeType, mediaSizeBytes]
     );
     const post = inserted[0];
@@ -583,7 +583,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     if (!postId || !reason) throw new Error("INVALID_POST_REPORT");
     try {
       const rows = await db.unsafe(
-        "insert into public.discovery_post_reports (post_id, reporter_profile_id, reason, details) values ($1::uuid, $2::uuid, $3, $4) returning id, status, created_at",
+        "insert into public.discovery_post_reports (id, post_id, reporter_profile_id, reason, details) values (gen_random_uuid(), $1::uuid, $2::uuid, $3, $4) returning id, status, created_at",
         [postId, me.id, reason, details]
       );
       return { report: rows[0] };
