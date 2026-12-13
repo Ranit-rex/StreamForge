@@ -308,15 +308,21 @@ async function handleMessages(req, res, url, match, token) {
 async function handleMemberSnapshot(req, res, serverId, token) {
   if (!validUuid(serverId)) return send(res, 400, { ok: false, error: "INVALID_SERVER_ID" });
   const input = await readBody(req);
-  const [server, memberResult] = await Promise.all([
-    castdooAction("get_server", serverId, token),
-    castdooAction("list_members", serverId, token)
-  ]);
+  const server = await castdooAction("get_server", serverId, token);
   const exclude = String(input.exclude_profile_id || "");
   if (exclude && exclude !== String(server.current_profile_id || "")) {
     return send(res, 403, { ok: false, error: "INVALID_MEMBER_EXCLUSION" });
   }
-  const members = (memberResult.members || [])
+  const allMembers = [];
+  let cursor = null;
+  for (let page = 0; page < 10000; page++) {
+    const memberResult = await castdooAction("list_members", serverId, token, { limit: 100, cursor });
+    allMembers.push(...(memberResult.members || []));
+    cursor = memberResult.next_cursor || null;
+    if (!cursor) break;
+    if (page === 9999) return send(res, 413, { ok: false, error: "MEMBER_SNAPSHOT_TOO_LARGE" });
+  }
+  const members = allMembers
     .filter(member => !exclude || String(member.profile_id) !== exclude)
     .map(member => ({
       profile_id: String(member.profile_id || ""),
