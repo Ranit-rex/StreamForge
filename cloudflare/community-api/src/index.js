@@ -27,7 +27,7 @@ export default {
     const url = new URL(request.url);
     const discoveryUpstream = env.DISCOVERY_UPSTREAM_URL || DEFAULT_DISCOVERY_UPSTREAM;
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-    if (url.pathname === "/health") return json({ ok: true, service: "castdoo-community-api", role: "discovery-api-edge", provider: env.DISCOVERY_PROVIDER || "supabase-edge", media_provider: env.MEDIA_PROVIDER || "cloudflare-r2-central", media_status: "active", contract_version: 1 });
+    if (url.pathname === "/health") return json({ ok: true, service: "castdoo-community-api", role: "discovery-api-edge", provider: env.DISCOVERY_PROVIDER || "castdoo-api", media_provider: env.MEDIA_PROVIDER || "cloudflare-r2-central", media_status: "active", contract_version: 1 });
     if (url.pathname === "/v1/services" && request.method === "GET") return json(serviceDirectory(request, env));
     const isDiscovery = url.pathname === "/discovery" || url.pathname === "/discovery/";
     const isMediaUpload = url.pathname === "/discovery/media/upload";
@@ -43,7 +43,7 @@ export default {
       for (const [key, value] of Object.entries(cors)) responseHeaders.set(key, value);
       responseHeaders.set("cache-control", "no-store");
       responseHeaders.set("x-castdoo-service", "discovery");
-      responseHeaders.set("x-castdoo-provider", env.DISCOVERY_PROVIDER || "supabase-edge");
+      responseHeaders.set("x-castdoo-provider", env.DISCOVERY_PROVIDER || "castdoo-api");
       return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
     } catch (error) {
       return json({ ok: false, error: "DISCOVERY_UPSTREAM_UNAVAILABLE", message: String(error?.message || error).slice(0, 160) }, 502);
