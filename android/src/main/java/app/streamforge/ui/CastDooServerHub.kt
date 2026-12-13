@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.*
@@ -113,6 +114,14 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
             members=people.optJSONArray("members")?.toHubMembers().orEmpty()
         }
     }
+    suspend fun refreshServerChannels() {
+        val server=selectedServer?:return
+        val previousChannelId=selectedChannel?.id
+        val result=CastDooServerApi.call(context,"get_server",CastDooServerApi.params("server_id" to server.id))
+        categories=result.optJSONArray("categories")?.toHubCategories().orEmpty()
+        channels=result.optJSONArray("channels")?.toHubChannels().orEmpty()
+        if(previousChannelId!=null) selectedChannel=channels.firstOrNull { it.id==previousChannelId }
+    }
     suspend fun refreshMessages() {
         val s=selectedServer?:return
         val ch=selectedChannel?:return
@@ -124,6 +133,14 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         try { refreshServers() } catch(e:Exception) { error=e.message.orEmpty() }
         loading=false
+    }
+    LaunchedEffect(selectedServer?.id) {
+        if(selectedServer!=null) {
+            while(true) {
+                delay(8000)
+                runCatching { refreshServerChannels() }.onFailure { error=it.message.orEmpty() }
+            }
+        }
     }
     LaunchedEffect(selectedServer?.id, selectedChannel?.id, joined) {
         if(selectedServer!=null && selectedChannel!=null && joined) {
@@ -215,6 +232,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                                 Column(Modifier.weight(1f)) { Text(selectedServer!!.name,color=HubText,fontWeight=FontWeight.Bold,fontSize=17.sp);Text("${selectedServer!!.members} members",color=HubMuted,fontSize=11.sp) }
                                 IconButton(onClick={channelDialog=true}) { Icon(Icons.Outlined.Add,null,tint=HubBlue) }
                                 IconButton(onClick={membersVisible=!membersVisible}) { Icon(Icons.Outlined.Groups,null,tint=HubMuted) }
+                                IconButton(onClick={scope.launch { runCatching { refreshServerChannels() }.onFailure { error=it.message.orEmpty() } }}) { Icon(Icons.Outlined.Refresh,null,tint=HubMuted) }
                                 IconButton(onClick={serverName=selectedServer!!.name;serverDescription=selectedServer!!.description;settingsDialog=true}) { Icon(Icons.Outlined.Menu,null,tint=HubMuted) }
                             }
                             LazyColumn(Modifier.weight(1f).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
