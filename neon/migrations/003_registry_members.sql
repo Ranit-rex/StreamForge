@@ -11,10 +11,10 @@ CREATE TABLE IF NOT EXISTS public.castdoo_registry_members (
   joined_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (server_id, profile_id),
-  CONSTRAINT castdoo_registry_members_role_same_server_fk
-    FOREIGN KEY (server_id, role_id)
-    REFERENCES public.castdoo_registry_roles(server_id, id)
-    ON DELETE SET NULL (role_id)
+  CONSTRAINT castdoo_registry_members_role_fk
+    FOREIGN KEY (role_id)
+    REFERENCES public.castdoo_registry_roles(id)
+    ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS castdoo_registry_members_server_joined_idx
