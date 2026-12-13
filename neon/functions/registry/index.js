@@ -354,10 +354,18 @@ export default { async fetch(req) {
     catch (error) { console.error("registry-db-health",error); return reply({ok:false,database:"unavailable",error:error instanceof Error?error.message:"DATABASE_ERROR"},503); }
   }
   if(req.method!=="POST") return reply({ok:false,error:"METHOD_NOT_ALLOWED"},405);
-  try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
+  const declared=Number(req.headers.get("content-length")||0);
+  if(declared>16384)return reply({ok:false,error:"REQUEST_TOO_LARGE"},413);
+  try {
+    const raw=await req.text();
+    if(new TextEncoder().encode(raw).byteLength>16384)return reply({ok:false,error:"REQUEST_TOO_LARGE"},413);
+    let body;try{body=JSON.parse(raw)}catch{return reply({ok:false,error:"INVALID_JSON"},400)}
+    const action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64));
+    return reply({ok:true,...await run(action,body,identity)});
+  }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","CHANNEL_READ_ONLY","SLOW_MODE","LEGACY_SYNC_UNAVAILABLE","LEGACY_SYNC_FAILED","PERMISSION_DENIED","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","CHANNEL_NOT_FOUND","CHANNEL_READ_ONLY","SLOW_MODE","LEGACY_SYNC_UNAVAILABLE","LEGACY_SYNC_FAILED","PERMISSION_DENIED","REQUEST_TOO_LARGE","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
