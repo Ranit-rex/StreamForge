@@ -185,6 +185,9 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
     val discoveryPosts = remember(profileId) { mutableStateListOf<JSONObject>() }
     var discoveryPostsLoading by remember(profileId) { mutableStateOf(false) }
     var discoveryPostsError by remember(profileId) { mutableStateOf("") }
+    var discoveryPostsPage by remember(profileId) { mutableIntStateOf(0) }
+    var discoveryPostsHasMore by remember(profileId) { mutableStateOf(false) }
+    val profileScrollState = rememberScrollState()
 
     LaunchedEffect(profileId) {
         loading = true
@@ -214,6 +217,8 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                         val rows = page.optJSONArray("posts") ?: JSONArray()
                         discoveryPosts.clear()
                         for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { discoveryPosts.add(JSONObject(it.toString())) }
+                        discoveryPostsPage = 0
+                        discoveryPostsHasMore = page.optBoolean("has_more")
                         val saved = JSONArray()
                         discoveryPosts.forEach { saved.put(JSONObject(it.toString())) }
                         cache.edit().putString("creator_posts_$socialProfileId", saved.toString()).apply()
@@ -235,6 +240,30 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         }
     }
 
+    LaunchedEffect(profileScrollState.value, profileScrollState.maxValue, discoveryPostsLoading, discoveryPostsHasMore, socialProfileId) {
+        if (profileScrollState.maxValue > 0 && profileScrollState.value >= profileScrollState.maxValue - 420 &&
+            !discoveryPostsLoading && discoveryPostsHasMore && socialProfileId.isNotBlank()) {
+            discoveryPostsLoading = true
+            val nextPage = discoveryPostsPage + 1
+            runCatching {
+                val result = castDooSocialCall(context, JSONObject().put("action", "discovery_profile_posts")
+                    .put("profile_id", socialProfileId).put("page", nextPage))
+                val rows = result.optJSONArray("posts") ?: JSONArray()
+                val known = discoveryPosts.mapTo(mutableSetOf()) { it.optString("id") }
+                for (i in 0 until rows.length()) rows.optJSONObject(i)?.let { row ->
+                    if (known.add(row.optString("id"))) discoveryPosts.add(JSONObject(row.toString()))
+                }
+                discoveryPostsPage = nextPage
+                discoveryPostsHasMore = result.optBoolean("has_more")
+                val saved = JSONArray()
+                discoveryPosts.forEach { saved.put(JSONObject(it.toString())) }
+                context.getSharedPreferences("castdoo_discovery_feed_v1", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("creator_posts_$socialProfileId", saved.toString()).apply()
+            }.onFailure { discoveryPostsError = it.localizedMessage ?: "Could not load more posts." }
+            discoveryPostsLoading = false
+        }
+    }
+
     val scope = rememberCoroutineScope()
     val ringBrush = Brush.sweepGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.GlowLilac, CastDooPalette.Accent))
     val banner = profileBanners.firstOrNull { it.id == bannerId } ?: profileBanners.firstOrNull() ?: return
@@ -245,7 +274,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
         }.getOrNull()
     }
 
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 0.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(profileScrollState).padding(vertical = 0.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Outlined.ArrowBack, contentDescription = "Back to search", tint = CastDooPalette.Text)
@@ -314,28 +343,36 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                 }
                 if (discoveryPostsError.isNotBlank() && discoveryPosts.isEmpty()) Text(discoveryPostsError, color = CastDooPalette.Muted, fontSize = 12.sp)
                 if (discoveryPosts.isEmpty() && !discoveryPostsLoading) CreatorPublicEmpty("No posts yet", "Posts shared by this creator will appear here.")
-                discoveryPosts.forEach { post ->
-                    val postAuthor = post.optJSONObject("author") ?: JSONObject()
-                    val postName = postAuthor.optString("display_name").ifBlank { postAuthor.optString("username").ifBlank { name } }
+                discoveryPosts.chunked(5).forEach { group ->
                     Surface(
                         color = CastDooPalette.Surface,
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(postName, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                Spacer(Modifier.weight(1f))
-                                Text(discoveryTimeLabel(post.optString("created_at"), System.currentTimeMillis()), color = CastDooPalette.Muted, fontSize = 10.sp)
-                            }
-                            Text(post.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                                Text("${post.optInt("like_count")} likes", color = CastDooPalette.Muted, fontSize = 11.sp)
-                                Text("${post.optInt("reply_count")} replies", color = CastDooPalette.Muted, fontSize = 11.sp)
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            group.forEachIndexed { index, post ->
+                                val postAuthor = post.optJSONObject("author") ?: JSONObject()
+                                val postName = postAuthor.optString("display_name").ifBlank { postAuthor.optString("username").ifBlank { name } }
+                                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(postName, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.weight(1f))
+                                        Text(discoveryTimeLabel(post.optString("created_at"), System.currentTimeMillis()), color = CastDooPalette.Muted, fontSize = 10.sp)
+                                    }
+                                    Text(post.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                                        Text("${post.optInt("like_count")} likes", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                        Text("${post.optInt("reply_count")} replies", color = CastDooPalette.Muted, fontSize = 11.sp)
+                                    }
+                                }
+                                if (index < group.lastIndex) HorizontalDivider(color = CastDooPalette.Rule)
                             }
                         }
                     }
+                }
+                if (!discoveryPostsHasMore && discoveryPosts.isNotEmpty()) {
+                    Text("You're all caught up", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
             "Live" -> CreatorPublicEmpty("Live", "Live streams and replays will appear here.")
