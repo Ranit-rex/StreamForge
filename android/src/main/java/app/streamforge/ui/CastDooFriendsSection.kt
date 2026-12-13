@@ -89,23 +89,50 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
         }
         if (copied <= 0L) throw IllegalArgumentException("The selected file is empty.")
         val token = castDooSocialToken(context)
-        val request = Request.Builder()
+        val initBody = JSONObject()
+            .put("content_type", mime)
+            .put("size_bytes", copied)
+            .toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val initRequest = Request.Builder()
             .url("$CASTDOO_SOCIAL_URL/media/upload")
             .addHeader("apikey", CASTDOO_SOCIAL_KEY)
             .addHeader("Authorization", "Bearer $token")
-            .post(temp.asRequestBody(mime.toMediaType()))
+            .post(initBody)
             .build()
-        castDooMediaHttp.newCall(request).execute().use { response ->
+        val uploadInfo = castDooMediaHttp.newCall(initRequest).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
             if (!response.isSuccessful) {
                 val message = json.optString("message").ifBlank { json.optString("error") }
-                    .ifBlank { "Media upload failed (" + response.code + ")." }
+                    .ifBlank { "Media upload setup failed (" + response.code + ")." }
                 throw IllegalStateException(message)
             }
-            if (json.optString("media_url").isBlank()) throw IllegalStateException("Discovery API did not return a media URL.")
             json
         }
+        val uploadUrl = uploadInfo.optString("upload_url")
+        val mediaUrl = uploadInfo.optString("media_url")
+        if (uploadUrl.isBlank() || !mediaUrl.startsWith("r2://")) {
+            throw IllegalStateException("Discovery API did not return a valid R2 upload URL.")
+        }
+        val uploadUri = Uri.parse(uploadUrl)
+        if (uploadUri.scheme != "https" || uploadUri.host != "b5c1d2e842281d0dc79fa58e1bb6f78f.r2.cloudflarestorage.com") {
+            throw IllegalStateException("Discovery API returned an unexpected storage endpoint.")
+        }
+        val uploadHeaders = uploadInfo.optJSONObject("upload_headers") ?: JSONObject()
+        val putBuilder = Request.Builder().url(uploadUrl)
+            .put(temp.asRequestBody(mime.toMediaType()))
+        val headerKeys = uploadHeaders.keys()
+        while (headerKeys.hasNext()) {
+            val key = headerKeys.next()
+            putBuilder.header(key, uploadHeaders.optString(key))
+        }
+        castDooMediaHttp.newCall(putBuilder.build()).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("R2 upload failed (" + response.code + ").")
+            }
+        }
+        uploadInfo
     } finally {
         temp.delete()
     }
