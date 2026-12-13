@@ -350,7 +350,7 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                                         } == true
                                         if (valid && video) {
                                             runCatching {
-                                                val mime = type.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
+                                                val mime = post.optString("media_mime_type").takeIf { it == "video/mp4" || it == "video/webm" } ?: type.takeIf { it == "video/mp4" || it == "video/webm" } ?: if (uri?.path?.endsWith(".webm", ignoreCase = true) == true) "video/webm" else "video/mp4"
                                                 context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri!!, mime))
                                             }
                                         } else {
