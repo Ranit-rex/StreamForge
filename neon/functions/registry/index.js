@@ -252,7 +252,7 @@ async function run(action, b, identity) {
     if(b.cursor){
       const parts=String(b.cursor).split("|");
       if(parts.length!==2||Number.isNaN(Date.parse(parts[0]))||!parts[1]) fail("INVALID_MEMBER_CURSOR");
-      cursorTime=new Date(parts[0]).toISOString();
+      cursorTime=parts[0];
       cursorProfile=clean(parts[1],64);
     }
     const [page,total]=await Promise.all([
