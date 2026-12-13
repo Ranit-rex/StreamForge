@@ -922,9 +922,7 @@ private fun DiscoveryPostRow(
     val mediaType = remember(mediaUrl) { mediaUri?.getQueryParameter("type").orEmpty() }
     val mediaIsVideo = mediaType.startsWith("video/") || mediaUrl.endsWith(".mp4") || mediaUrl.endsWith(".webm")
     val validMedia = mediaUri?.let {
-        it.scheme == "https" &&
-            it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") &&
-            it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true
+        (it.scheme == "https" && it.host in setOf("castdoo-media-api.castdoo-dc.workers.dev", "castdoo-data-api.castdoo-dc.workers.dev") && it.path?.matches(Regex("^/v1/discovery/[0-9a-f-]{36}$", RegexOption.IGNORE_CASE)) == true) || (it.scheme == "https" && it.host?.endsWith(".r2.cloudflarestorage.com") == true && it.path?.startsWith("/castdoo-media/discovery/") == true)
     } == true
     val liked = post.optBoolean("liked_by_me")
     val replyCount = post.optInt("reply_count")
