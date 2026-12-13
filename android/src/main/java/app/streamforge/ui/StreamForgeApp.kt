@@ -37,7 +37,6 @@ import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ViewQuilt
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -180,8 +179,6 @@ fun StreamForgeApp(
     initialCreatorId: String? = null
  ) {
     val context = LocalContext.current
-    val signedInEmail = (FirebaseAuth.getInstance().currentUser?.email ?: readCastDooSupabaseProfile(context)?.optString("email").orEmpty()).trim().lowercase()
-    val isDiscoveryAdmin = signedInEmail == "mranit66@gmail.com" || signedInEmail == "firegamingugw@gmail.com"
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
     var server by remember { mutableStateOf(prefs.getString("stream_server", null) ?: platformPreset(platform)) }
@@ -367,14 +364,14 @@ fun StreamForgeApp(
                     Modifier.weight(1f).fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22 || selectedTab == 24 || selectedTab == 25) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
-                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14, 24, 25 -> 0.dp; else -> 14.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14, 24 -> 0.dp; else -> 6.dp }
+                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14 -> 0.dp; else -> 14.dp },
+                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14 -> 0.dp; else -> 6.dp }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24 || selectedTab == 25) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab != 14 && selectedTab != 5 && selectedTab != 24) {
+                    if (selectedTab != 14 && selectedTab != 5) {
                         StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
                     }
                     if (selectedTab == 0 || selectedTab == 2) {
@@ -422,9 +419,7 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        // Server hub routes through the authenticated Supabase API backed by the Neon registry.
-                        14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onServers = { selectedTab = 25 })
-                        25 -> CastDooServerHub(onBack = { selectedTab = 14 })
+                        14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
@@ -444,7 +439,6 @@ fun StreamForgeApp(
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 18 })
-                        24 -> CastDooDiscoveryPrototype()
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
                         18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 }, onOpenCreatorSearch = { selectedTab = 21 }, onOpenEdit = { selectedTab = 23 })
                         21 -> CastDooCreatorSearchScreen(onBack = { selectedTab = 18 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 })
@@ -799,7 +793,6 @@ fun StreamForgeApp(
                         add(Triple(0, "Studio", Icons.Outlined.Videocam))
                         add(Triple(16, "Home", Icons.Outlined.Home))
                         add(Triple(9, "Party", Icons.Outlined.Groups))
-                        if (isDiscoveryAdmin) add(Triple(24, "Discovery", Icons.Outlined.ViewQuilt))
                         add(Triple(18, "Creator", Icons.Outlined.AccountCircle))
                     }
                     destinations.forEach { (tab, label, icon) ->
