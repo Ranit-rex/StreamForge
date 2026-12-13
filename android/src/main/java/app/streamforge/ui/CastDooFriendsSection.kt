@@ -95,7 +95,7 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
             .toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
         val initRequest = Request.Builder()
-            .url("$CASTDOO_SOCIAL_URL/media/upload")
+            .url("$CASTDOO_DISCOVERY_URL/media/upload")
             .addHeader("apikey", CASTDOO_SOCIAL_KEY)
             .addHeader("Authorization", "Bearer $token")
             .post(initBody)
@@ -140,6 +140,8 @@ internal suspend fun castDooUploadDiscoveryMedia(context: Context, uri: Uri): JS
 
 private const val CASTDOO_SOCIAL_URL = "https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-social"
 private const val CASTDOO_SOCIAL_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
+private const val CASTDOO_DISCOVERY_URL = "https://fugpeyjaxilvosneiuzf.supabase.co/functions/v1/castdoo-api"
+private const val CASTDOO_DISCOVERY_KEY = "sb_publishable_eVyq1r7UnEUrLueXXIhGDw_0R5pyo6S"
 private val castDooSocialHttp = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(25, TimeUnit.SECONDS)
@@ -328,8 +330,8 @@ internal suspend fun castDooSearchCreatorProfiles(context: Context, query: Strin
 internal suspend fun castDooDiscoveryCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()
-        .url(CASTDOO_SOCIAL_URL)
-        .addHeader("apikey", CASTDOO_SOCIAL_KEY)
+        .url(CASTDOO_DISCOVERY_URL)
+        .addHeader("apikey", CASTDOO_DISCOVERY_KEY)
         .addHeader("Authorization", "Bearer $token")
         .addHeader("Content-Type", "application/json")
         .post(payload.toString().toRequestBody(castDooSocialJson))
