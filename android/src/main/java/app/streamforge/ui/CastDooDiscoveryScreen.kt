@@ -1,46 +1,140 @@
 package app.streamforge.ui
 
+import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ModeComment
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
-private val DiscoveryInk = Color(0xFF171923)
-private val DiscoveryMuted = Color(0xFF747987)
-private val DiscoveryCanvas = Color(0xFFFFFFFF)
-private val DiscoveryAccent = Color(0xFF3657D6)
-private val DiscoveryLine = Color(0xFFE9EAF0)
+/*
+ * Discover is a thread timeline: one flat column of posts, the author's avatar on the left with a
+ * thread spine running down it when the post has replies, text on the right, then a quiet action
+ * bar. The spine (blue fading to pink) is the one distinctive thing here; everything else stays
+ * calm so the words carry the screen.
+ *
+ * Only the presentation lives in this file. Every castDooSocialCall below (feed, like, unlike,
+ * create post, reply, report) sends exactly what it sent before.
+ */
 
+private val DiscoveryInk = CastDooPalette.LightText
+private val DiscoveryMuted = CastDooPalette.LightMuted
+private val DiscoveryCanvas = CastDooPalette.LightSurface
+private val DiscoveryAccent = CastDooPalette.Accent
+private val DiscoveryPink = CastDooPalette.AccentPink
+private val DiscoveryLine = CastDooPalette.LightRule.copy(alpha = .7f)
+private const val DiscoveryAvatarSize = 44
+
+// ───────────────────────── Small pure helpers ─────────────────────────
+
+/** "now", "5m", "3h", "2d", then a short date. Blank when the timestamp can't be read. */
+internal fun discoveryTimeLabel(createdAt: String, nowMs: Long): String {
+    if (createdAt.length < 19) return ""
+    val created = runCatching {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.parse(createdAt.take(19))?.time
+    }.getOrNull() ?: return ""
+    val minutes = ((nowMs - created) / 60_000L).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 60 * 24 -> "${minutes / 60}h"
+        minutes < 60 * 24 * 7 -> "${minutes / (60 * 24)}d"
+        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(created))
+    }
+}
+
+/** 0 shows nothing, 1,200 becomes 1.2k, 1,000,000 becomes 1M. */
+internal fun discoveryCompactCount(count: Int): String = when {
+    count <= 0 -> ""
+    count < 1000 -> count.toString()
+    count < 10_000 -> { val tenths = count / 100; if (tenths % 10 == 0) "${tenths / 10}k" else "${tenths / 10}.${tenths % 10}k" }
+    count < 1_000_000 -> "${count / 1000}k"
+    else -> { val tenths = count / 100_000; if (tenths % 10 == 0) "${tenths / 10}M" else "${tenths / 10}.${tenths % 10}M" }
+}
+
+/** Like optString, but a JSON null reads as blank instead of the text "null". */
+private fun JSONObject.text(key: String): String = if (isNull(key)) "" else optString(key)
+
+private val discoveryRichToken = Regex("""(https?://\S+|[#@][\p{L}\p{N}_]+)""")
+
+/** Links, #tags and @mentions in the accent colour. */
+private fun discoveryRichText(text: String, tint: Color): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    discoveryRichToken.findAll(text).forEach { match ->
+        append(text.substring(cursor, match.range.first))
+        pushStyle(SpanStyle(color = tint))
+        append(match.value)
+        pop()
+        cursor = match.range.last + 1
+    }
+    append(text.substring(cursor))
+}
+
+// ───────────────────────── Screen ─────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     val context = LocalContext.current
@@ -53,11 +147,19 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     var loadingMore by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
     var composerOpen by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<JSONObject?>(null) }
     var replyDraft by remember { mutableStateOf("") }
     var replying by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+
+    // Who "you" are in the composer: the avatar and name from your own creator profile
+    remember { CastDooProfileStyle.load(context); 0 }
+    val myProfile = CastDooSocialCache.myProfile
+    val myPhoto = remember { runCatching { FirebaseAuth.getInstance().currentUser?.photoUrl?.toString() }.getOrNull().orEmpty() }
+    val myName = myProfile?.displayName.orEmpty().ifBlank { CastDooMyProfile.name }.ifBlank { "You" }
 
     suspend fun loadPage(reset: Boolean) {
         if (loadingMore || (loadingInitial && !reset)) return
@@ -109,250 +211,462 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(DiscoveryCanvas)) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("DISCOVER", color = DiscoveryAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                Text("Discovery", color = DiscoveryInk, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
-                Text("What the community is talking about", color = DiscoveryMuted, fontSize = 13.sp)
-            }
-            IconButton(onClick = { scope.launch { loadPage(reset = true) } }, enabled = !loadingInitial && !loadingMore) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Refresh feed", tint = DiscoveryInk)
-            }
+    LaunchedEffect(notice) {
+        if (notice.isNotBlank()) {
+            snackbar.showSnackbar(notice)
+            notice = ""
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("LATEST", color = DiscoveryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.width(24.dp).height(2.dp).background(DiscoveryAccent))
-        }
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(color = DiscoveryLine)
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE9EDFF)), contentAlignment = Alignment.Center) {
-                Text("C", color = DiscoveryAccent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Have something to share?", color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Write a post for the community", color = DiscoveryMuted, fontSize = 12.sp)
-            }
-            TextButton(onClick = { composerOpen = true }) {
-                Text("Write", color = DiscoveryAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(3.dp))
-                Icon(Icons.Outlined.ArrowUpward, contentDescription = null, tint = DiscoveryAccent, modifier = Modifier.size(15.dp))
-            }
-        }
-        HorizontalDivider(color = DiscoveryLine)
+    }
 
-        if (error.isNotBlank()) {
-            Text(error, color = Color(0xFFB42336), fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp))
+    fun toggleLike(post: JSONObject) {
+        val liked = post.optBoolean("liked_by_me")
+        scope.launch {
+            try {
+                val action = if (liked) "discovery_unlike" else "discovery_like"
+                val result = castDooSocialCall(context, JSONObject().put("action", action).put("post_id", post.optString("id")))
+                val index = posts.indexOfFirst { it.optString("id") == post.optString("id") }
+                if (index >= 0) posts[index] = JSONObject(posts[index].toString())
+                    .put("liked_by_me", !liked).put("like_count", result.optInt("like_count"))
+            } catch (e: Exception) { error = e.message ?: "Like failed." }
         }
+    }
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(0.dp)
-        ) {
-            if (loadingInitial && posts.isEmpty()) {
-                items(4) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-                            Box(Modifier.size(46.dp).clip(CircleShape).background(Color(0xFFEDEFF5)))
-                            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Box(Modifier.width(122.dp).height(11.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFEDEFF5)))
-                                Box(Modifier.width(82.dp).height(9.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF1F2F6)))
-                            }
+    fun reportPost(post: JSONObject) {
+        scope.launch {
+            try {
+                castDooSocialCall(context, JSONObject().put("action", "discovery_report_post")
+                    .put("post_id", post.optString("id")).put("reason", "Inappropriate content"))
+                notice = "Post reported for review."
+            } catch (e: Exception) { error = e.message ?: "Report failed." }
+        }
+    }
+
+    fun sharePost(post: JSONObject) {
+        val author = post.optJSONObject("author") ?: JSONObject()
+        val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "A CastDoo creator" } }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "$name on CastDoo: ${post.text("body")}")
+        }
+        runCatching { context.startActivity(Intent.createChooser(send, "Share post")) }
+    }
+
+    fun publishPost() {
+        scope.launch {
+            sending = true
+            try {
+                castDooSocialCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
+                draft = ""
+                composerOpen = false
+                listState.scrollToItem(0)
+                loadPage(reset = true)
+            } catch (e: Exception) { error = e.message ?: "Post failed." }
+            finally { sending = false }
+        }
+    }
+
+    fun sendReply() {
+        val target = replyTarget ?: return
+        scope.launch {
+            replying = true
+            try {
+                castDooSocialCall(context, JSONObject().put("action", "discovery_reply")
+                    .put("post_id", target.optString("id")).put("body", replyDraft.trim()))
+                val index = posts.indexOfFirst { it.optString("id") == target.optString("id") }
+                if (index >= 0) posts[index] = JSONObject(posts[index].toString())
+                    .put("reply_count", posts[index].optInt("reply_count") + 1)
+                replyTarget = null
+            } catch (e: Exception) { error = e.message ?: "Reply failed." }
+            finally { replying = false }
+        }
+    }
+
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 } }
+    val showCompose by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
+    val spin by rememberInfiniteTransition(label = "refresh").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)), label = "refreshAngle"
+    )
+
+    Box(Modifier.fillMaxSize().background(DiscoveryCanvas)) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text("Discover", color = DiscoveryInk, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("What the CastDoo community is sharing", color = DiscoveryMuted, fontSize = 13.sp)
+                }
+                IconButton(onClick = { scope.launch { loadPage(reset = true) } }, enabled = !loadingInitial && !loadingMore) {
+                    Icon(
+                        Icons.Outlined.Refresh, contentDescription = "Refresh feed", tint = DiscoveryInk,
+                        modifier = Modifier.graphicsLayer { rotationZ = if (loadingInitial || loadingMore) spin else 0f }
+                    )
+                }
+            }
+            HorizontalDivider(color = if (scrolled) DiscoveryLine else Color.Transparent)
+
+            if (error.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp))
+                        .background(CastDooPalette.DangerSurface).padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(error, color = CastDooPalette.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                    TextButton(onClick = { scope.launch { loadPage(reset = true) } }) { Text("Retry", color = CastDooPalette.Danger, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { error = "" }) { Text("Dismiss", color = DiscoveryMuted) }
+                }
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 96.dp)
+            ) {
+                // "Start a post": the LinkedIn-style prompt that sits above the timeline
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        DiscoveryAvatar(CastDooProfileStyle.avatarId, myPhoto, myName, DiscoveryAvatarSize.dp)
+                        Box(
+                            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(50)).background(Color.White)
+                                .border(1.dp, DiscoveryLine, RoundedCornerShape(50)).clickable { composerOpen = true }.padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text("Share something with the community", color = DiscoveryMuted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFF1F2F6)))
-                        Box(Modifier.fillMaxWidth(0.68f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFF1F2F6)))
                     }
                     HorizontalDivider(color = DiscoveryLine)
                 }
-            }
 
-            if (!loadingInitial && posts.isEmpty() && error.isBlank()) {
-                item {
-                    Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 64.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(Modifier.size(58.dp).clip(CircleShape).background(Color(0xFFF0F2FF)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Add, contentDescription = null, tint = DiscoveryAccent, modifier = Modifier.size(27.dp))
-                        }
-                        Text("A fresh space to share", color = DiscoveryInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Post an idea, ask a question or let the community know what you are working on.", color = DiscoveryMuted, fontSize = 14.sp, textAlign = TextAlign.Center)
-                        Button(onClick = { composerOpen = true }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)) {
-                            Text("Create a post")
+                if (loadingInitial && posts.isEmpty()) {
+                    items(4) {
+                        DiscoverySkeletonRow()
+                        HorizontalDivider(color = DiscoveryLine)
+                    }
+                }
+
+                if (!loadingInitial && posts.isEmpty() && error.isBlank()) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 56.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Two avatars joined by a thread: the screen's one idea, at rest
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(CastDooPalette.BlueTint))
+                                Box(Modifier.width(2.5.dp).height(26.dp).background(Brush.verticalGradient(listOf(DiscoveryAccent.copy(alpha = .55f), DiscoveryPink.copy(alpha = .5f)))))
+                                Box(Modifier.size(24.dp).clip(RoundedCornerShape(9.dp)).background(CastDooPalette.PinkTint))
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("No posts yet", color = DiscoveryInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Start the first thread. Share an idea, ask a question or show what you are building.",
+                                color = DiscoveryMuted, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center
+                            )
+                            Button(onClick = { composerOpen = true }, shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)) {
+                                Text("Start a post")
+                            }
                         }
                     }
                 }
-            }
 
-            itemsIndexed(posts, key = { _, post -> post.optString("id") }) { _, post ->
-                val author = post.optJSONObject("author") ?: JSONObject()
-                val name = author.optString("display_name").ifBlank { author.optString("username").ifBlank { "CastDoo creator" } }
-                val username = author.optString("username")
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 20.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            val avatar = author.optString("avatar_url")
-                            if (avatar.startsWith("https://")) {
-                                AsyncImage(model = avatar, contentDescription = "$name profile photo", modifier = Modifier.size(44.dp).clip(CircleShape))
-                            } else {
-                                Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFE9ECFF)), contentAlignment = Alignment.Center) {
-                                    Text(name.take(1).uppercase(), color = DiscoveryAccent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                }
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (username.isNotBlank()) "@$username" else "CastDoo creator", color = DiscoveryMuted, fontSize = 12.sp)
-                            }
-                            TextButton(onClick = { onOpenCreator(author.optString("public_id")) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp)) {
-                                Text("View", color = DiscoveryAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Text(post.optString("body"), color = DiscoveryInk, fontSize = 16.sp, lineHeight = 25.sp)
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val liked = post.optBoolean("liked_by_me")
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            val action = if (liked) "discovery_unlike" else "discovery_like"
-                                            val result = castDooSocialCall(context, JSONObject().put("action", action).put("post_id", post.optString("id")))
-                                            val index = posts.indexOfFirst { it.optString("id") == post.optString("id") }
-                                            if (index >= 0) posts[index] = JSONObject(posts[index].toString())
-                                                .put("liked_by_me", !liked).put("like_count", result.optInt("like_count"))
-                                        } catch (e: Exception) { error = e.message ?: "Like failed." }
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
-                            ) {
-                                Icon(if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Like post",
-                                    tint = if (liked) Color(0xFFE34D75) else DiscoveryMuted, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(post.optInt("like_count").toString(), color = DiscoveryMuted, fontSize = 12.sp)
-                            }
-                            TextButton(onClick = { replyTarget = JSONObject(post.toString()); replyDraft = "" }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)) {
-                                Icon(Icons.Outlined.ModeComment, contentDescription = "Reply to post", tint = DiscoveryMuted, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(post.optInt("reply_count").toString(), color = DiscoveryMuted, fontSize = 12.sp)
-                            }
-                            Spacer(Modifier.weight(1f))
-                            TextButton(
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            castDooSocialCall(context, JSONObject().put("action", "discovery_report_post")
-                                                .put("post_id", post.optString("id")).put("reason", "Inappropriate content"))
-                                            error = "Post reported for review."
-                                        } catch (e: Exception) { error = e.message ?: "Report failed." }
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 7.dp, vertical = 5.dp)
-                            ) { Text("Report", color = DiscoveryMuted, fontSize = 11.sp) }
-                        }
+                items(posts, key = { it.optString("id") }) { post ->
+                    DiscoveryPostRow(
+                        post = post,
+                        onOpenCreator = onOpenCreator,
+                        onLike = { toggleLike(post) },
+                        onReply = { replyTarget = JSONObject(post.toString()); replyDraft = "" },
+                        onShare = { sharePost(post) },
+                        onReport = { reportPost(post) }
+                    )
+                    HorizontalDivider(color = DiscoveryLine)
                 }
-                HorizontalDivider(color = DiscoveryLine)
-            }
 
-            if (loadingMore) item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DiscoveryAccent)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Loading more posts", color = DiscoveryMuted, fontSize = 12.sp)
+                if (loadingMore) item {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DiscoveryAccent)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Loading more posts", color = DiscoveryMuted, fontSize = 12.sp)
+                    }
+                }
+                if (!hasMore && posts.isNotEmpty()) item {
+                    Text("You're all caught up", color = DiscoveryMuted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), textAlign = TextAlign.Center)
                 }
             }
-            if (!hasMore && posts.isNotEmpty()) item {
-                Text("You’re all caught up", color = DiscoveryMuted, fontSize = 12.sp, modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+
+        // The write button only appears once the top prompt has scrolled away
+        AnimatedVisibility(
+            visible = showCompose,
+            enter = scaleIn() + fadeIn(),
+            exit = scaleOut() + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp)
+        ) {
+            FloatingActionButton(
+                onClick = { composerOpen = true },
+                containerColor = DiscoveryAccent, contentColor = Color.White,
+                shape = RoundedCornerShape(18.dp)
+            ) { Icon(Icons.Outlined.Edit, contentDescription = "Write a post") }
+        }
+        SnackbarHost(hostState = snackbar, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+    }
+
+    if (composerOpen) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(180); runCatching { focus.requestFocus() } }
+        ModalBottomSheet(
+            onDismissRequest = { if (!sending) composerOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = DiscoveryCanvas
+        ) {
+            Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { composerOpen = false }, enabled = !sending) { Text("Cancel", color = DiscoveryMuted) }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        enabled = draft.isNotBlank() && !sending,
+                        onClick = { publishPost() },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)
+                    ) { Text(if (sending) "Posting…" else "Post", fontWeight = FontWeight.SemiBold) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DiscoveryAvatar(CastDooProfileStyle.avatarId, myPhoto, myName, DiscoveryAvatarSize.dp)
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it.take(2000) },
+                        modifier = Modifier.weight(1f).heightIn(min = 150.dp).focusRequester(focus),
+                        textStyle = TextStyle(color = DiscoveryInk, fontSize = 17.sp, lineHeight = 25.sp),
+                        cursorBrush = SolidColor(DiscoveryAccent),
+                        decorationBox = { inner ->
+                            Box(Modifier.padding(top = 9.dp)) {
+                                if (draft.isEmpty()) Text("Share something with the community", color = DiscoveryMuted, fontSize = 17.sp)
+                                inner()
+                            }
+                        }
+                    )
+                }
+                Text(
+                    "${draft.length} / 2000", color = if (draft.length > 1850) CastDooPalette.Danger else DiscoveryMuted, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End
+                )
             }
         }
     }
 
-    if (composerOpen) {
-        AlertDialog(
-            onDismissRequest = { if (!sending) composerOpen = false },
-            title = { Text("New post", color = DiscoveryInk, fontWeight = FontWeight.SemiBold) },
-            shape = RoundedCornerShape(0.dp),
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it.take(2000) },
-                        modifier = Modifier.fillMaxWidth(),
-                        minLines = 4,
-                        maxLines = 7,
-                        placeholder = { Text("What would you like to share?") },
-                        supportingText = { Text("${draft.length}/2000", modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.End) },
-                        shape = RoundedCornerShape(0.dp)
+    replyTarget?.let { target ->
+        val author = target.optJSONObject("author") ?: JSONObject()
+        val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "CastDoo creator" } }
+        val handle = author.text("username")
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(180); runCatching { focus.requestFocus() } }
+        ModalBottomSheet(
+            onDismissRequest = { if (!replying) replyTarget = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = DiscoveryCanvas
+        ) {
+            Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 16.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { replyTarget = null }, enabled = !replying) { Text("Cancel", color = DiscoveryMuted) }
+                    Spacer(Modifier.weight(1f))
+                    Button(
+                        enabled = replyDraft.isNotBlank() && !replying,
+                        onClick = { sendReply() },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)
+                    ) { Text(if (replying) "Sending…" else "Reply", fontWeight = FontWeight.SemiBold) }
+                }
+                // The post being answered, with the spine running down to your reply
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.width(DiscoveryAvatarSize.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        DiscoveryAvatar(author.text("avatar_id").ifBlank { "photo" }, author.text("avatar_url"), name, DiscoveryAvatarSize.dp)
+                        DiscoverySpine(Modifier.weight(1f).padding(top = 6.dp))
+                    }
+                    Column(Modifier.weight(1f).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (handle.isNotBlank()) Text("@$handle", color = DiscoveryMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(target.text("body"), color = DiscoveryInk, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        if (handle.isNotBlank()) Text("Replying to @$handle", color = DiscoveryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DiscoveryAvatar(CastDooProfileStyle.avatarId, myPhoto, myName, DiscoveryAvatarSize.dp)
+                    BasicTextField(
+                        value = replyDraft,
+                        onValueChange = { replyDraft = it.take(2000) },
+                        modifier = Modifier.weight(1f).heightIn(min = 96.dp).focusRequester(focus),
+                        textStyle = TextStyle(color = DiscoveryInk, fontSize = 17.sp, lineHeight = 25.sp),
+                        cursorBrush = SolidColor(DiscoveryAccent),
+                        decorationBox = { inner ->
+                            Box(Modifier.padding(top = 9.dp)) {
+                                if (replyDraft.isEmpty()) Text("Post your reply", color = DiscoveryMuted, fontSize = 17.sp)
+                                inner()
+                            }
+                        }
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = draft.isNotBlank() && !sending,
-                    onClick = {
-                        scope.launch {
-                            sending = true
-                            try {
-                                castDooSocialCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
-                                draft = ""
-                                composerOpen = false
-                                listState.scrollToItem(0)
-                                loadPage(reset = true)
-                            } catch (e: Exception) { error = e.message ?: "Post failed." }
-                            finally { sending = false }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)
-                ) { Text(if (sending) "Publishing…" else "Publish post") }
-            },
-            dismissButton = {
-                TextButton(onClick = { composerOpen = false }, enabled = !sending) { Text("Cancel") }
+                Text(
+                    "${replyDraft.length} / 2000", color = if (replyDraft.length > 1850) CastDooPalette.Danger else DiscoveryMuted, fontSize = 12.sp,
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.End
+                )
             }
-        )
+        }
     }
+}
 
-    if (replyTarget != null) {
-        AlertDialog(
-            onDismissRequest = { if (!replying) replyTarget = null },
-            title = { Text("Write a reply") },
-            shape = RoundedCornerShape(0.dp),
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(replyTarget?.optString("body").orEmpty(), color = DiscoveryMuted, fontSize = 12.sp, maxLines = 3)
-                    OutlinedTextField(value = replyDraft, onValueChange = { replyDraft = it.take(2000) },
-                        placeholder = { Text("Write a reply…") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+// ───────────────────────── Pieces ─────────────────────────
+
+/** The thread spine: a slim line that runs from blue to pink. */
+@Composable
+private fun DiscoverySpine(modifier: Modifier = Modifier) {
+    Box(
+        modifier.width(2.5.dp).clip(RoundedCornerShape(2.dp))
+            .background(Brush.verticalGradient(listOf(DiscoveryAccent.copy(alpha = .55f), DiscoveryPink.copy(alpha = .4f))))
+    )
+}
+
+/** Rounded-square avatar, the same one the creator profile uses: their character, else their photo, else a tinted first letter. */
+@Composable
+private fun DiscoveryAvatar(avatarId: String, photoUrl: String, name: String, size: Dp) {
+    val shape = RoundedCornerShape(size * 0.34f)
+    val hasArt = profileAvatars.any { it.id == avatarId }
+    val hasPhoto = photoUrl.startsWith("https://")
+    if (hasArt || hasPhoto) {
+        CreatorAvatar(avatarId, photoUrl, name, Modifier.size(size), shape)
+    } else {
+        Box(Modifier.size(size).clip(shape).background(CastDooPalette.BlueTint), contentAlignment = Alignment.Center) {
+            Text(name.trim().firstOrNull()?.uppercase() ?: "C", color = DiscoveryAccent, fontSize = (size.value * 0.4f).sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun DiscoverySkeletonRow() {
+    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+        initialValue = 0.45f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "skeletonAlpha"
+    )
+    val tone = CastDooPalette.LightSurfaceRaised
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp).graphicsLayer { alpha = pulse },
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(Modifier.size(DiscoveryAvatarSize.dp).clip(RoundedCornerShape(15.dp)).background(tone))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.width(140.dp).height(12.dp).clip(RoundedCornerShape(6.dp)).background(tone))
+            Box(Modifier.fillMaxWidth().height(11.dp).clip(RoundedCornerShape(6.dp)).background(tone))
+            Box(Modifier.fillMaxWidth(0.75f).height(11.dp).clip(RoundedCornerShape(6.dp)).background(tone))
+        }
+    }
+}
+
+@Composable
+private fun PostAction(icon: ImageVector, description: String, count: Int, tint: Color, iconModifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(19.dp).then(iconModifier))
+        val label = discoveryCompactCount(count)
+        if (label.isNotEmpty()) Text(label, color = tint, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun DiscoveryPostRow(
+    post: JSONObject,
+    onOpenCreator: (String) -> Unit,
+    onLike: () -> Unit,
+    onReply: () -> Unit,
+    onShare: () -> Unit,
+    onReport: () -> Unit
+) {
+    val author = post.optJSONObject("author") ?: JSONObject()
+    val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "CastDoo creator" } }
+    val username = author.text("username")
+    val publicId = author.text("public_id")
+    val body = post.text("body")
+    val liked = post.optBoolean("liked_by_me")
+    val replyCount = post.optInt("reply_count")
+    val postId = post.optString("id")
+    val time = remember(postId, post.text("created_at")) { discoveryTimeLabel(post.text("created_at"), System.currentTimeMillis()) }
+    val openAuthor = { if (publicId.isNotBlank()) onOpenCreator(publicId) }
+
+    var expanded by remember(postId) { mutableStateOf(false) }
+    var overflows by remember(postId) { mutableStateOf(false) }
+    var menuOpen by remember(postId) { mutableStateOf(false) }
+
+    // A small pop when you like something, but not for posts that load already liked
+    val pop = remember { Animatable(1f) }
+    var seenLiked by remember(postId) { mutableStateOf(liked) }
+    LaunchedEffect(liked) {
+        if (liked && !seenLiked) {
+            pop.snapTo(0.72f)
+            pop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
+        }
+        seenLiked = liked
+    }
+    val likeTint by animateColorAsState(if (liked) DiscoveryPink else DiscoveryMuted, label = "likeTint")
+
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.width(DiscoveryAvatarSize.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(enabled = publicId.isNotBlank()) { openAuthor() }) {
+                DiscoveryAvatar(author.text("avatar_id").ifBlank { "photo" }, author.text("avatar_url"), name, DiscoveryAvatarSize.dp)
+            }
+            if (replyCount > 0) {
+                DiscoverySpine(Modifier.weight(1f).padding(top = 6.dp))
+                Box(Modifier.padding(vertical = 5.dp).size(9.dp).clip(CircleShape).background(DiscoveryPink.copy(alpha = .55f)))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).clickable(enabled = publicId.isNotBlank()) { openAuthor() },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(name, color = DiscoveryInk, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(if (username.isNotBlank()) "@$username" else "creator", color = DiscoveryMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (time.isNotEmpty()) Text("· $time", color = DiscoveryMuted, fontSize = 13.sp, maxLines = 1)
                 }
-            },
-            confirmButton = {
-                Button(enabled = replyDraft.isNotBlank() && !replying, onClick = {
-                    val target = replyTarget ?: return@Button
-                    scope.launch {
-                        replying = true
-                        try {
-                            castDooSocialCall(context, JSONObject().put("action", "discovery_reply")
-                                .put("post_id", target.optString("id")).put("body", replyDraft.trim()))
-                            val index = posts.indexOfFirst { it.optString("id") == target.optString("id") }
-                            if (index >= 0) posts[index] = JSONObject(posts[index].toString())
-                                .put("reply_count", posts[index].optInt("reply_count") + 1)
-                            replyTarget = null
-                        } catch (e: Exception) { error = e.message ?: "Reply failed." }
-                        finally { replying = false }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "Post options", tint = DiscoveryMuted, modifier = Modifier.size(19.dp))
                     }
-                }, colors = ButtonDefaults.buttonColors(containerColor = DiscoveryAccent)) { Text(if (replying) "Sending…" else "Reply") }
-            },
-            dismissButton = { TextButton(onClick = { replyTarget = null }, enabled = !replying) { Text("Cancel") } }
-        )
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (publicId.isNotBlank()) DropdownMenuItem(text = { Text("View profile") }, onClick = { menuOpen = false; openAuthor() })
+                        DropdownMenuItem(text = { Text("Report post") }, onClick = { menuOpen = false; onReport() })
+                    }
+                }
+            }
+            Text(
+                discoveryRichText(body, DiscoveryAccent),
+                color = DiscoveryInk, fontSize = 16.sp, lineHeight = 23.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 8,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+                modifier = Modifier.padding(end = 8.dp)
+            )
+            if (overflows && !expanded) {
+                Text("Show more", color = DiscoveryAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { expanded = true }.padding(top = 2.dp, bottom = 2.dp))
+            }
+            Row(Modifier.offset(x = (-10).dp).padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                PostAction(Icons.Outlined.ModeComment, "Reply to post", replyCount, DiscoveryMuted, onClick = onReply)
+                PostAction(
+                    if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, "Like post", post.optInt("like_count"), likeTint,
+                    iconModifier = Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }, onClick = onLike
+                )
+                PostAction(Icons.Outlined.Share, "Share post", 0, DiscoveryMuted, onClick = onShare)
+            }
+        }
     }
 }
