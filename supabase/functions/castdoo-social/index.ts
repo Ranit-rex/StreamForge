@@ -305,7 +305,7 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     } };
   }
 
-  if (action === "discovery_media_access") return { allowed: true };
+  if (action === "discovery_media_access") return { allowed: true, profile_id: me.id };
 
   if (action === "discovery_feed") {
     const limit = 10;
