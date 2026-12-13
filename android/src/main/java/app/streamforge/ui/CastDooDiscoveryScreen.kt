@@ -166,6 +166,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     var feedMode by remember { mutableStateOf(cachePrefs.getString("mode", "for_you") ?: "for_you") }
     var feedReady by remember { mutableStateOf(false) }
     var myProfileId by remember { mutableStateOf(cachePrefs.getString("my_profile_id", "") ?: "") }
+    var cacheRevision by remember { mutableIntStateOf(0) }
     val impressedPostIds = remember { mutableSetOf<String>() }
     var loadingInitial by remember { mutableStateOf(posts.isEmpty()) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -190,6 +191,8 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
 
     suspend fun loadPage(reset: Boolean, preserveExisting: Boolean = false) {
         if (loadingMore || (loadingInitial && !reset)) return
+        val previousCursor = nextCursor
+        val previousHasMore = hasMore
         if (reset) {
             loadingInitial = true
             nextCursor = null
@@ -217,6 +220,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
             hasMore = result.optBoolean("has_more", nextCursor != null)
             error = ""
         } catch (e: Exception) {
+            if (preserveExisting) { nextCursor = previousCursor; hasMore = previousHasMore }
             error = e.message ?: "Could not load Discovery."
         } finally {
             loadingInitial = false
@@ -238,7 +242,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(posts.size, nextCursor, hasMore, feedMode, searchQuery, myProfileId) {
+    LaunchedEffect(posts.size, nextCursor, hasMore, feedMode, searchQuery, myProfileId, cacheRevision) {
         val serialized = JSONArray()
         posts.forEach { serialized.put(JSONObject(it.toString())) }
         cachePrefs.edit()
@@ -297,6 +301,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 val index = posts.indexOfFirst { it.optString("id") == post.optString("id") }
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
                     .put("liked_by_me", !liked).put("like_count", result.optInt("like_count"))
+                cacheRevision++
             } catch (e: Exception) { error = e.message ?: "Like failed." }
         }
     }
@@ -331,6 +336,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     val localPost = JSONObject(newPost.toString())
                         .put("liked_by_me", false).put("like_count", 0).put("reply_count", 0).put("is_following", false)
                     posts.add(0, localPost)
+                    cacheRevision++
                 }
                 draft = ""
                 composerOpen = false
@@ -368,6 +374,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
                     .put("reply_count", posts[index].optInt("reply_count") + 1)
                 replyDraft = ""
+                cacheRevision++
                 loadReplies(target.optString("id"))
             } catch (e: Exception) { replyError = e.message ?: "Reply failed." }
             finally { replying = false }
@@ -547,6 +554,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                             posts.indices.filter { posts[it].optString("author_profile_id") == authorId }.forEach { idx ->
                                                 posts[idx] = JSONObject(posts[idx].toString()).put("is_following", !following)
                                             }
+                                            cacheRevision++
                                         } catch (e: Exception) { error = e.message ?: "Follow failed." }
                                     }
                                 },
@@ -555,6 +563,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                                         try {
                                             castDooSocialCall(context, JSONObject().put("action", "discovery_delete_post").put("post_id", post.optString("id")))
                                             posts.removeAll { it.optString("id") == post.optString("id") }
+                                            cacheRevision++
                                             notice = "Post deleted."
                                         } catch (e: Exception) { error = e.message ?: "Could not delete post." }
                                     }
