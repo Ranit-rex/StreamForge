@@ -209,7 +209,6 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     uploadedMediaUrl = uploaded.optString("media_url")
                     notice = "Media uploaded. Add a caption and post."
                 } catch (e: Exception) {
-                    selectedMediaUri = null
                     mediaUploadError = e.message ?: "Could not upload media."
                 } finally {
                     uploadingMedia = false
