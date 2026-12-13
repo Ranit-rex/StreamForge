@@ -385,7 +385,7 @@ async function handler(req, res) {
   }
 
 
-  const token = String(req.headers.authorization || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
   const messageMatch = url.pathname.match(/^\/internal\/servers\/([0-9a-f-]{36})\/channels\/([0-9a-f-]{36})\/messages(?:\/([0-9a-f-]{36}))?$/i);
   if (messageMatch) {
     if (!token) return send(res, 401, { ok: false, error: "AUTH_REQUIRED" });
