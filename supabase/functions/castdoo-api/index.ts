@@ -5,8 +5,8 @@ import { neon as neonHttp } from "npm:@neondatabase/serverless@1.2.2";
 import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "npm:@aws-sdk/client-s3@3.750.0";
 import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.750.0";
 
-const AUTH_URL = Deno.env.get("AUTH_SUPABASE_URL") ?? "";
-const AUTH_ANON_KEY = Deno.env.get("AUTH_SUPABASE_ANON_KEY") ?? "";
+const AUTH_URL = Deno.env.get("AUTH_SUPABASE_URL") ?? "https://gpqvxqtqqsqfheecermk.supabase.co";
+const AUTH_ANON_KEY = Deno.env.get("AUTH_SUPABASE_ANON_KEY") ?? "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
 const NEON_DATABASE_URL = Deno.env.get("NEON_DATABASE_URL") ?? "";
 const FIREBASE_PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") ?? "castdoo";
 const authClient = AUTH_URL && AUTH_ANON_KEY
