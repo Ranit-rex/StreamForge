@@ -76,6 +76,10 @@ async function handleMessages(request, env, url, parts, token) {
       neonAction("get_channel",serverId,token,{channel_id:channelId})
     ]);
     if (channel.channel.read_only) return json({ok:false,error:"CHANNEL_READ_ONLY"},400);
+    await neonAction("reserve_message_slot",serverId,token,{
+      channel_id:channelId,
+      cooldown_seconds:Math.max(1,Number(channel.channel.slow_mode_seconds)||0)
+    });
     const createdAt = new Date().toISOString();
     const id = crypto.randomUUID();
     const reverseTime = String(9999999999999-Date.now()).padStart(13,"0");
@@ -123,7 +127,7 @@ export default {
       try { return await handleMessages(request,env,url,parts,token); }
       catch(error) {
         const message=error instanceof Error?error.message:"MESSAGE_API_FAILED";
-        const status=["AUTH_REQUIRED","INVALID_TOKEN","NOT_A_MEMBER","BANNED_FROM_SERVER","PERMISSION_DENIED","SERVER_PRIVATE"].includes(message)?403:500;
+        const status=message==="SLOW_MODE"?429:["AUTH_REQUIRED","INVALID_TOKEN","NOT_A_MEMBER","BANNED_FROM_SERVER","PERMISSION_DENIED","SERVER_PRIVATE"].includes(message)?403:500;
         console.error(JSON.stringify({event:"r2_channel_message_error",server_id:parts[3],channel_id:parts[5],error:message}));
         return json({ok:false,error:message},status);
       }
