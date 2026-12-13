@@ -1,6 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, decodeJwt, jwtVerify } from "npm:jose@5";
+import postgres from "npm:postgres@3.4.5";
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand } from "npm:@aws-sdk/client-s3@3.750.0";
+import { getSignedUrl } from "npm:@aws-sdk/s3-request-presigner@3.750.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -14,7 +17,7 @@ const publicAuth = ANON_KEY ? createClient(SUPABASE_URL, ANON_KEY, { auth: { per
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, DELETE, OPTIONS",
   "Content-Type": "application/json",
 };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
@@ -230,71 +233,119 @@ async function checkMessageAccess(senderId: string, recipientId: string) {
 }
 
 
-const DISCOVERY_PRIVATE_BETA_EMAILS = new Set([
-  "mranit66@gmail.com",
-  "firegamingugw@gmail.com",
-  "vicranityt444@gmail.com",
-  "teamsrg91@gmail.com",
-]);
+
+const NEON_DATABASE_URL = Deno.env.get("NEON_DATABASE_URL") ?? "";
+const neon = NEON_DATABASE_URL ? postgres(NEON_DATABASE_URL, {
+  max: 4, idle_timeout: 20, connect_timeout: 10, prepare: false
+}) : null;
+
+const R2_ACCOUNT_ID = Deno.env.get("R2_ACCOUNT_ID") ?? "b5c1d2e842281d0dc79fa58e1bb6f78f";
+const R2_BUCKET = Deno.env.get("R2_BUCKET_NAME") ?? "castdoo-media";
+const R2_ACCESS_KEY_ID = Deno.env.get("R2_ACCESS_KEY_ID") ?? "";
+const R2_SECRET_ACCESS_KEY = Deno.env.get("R2_SECRET_ACCESS_KEY") ?? "";
+const r2 = R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY
+  ? new S3Client({
+      region: "auto",
+      endpoint: "https://" + R2_ACCOUNT_ID + ".r2.cloudflarestorage.com",
+      forcePathStyle: true,
+      credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY }
+    })
+  : null;
+
+function discoveryDb() {
+  if (!neon) throw new Error("NEON_NOT_CONFIGURED");
+  return neon;
+}
+function discoveryR2() {
+  if (!r2) throw new Error("R2_NOT_CONFIGURED");
+  return r2;
+}
+async function signDiscoveryMedia(key: string) {
+  return await getSignedUrl(discoveryR2(), new GetObjectCommand({ Bucket: R2_BUCKET, Key: key }), { expiresIn: 3600 });
+}
+async function hydrateDiscoveryRows(rows: any[]) {
+  if (!rows.length) return [];
+  const authorIds = [...new Set(rows.map((row: any) => row.author_profile_id).filter(Boolean))];
+  const { data: profiles, error } = authorIds.length
+    ? await admin.from("profiles").select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authorIds)
+    : { data: [], error: null };
+  if (error) throw error;
+  const profileMap = new Map((profiles ?? []).map((profile: any) => [profile.id, profile]));
+  return await Promise.all(rows.map(async (row: any) => ({
+    ...row,
+    author: profileMap.get(row.author_profile_id) ?? null,
+    media_url: row.media_object_key ? await signDiscoveryMedia(row.media_object_key) : row.media_url ?? null,
+    thumbnail_url: row.thumbnail_object_key ? await signDiscoveryMedia(row.thumbnail_object_key) : null,
+    like_count: Number(row.like_count ?? 0),
+    reply_count: Number(row.reply_count ?? 0),
+    liked_by_me: Boolean(row.liked_by_me)
+  })));
+}
+
 
 async function requireDiscoveryAccess(caller: Awaited<ReturnType<typeof verifyCaller>>) {
   if (!caller.email || !caller.emailVerified) throw new Error("DISCOVERY_EMAIL_UNVERIFIED");
-  if (!DISCOVERY_PRIVATE_BETA_EMAILS.has(caller.email.trim().toLowerCase())) {
-    throw new Error("DISCOVERY_ACCESS_DENIED");
-  }
+  const db = discoveryDb();
+  const settings = await db.unsafe("select access_mode from public.discovery_settings where id = true limit 1");
+  const mode = settings[0]?.access_mode ?? "private";
+  if (mode === "public") return;
+  const allowed = await db.unsafe("select email from public.discovery_allowed_emails where lower(email) = $1 limit 1", [caller.email.trim().toLowerCase()]);
+  if (!allowed.length) throw new Error("DISCOVERY_ACCESS_DENIED");
 }
 
 async function runDiscoveryAdmin(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
   if (caller.provider !== "firebase" || !caller.isAdmin || !caller.emailVerified) throw new Error("ADMIN_REQUIRED");
+  const db = discoveryDb();
   const audit = async (event: string, target: string, details: Record<string, unknown> = {}) => {
-    const { error } = await admin.from("castdoo_infra_audit_logs").insert({
-      actor: caller.email || caller.subject, action: event, target_id: target, details
-    });
-    if (error) console.error("discovery_admin_audit_failed", error.message);
+    try {
+      await db.unsafe(
+        "insert into public.discovery_audit_logs (actor, action, target_id, details) values ($1, $2, $3, $4::jsonb)",
+        [caller.email || caller.subject, event, target, JSON.stringify(details)]
+      );
+    } catch (error) {
+      console.error("discovery_admin_audit_failed", error instanceof Error ? error.message : "unknown");
+    }
   };
   if (action === "admin_discovery_get") {
     const [settings, emails] = await Promise.all([
-      admin.from("discovery_settings").select("access_mode,updated_at").eq("id", true).single(),
-      admin.from("discovery_allowed_emails").select("email,added_at,added_by").order("added_at", { ascending: false }).limit(500)
+      db.unsafe("select access_mode, updated_at from public.discovery_settings where id = true limit 1"),
+      db.unsafe("select email, added_at, added_by from public.discovery_allowed_emails order by added_at desc limit 500")
     ]);
-    if (settings.error) throw settings.error;
-    if (emails.error) throw emails.error;
-    return { access_mode: settings.data?.access_mode || "private", emails: emails.data || [] };
+    return { access_mode: settings[0]?.access_mode ?? "private", emails };
   }
   if (action === "admin_discovery_set_mode") {
     const mode = clean(input.access_mode, 10);
     if (mode !== "private" && mode !== "public") throw new Error("INVALID_DISCOVERY_MODE");
-    const { data, error } = await admin.from("discovery_settings").update({ access_mode: mode, updated_at: new Date().toISOString() }).eq("id", true).select("access_mode").single();
-    if (error) throw error;
+    const rows = await db.unsafe(
+      "insert into public.discovery_settings (id, access_mode, updated_at) values (true, $1, now()) on conflict (id) do update set access_mode = excluded.access_mode, updated_at = now() returning access_mode",
+      [mode]
+    );
     await audit("discovery.access_mode.updated", "discovery", { access_mode: mode });
-    return { access_mode: data.access_mode };
+    return { access_mode: rows[0]?.access_mode ?? mode };
   }
   if (action === "admin_discovery_add_email") {
     const email = clean(input.email, 254).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("INVALID_DISCOVERY_EMAIL");
-    const { data: existing, error: findError } = await admin.from("discovery_allowed_emails").select("email").eq("email", email).maybeSingle();
-    if (findError) throw findError;
-    if (!existing) {
-      const { error } = await admin.from("discovery_allowed_emails").insert({ email, added_by: caller.email });
-      if (error) throw error;
-      await audit("discovery.email.added", email);
-    }
+    const inserted = await db.unsafe(
+      "insert into public.discovery_allowed_emails (email, added_by) values ($1, $2) on conflict (email) do nothing returning email",
+      [email, caller.email]
+    );
+    if (inserted.length) await audit("discovery.email.added", email);
     return { email };
   }
   if (action === "admin_discovery_remove_email") {
     const email = clean(input.email, 254).toLowerCase();
     if (!email || email.length > 254) throw new Error("INVALID_DISCOVERY_EMAIL");
-    const { error } = await admin.from("discovery_allowed_emails").delete().eq("email", email);
-    if (error) throw error;
-    await audit("discovery.email.removed", email);
-    return { removed: true, email };
+    const removed = await db.unsafe("delete from public.discovery_allowed_emails where email = $1 returning email", [email]);
+    if (removed.length) await audit("discovery.email.removed", email);
+    return { removed: removed.length > 0, email };
   }
   throw new Error("UNKNOWN_ACTION");
 }
 
+
 async function runSocial(action: string, input: Record<string, unknown>, caller: Awaited<ReturnType<typeof verifyCaller>>) {
   const me = await profileFor(caller);
-
   if (action.startsWith("discovery_")) await requireDiscoveryAccess(caller);
 
   if (action === "discovery_my_profile") {
@@ -304,19 +355,18 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
       avatar_id: me.avatar_id, banner_id: me.banner_id
     } };
   }
-
   if (action === "discovery_media_access") return { allowed: true, profile_id: me.id };
 
   if (action === "discovery_feed") {
+    const db = discoveryDb();
     const limit = 10;
     const queryTerm = clean(input.query, 100);
+    const safeTerm = queryTerm.replace(/[%_,()]/g, "").trim();
     const mode = clean(input.mode, 20).toLowerCase() === "latest" ? "latest" : "for_you";
     let cursor: Record<string, unknown> = {};
     if (typeof input.cursor === "string" && input.cursor) {
       try { cursor = JSON.parse(input.cursor) as Record<string, unknown>; } catch { throw new Error("INVALID_FEED_CURSOR"); }
-    } else if (input.cursor && typeof input.cursor === "object") {
-      cursor = input.cursor as Record<string, unknown>;
-    }
+    } else if (input.cursor && typeof input.cursor === "object") cursor = input.cursor as Record<string, unknown>;
     const asOf = typeof cursor.as_of === "string" && Number.isFinite(Date.parse(cursor.as_of))
       ? new Date(cursor.as_of).toISOString() : new Date().toISOString();
     const cursorScore = cursor.score === undefined || cursor.score === null ? null : Number(cursor.score);
@@ -324,32 +374,72 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
     const cursorId = typeof cursor.id === "string" ? cursor.id : null;
     if (cursorScore !== null && (!Number.isFinite(cursorScore) || !cursorCreatedAt || !cursorId)) throw new Error("INVALID_FEED_CURSOR");
 
-    const { data: rows, error } = await admin.rpc("discovery_ranked_feed", {
-      p_viewer: me.id,
-      p_query: queryTerm,
-      p_mode: mode,
-      p_as_of: asOf,
-      p_cursor_score: cursorScore,
-      p_cursor_created_at: cursorCreatedAt,
-      p_cursor_id: cursorId,
-      p_limit: limit + 1
-    });
-    if (error) throw error;
-    const hasMore = (rows ?? []).length > limit;
-    const pageRows = (rows ?? []).slice(0, limit);
+    const [followRows, blockResult, nameRows, usernameRows] = await Promise.all([
+      mode === "for_you"
+        ? admin.from("profile_follows").select("followed_profile_id").eq("follower_profile_id", me.id).limit(10000)
+        : Promise.resolve({ data: [], error: null }),
+      admin.from("profile_blocks").select("blocker_profile_id,blocked_profile_id")
+        .or("and(blocker_profile_id.eq." + me.id + ",blocked_profile_id.neq." + me.id + "),and(blocked_profile_id.eq." + me.id + ",blocker_profile_id.neq." + me.id + ")").limit(10000),
+      safeTerm ? admin.from("profiles").select("id").ilike("display_name", "%" + safeTerm + "%").limit(500) : Promise.resolve({ data: [], error: null }),
+      safeTerm ? admin.from("profiles").select("id").ilike("username", "%" + safeTerm + "%").limit(500) : Promise.resolve({ data: [], error: null })
+    ]);
+    for (const result of [followRows, blockResult, nameRows, usernameRows]) if (result.error) throw result.error;
+    const followedIds = (followRows.data ?? []).map((row: any) => row.followed_profile_id);
+    const blockedIds = (blockResult.data ?? []).map((row: any) =>
+      row.blocker_profile_id === me.id ? row.blocked_profile_id : row.blocker_profile_id
+    );
+    const matchedAuthorIds = [...new Set([
+      ...(nameRows.data ?? []).map((row: any) => row.id),
+      ...(usernameRows.data ?? []).map((row: any) => row.id)
+    ])];
+
+    const feedSql = [
+      "with base as (",
+      "  select p.id, p.author_profile_id, p.parent_post_id, p.repost_of, p.body, p.media_url,",
+      "    p.media_object_key, p.media_type, p.media_mime_type, p.media_size_bytes, p.thumbnail_object_key,",
+      "    p.created_at, p.edited_at, coalesce(l.like_count, 0)::bigint as like_count,",
+      "    coalesce(r.reply_count, 0)::bigint as reply_count, coalesce(l.mine, false) as liked_by_me,",
+      "    (p.author_profile_id = any($5::uuid[])) as author_followed, i.last_viewed_at,",
+      "    coalesce(i.total_dwell_ms, 0)::bigint as total_dwell_ms",
+      "  from public.discovery_posts p",
+      "  left join lateral (select count(*) as like_count, bool_or(x.profile_id = $1::uuid) as mine",
+      "    from public.discovery_post_likes x where x.post_id = p.id) l on true",
+      "  left join lateral (select count(*) as reply_count from public.discovery_posts x",
+      "    where x.parent_post_id = p.id and x.deleted_at is null) r on true",
+      "  left join public.discovery_post_impressions i on i.profile_id = $1::uuid and i.post_id = p.id",
+      "  where p.deleted_at is null and p.parent_post_id is null",
+      "    and ($2::text = '' or position(lower($2::text) in lower(p.body)) > 0 or p.author_profile_id = any($7::uuid[]))",
+      "    and not (p.author_profile_id = any($6::uuid[]))",
+      "), scored as (",
+      "  select base.*, case when lower(coalesce($3::text, 'for_you')) = 'latest'",
+      "    then extract(epoch from base.created_at)::numeric",
+      "    else ((1.0 / (1.0 + greatest(0, extract(epoch from ($4::timestamptz - base.created_at)) / 3600.0) / 30.0))",
+      "      + (ln(1.0 + (base.like_count * 2.0) + (base.reply_count * 3.0)) * 0.11)",
+      "      + (case when base.author_followed then 0.42 else 0 end)",
+      "      + (case when base.author_profile_id = $1::uuid then 0.08 else 0 end)",
+      "      - (case when base.last_viewed_at > $4::timestamptz - interval '24 hours'",
+      "          then case when base.total_dwell_ms >= 8000 then 0.34 else 0.18 end else 0 end)",
+      "      + ((abs(hashtext(base.author_profile_id::text || date_trunc('day', $4::timestamptz)::text)) % 1000)::numeric / 100000.0)",
+      "    )::numeric end as raw_score from base",
+      "), diversified as (",
+      "  select scored.*, (raw_score / (1.0 + (row_number() over (partition by author_profile_id",
+      "    order by raw_score desc, created_at desc, id desc) - 1) * 0.28))::numeric as ranked_score",
+      "  from scored",
+      ")",
+      "select d.id, d.author_profile_id, d.parent_post_id, d.repost_of, d.body, d.media_url,",
+      "  d.media_object_key, d.media_type, d.media_mime_type, d.media_size_bytes, d.thumbnail_object_key,",
+      "  d.created_at, d.edited_at, d.like_count, d.reply_count, d.liked_by_me, d.ranked_score as score",
+      "from diversified d where $8::numeric is null or (d.ranked_score, d.created_at, d.id) < ($8::numeric, $9::timestamptz, $10::uuid)",
+      "order by d.ranked_score desc, d.created_at desc, d.id desc limit greatest(1, least($11::integer, 30))"
+    ].join("\n");
+    const rows = await db.unsafe(feedSql, [
+      me.id, queryTerm, mode, asOf, followedIds, blockedIds, matchedAuthorIds,
+      cursorScore, cursorCreatedAt, cursorId, limit + 1
+    ]);
+    const hasMore = rows.length > limit;
+    const pageRows = rows.slice(0, limit);
     if (!pageRows.length) return { posts: [], has_more: false, next_cursor: null, mode, query: queryTerm };
-    const authors = [...new Set(pageRows.map((row: any) => row.author_profile_id))];
-    const { data: profiles, error: profileError } = await admin.from("profiles")
-      .select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authors);
-    if (profileError) throw profileError;
-    const profileMap = new Map((profiles ?? []).map((profile: any) => [profile.id, profile]));
-    const posts = pageRows.map((row: any) => ({
-      id: row.id, author_profile_id: row.author_profile_id, parent_post_id: row.parent_post_id,
-      repost_of: row.repost_of, body: row.body, media_url: row.media_url, created_at: row.created_at,
-      edited_at: row.edited_at, author: profileMap.get(row.author_profile_id) ?? null,
-      like_count: Number(row.like_count ?? 0), reply_count: Number(row.reply_count ?? 0),
-      liked_by_me: Boolean(row.liked_by_me)
-    }));
+    const posts = await hydrateDiscoveryRows(pageRows);
     const last = pageRows[pageRows.length - 1] as any;
     const nextCursor = hasMore ? JSON.stringify({
       as_of: asOf, score: Number(last.score), created_at: last.created_at, id: last.id
@@ -358,123 +448,149 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
   }
 
   if (action === "discovery_profile_posts") {
+    const db = discoveryDb();
     const page = Math.max(0, Math.min(10000, Number(input.page) || 0));
     const limit = 10;
-    const profileId = clean(input.profile_id, 36);
-    let query = admin.from("discovery_posts")
-      .select("id,author_profile_id,parent_post_id,repost_of,body,media_url,created_at,edited_at")
-      .is("deleted_at", null).is("parent_post_id", null)
-      .order("created_at", { ascending: false }).range(page * limit, page * limit + limit - 1);
-    if (profileId) query = query.eq("author_profile_id", profileId);
-    const { data: rows, error } = await query;
-    if (error) throw error;
-    const ids = (rows ?? []).map((row: any) => row.id);
-    const authors = [...new Set((rows ?? []).map((row: any) => row.author_profile_id))];
-    if (!ids.length) return { posts: [], has_more: false };
-    const [profiles, likes, mine, replies] = await Promise.all([
-      admin.from("profiles").select("id,public_id,username,display_name,avatar_url,banner_id,avatar_id").in("id", authors),
-      admin.from("discovery_post_likes").select("post_id").in("post_id", ids),
-      admin.from("discovery_post_likes").select("post_id").eq("profile_id", me.id).in("post_id", ids),
-      admin.from("discovery_posts").select("parent_post_id").in("parent_post_id", ids).is("deleted_at", null)
-    ]);
-    for (const result of [profiles, likes, mine, replies]) if (result.error) throw result.error;
-    const profileMap = new Map((profiles.data ?? []).map((x: any) => [x.id, x]));
-    const likeCounts = new Map<string, number>(), replyCounts = new Map<string, number>();
-    for (const x of likes.data ?? []) likeCounts.set(x.post_id, (likeCounts.get(x.post_id) ?? 0) + 1);
-    for (const x of replies.data ?? []) replyCounts.set(x.parent_post_id, (replyCounts.get(x.parent_post_id) ?? 0) + 1);
-    const liked = new Set((mine.data ?? []).map((x: any) => x.post_id));
-    const posts = (rows ?? []).map((x: any) => ({
-      ...x, author: profileMap.get(x.author_profile_id) ?? null,
-      like_count: likeCounts.get(x.id) ?? 0, reply_count: replyCounts.get(x.id) ?? 0, liked_by_me: liked.has(x.id)
-    }));
-    return { posts, has_more: (rows ?? []).length === limit };
+    const profileId = clean(input.profile_id, 36) || null;
+    const rows = await db.unsafe(
+      "select p.id, p.author_profile_id, p.parent_post_id, p.repost_of, p.body, p.media_url, p.media_object_key, p.media_type, p.media_mime_type, p.media_size_bytes, p.thumbnail_object_key, p.created_at, p.edited_at, " +
+      "coalesce(l.like_count,0)::bigint as like_count, coalesce(r.reply_count,0)::bigint as reply_count, coalesce(l.mine,false) as liked_by_me " +
+      "from public.discovery_posts p " +
+      "left join lateral (select count(*) as like_count, bool_or(x.profile_id=$2::uuid) as mine from public.discovery_post_likes x where x.post_id=p.id) l on true " +
+      "left join lateral (select count(*) as reply_count from public.discovery_posts x where x.parent_post_id=p.id and x.deleted_at is null) r on true " +
+      "where p.deleted_at is null and p.parent_post_id is null and ($3::uuid is null or p.author_profile_id=$3::uuid) " +
+      "order by p.created_at desc, p.id desc offset $1::integer limit $4::integer",
+      [page * limit, me.id, profileId, limit]
+    );
+    return { posts: await hydrateDiscoveryRows(rows), has_more: rows.length === limit };
   }
 
   if (action === "discovery_impressions") {
+    const db = discoveryDb();
     const postIds = Array.isArray(input.post_ids)
       ? [...new Set(input.post_ids.slice(0, 20).map((id: unknown) => clean(id, 36)).filter((id: string) => /^[0-9a-f-]{36}$/i.test(id)))]
       : [];
     if (!postIds.length) return { recorded: 0 };
     const dwellMs = Math.max(0, Math.min(30000, Number(input.dwell_ms) || 0));
-    const { error } = await admin.rpc("record_discovery_impressions", {
-      p_viewer: me.id, p_post_ids: postIds, p_dwell_ms: dwellMs
-    });
-    if (error) throw error;
+    await db.unsafe(
+      "insert into public.discovery_post_impressions (profile_id, post_id, last_viewed_at, view_count, total_dwell_ms) " +
+      "select $1::uuid, p.post_id, now(), 1, $3::integer from unnest($2::uuid[]) as p(post_id) " +
+      "where exists (select 1 from public.discovery_posts d where d.id=p.post_id and d.deleted_at is null and d.parent_post_id is null) " +
+      "on conflict (profile_id, post_id) do update set last_viewed_at=excluded.last_viewed_at, " +
+      "view_count=public.discovery_post_impressions.view_count+1, " +
+      "total_dwell_ms=least(300000, public.discovery_post_impressions.total_dwell_ms+excluded.total_dwell_ms)",
+      [me.id, postIds, dwellMs]
+    );
     return { recorded: postIds.length };
   }
 
   if (action === "discovery_replies") {
+    const db = discoveryDb();
     const parent = clean(input.post_id, 36);
     if (!parent) throw new Error("INVALID_POST");
-    const { data: rows, error } = await admin.from("discovery_posts")
-      .select("id,author_profile_id,parent_post_id,body,media_url,created_at")
-      .eq("parent_post_id", parent).is("deleted_at", null).order("created_at", { ascending: true }).limit(100);
-    if (error) throw error;
-    const authors = [...new Set((rows ?? []).map((x: any) => x.author_profile_id))];
-    const { data: profiles, error: profileError } = authors.length
-      ? await admin.from("profiles").select("id,public_id,username,display_name,avatar_url").in("id", authors)
-      : { data: [], error: null };
-    if (profileError) throw profileError;
-    const map = new Map((profiles ?? []).map((x: any) => [x.id, x]));
-    return { replies: (rows ?? []).map((x: any) => ({ ...x, author: map.get(x.author_profile_id) ?? null })) };
+    const rows = await db.unsafe(
+      "select id, author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at " +
+      "from public.discovery_posts where parent_post_id=$1::uuid and deleted_at is null order by created_at asc limit 100",
+      [parent]
+    );
+    return { replies: await hydrateDiscoveryRows(rows) };
   }
 
   if (action === "discovery_create_post" || action === "discovery_reply") {
+    const db = discoveryDb();
     const body = clean(input.body, 2000);
     const parent = action === "discovery_reply" ? clean(input.post_id, 36) : "";
-    const mediaUrl = action === "discovery_create_post" ? clean(input.media_url, 500) : "";
-    const validMediaUrl = !mediaUrl || /^https:\/\/castdoo-media-api\.castdoo-dc\.workers\.dev\/v1\/discovery\/[0-9a-f-]{36}(?:\?type=video(?:\/|%2f)(?:mp4|webm))?$/i.test(mediaUrl);
-    if ((!body && !mediaUrl) || !validMediaUrl || (action === "discovery_reply" && (!body || !parent))) throw new Error("INVALID_POST");
+    const mediaUrl = action === "discovery_create_post" ? clean(input.media_url, 1000) : "";
+    let objectKey: string | null = null;
+    let legacyMediaUrl: string | null = null;
+    let mediaType: string | null = null;
+    let mediaMimeType: string | null = null;
+    let mediaSizeBytes: number | null = null;
+
+    if (mediaUrl.startsWith("r2://")) {
+      objectKey = mediaUrl.slice(5);
+      const allowedKey = new RegExp("^discovery/" + me.id + "/[0-9a-f-]{36}\\.(jpg|jpeg|png|webp|gif|mp4|webm)$", "i");
+      if (!allowedKey.test(objectKey)) throw new Error("INVALID_POST");
+      const head = await discoveryR2().send(new HeadObjectCommand({ Bucket: R2_BUCKET, Key: objectKey }));
+      mediaMimeType = String(head.ContentType ?? "").toLowerCase();
+      mediaSizeBytes = Number(head.ContentLength ?? 0);
+      const isImage = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mediaMimeType);
+      const isVideo = ["video/mp4", "video/webm"].includes(mediaMimeType);
+      if ((!isImage && !isVideo) || mediaSizeBytes <= 0 ||
+          mediaSizeBytes > (isVideo ? 100 * 1024 * 1024 : 15 * 1024 * 1024)) throw new Error("INVALID_POST");
+      mediaType = isVideo ? "video" : "image";
+    } else if (mediaUrl) {
+      const validLegacy = /^https:\/\/(?:castdoo-media-api|castdoo-data-api)\.castdoo-dc\.workers\.dev\/v1\/discovery\/[0-9a-f-]{36}(?:\?type=(?:image(?:\/|%2f)(?:jpeg|png|webp|gif)|video(?:\/|%2f)(?:mp4|webm)))?$/i.test(mediaUrl);
+      if (!validLegacy) throw new Error("INVALID_POST");
+      legacyMediaUrl = mediaUrl;
+    }
+    if ((!body && !mediaUrl) || (action === "discovery_reply" && (!body || !parent))) throw new Error("INVALID_POST");
+
     if (parent) {
-      const { data: target, error: targetError } = await admin.from("discovery_posts").select("id,author_profile_id")
-        .eq("id", parent).is("deleted_at", null).maybeSingle();
-      if (targetError) throw targetError;
+      const targetRows = await db.unsafe("select id, author_profile_id from public.discovery_posts where id=$1::uuid and deleted_at is null limit 1", [parent]);
+      const target = targetRows[0];
       if (!target) throw new Error("POST_NOT_FOUND");
       const { data: blocked, error: blockError } = await admin.from("profile_blocks").select("blocker_profile_id")
-        .or(`and(blocker_profile_id.eq.${me.id},blocked_profile_id.eq.${target.author_profile_id}),and(blocker_profile_id.eq.${target.author_profile_id},blocked_profile_id.eq.${me.id})`).limit(1);
+        .or("and(blocker_profile_id.eq." + me.id + ",blocked_profile_id.eq." + target.author_profile_id + "),and(blocker_profile_id.eq." + target.author_profile_id + ",blocked_profile_id.eq." + me.id + ")").limit(1);
       if (blockError) throw blockError;
       if (blocked?.length) throw new Error("USER_BLOCKED");
     }
-    const { data, error } = await admin.from("discovery_posts").insert({
-      author_profile_id: me.id, parent_post_id: parent || null, body: body || "", media_url: mediaUrl || null
-    }).select("id,author_profile_id,parent_post_id,body,media_url,created_at").single();
-    if (error) throw error;
-    return { post: { ...data, author: { id: me.id, display_name: me.display_name, username: me.username, avatar_url: me.avatar_url } } };
+    const inserted = await db.unsafe(
+      "insert into public.discovery_posts (author_profile_id, parent_post_id, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes) " +
+      "values ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8) returning id, author_profile_id, parent_post_id, repost_of, body, media_url, media_object_key, media_type, media_mime_type, media_size_bytes, thumbnail_object_key, created_at, edited_at",
+      [me.id, parent || null, body || "", legacyMediaUrl, objectKey, mediaType, mediaMimeType, mediaSizeBytes]
+    );
+    const post = inserted[0];
+    return { post: {
+      ...post,
+      media_url: objectKey ? await signDiscoveryMedia(objectKey) : legacyMediaUrl,
+      author: { id: me.id, display_name: me.display_name, username: me.username, avatar_url: me.avatar_url },
+      like_count: 0, reply_count: 0, liked_by_me: false
+    } };
   }
 
   if (action === "discovery_like" || action === "discovery_unlike") {
+    const db = discoveryDb();
     const postId = clean(input.post_id, 36);
     if (!postId) throw new Error("INVALID_POST");
     if (action === "discovery_like") {
-      const { error } = await admin.from("discovery_post_likes").insert({ post_id: postId, profile_id: me.id });
-      if (error && error.code !== "23505") throw error;
+      await db.unsafe("insert into public.discovery_post_likes (post_id, profile_id) values ($1::uuid, $2::uuid) on conflict (post_id, profile_id) do nothing", [postId, me.id]);
     } else {
-      const { error } = await admin.from("discovery_post_likes").delete().eq("post_id", postId).eq("profile_id", me.id);
-      if (error) throw error;
+      await db.unsafe("delete from public.discovery_post_likes where post_id=$1::uuid and profile_id=$2::uuid", [postId, me.id]);
     }
-    const { count, error } = await admin.from("discovery_post_likes").select("post_id", { count: "exact", head: true }).eq("post_id", postId);
-    if (error) throw error;
-    return { liked: action === "discovery_like", like_count: count ?? 0 };
+    const counts = await db.unsafe("select count(*)::bigint as like_count from public.discovery_post_likes where post_id=$1::uuid", [postId]);
+    return { liked: action === "discovery_like", like_count: Number(counts[0]?.like_count ?? 0) };
   }
 
   if (action === "discovery_delete_post") {
+    const db = discoveryDb();
     const postId = clean(input.post_id, 36);
-    const { data, error } = await admin.from("discovery_posts").update({ deleted_at: new Date().toISOString() })
-      .eq("id", postId).eq("author_profile_id", me.id).is("deleted_at", null).select("id").maybeSingle();
-    if (error) throw error;
-    if (!data) throw new Error("POST_NOT_FOUND");
+    const rows = await db.unsafe(
+      "update public.discovery_posts set deleted_at=now() where id=$1::uuid and author_profile_id=$2::uuid and deleted_at is null returning media_object_key",
+      [postId, me.id]
+    );
+    if (!rows.length) throw new Error("POST_NOT_FOUND");
+    if (rows[0].media_object_key) {
+      try { await discoveryR2().send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: rows[0].media_object_key })); }
+      catch (error) { console.error("discovery_media_delete_failed", error instanceof Error ? error.message : "unknown"); }
+    }
     return { deleted: true };
   }
 
   if (action === "discovery_report_post") {
+    const db = discoveryDb();
     const postId = clean(input.post_id, 36), reason = clean(input.reason, 80), details = clean(input.details, 1000);
     if (!postId || !reason) throw new Error("INVALID_POST_REPORT");
-    const { data, error } = await admin.from("discovery_post_reports").insert({
-      post_id: postId, reporter_profile_id: me.id, reason, details
-    }).select("id,status,created_at").single();
-    if (error?.code === "23505") throw new Error("POST_ALREADY_REPORTED");
-    if (error) throw error;
-    return { report: data };
+    try {
+      const rows = await db.unsafe(
+        "insert into public.discovery_post_reports (post_id, reporter_profile_id, reason, details) values ($1::uuid, $2::uuid, $3, $4) returning id, status, created_at",
+        [postId, me.id, reason, details]
+      );
+      return { report: rows[0] };
+    } catch (error) {
+      if ((error as any)?.code === "23505") throw new Error("POST_ALREADY_REPORTED");
+      throw error;
+    }
   }
 
   if (action === "sync_profile") {
@@ -759,6 +875,50 @@ async function runSocial(action: string, input: Record<string, unknown>, caller:
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+
+  const requestUrl = new URL(req.url);
+  const uploadPath = requestUrl.pathname.endsWith("/media/upload");
+  if (req.method === "POST" && uploadPath) {
+    try {
+      const caller = await verifyCaller(req);
+      await requireDiscoveryAccess(caller);
+      const me = await profileFor(caller);
+      const input = await req.json() as Record<string, unknown>;
+      const mime = clean(input.content_type, 100).toLowerCase();
+      const sizeBytes = Number(input.size_bytes);
+      const isImage = ["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mime);
+      const isVideo = ["video/mp4", "video/webm"].includes(mime);
+      if (!isImage && !isVideo) return json({ error: "UNSUPPORTED_MEDIA_TYPE", message: "Choose JPG, PNG, WebP, GIF, MP4 or WebM." }, 415);
+      const maxBytes = isVideo ? 100 * 1024 * 1024 : 15 * 1024 * 1024;
+      if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxBytes) {
+        return json({ error: "MEDIA_TOO_LARGE", message: "The selected file is empty or too large." }, 413);
+      }
+      const extensionByMime: Record<string, string> = {
+        "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+        "video/mp4": "mp4", "video/webm": "webm"
+      };
+      const objectKey = "discovery/" + me.id + "/" + crypto.randomUUID() + "." + extensionByMime[mime];
+      const uploadUrl = await getSignedUrl(discoveryR2(), new PutObjectCommand({
+        Bucket: R2_BUCKET, Key: objectKey, ContentType: mime
+      }), { expiresIn: 600 });
+      return json({
+        media_url: "r2://" + objectKey,
+        media_object_key: objectKey,
+        upload_url: uploadUrl,
+        upload_headers: { "Content-Type": mime },
+        media_type: isVideo ? "video" : "image",
+        media_mime_type: mime,
+        media_size_bytes: sizeBytes,
+        expires_in: 600
+      });
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "MEDIA_REQUEST_FAILED";
+      const status = code === "AUTH_REQUIRED" || code === "INVALID_TOKEN" ? 401
+        : code === "DISCOVERY_ACCESS_DENIED" || code === "DISCOVERY_EMAIL_UNVERIFIED" ? 403
+        : code === "R2_NOT_CONFIGURED" ? 503 : 400;
+      return json({ error: code, message: code }, status);
+    }
+  }
   if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
   try {
     const input = await req.json() as Record<string, unknown>;
@@ -801,6 +961,7 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     const code = error instanceof Error ? error.message : "INTERNAL_ERROR";
     const known: Record<string, [number,string]> = {
+      NEON_NOT_CONFIGURED:[503,"Discovery database is not configured"], R2_NOT_CONFIGURED:[503,"Media storage is not configured"], MEDIA_TOO_LARGE:[413,"The selected file is too large"], UNSUPPORTED_MEDIA_TYPE:[415,"Unsupported media type"],
       AUTH_REQUIRED:[401,"Sign in required"], ADMIN_REQUIRED:[403,"A verified CastDoo Firebase admin account is required."], INVALID_DISCOVERY_MODE:[400,"Access mode must be private or public."], INVALID_DISCOVERY_EMAIL:[400,"Enter a valid email address."], DISCOVERY_ACCESS_DENIED:[403,"Discovery is currently private. Your email has not been approved yet."], DISCOVERY_EMAIL_UNVERIFIED:[403,"Verify your email before using Discovery."], INVALID_FEED_CURSOR:[400,"The feed cursor is invalid. Refresh Discovery to continue."], INVALID_POST:[400,"Write a post or select a valid post."], POST_NOT_FOUND:[404,"Post not found or unavailable."], INVALID_POST_REPORT:[400,"Choose a valid report reason."], POST_ALREADY_REPORTED:[409,"You already reported this post."], INVALID_TOKEN:[401,"Invalid session"], PROFILE_NOT_READY:[409,"Profile not ready"],
       CHALLENGE_REQUIRED:[400,"Complete the signup security check"], CHALLENGE_INVALID:[400,"Signup security check expired; retry"],
       DEVICE_ID_REQUIRED:[400,"Device registration is required"], RATE_LIMITED:[429,"Too many signup attempts. Try again later."], CAPTCHA_REQUIRED:[400,"Complete the robot check"],
