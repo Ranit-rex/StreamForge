@@ -279,22 +279,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
-    LaunchedEffect(listState, posts.size) {
-        androidx.compose.runtime.snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
-                (item.key as? String)?.takeIf { it.length == 36 }
-            }.distinct()
-        }.distinctUntilChanged().collect { visibleIds ->
-            val unseen = visibleIds.filter { impressedPostIds.add(it) }
-            if (unseen.isNotEmpty()) {
-                runCatching {
-                    castDooSocialCall(context, JSONObject()
-                        .put("action", "discovery_impressions")
-                        .put("post_ids", JSONArray(unseen)))
-                }
-            }
-        }
-    }
+    // Scrolling through cached posts stays local and sends no impression requests.
 
     LaunchedEffect(notice) {
         if (notice.isNotBlank()) {
@@ -340,11 +325,16 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         scope.launch {
             sending = true
             try {
-                castDooSocialCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
+                val created = castDooSocialCall(context, JSONObject().put("action", "discovery_create_post").put("body", draft.trim()))
+                val newPost = created.optJSONObject("post")
+                if (newPost != null) {
+                    val localPost = JSONObject(newPost.toString())
+                        .put("liked_by_me", false).put("like_count", 0).put("reply_count", 0).put("is_following", false)
+                    posts.add(0, localPost)
+                }
                 draft = ""
                 composerOpen = false
                 listState.scrollToItem(0)
-                loadPage(reset = true)
             } catch (e: Exception) { error = e.message ?: "Post failed." }
             finally { sending = false }
         }
@@ -413,7 +403,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     Text("Discover", color = DiscoveryInk, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Text("What the CastDoo community is sharing", color = DiscoveryMuted, fontSize = 13.sp)
                 }
-                IconButton(onClick = { scope.launch { loadPage(reset = true) } }, enabled = !loadingInitial && !loadingMore) {
+                IconButton(onClick = { scope.launch { loadPage(reset = true, preserveExisting = true) } }, enabled = !loadingInitial && !loadingMore) {
                     Icon(
                         Icons.Outlined.Refresh, contentDescription = "Refresh feed", tint = DiscoveryInk,
                         modifier = Modifier.graphicsLayer { rotationZ = if (loadingInitial || loadingMore) spin else 0f }
@@ -476,7 +466,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(error, color = CastDooPalette.Danger, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
-                    TextButton(onClick = { scope.launch { loadPage(reset = true) } }) { Text("Retry", color = CastDooPalette.Danger, fontWeight = FontWeight.SemiBold) }
+                    TextButton(onClick = { scope.launch { loadPage(reset = true, preserveExisting = true) } }) { Text("Retry", color = CastDooPalette.Danger, fontWeight = FontWeight.SemiBold) }
                     TextButton(onClick = { error = "" }) { Text("Dismiss", color = DiscoveryMuted) }
                 }
             }
