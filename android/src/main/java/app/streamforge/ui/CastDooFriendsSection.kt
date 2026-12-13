@@ -234,7 +234,7 @@ internal suspend fun castDooSearchCreatorProfiles(context: Context, query: Strin
         }
 }
 
-private suspend fun castDooSocialCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
+internal suspend fun castDooSocialCall(context: Context, payload: JSONObject): JSONObject = withContext(Dispatchers.IO) {
     val token = castDooSocialToken(context)
     val request = Request.Builder()
         .url(CASTDOO_SOCIAL_URL)
