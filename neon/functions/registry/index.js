@@ -65,44 +65,57 @@ async function syncLegacyMembers(sid, identity) {
   if(!state.rowCount) fail("SERVER_NOT_FOUND");
   if(state.rows[0].synced_at) return;
   if (!SB || !KEY || !identity.token) fail("LEGACY_SYNC_UNAVAILABLE");
-  const response = await fetch(SB + "/functions/v1/castdoo-neon-identity", {
-    method:"POST",
-    headers:{apikey:KEY,authorization:"Bearer "+identity.token,"content-type":"application/json"},
-    body:JSON.stringify({action:"list_legacy_members",server_id:sid})
-  });
-  const payload=await response.json().catch(()=>({ok:false,error:"LEGACY_SYNC_RESPONSE_INVALID"}));
-  if(!response.ok||!payload.ok) fail(payload.error||"LEGACY_SYNC_FAILED");
-  const c=await pool.connect();
-  try {
-    await c.query("BEGIN");
-    const roleMap=new Map();
-    for(const role of (payload.roles||[]).slice(0,100)) {
-      const name=clean(role.name,32);
-      if(!name) continue;
-      const permissions=Array.isArray(role.permissions)?role.permissions.filter(x=>typeof x==="string").slice(0,32):["View channels","Send messages"];
-      const color=/^#[0-9a-fA-F]{6}$/.test(clean(role.color,7))?role.color:"#A7B0C0";
-      const saved=await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(server_id,name) DO UPDATE SET color=EXCLUDED.color,position=EXCLUDED.position,permissions=EXCLUDED.permissions,is_system=EXCLUDED.is_system RETURNING id,name", [sid,name,color,Math.min(100,Math.max(0,Number(role.position)||0)),JSON.stringify(permissions),role.is_system===true]);
-      roleMap.set(String(role.id),saved.rows[0].id);
-    }
-    for(const member of (payload.members||[]).slice(0,1000)) {
-      const profileId=clean(member.profile_id,64);
-      if(!profileId) continue;
-      const roleId=member.role_id?roleMap.get(String(member.role_id))||null:null;
-      const joinedAt=member.joined_at&&!Number.isNaN(Date.parse(member.joined_at))?new Date(member.joined_at).toISOString():new Date().toISOString();
-      await c.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) VALUES($1,$2,$3,$4,$5,now()) ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()", [sid,profileId,roleId,clean(member.nickname,32)||null,joinedAt]);
-    }
-    for(const ban of (payload.bans||[]).slice(0,1000)) {
-      const profileId=clean(ban.profile_id,64);
-      if(!profileId) continue;
-      const expires=ban.expires_at&&!Number.isNaN(Date.parse(ban.expires_at))?new Date(ban.expires_at).toISOString():null;
-      await c.query("INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at", [sid,profileId,clean(ban.actor_profile_id,64)||identity.profile.id,clean(ban.reason,300),expires]);
-    }
-    await c.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),settings=COALESCE(settings,'{}'::jsonb)||jsonb_build_object('legacy_members_synced_at',now()),updated_at=now() WHERE id=$1", [sid]);
-    await c.query("COMMIT");
-  } catch(error) {
-    await c.query("ROLLBACK");
-    throw error;
-  } finally { c.release(); }
+  let offset=0;
+  for(let pageNumber=0;pageNumber<10000;pageNumber++) {
+    const response=await fetch(SB+"/functions/v1/castdoo-neon-identity",{
+      method:"POST",
+      headers:{apikey:KEY,authorization:"Bearer "+identity.token,"content-type":"application/json"},
+      body:JSON.stringify({action:"list_legacy_members",server_id:sid,offset})
+    });
+    const payload=await response.json().catch(()=>({ok:false,error:"LEGACY_SYNC_RESPONSE_INVALID"}));
+    if(!response.ok||!payload.ok) fail(payload.error||"LEGACY_SYNC_FAILED");
+    const c=await pool.connect();
+    try {
+      await c.query("BEGIN");
+      const roleMap=new Map();
+      for(const role of (payload.roles||[]).slice(0,100)) {
+        const name=clean(role.name,32);
+        if(!name) continue;
+        const permissions=Array.isArray(role.permissions)?role.permissions.filter(x=>typeof x==="string").slice(0,32):["View channels","Send messages"];
+        const color=/^#[0-9a-fA-F]{6}$/.test(clean(role.color,7))?role.color:"#A7B0C0";
+        const saved=await c.query("INSERT INTO public.castdoo_registry_roles(server_id,name,color,position,permissions,is_system) VALUES($1,$2,$3,$4,$5::jsonb,$6) ON CONFLICT(server_id,name) DO UPDATE SET color=EXCLUDED.color,position=EXCLUDED.position,permissions=EXCLUDED.permissions,is_system=EXCLUDED.is_system RETURNING id,name", [sid,name,color,Math.min(100,Math.max(0,Number(role.position)||0)),JSON.stringify(permissions),role.is_system===true]);
+        roleMap.set(String(role.id),saved.rows[0].id);
+      }
+      const members=(payload.members||[]).map(member=>{
+        const profileId=clean(member.profile_id,64);
+        const joinedAt=member.joined_at&&!Number.isNaN(Date.parse(member.joined_at))?new Date(member.joined_at).toISOString():new Date().toISOString();
+        return {profile_id:profileId,role_id:member.role_id?roleMap.get(String(member.role_id))||null:null,nickname:clean(member.nickname,32)||null,joined_at:joinedAt};
+      }).filter(member=>member.profile_id);
+      if(members.length) await c.query(
+        "INSERT INTO public.castdoo_registry_members(server_id,profile_id,role_id,nickname,joined_at,updated_at) SELECT $1,m.profile_id,m.role_id,m.nickname,m.joined_at,now() FROM jsonb_to_recordset($2::jsonb) AS m(profile_id text,role_id uuid,nickname text,joined_at timestamptz) ON CONFLICT(server_id,profile_id) DO UPDATE SET role_id=EXCLUDED.role_id,nickname=EXCLUDED.nickname,joined_at=LEAST(public.castdoo_registry_members.joined_at,EXCLUDED.joined_at),updated_at=now()",
+        [sid,JSON.stringify(members)]
+      );
+      const bans=(payload.bans||[]).map(ban=>({
+        profile_id:clean(ban.profile_id,64),
+        actor_profile_id:clean(ban.actor_profile_id,64)||identity.profile.id,
+        reason:clean(ban.reason,300),
+        expires_at:ban.expires_at&&!Number.isNaN(Date.parse(ban.expires_at))?new Date(ban.expires_at).toISOString():null
+      })).filter(ban=>ban.profile_id);
+      if(bans.length) await c.query(
+        "INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) SELECT $1,b.profile_id,b.actor_profile_id,b.reason,b.expires_at FROM jsonb_to_recordset($2::jsonb) AS b(profile_id text,actor_profile_id text,reason text,expires_at timestamptz) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at",
+        [sid,JSON.stringify(bans)]
+      );
+      await c.query("COMMIT");
+    } catch(error) {
+      await c.query("ROLLBACK");
+      throw error;
+    } finally { c.release(); }
+    if(payload.next_offset===null||payload.next_offset===undefined) break;
+    offset=Number(payload.next_offset);
+    if(!Number.isSafeInteger(offset)||offset<0) fail("LEGACY_SYNC_CURSOR_INVALID");
+    if(pageNumber===9999) fail("LEGACY_SYNC_PAGE_LIMIT");
+  }
+  await pool.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),settings=COALESCE(settings,'{}'::jsonb)||jsonb_build_object('legacy_members_synced_at',now()),updated_at=now() WHERE id=$1", [sid]);
 }
 async function requirePermission(sid, identity, permission) {
   const r = await pool.query("SELECT * FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
@@ -179,8 +192,9 @@ async function run(action, b, identity) {
     const channel=await pool.query("SELECT id,server_id,name,read_only,slow_mode_seconds FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,channelId]);
     if(!channel.rowCount) fail("CHANNEL_NOT_FOUND");
     if(channel.rows[0].read_only) fail("CHANNEL_READ_ONLY");
-    const seconds=Math.min(21600,Math.max(1,Number(channel.rows[0].slow_mode_seconds)||1));
-    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - make_interval(secs=>$4::double precision) RETURNING last_sent_at", [sid,channelId,identity.profile.id,seconds]);
+    const configuredSlowMs=Math.max(0,Number(channel.rows[0].slow_mode_seconds)||0)*1000;
+    const cooldownMs=Math.min(21600000,Math.max(250,configuredSlowMs));
+    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - ($4::double precision * interval '1 millisecond') RETURNING last_sent_at", [sid,channelId,identity.profile.id,cooldownMs]);
     if(!reserved.rowCount) fail("SLOW_MODE");
     return { channel:channel.rows[0], profile:identity.profile, reserved:true };
   }
@@ -189,8 +203,9 @@ async function run(action, b, identity) {
     const channelId=clean(b.channel_id,64);
     const channel=await pool.query("SELECT id FROM public.castdoo_registry_channels WHERE server_id=$1 AND id=$2", [sid,channelId]);
     if(!channel.rowCount) fail("CHANNEL_NOT_FOUND");
-    const seconds=Math.min(21600,Math.max(1,Number(b.cooldown_seconds)||1));
-    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - make_interval(secs=>$4::double precision) RETURNING last_sent_at", [sid,channelId,profile.id,seconds]);
+    const requestedMs=Number(b.cooldown_ms)||Number(b.cooldown_seconds)*1000||250;
+    const cooldownMs=Math.min(21600000,Math.max(250,requestedMs));
+    const reserved=await pool.query("INSERT INTO public.castdoo_registry_message_throttle(server_id,channel_id,profile_id,last_sent_at) VALUES($1,$2,$3,now()) ON CONFLICT(server_id,channel_id,profile_id) DO UPDATE SET last_sent_at=now() WHERE public.castdoo_registry_message_throttle.last_sent_at <= now() - ($4::double precision * interval '1 millisecond') RETURNING last_sent_at", [sid,channelId,profile.id,cooldownMs]);
     if(!reserved.rowCount) fail("SLOW_MODE");
     return { reserved:true, last_sent_at:reserved.rows[0].last_sent_at };
   }
@@ -232,8 +247,22 @@ async function run(action, b, identity) {
   if (action === "list_members") {
     await syncLegacyMembers(sid, identity);
     await requirePermission(sid, identity, "View channels");
-    const r = await pool.query("SELECT m.profile_id,m.nickname,m.joined_at,m.role_id,r.name AS role_name,r.color AS role_color FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 ORDER BY m.joined_at LIMIT 200", [sid]);
-    return { members:r.rows };
+    const limit=Math.min(100,Math.max(1,Number(b.limit)||50));
+    let cursorTime=null,cursorProfile="";
+    if(b.cursor){
+      const parts=String(b.cursor).split("|");
+      if(parts.length!==2||Number.isNaN(Date.parse(parts[0]))||!parts[1]) fail("INVALID_MEMBER_CURSOR");
+      cursorTime=new Date(parts[0]).toISOString();
+      cursorProfile=clean(parts[1],64);
+    }
+    const [page,total]=await Promise.all([
+      pool.query("SELECT m.profile_id,m.nickname,m.joined_at,m.role_id,r.name AS role_name,r.color AS role_color FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id AND r.server_id=m.server_id WHERE m.server_id=$1 AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)>($2::timestamptz,$3::text)) ORDER BY m.joined_at ASC,m.profile_id ASC LIMIT $4", [sid,cursorTime,cursorProfile,limit+1]),
+      pool.query("SELECT count(*)::integer AS total FROM public.castdoo_registry_members WHERE server_id=$1", [sid])
+    ]);
+    const hasMore=page.rows.length>limit;
+    const members=page.rows.slice(0,limit);
+    const last=members[members.length-1];
+    return { members, total:Number(total.rows[0]?.total||0), next_cursor:hasMore&&last?String(last.joined_at)+"|"+String(last.profile_id):null };
   }
   if (action === "update_member_role") {
     await requirePermission(sid, identity, "Manage roles");
