@@ -2,8 +2,8 @@
 
 ## Current deployment
 
-- Client applications call one Discovery API adapter. The current adapter points to the Supabase Edge Function `castdoo-social`.
-- Supabase Postgres stores post metadata, replies, likes, reports, follows and creator profile relationships.
+- Client applications call the Discovery API through the Riderog Cloudflare Worker `castdoo-community-api` at `/discovery`. The Worker forwards the authenticated request to the existing Supabase Edge Function `castdoo-social` while preserving the current action/response contract.
+- Supabase Postgres remains the source of truth for post text and metadata, replies, likes, reports, follows and creator profile relationships during this compatibility phase. Do not move or rewrite these records as part of the gateway rollout.
 - Android keeps feed JSON and its cursor in app-private SharedPreferences. It persists a process ID and list position so returning to Discovery in the same process does not reload fetched posts.
 - Playovia keeps feed pages in IndexedDB. Creator-profile navigation remains client-side.
 - The API returns a cursor for the next 15 feed posts. Creator profiles return 10 posts per page. The UI groups five posts into one visible card.
@@ -37,7 +37,7 @@ Do not store uploaded image bytes in Postgres or on the API VPS.
 - Generate thumbnail and display-size variants, strip EXIF location metadata, and enforce MIME sniffing and size limits.
 - Deletion removes the database reference and schedules object cleanup. Failed cleanup must be retryable.
 
-Cloudflare R2 is the preferred low-cost first object store because its S3-compatible API and free egress make later storage migration simpler. Keep bucket name, endpoint, credentials and public delivery hostname in server-side configuration only.
+Cloudflare R2 is the preferred low-cost object store for Discovery image/video/audio bytes. The central `castdoo-content` bucket currently lives in the Dc Cloudflare account; the Riderog account does not have R2 enabled. Use a server-side storage gateway/binding in the Dc account rather than exposing R2 credentials to clients. Keep bucket name, endpoint, credentials and public delivery hostname in server-side configuration only. R2 upload/download and client media-picker integration are not yet deployed.
 
 ## Future migration
 
