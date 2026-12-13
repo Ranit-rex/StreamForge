@@ -118,4 +118,21 @@ async function run(a:string,b:any,u:any){
  if(a==="delete_role"){await permission(sid,me.id,"Manage roles",registry);const rid=clean(b.role_id,64);const {data:r,error:re}=await admin.from("castdoo_server_roles").select("id,name,is_system").eq("server_id",sid).eq("id",rid).maybeSingle();if(re)throw re;if(!r)fail("ROLE_NOT_FOUND");if(r.is_system||r.name==="Owner")fail("SYSTEM_ROLE_LOCKED");await registry("delete_role",{server_id:sid,role_id:rid});const {error}=await admin.from("castdoo_server_roles").delete().eq("id",rid);if(error)throw error;return {deleted:true}}
  fail("UNKNOWN_ACTION")
 }
-Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response(null,{status:204,headers});if(req.method!=="POST")return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);try{const c=await authenticate(req),b=await req.json(),a=clean(b.action,40);return json({ok:true,...await run(a,b,c)})}catch(e){const code=e instanceof Error?e.message:"SERVER_ERROR";const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PERMISSION_DENIED","NOT_A_MEMBER","SERVER_NOT_FOUND","SERVER_PRIVATE","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","INVITE_REQUIRED","BANNED_FROM_SERVER","INVITE_INVALID","CANNOT_MODERATE_SELF","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","EMPTY_MESSAGE","CHANNEL_READ_ONLY","SLOW_MODE","MESSAGE_NOT_FOUND","ROLE_NOT_FOUND","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","SYSTEM_ROLE_LOCKED","INVALID_ROLE","UNKNOWN_ACTION"];const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;if(status===500)console.error("castdoo-servers",e);return json({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status)}});
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ if(req.method!=="POST")return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
+ const declared=Number(req.headers.get("content-length")||0);
+ if(declared>16384)return json({ok:false,error:"REQUEST_TOO_LARGE"},413);
+ try{
+  const raw=await req.text();
+  if(new TextEncoder().encode(raw).byteLength>16384)return json({ok:false,error:"REQUEST_TOO_LARGE"},413);
+  const b=JSON.parse(raw),c=await authenticate(req),a=clean(b.action,40);
+  return json({ok:true,...await run(a,b,c)});
+ }catch(e){
+  const code=e instanceof Error?e.message:"SERVER_ERROR";
+  const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PERMISSION_DENIED","NOT_A_MEMBER","SERVER_NOT_FOUND","SERVER_PRIVATE","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","INVITE_REQUIRED","BANNED_FROM_SERVER","INVITE_INVALID","CANNOT_MODERATE_SELF","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","EMPTY_MESSAGE","CHANNEL_READ_ONLY","SLOW_MODE","MESSAGE_NOT_FOUND","ROLE_NOT_FOUND","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_PERMISSION","LEGACY_SYNC_UNAVAILABLE","LEGACY_SYNC_FAILED","UNKNOWN_ACTION"];
+  const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
+  if(status===500)console.error("castdoo-servers",e);
+  return json({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
+ }
+});
