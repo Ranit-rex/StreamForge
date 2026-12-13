@@ -45,7 +45,7 @@ The central media service is deployed in the Dc Cloudflare account and is the on
 - `castdoo-media`: user-uploaded photos, videos, voice notes and attachments.
 - `castdoo-content`: Discovery and creator content, thumbnails and generated variants.
 - API Workers in Riderog or other accounts request upload authorization and media operations from the central media API.
-- The media API validates the user's identity, ownership, MIME type, file size, quotas and object key. It issues short-lived upload/download authorization or proxies the transfer.
+- The media API validates the Supabase session and Discovery beta access, validates MIME type and size, generates opaque object IDs, and streams uploads into the correct private R2 bucket. Discovery media is served through the Worker; user media is private and owner-scoped.
 - Store media metadata and object keys in the relevant application database; store bytes only in R2.
 - Use stable media IDs/delivery URLs so changing the storage implementation does not change post IDs or client contracts.
 - Strip EXIF location metadata from images, generate thumbnails, and apply retention/deletion cleanup.
@@ -56,7 +56,7 @@ The central media service is deployed in the Dc Cloudflare account and is the on
 - Android Discovery calls the Riderog Worker at `https://castdoo-community-api.gameyt444.workers.dev/discovery`.
 - The Worker forwards the existing authenticated action/response contract to `castdoo-social`.
 - The upstream is configurable with `DISCOVERY_UPSTREAM_URL`; the provider label is `DISCOVERY_PROVIDER`. This lets the same Worker source run against a future Cloud Run, Lambda, or other API adapter.
-- `GET /v1/services` publishes the service directory. The central media endpoint is intentionally marked pending until the Dc media API is deployed.
+- `GET /v1/services` publishes the service directory and active central media endpoint at `https://castdoo-media-api.castdoo-dc.workers.dev`.
 - Supabase remains the source of truth for current Discovery post text/metadata, replies, likes, reports, follows and creator profile relationships. No existing rows are moved or regenerated.
 - DMs, server/channel chat and Party routing are not routed through this Discovery Worker.
 
