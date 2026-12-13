@@ -1016,7 +1016,7 @@ private fun DiscoveryPostRow(
                     .clickable {
                         runCatching {
                             val videoMime = mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: "video/mp4"
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri, videoMime))
+                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri!!, videoMime))
                         }
                     },
                 contentAlignment = Alignment.Center
