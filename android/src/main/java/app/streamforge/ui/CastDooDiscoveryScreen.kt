@@ -997,7 +997,11 @@ private fun DiscoveryPostRow(
                         Modifier.fillMaxWidth().padding(top = 8.dp, end = 8.dp)
                             .clip(RoundedCornerShape(16.dp)).background(Color(0xFF171923))
                             .clickable {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mediaUrl))) }
+                                runCatching {
+                                    val mediaUri = Uri.parse(mediaUrl)
+                                    val videoMime = if (mediaUrl.contains("?type=video/webm")) "video/webm" else "video/mp4"
+                                    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri, videoMime))
+                                }
                             }.padding(18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
