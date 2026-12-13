@@ -481,7 +481,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
 
 
 @Composable
-private fun CreatorPostTile(post: JSONObject, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun CreatorPostTile(post: JSONObject, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val mediaUrl = post.optString("media_url")
     val uri = remember(mediaUrl) { runCatching { Uri.parse(mediaUrl) }.getOrNull() }
     val mediaType = remember(mediaUrl) { uri?.getQueryParameter("type").orEmpty() }
