@@ -468,7 +468,7 @@ fun CastDooPublicCreatorProfile(profileId: String, onBack: () -> Unit) {
                         Text(selected.optString("body"), color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 20.sp)
                     }
                     Text(
-                        "\${selected.optInt("like_count")} likes · \${selected.optInt("reply_count")} replies",
+                        "${selected.optInt("like_count")} likes · ${selected.optInt("reply_count")} replies",
                         color = CastDooPalette.Muted, fontSize = 11.sp
                     )
                 }
@@ -523,8 +523,8 @@ private fun CreatorPostTile(post: JSONObject, modifier: Modifier = Modifier, onC
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("♥ \${post.optInt("like_count")}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
-            Text("· \${post.optInt("reply_count")} replies", color = Color.White.copy(alpha = .9f), fontSize = 9.sp)
+            Text("♥ ${post.optInt("like_count")}", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+            Text("· ${post.optInt("reply_count")} replies", color = Color.White.copy(alpha = .9f), fontSize = 9.sp)
         }
     }
 }
