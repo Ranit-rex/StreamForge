@@ -112,6 +112,13 @@ async function run(action, b, identity) {
     await pool.query("UPDATE public.castdoo_registry_servers SET deleted_at=now(),discoverable=false,updated_at=now() WHERE id=$1",[sid]);
     return { deleted:true };
   }
+  if (action === "check_permission") {
+    const permission=clean(b.permission,64);
+    const allowed=["View channels","Send messages","Manage messages","Manage channels","Manage members","Kick members","Ban members","Create invites","Manage invites","Manage roles","Manage server"];
+    if(!allowed.includes(permission)) fail("INVALID_PERMISSION");
+    await requirePermission(sid, identity, permission);
+    return { allowed:true };
+  }
   if (action === "join_server") {
     const server = await pool.query("SELECT id,visibility,deleted_at FROM public.castdoo_registry_servers WHERE id=$1", [sid]);
     if (!server.rowCount || server.rows[0].deleted_at) fail("SERVER_NOT_FOUND");
@@ -262,7 +269,7 @@ export default { async fetch(req) {
   try { const body=await req.json(),action=clean(body.action,40),identity=await getProfile(req,clean(body.server_id,64)); return reply({ok:true,...await run(action,body,identity)}); }
   catch(e) {
     const code=e?.code||e?.message||"SERVER_ERROR";
-    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","UNKNOWN_ACTION"];
+    const known=["AUTH_REQUIRED","INVALID_TOKEN","PROFILE_NOT_READY","PROFILE_LOOKUP_FAILED","MEMBERSHIP_LOOKUP_FAILED","PERMISSION_LOOKUP_FAILED","SERVER_PRIVATE","NOT_A_MEMBER","PERMISSION_DENIED","SERVER_NOT_FOUND","INVALID_SERVER_NAME","INVALID_CATEGORY","INVALID_CHANNEL_NAME","CHANNEL_NOT_FOUND","DEFAULT_CHANNEL_REQUIRED","ROLE_NOT_FOUND","SYSTEM_ROLE_LOCKED","INVALID_ROLE","INVALID_MEMBER","INVITE_INVALID","BANNED_FROM_SERVER","MEMBERSHIP_CONTEXT_REQUIRED","MEMBER_NOT_FOUND","OWNER_ROLE_LOCKED","INVALID_MEMBER","INVITE_REQUIRED","TRANSFER_OWNERSHIP_OR_DELETE_SERVER","INVALID_PERMISSION","UNKNOWN_ACTION"];
     const status=["AUTH_REQUIRED","INVALID_TOKEN"].includes(code)?401:known.includes(code)?400:500;
     if(status===500) console.error("castdoo-neon-registry",e);
     return reply({ok:false,error:known.includes(code)?code:"SERVER_ERROR"},status);
