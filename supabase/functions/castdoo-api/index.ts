@@ -271,7 +271,71 @@ async function runAction(action: string, input: Record<string, unknown>, req: Re
 
   const caller = await verifyCaller(req);
   const me = await profileFor(caller);
-  if (action === "me") return { profile: me };
+  if (action === "me" || action === "social_summary") return { profile: me };
+
+  if (action === "sync_profile") {
+    const banner = clean(input.banner_id, 40) || "castdoo";
+    const avatar = clean(input.avatar_id, 40) || "photo";
+    const rows = await database().query(
+      "update public.profiles set banner_id=$2,avatar_id=$3,updated_at=now() where id=$1 returning id,auth_provider,public_id,username,display_name,avatar_url,bio,banner_id,avatar_id,followers_count,following_count,dm_enabled,created_at",
+      [me.id,banner,avatar]);
+    return { profile: rows[0] ?? me };
+  }
+
+  if (action === "followers" || action === "following") {
+    const page = Math.max(0, Math.min(10000, Number(input.page) || 0));
+    const direction = action === "followers" ? "followed_profile_id" : "follower_profile_id";
+    const other = action === "followers" ? "follower_profile_id" : "followed_profile_id";
+    const rows = await database().query(
+      `select p.id,p.auth_provider,p.public_id,p.username,p.display_name,p.avatar_url,p.bio,p.banner_id,p.avatar_id,
+        p.followers_count,p.following_count,p.dm_enabled,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=$1 and f.followed_profile_id=p.id) as is_following,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=p.id and f.followed_profile_id=$1) as follows_you
+       from public.profile_follows rel join public.profiles p on p.id=rel.${other}
+       where rel.${direction}=$1 order by p.display_name limit 50 offset $2`,
+      [me.id,page*50]);
+    return { profiles: rows };
+  }
+
+  if (action === "suggestions") {
+    const rows = await database().query(
+      `select p.id,p.auth_provider,p.public_id,p.username,p.display_name,p.avatar_url,p.bio,p.banner_id,p.avatar_id,
+        p.followers_count,p.following_count,p.dm_enabled,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=$1 and f.followed_profile_id=p.id) as is_following,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=p.id and f.followed_profile_id=$1) as follows_you
+       from public.profiles p where p.id<>$1
+       and not exists(select 1 from public.profile_blocks b where (b.blocker_profile_id=$1 and b.blocked_profile_id=p.id) or (b.blocker_profile_id=p.id and b.blocked_profile_id=$1))
+       order by p.created_at desc limit 30`, [me.id]);
+    return { profiles: rows };
+  }
+
+  if (action === "search") {
+    const q = clean(input.query, 40).replace(/^@/, "");
+    if (q.length < 2) return { profiles: [] };
+    const rows = await database().query(
+      `select p.id,p.auth_provider,p.public_id,p.username,p.display_name,p.avatar_url,p.bio,p.banner_id,p.avatar_id,
+        p.followers_count,p.following_count,p.dm_enabled,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=$1 and f.followed_profile_id=p.id) as is_following,
+        exists(select 1 from public.profile_follows f where f.follower_profile_id=p.id and f.followed_profile_id=$1) as follows_you
+       from public.profiles p where p.id<>$1 and
+       (lower(p.public_id) like lower($2) or lower(coalesce(p.username,'')) like lower($2) or lower(p.display_name) like lower($2))
+       and not exists(select 1 from public.profile_blocks b where (b.blocker_profile_id=$1 and b.blocked_profile_id=p.id) or (b.blocker_profile_id=p.id and b.blocked_profile_id=$1))
+       order by case when lower(p.public_id)=lower($3) then 0 else 1 end,p.display_name limit 25`,
+      [me.id,`%${q}%`,q]);
+    return { profiles: rows };
+  }
+
+  if (action === "message_contacts") {
+    const rows = await database().query(
+      `select distinct p.id,p.auth_provider,p.public_id,p.username,p.display_name,p.avatar_url,p.bio,p.banner_id,p.avatar_id,
+        p.followers_count,p.following_count,p.dm_enabled
+       from public.profile_follows f join public.profiles p
+         on p.id=case when f.follower_profile_id=$1 then f.followed_profile_id else f.follower_profile_id end
+       where (f.follower_profile_id=$1 or f.followed_profile_id=$1) and p.dm_enabled=true
+       and not exists(select 1 from public.profile_blocks b where (b.blocker_profile_id=$1 and b.blocked_profile_id=p.id) or (b.blocker_profile_id=p.id and b.blocked_profile_id=$1))
+       order by p.display_name limit 100`, [me.id]);
+    return { contacts: rows };
+  }
 
   if (action === "update_profile") {
     const displayName = Object.prototype.hasOwnProperty.call(input, "display_name") ? clean(input.display_name, 60) : null;
