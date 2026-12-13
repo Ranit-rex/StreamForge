@@ -196,10 +196,17 @@ async function run(action, b, identity) {
   }
   if (action === "ban_member") {
     const target = clean(b.profile_id, 64);
-    if (!target) fail("INVALID_MEMBER");
+    if (!target || target===profile.id) fail("INVALID_MEMBER");
+    await requirePermission(sid, identity, "Ban members");
+    const targetMember=await pool.query("SELECT m.profile_id,r.position FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.id=m.role_id WHERE m.server_id=$1 AND m.profile_id=$2", [sid,target]);
+    if (!targetMember.rowCount) fail("MEMBER_NOT_FOUND");
+    if (Number(targetMember.rows[0].position)>=100) fail("OWNER_ROLE_LOCKED");
     const reason = clean(b.reason, 300);
     const expires = b.expires_at && !Number.isNaN(Date.parse(b.expires_at)) ? new Date(b.expires_at).toISOString() : null;
     await pool.query("INSERT INTO public.castdoo_registry_bans(server_id,profile_id,actor_profile_id,reason,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,profile_id) DO UPDATE SET actor_profile_id=EXCLUDED.actor_profile_id,reason=EXCLUDED.reason,expires_at=EXCLUDED.expires_at,created_at=now()", [sid, target, profile.id, reason, expires]);
+    await pool.query("DELETE FROM public.castdoo_registry_members WHERE server_id=$1 AND profile_id=$2", [sid,target]);
+    const total=await pool.query("SELECT count(*)::integer AS n FROM public.castdoo_registry_members WHERE server_id=$1", [sid]);
+    await pool.query("UPDATE public.castdoo_registry_servers SET member_count=$1,updated_at=now() WHERE id=$2", [Number(total.rows[0].n)||0,sid]);
     return { banned: true };
   }
   if (action === "unban_member") {
@@ -218,8 +225,9 @@ async function run(action, b, identity) {
   if (action === "refresh_member_count") {
     const server = await pool.query("SELECT id FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     if (!server.rowCount) fail("SERVER_NOT_FOUND");
-    if (!identity.membership || identity.membership.server_id !== sid) fail("MEMBERSHIP_CONTEXT_REQUIRED");
-    const count = Number(identity.membership.member_count) || 0;
+    await requirePermission(sid, identity, "View channels");
+    const total = await pool.query("SELECT count(*)::integer AS n FROM public.castdoo_registry_members WHERE server_id=$1", [sid]);
+    const count = Number(total.rows[0]?.n) || 0;
     await pool.query("UPDATE public.castdoo_registry_servers SET member_count=$1,updated_at=now() WHERE id=$2", [count, sid]);
     return { member_count: count };
   }
@@ -231,8 +239,12 @@ async function run(action, b, identity) {
       if(!r.rowCount)fail("INVITE_INVALID");
       const i=r.rows[0];
       if((i.expires_at&&Date.parse(i.expires_at)<Date.now())||(i.max_uses&&i.uses>=i.max_uses))fail("INVITE_INVALID");
+      const banned=await c.query("SELECT profile_id FROM public.castdoo_registry_bans WHERE server_id=$1 AND profile_id=$2 AND (expires_at IS NULL OR expires_at>now())",[i.server_id,profile.id]);
+      if(banned.rowCount)fail("BANNED_FROM_SERVER");
+      await c.query("INSERT INTO public.castdoo_registry_members(server_id,profile_id) VALUES($1,$2) ON CONFLICT(server_id,profile_id) DO NOTHING",[i.server_id,profile.id]);
       await c.query("UPDATE public.castdoo_registry_invites SET uses=uses+1 WHERE id=$1",[i.id]);
-      await c.query("COMMIT"); return {server_id:i.server_id,invite_id:i.id};
+      await c.query("UPDATE public.castdoo_registry_servers SET member_count=(SELECT count(*)::integer FROM public.castdoo_registry_members WHERE server_id=$1),updated_at=now() WHERE id=$1",[i.server_id]);
+      await c.query("COMMIT"); return {server_id:i.server_id,invite_id:i.id,joined:true};
     } catch(e) { await c.query("ROLLBACK"); throw e; } finally { c.release(); }
   }
   fail("UNKNOWN_ACTION");
