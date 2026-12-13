@@ -37,7 +37,7 @@ export default {
     if (!authorization || !apikey) return json({ ok: false, error: "AUTHORIZATION_REQUIRED" }, 401);
     const headers = new Headers({ authorization, apikey, "content-type": request.headers.get("content-type") || "application/json", accept: "application/json", "x-castdoo-gateway": "castdoo-community-api" });
     try {
-      const upstreamUrl = isMediaUpload ? discoveryUpstream.replace(/\\/$/, "") + "/media/upload" : discoveryUpstream;
+      const upstreamUrl = isMediaUpload ? discoveryUpstream.replace(/\/$/, "") + "/media/upload" : discoveryUpstream;
       const upstream = await fetch(upstreamUrl, { method: "POST", headers, body: request.body, redirect: "manual" });
       const responseHeaders = new Headers(upstream.headers);
       for (const [key, value] of Object.entries(cors)) responseHeaders.set(key, value);
