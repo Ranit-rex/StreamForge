@@ -109,10 +109,11 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
         channels=result.optJSONArray("channels")?.toHubChannels().orEmpty()
         joined=result.optBoolean("is_member")
         members=emptyList()
-        if(joined) {
-            val people=CastDooServerApi.call(context,"list_members",CastDooServerApi.params("server_id" to server.id))
-            members=people.optJSONArray("members")?.toHubMembers().orEmpty()
-        }
+    }
+    suspend fun refreshMembers() {
+        val server=selectedServer?:return
+        val people=CastDooServerApi.call(context,"list_members",CastDooServerApi.params("server_id" to server.id))
+        members=people.optJSONArray("members")?.toHubMembers().orEmpty()
     }
     suspend fun refreshServerChannels() {
         val server=selectedServer?:return
@@ -159,7 +160,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                     Text("CastDoo servers",color=HubText,fontSize=17.sp,fontWeight=FontWeight.Bold)
                     Text("Your communities, channels and members",color=HubMuted,fontSize=11.sp)
                 }
-                IconButton(onClick={membersVisible=!membersVisible}) { Icon(Icons.Outlined.Groups,null,tint=if(membersVisible)HubBlue else HubMuted) }
+                IconButton(onClick={val show=!membersVisible;membersVisible=show;if(show)scope.launch { runCatching { refreshMembers() }.onFailure { error=it.message.orEmpty() } }}) { Icon(Icons.Outlined.Groups,null,tint=if(membersVisible)HubBlue else HubMuted) }
             }
             Row(Modifier.fillMaxSize()) {
                 Column(Modifier.width(68.dp).fillMaxHeight().background(HubRail).padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -231,7 +232,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                             Row(Modifier.fillMaxWidth().background(HubPanel).padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) { Text(selectedServer!!.name,color=HubText,fontWeight=FontWeight.Bold,fontSize=17.sp);Text("${selectedServer!!.members} members",color=HubMuted,fontSize=11.sp) }
                                 IconButton(onClick={channelDialog=true}) { Icon(Icons.Outlined.Add,null,tint=HubBlue) }
-                                IconButton(onClick={membersVisible=!membersVisible}) { Icon(Icons.Outlined.Groups,null,tint=HubMuted) }
+                                IconButton(onClick={val show=!membersVisible;membersVisible=show;if(show)scope.launch { runCatching { refreshMembers() }.onFailure { error=it.message.orEmpty() } }}) { Icon(Icons.Outlined.Groups,null,tint=HubMuted) }
                                 IconButton(onClick={scope.launch { runCatching { refreshServerChannels() }.onFailure { error=it.message.orEmpty() } }}) { Icon(Icons.Outlined.Refresh,null,tint=HubMuted) }
                                 IconButton(onClick={serverName=selectedServer!!.name;serverDescription=selectedServer!!.description;settingsDialog=true}) { Icon(Icons.Outlined.Menu,null,tint=HubMuted) }
                             }
@@ -272,7 +273,7 @@ fun CastDooServerHub(onBack: () -> Unit = {}) {
                             Row(Modifier.fillMaxWidth().background(HubPanel).padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
                                 IconButton(onClick={selectedChannel=null;membersVisible=false}) { Icon(Icons.Outlined.Menu,null,tint=HubMuted) }
                                 Column(Modifier.weight(1f)) { Text("# ${selectedChannel!!.name}",color=HubText,fontWeight=FontWeight.Bold);Text(selectedChannel!!.topic,color=HubMuted,fontSize=10.sp,maxLines=1) }
-                                IconButton(onClick={membersVisible=!membersVisible}) { Icon(Icons.Outlined.Groups,null,tint=if(membersVisible)HubBlue else HubMuted) }
+                                IconButton(onClick={val show=!membersVisible;membersVisible=show;if(show)scope.launch { runCatching { refreshMembers() }.onFailure { error=it.message.orEmpty() } }}) { Icon(Icons.Outlined.Groups,null,tint=if(membersVisible)HubBlue else HubMuted) }
                             }
                             if(membersVisible) {
                                 LazyColumn(Modifier.weight(1f).padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
