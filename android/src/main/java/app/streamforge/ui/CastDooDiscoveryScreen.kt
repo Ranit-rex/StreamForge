@@ -905,7 +905,8 @@ private fun DiscoveryPostRow(
     onReport: () -> Unit,
     onFollow: () -> Unit,
     onDelete: () -> Unit
-) {
+ ) {
+    val context = LocalContext.current
     val author = post.optJSONObject("author") ?: JSONObject()
     val name = author.text("display_name").ifBlank { author.text("username").ifBlank { "CastDoo creator" } }
     val username = author.text("username")
