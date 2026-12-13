@@ -1,3 +1,4 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const CONFIG={
   firebaseApiKey:"AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
   firebaseProjectId:"castdoo",
@@ -6,8 +7,9 @@ const CONFIG={
   supabaseKey:"sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr",
   serversUrl:"https://gpqvxqtqqsqfheecermk.supabase.co/functions/v1/castdoo-servers"
 };
+const realtimeClient=createClient(CONFIG.supabaseUrl,CONFIG.supabaseKey,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
 const $=id=>document.getElementById(id);
-const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
+const state={session:null,servers:[],selectedServer:null,selectedChannel:null,channels:[],categories:[],roles:[],members:[],messages:[],poll:null,realtimeChannel:null,dialogAction:null,busy:false,isMember:false,currentProfileId:null};
 const storageKey="castdoo.community.session";
 function saveSession(session){state.session=session;sessionStorage.setItem(storageKey,JSON.stringify(session));}
 function readSession(){try{const s=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(s?.token&&s?.refreshToken)return s;}catch{}return null;}
@@ -100,7 +102,7 @@ async function loadServers(){
  if(state.selectedServer){const latest=state.servers.find(s=>s.id===state.selectedServer.id);if(latest)await selectServer(latest,false);else clearSelection();}
 }
 async function selectServer(server,openPanel=true){
- state.selectedServer=server;state.selectedChannel=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;
+ state.selectedServer=server;state.selectedChannel=null;state.messages=[];if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();
  $("appView").classList.toggle("show-panel",openPanel);
  $("serverListView").hidden=true;$("channelListView").hidden=false;$("panelTitle").textContent=server.name;
  $("serverName").textContent=server.name;$("serverAvatar").textContent=initials(server.name);$("serverMeta").textContent=(server.member_count||0)+" members";
@@ -133,9 +135,9 @@ async function selectChannel(channel){
  state.selectedChannel=channel;renderChannels();$("chooseChannel").hidden=true;$("chatView").hidden=false;
  $("channelName").textContent=channel.name;$("channelTopic").textContent=channel.topic||"";
  $("messageInput").placeholder="Message #"+channel.name;setMessage("chatError","");
- if(state.poll)clearInterval(state.poll);
+ if(state.poll)clearInterval(state.poll);state.poll=null;await closeRealtimeChannel();
  await loadMessages();
- state.poll=setInterval(()=>loadMessages(true).catch(()=>{}),5000);
+ await connectChannelRealtime();
  if(matchMedia("(max-width: 760px)").matches)$("appView").classList.remove("show-panel");
 }
 function timeLabel(value){const d=new Date(value);if(Number.isNaN(d.getTime()))return "";return d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});}
@@ -156,6 +158,33 @@ async function loadMessages(silent=false){
  if(!state.selectedServer||!state.selectedChannel)return;
  const data=await api("list_messages",{server_id:state.selectedServer.id,channel_id:state.selectedChannel.id,limit:80});
  state.messages=data.messages||[];renderMessages();if(!silent)setMessage("chatError","");
+}
+async function closeRealtimeChannel(){
+ if(!state.realtimeChannel)return;
+ const channel=state.realtimeChannel;state.realtimeChannel=null;
+ try{await realtimeClient.removeChannel(channel);}catch{}
+}
+function startMessagePolling(){
+ if(state.poll||!state.selectedChannel)return;
+ state.poll=setInterval(()=>loadMessages(true).catch(()=>{}),5000);
+}
+async function connectChannelRealtime(){
+ if(!state.selectedServer||!state.selectedChannel)return;
+ if(state.selectedServer.visibility!=="public"){startMessagePolling();return;}
+ const topic="server:"+state.selectedServer.id+":channel:"+state.selectedChannel.id;
+ const channel=realtimeClient.channel(topic,{config:{broadcast:{self:false}}});
+ state.realtimeChannel=channel;
+ channel.on("broadcast",{event:"message"},event=>{
+  if(event?.payload?.server_id===state.selectedServer?.id&&event?.payload?.channel_id===state.selectedChannel?.id){
+   loadMessages(true).catch(()=>{});
+  }
+ }).subscribe(status=>{
+  if(status==="SUBSCRIBED"){
+   if(state.poll){clearInterval(state.poll);state.poll=null;}
+  }else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
+   startMessagePolling();
+  }
+ });
 }
 async function loadMembers(){
  if(!state.selectedServer)return;
@@ -288,7 +317,7 @@ $("leaveServer").addEventListener("click",async()=>{
 });
 function clearSelection(){
  state.selectedServer=null;state.selectedChannel=null;state.channels=[];state.categories=[];state.members=[];state.messages=[];
- if(state.poll)clearInterval(state.poll);state.poll=null;state.currentProfileId=null;
+ if(state.poll)clearInterval(state.poll);state.poll=null;closeRealtimeChannel();state.currentProfileId=null;
  $("serverListView").hidden=false;$("channelListView").hidden=true;$("panelTitle").textContent="Your servers";
  $("chooseChannel").hidden=false;$("chatView").hidden=true;$("memberList").replaceChildren();$("memberCount").textContent="0";
  $("appView").classList.toggle("show-panel",matchMedia("(max-width: 760px)").matches);renderServers();
@@ -297,7 +326,7 @@ $("homeButton").addEventListener("click",clearSelection);
 $("panelBack").addEventListener("click",clearSelection);
 $("mobileChannels").addEventListener("click",()=>$("appView").classList.add("show-panel"));
 $("showMembers").addEventListener("click",()=>$("membersPanel").classList.toggle("show-mobile"));
-$("signOut").addEventListener("click",()=>{if(state.poll)clearInterval(state.poll);sessionStorage.removeItem(storageKey);state.session=null;state.selectedServer=null;state.selectedChannel=null;showLogin();});
+$("signOut").addEventListener("click",()=>{if(state.poll)clearInterval(state.poll);closeRealtimeChannel();sessionStorage.removeItem(storageKey);state.session=null;state.selectedServer=null;state.selectedChannel=null;showLogin();});
 async function boot(){
  state.session=readSession();if(!state.session){showLogin();return;}
  try{await refreshSession();showApp();await loadServers();}
