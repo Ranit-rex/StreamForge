@@ -43,8 +43,16 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git reset --hard origin/main
+          npm install --prefix /tmp/castdoo-esbuild esbuild
+          /tmp/castdoo-esbuild/node_modules/.bin/esbuild neon/functions/registry/index.js --bundle --platform=node --target=node24 --format=esm --outfile=/tmp/castdoo-registry-index.mjs
+          node --check /tmp/castdoo-registry-index.mjs
+          mkdir -p /tmp/castdoo-neon-function neon/functions/registry/dist
+          cp /tmp/castdoo-registry-index.mjs /tmp/castdoo-neon-function/index.mjs
+          touch -t 202001010000 /tmp/castdoo-neon-function/index.mjs
+          (cd /tmp/castdoo-neon-function && zip -X -q /tmp/castdoo-registry.zip index.mjs)
+          base64 -w0 /tmp/castdoo-registry.zip > neon/functions/registry/dist/function.zip.b64
           git add neon/functions/registry/dist/function.zip.b64
           git commit -m "Build Neon registry deployment bundle" || exit 0
-          git fetch origin main
-          git rebase origin/main
           git push origin HEAD:main
