@@ -53,7 +53,6 @@ async function readMessages(env, prefix, limit) {
 async function handleMessages(request, env, url, parts, token) {
   const serverId = parts[3], channelId = parts[5], messageId = parts[7] || "";
   if (!validServerId(serverId) || !validChannelId(channelId)) return json({ ok:false,error:"INVALID_SERVER_OR_CHANNEL_ID" },400);
-  const identity = await getIdentity(token);
   const prefix = messagePrefix(serverId, channelId);
   if (request.method === "GET" && parts.length === 7) {
     await neonAction("check_permission",serverId,token,{permission:"View channels"});
@@ -71,15 +70,8 @@ async function handleMessages(request, env, url, parts, token) {
     const content = typeof body.content === "string" ? body.content.trim() : "";
     if (!content) return json({ok:false,error:"EMPTY_MESSAGE"},400);
     if (content.length > 4000) return json({ok:false,error:"MESSAGE_TOO_LARGE"},413);
-    const [permission,channel] = await Promise.all([
-      neonAction("check_permission",serverId,token,{permission:"Send messages"}),
-      neonAction("get_channel",serverId,token,{channel_id:channelId})
-    ]);
-    if (channel.channel.read_only) return json({ok:false,error:"CHANNEL_READ_ONLY"},400);
-    await neonAction("reserve_message_slot",serverId,token,{
-      channel_id:channelId,
-      cooldown_seconds:Math.max(1,Number(channel.channel.slow_mode_seconds)||0)
-    });
+    const prepared=await neonAction("prepare_message",serverId,token,{channel_id:channelId});
+    const identity=prepared.profile;
     const createdAt = new Date().toISOString();
     const id = crypto.randomUUID();
     const reverseTime = String(9999999999999-Date.now()).padStart(13,"0");
@@ -96,7 +88,8 @@ async function handleMessages(request, env, url, parts, token) {
     return json({ok:true,message});
   }
   if (request.method === "DELETE" && parts.length === 8 && validMessageId(messageId)) {
-    const [view] = await Promise.all([neonAction("check_permission",serverId,token,{permission:"View channels"})]);
+    const identity=await getIdentity(token);
+    await neonAction("check_permission",serverId,token,{permission:"View channels"});
     const listed=await env.ARCHIVES.list({prefix,limit:1000});
     const object=listed.objects.find(item=>item.key.endsWith("_"+messageId+".json"));
     if(!object) return json({ok:false,error:"MESSAGE_NOT_FOUND"},404);
