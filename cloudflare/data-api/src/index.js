@@ -41,6 +41,30 @@ async function getIdentity(token) {
 function messagePrefix(serverId, channelId) {
   return "servers/" + serverId + "/channels/" + channelId + "/messages/";
 }
+async function importLegacyMessages(env, serverId, channelId, token) {
+  const markerKey="servers/"+serverId+"/channels/"+channelId+"/_legacy_imported.json";
+  if(await env.ARCHIVES.head(markerKey)) return;
+  const legacy=await castdooAction("export_legacy_messages",serverId,token,{channel_id:channelId,limit:1000});
+  const messages=Array.isArray(legacy.messages)?legacy.messages:[];
+  for(let offset=0;offset<messages.length;offset+=25) {
+    const batch=messages.slice(offset,offset+25);
+    await Promise.all(batch.map(async message=>{
+      const stamp=Date.parse(message.created_at||"");
+      if(!Number.isFinite(stamp)||!message.id) return;
+      const reverseTime=String(9999999999999-stamp).padStart(13,"0");
+      const safeId=String(message.id).replace(/[^a-zA-Z0-9_-]/g,"").slice(0,80)||crypto.randomUUID();
+      const key=messagePrefix(serverId,channelId)+reverseTime+"_"+safeId+".json";
+      await env.ARCHIVES.put(key,JSON.stringify(message),{
+        httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"},
+        customMetadata:{server_id:serverId,channel_id:channelId,message_id:String(message.id),sender_profile_id:String(message.sender_profile_id||""),kind:"channel-message"}
+      });
+    }));
+  }
+  await env.ARCHIVES.put(markerKey,JSON.stringify({server_id:serverId,channel_id:channelId,imported_at:new Date().toISOString(),imported_count:messages.length}),{
+    httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"},
+    customMetadata:{server_id:serverId,channel_id:channelId,kind:"legacy-import-marker"}
+  });
+}
 async function readMessages(env, prefix, limit) {
   const listed = await env.ARCHIVES.list({ prefix, limit: Math.min(100, Math.max(1, limit)) });
   const messages = await Promise.all(listed.objects.map(async object => {
@@ -56,6 +80,7 @@ async function handleMessages(request, env, url, parts, token) {
   const prefix = messagePrefix(serverId, channelId);
   if (request.method === "GET" && parts.length === 7) {
     await neonAction("check_permission",serverId,token,{permission:"View channels"});
+    await importLegacyMessages(env,serverId,channelId,token);
     const limit = Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||80));
     const messages = await readMessages(env,prefix,limit);
     return json({ok:true,messages});
