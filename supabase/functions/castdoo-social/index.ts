@@ -299,7 +299,7 @@ async function runDiscoveryAdmin(action: string, input: Record<string, unknown>,
   const audit = async (event: string, target: string, details: Record<string, unknown> = {}) => {
     try {
       await db.unsafe(
-        "insert into public.discovery_audit_logs (id, actor, action, target_id, details) values (nextval('public.discovery_audit_logs_id_seq'), $1, $2, $3, $4::jsonb)",
+        "insert into public.discovery_audit_logs (actor, action, target_id, details) values ($1, $2, $3, $4::jsonb)",
         [caller.email || caller.subject, event, target, JSON.stringify(details)]
       );
     } catch (error) {
