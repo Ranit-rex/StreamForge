@@ -20,12 +20,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
@@ -158,6 +160,9 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
     var replyTarget by remember { mutableStateOf<JSONObject?>(null) }
     var replyDraft by remember { mutableStateOf("") }
     var replying by remember { mutableStateOf(false) }
+    var loadingReplies by remember { mutableStateOf(false) }
+    var replyError by remember { mutableStateOf("") }
+    val replyItems = remember { mutableStateListOf<JSONObject>() }
     val snackbar = remember { SnackbarHostState() }
 
     // Who "you" are in the composer: the avatar and name from your own creator profile
@@ -295,19 +300,50 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
         }
     }
 
+    suspend fun loadReplies(postId: String) {
+        loadingReplies = true
+        replyError = ""
+        try {
+            val result = castDooSocialCall(context, JSONObject().put("action", "discovery_replies").put("post_id", postId))
+            val array = result.optJSONArray("replies") ?: JSONArray()
+            replyItems.clear()
+            for (i in 0 until array.length()) array.optJSONObject(i)?.let { replyItems.add(JSONObject(it.toString())) }
+        } catch (e: Exception) {
+            replyError = e.message ?: "Could not load replies."
+        } finally {
+            loadingReplies = false
+        }
+    }
+
     fun sendReply() {
         val target = replyTarget ?: return
+        val body = replyDraft.trim()
+        if (body.isBlank()) return
         scope.launch {
             replying = true
             try {
                 castDooSocialCall(context, JSONObject().put("action", "discovery_reply")
-                    .put("post_id", target.optString("id")).put("body", replyDraft.trim()))
+                    .put("post_id", target.optString("id")).put("body", body))
                 val index = posts.indexOfFirst { it.optString("id") == target.optString("id") }
                 if (index >= 0) posts[index] = JSONObject(posts[index].toString())
                     .put("reply_count", posts[index].optInt("reply_count") + 1)
-                replyTarget = null
-            } catch (e: Exception) { error = e.message ?: "Reply failed." }
+                replyDraft = ""
+                loadReplies(target.optString("id"))
+            } catch (e: Exception) { replyError = e.message ?: "Reply failed." }
             finally { replying = false }
+        }
+    }
+
+    LaunchedEffect(replyTarget?.optString("id")) {
+        val postId = replyTarget?.optString("id").orEmpty()
+        if (postId.isNotBlank()) {
+            replyItems.clear()
+            loadReplies(postId)
+            while (true) {
+                delay(10000)
+                if (replyTarget?.optString("id") != postId) break
+                loadReplies(postId)
+            }
         }
     }
 
@@ -456,7 +492,7 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                         post = post,
                         onOpenCreator = onOpenCreator,
                         onLike = { toggleLike(post) },
-                        onReply = { replyTarget = JSONObject(post.toString()); replyDraft = "" },
+                        onReply = { replyTarget = JSONObject(post.toString()); replyDraft = ""; replyItems.clear(); replyError = "" },
                         onShare = { sharePost(post) },
                         onReport = { reportPost(post) }
                     )
@@ -570,6 +606,40 @@ internal fun CastDooDiscoveryScreen(onOpenCreator: (String) -> Unit = {}) {
                         }
                         Text(target.text("body"), color = DiscoveryInk, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         if (handle.isNotBlank()) Text("Replying to @$handle", color = DiscoveryMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Replies", color = DiscoveryInk, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { scope.launch { loadReplies(target.optString("id")) } }, enabled = !loadingReplies) {
+                        Text("Refresh", color = DiscoveryAccent, fontSize = 12.sp)
+                    }
+                }
+                if (replyError.isNotBlank()) {
+                    Text(replyError, color = CastDooPalette.Danger, fontSize = 12.sp)
+                } else if (loadingReplies && replyItems.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.Center) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = DiscoveryAccent)
+                    }
+                } else if (replyItems.isEmpty()) {
+                    Text("No replies yet. Start the conversation.", color = DiscoveryMuted, fontSize = 13.sp, modifier = Modifier.padding(vertical = 10.dp))
+                } else {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
+                        replyItems.forEach { reply ->
+                            val replyAuthor = reply.optJSONObject("author") ?: JSONObject()
+                            val replyName = replyAuthor.text("display_name").ifBlank { replyAuthor.text("username").ifBlank { "CastDoo creator" } }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                DiscoveryAvatar(replyAuthor.text("avatar_id").ifBlank { "photo" }, replyAuthor.text("avatar_url"), replyName, 32.dp)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(replyName, color = DiscoveryInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(discoveryTimeLabel(reply.text("created_at"), System.currentTimeMillis()), color = DiscoveryMuted, fontSize = 10.sp)
+                                    }
+                                    Text(reply.text("body"), color = DiscoveryInk, fontSize = 13.sp, lineHeight = 19.sp)
+                                }
+                            }
+                            HorizontalDivider(color = DiscoveryLine)
+                        }
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
