@@ -41,7 +41,7 @@ async function getMembership(sid, profileId, legacy = null) {
   if (!member.rowCount) {
     const owner=await pool.query("SELECT owner_profile_id,settings ? 'legacy_members_synced_at' AS legacy_synced FROM public.castdoo_registry_servers WHERE id=$1 AND deleted_at IS NULL", [sid]);
     const isOwner=owner.rowCount && owner.rows[0].owner_profile_id===profileId;
-    const canBootstrapLegacy=owner.rowCount && owner.rows[0].legacy_synced!==true && legacy?.server_id===sid && legacy?.is_member===true;
+    const canBootstrapLegacy=owner.rowCount && owner.rows[0].legacy_synced!==true && legacy?.server_id===sid && legacy?.is_member===true && legacy?.is_banned!==true;
     if (isOwner || canBootstrapLegacy) {
       let roleId=null;
       if(isOwner){
