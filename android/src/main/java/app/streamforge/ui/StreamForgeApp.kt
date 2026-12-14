@@ -224,12 +224,12 @@ fun StreamForgeApp(
     }
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
     val chatRequest = CastDooChatBridge.openWith
-    LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 14 }
+    LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 13 }
     val creatorDeepLink = CastDooChatBridge.openCreatorProfileId
     LaunchedEffect(creatorDeepLink) {
         if (creatorDeepLink.isNotBlank()) {
             selectedCreatorId = creatorDeepLink
-            selectedTab = 22
+            selectedTab = 13
             CastDooChatBridge.openCreatorProfileId = ""
         }
     }
@@ -238,9 +238,9 @@ fun StreamForgeApp(
         if (partyInviteDeepLink.isNotBlank()) selectedTab = 9
     }
     val chatNotificationRoom = CastDooChatBridge.pendingRoomId
-    LaunchedEffect(chatNotificationRoom) { if (chatNotificationRoom.isNotBlank()) selectedTab = 14 }
+    LaunchedEffect(chatNotificationRoom) { if (chatNotificationRoom.isNotBlank()) selectedTab = 12 }
     val incomingPrivateCall = CastDooChatBridge.pendingCallId
-    LaunchedEffect(incomingPrivateCall) { if (incomingPrivateCall.isNotBlank()) selectedTab = 14 }
+    LaunchedEffect(incomingPrivateCall) { if (incomingPrivateCall.isNotBlank()) selectedTab = 13 }
     var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
     val savedTheme = remember(context) { resolveCastDooThemePreference(context, androidx.compose.foundation.isSystemInDarkTheme()) }
     var uiThemeMode by remember {
@@ -389,7 +389,7 @@ fun StreamForgeApp(
         labelSmall = baseTypography.labelSmall.copy(fontFamily = castDooFontFamily)
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && selectedTab != 21 && !(selectedTab == 14 && chatConversationOpen) && !keyboardOpen && !compactMode
+    val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && !keyboardOpen && !compactMode
     val pageScrolls = selectedTab !in setOf(2, 5, 9, 14, 17, 19, 21, 22, 24)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
