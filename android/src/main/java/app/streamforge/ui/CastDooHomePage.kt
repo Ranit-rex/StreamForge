@@ -129,6 +129,11 @@ internal fun CastDooHomePage(
     val active = isStreaming || isRecording
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        CastDooWordmark(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
+            fontSize = 30.sp,
+            animated = false
+        )
         // Promo banner, swipes by itself
         HomePromoBanner(Modifier.castDooEntrance(2), onNavigate)
 
