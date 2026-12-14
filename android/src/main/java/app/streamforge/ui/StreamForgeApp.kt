@@ -249,9 +249,12 @@ fun StreamForgeApp(
             "white" -> "white"
             "classic" -> "classic"
             "light" -> "black"
-            else -> "black"
+            else -> "system"
         })
     }
+    val effectiveThemeMode = if (uiThemeMode == "system") {
+        if (androidx.compose.foundation.isSystemInDarkTheme()) "black" else "white"
+    } else uiThemeMode
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
     var showQuickMenu by remember { mutableStateOf(false) }
     var showProductTour by remember { mutableStateOf(!prefs.getBoolean("product_tour_seen", false)) }
@@ -262,13 +265,13 @@ fun StreamForgeApp(
             @Suppress("DEPRECATION")
             run { window.statusBarColor = android.graphics.Color.TRANSPARENT; window.navigationBarColor = android.graphics.Color.TRANSPARENT }
             WindowInsetsControllerCompat(window, systemBarView).apply {
-                isAppearanceLightStatusBars = uiThemeMode != "black"
-                isAppearanceLightNavigationBars = uiThemeMode != "black"
+                isAppearanceLightStatusBars = effectiveThemeMode != "black"
+                isAppearanceLightNavigationBars = effectiveThemeMode != "black"
             }
         }
     }
-    LaunchedEffect(uiThemeMode, uiAccent) {
-        applyAppPalette(uiThemeMode, uiAccent)
+    LaunchedEffect(effectiveThemeMode, uiAccent) {
+        applyAppPalette(effectiveThemeMode, uiAccent)
         prefs.edit().putString("ui_theme_mode", uiThemeMode).putString("ui_accent", uiAccent).apply()
     }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
@@ -392,11 +395,11 @@ fun StreamForgeApp(
 
     MaterialTheme(
         typography = castDooTypography,
-        colorScheme = if (uiThemeMode != "black") lightColorScheme(
+        colorScheme = if (effectiveThemeMode != "black") lightColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
-            outline = if (uiThemeMode != "black") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
+            outline = if (effectiveThemeMode != "black") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
         ) else darkColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
@@ -1582,7 +1585,9 @@ private fun SettingsPanel(
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Interface theme", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("Follow your device automatically, or choose a theme manually.", color = Muted, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = uiThemeMode == "system", onClick = { onThemeMode("system") }, label = { Text("Device") })
                 FilterChip(selected = uiThemeMode == "black", onClick = { onThemeMode("black") }, label = { Text("Black") })
                 FilterChip(selected = uiThemeMode == "white", onClick = { onThemeMode("white") }, label = { Text("White") })
                 FilterChip(selected = uiThemeMode == "classic", onClick = { onThemeMode("classic") }, label = { Text("Blue + White") })
