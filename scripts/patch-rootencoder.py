@@ -205,6 +205,7 @@ replace_once(
     }
     val startTs = TimeUtils.getCurrentTimeMicro()
     videoEncoderRecord.start(startTs)
+    videoEncoderRecord.requestKeyframe()
     glInterface.addMediaCodecRecordSurface(videoEncoderRecord.inputSurface)
     recordEncoderStarted = true
   }
