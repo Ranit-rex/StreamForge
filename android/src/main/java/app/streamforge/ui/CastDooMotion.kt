@@ -428,6 +428,7 @@ fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.
             .fillMaxSize()
             .drawBehind {
                 drawRect(base)
+                if (base == Color(0xFF000000)) return@drawBehind
                 val t = tilt.value
                 val w = size.width
                 val h = size.height
