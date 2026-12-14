@@ -7,6 +7,8 @@ on:
       - "android/**"
       - "settings.gradle.kts"
       - "scripts/**"
+      - "firestore.rules"
+      - "firebase.json"
       - ".github/workflows/castdoo-main.yml"
   workflow_dispatch:
     inputs:
@@ -22,6 +24,8 @@ on:
       - "android/**"
       - "settings.gradle.kts"
       - "scripts/**"
+      - "firestore.rules"
+      - "firebase.json"
       - "version.properties"
       - ".github/workflows/castdoo-main.yml"
 permissions:
