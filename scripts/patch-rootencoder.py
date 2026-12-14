@@ -210,9 +210,9 @@ replace_once(
   }
 
   private fun stopRecordEncoder() {
-    if (!recordEncoderStarted) return
-    glInterface.removeMediaCodecRecordSurface()
-    videoEncoderRecord.stop()
+    if (recordEncoderStarted) glInterface.removeMediaCodecRecordSurface()
+    if (recordEncoderPrepared) videoEncoderRecord.stop()
+    recordEncoderPrepared = false
     recordEncoderStarted = false
   }
 
