@@ -270,7 +270,7 @@ fun StreamForgeApp(
             }
         }
     }
-    LaunchedEffect(effectiveThemeMode, uiAccent) {
+    LaunchedEffect(uiThemeMode, effectiveThemeMode, uiAccent) {
         applyAppPalette(effectiveThemeMode, uiAccent)
         prefs.edit().putString("ui_theme_mode", uiThemeMode).putString("ui_accent", uiAccent).apply()
     }
