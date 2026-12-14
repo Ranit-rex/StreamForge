@@ -345,8 +345,26 @@ fun StreamForgeApp(
     val castDooFontFamily = remember {
         FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))
     }
+    val baseTypography = Typography()
+    val castDooTypography = baseTypography.copy(
+        displayLarge = baseTypography.displayLarge.copy(fontFamily = castDooFontFamily),
+        displayMedium = baseTypography.displayMedium.copy(fontFamily = castDooFontFamily),
+        displaySmall = baseTypography.displaySmall.copy(fontFamily = castDooFontFamily),
+        headlineLarge = baseTypography.headlineLarge.copy(fontFamily = castDooFontFamily),
+        headlineMedium = baseTypography.headlineMedium.copy(fontFamily = castDooFontFamily),
+        headlineSmall = baseTypography.headlineSmall.copy(fontFamily = castDooFontFamily),
+        titleLarge = baseTypography.titleLarge.copy(fontFamily = castDooFontFamily),
+        titleMedium = baseTypography.titleMedium.copy(fontFamily = castDooFontFamily),
+        titleSmall = baseTypography.titleSmall.copy(fontFamily = castDooFontFamily),
+        bodyLarge = baseTypography.bodyLarge.copy(fontFamily = castDooFontFamily),
+        bodyMedium = baseTypography.bodyMedium.copy(fontFamily = castDooFontFamily),
+        bodySmall = baseTypography.bodySmall.copy(fontFamily = castDooFontFamily),
+        labelLarge = baseTypography.labelLarge.copy(fontFamily = castDooFontFamily),
+        labelMedium = baseTypography.labelMedium.copy(fontFamily = castDooFontFamily),
+        labelSmall = baseTypography.labelSmall.copy(fontFamily = castDooFontFamily)
+    )
     MaterialTheme(
-        typography = Typography(defaultFontFamily = castDooFontFamily),
+        typography = castDooTypography,
         colorScheme = if (uiThemeMode != "black") lightColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
