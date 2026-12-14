@@ -113,13 +113,9 @@ class ColorGradingFilterRender : BaseFilterRender() {
                 // Any unused area becomes black instead of stretching or cropping content.
                 float sourceAspect = uSourceSize.x / max(uSourceSize.y, 1.0);
                 float targetAspect = (uResolution.x * uScreenRect.z) / max(uResolution.y * uScreenRect.w, 1.0);
-                // RootEncoder applies a centered portrait viewport after this filter.
-                // Fit portrait captures to that viewport's aspect, not to the full
-                // landscape FBO, otherwise the final viewport applies a second fit
-                // and turns the portrait content into a very narrow strip.
-                if (uSourceSize.y > uSourceSize.x && uResolution.x > uResolution.y) {
-                    targetAspect = (uResolution.y * uScreenRect.z) / max(uResolution.x * uScreenRect.w, 1.0);
-                }
+                // The output canvas is already fixed to the user's selected ratio.
+                // Never swap its axes because the phone/source happens to be portrait;
+                // that creates a second fit and compresses every scene overlay.
                 vec2 fitScale = vec2(1.0);
                 if (sourceAspect > targetAspect) {
                     fitScale.y = targetAspect / sourceAspect;
