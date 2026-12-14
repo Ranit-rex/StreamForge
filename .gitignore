@@ -11,6 +11,7 @@
 *.tmp
 /vendor/
 /third_party/build/
+/third_party/RootEncoder/
 
 # Android / Gradle
 .gradle/
