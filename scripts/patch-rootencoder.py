@@ -142,6 +142,9 @@ replace_once(
 
 replace_once(
     "library/src/main/java/com/pedro/library/base/StreamBase.kt",
+    """    recordController.startRecord(path, listener, usedTracks)
+    if (!isStreaming) startSources() else startRecordEncoder()
+  }""",
     """    if (differentRecordResolution && !recordEncoderPrepared) {
       if (!videoEncoderRecord.prepareVideoEncoder()) {
         throw IllegalStateException("Device cannot prepare an isolated recording encoder")
@@ -149,9 +152,6 @@ replace_once(
       recordEncoderPrepared = true
     }
     recordController.startRecord(path, listener, usedTracks)
-    if (!isStreaming) startSources() else startRecordEncoder()
-  }""",
-    """    recordController.startRecord(path, listener, usedTracks)
     if (!isStreaming) startSources() else startRecordEncoder()
   }"""
 )
