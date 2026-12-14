@@ -749,6 +749,8 @@ private object Chat {
     val surface: Color get() = CastDooPalette.Surface
     val raised: Color get() = CastDooPalette.SurfaceRaised
     val rule: Color get() = CastDooPalette.Rule
+    // A restrained white outline makes black-theme controls readable without bright boxes.
+    val outline: Color get() = if (bg == Color.Black) Color.White.copy(alpha = 0.24f) else rule
     val text: Color get() = CastDooPalette.Text
     val muted: Color get() = CastDooPalette.Muted
     val onAccent: Color get() = Color.White
@@ -773,7 +775,7 @@ private fun Avatar(name: String, size: Int, group: Boolean = false, profile: Cha
 
 @Composable
 private fun SearchField(value: String, hint: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    Surface(color = Chat.raised, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth()) {
+    Surface(color = Chat.raised, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth().border(1.dp, Chat.outline, RoundedCornerShape(16.dp))) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Outlined.Search, contentDescription = null, tint = Chat.muted, modifier = Modifier.size(18.dp))
             BasicTextField(value, { onChange(it.take(40)) }, singleLine = true, modifier = Modifier.weight(1f),
@@ -958,7 +960,7 @@ private fun ChatList(
         Column(Modifier.fillMaxSize().background(Chat.bg).padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Chat.surface).castDooPress(cue = CastDooCue.Select, onClick = onHome),
+                    Modifier.size(40.dp).clip(CircleShape).background(Chat.surface).border(1.dp, Chat.outline, CircleShape).castDooPress(cue = CastDooCue.Select, onClick = onHome),
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Default.ArrowBack, contentDescription = "Back to home", tint = Chat.text, modifier = Modifier.size(20.dp)) }
                 Spacer(Modifier.width(14.dp))
@@ -1629,9 +1631,9 @@ private fun ChatRoom(
         }
 
         // Composer sits at the bottom and rides above the keyboard.
-        Column(Modifier.fillMaxWidth().background(Chat.bg).padding(horizontal = 10.dp).padding(top = 6.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().background(Chat.bg).border(1.dp, Chat.outline, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).padding(horizontal = 10.dp).padding(top = 6.dp, bottom = 8.dp)) {
             if (replyMsg != null || editing != 0L) {
-                Surface(color = Chat.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                Surface(color = Chat.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().border(1.dp, Chat.outline, RoundedCornerShape(16.dp)).padding(bottom = 6.dp)) {
                     Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.width(3.dp).height(32.dp).clip(CircleShape).background(CastDooPalette.AccentPink))
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -1652,7 +1654,7 @@ private fun ChatRoom(
                 }
             }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(color = Chat.surface, shape = RoundedCornerShape(26.dp), modifier = Modifier.weight(1f)) {
+                Surface(color = Chat.surface, shape = RoundedCornerShape(26.dp), modifier = Modifier.weight(1f).border(1.dp, Chat.outline, RoundedCornerShape(26.dp))) {
                     Row(Modifier.defaultMinSize(minHeight = 48.dp).padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { imagePicker.launch("image/*") }, enabled = editing == 0L) {
                             Icon(Icons.Outlined.Add, contentDescription = "Attach image", tint = Chat.muted)
@@ -1723,7 +1725,7 @@ private fun Bubble(m: ChatEntry, replied: ChatEntry?, first: Boolean, last: Bool
         Box(
             Modifier.widthIn(max = 300.dp).clip(shape)
                 .background(if (m.mine) CastDooPalette.Accent else if (matched) Chat.match else Chat.surface)
-                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else if (!m.mine) Modifier.border(1.dp, Chat.rule, shape) else Modifier)
+                .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else if (!m.mine) Modifier.border(1.dp, Chat.outline, shape) else Modifier)
                 .pointerInput(m.id) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLong() }) }
         ) {
             Column(Modifier.padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 5.dp)) {
