@@ -89,6 +89,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
+      - name: Prepare pinned patched RootEncoder source
+        run: bash scripts/prepare-rootencoder.sh
+
       - name: Read shared release version
         shell: bash
         run: |
