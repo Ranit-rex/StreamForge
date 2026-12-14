@@ -5,6 +5,22 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 
+render_mode = (root / "encoder/src/main/java/com/pedro/encoder/input/gl/render/RenderMode.kt").read_text()
+main_render = (root / "encoder/src/main/java/com/pedro/encoder/input/gl/render/MainRender.kt").read_text()
+gl_stream = (root / "library/src/main/java/com/pedro/library/view/GlStreamInterface.kt").read_text()
+stream_base = (root / "library/src/main/java/com/pedro/library/base/StreamBase.kt").read_text()
+markers = [
+    "STREAM_ONLY" in render_mode and "RECORD_ONLY" in render_mode,
+    "isRecord: Boolean = false" in main_render,
+    "mainRender.drawFilters(false, false)" in gl_stream and "mainRender.drawFilters(false, true)" in gl_stream,
+    "recordEncoderStarted" in stream_base and "startRecordEncoder()" in stream_base,
+]
+if all(markers):
+    print("RootEncoder 2.8.1 already has the CastDoo patch.")
+    raise SystemExit(0)
+if any(markers):
+    raise SystemExit("RootEncoder patch is partially applied; clean the third_party/RootEncoder checkout and retry.")
+
 def replace_once(rel, old, new):
     path = root / rel
     text = path.read_text()
