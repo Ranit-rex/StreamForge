@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 object CastDooPalette {
     var Ink by mutableStateOf(Color(0xFF23242C))
     var Surface by mutableStateOf(Color(0xFFF0F5FC))
+    var ChatBackground by mutableStateOf(Color(0xFFFFFFFF))
     var SurfaceRaised by mutableStateOf(Color(0xFFDCE9F8))
     var SurfaceHighest by mutableStateOf(Color(0xFFCFDFF2))
     var Accent by mutableStateOf(Color(0xFF246FE5))
@@ -56,9 +57,10 @@ object CastDooPalette {
     fun applyTheme(mode: String) {
         when (mode) {
             "black" -> {
-                Ink = Color(0xFF000000); Surface = Color(0xFF121212)
-                SurfaceRaised = Color(0xFF1C1C1E); SurfaceHighest = Color(0xFF27272A)
-                Text = Color(0xFFFFFFFF); Muted = Color(0xFFC4C4CC); Rule = Color(0xFF292929)
+                Ink = Color(0xFF000000); Surface = Color(0xFF000000)
+                SurfaceRaised = Color(0xFF000000); SurfaceHighest = Color(0xFF000000)
+                ChatBackground = Color(0xFF000000)
+                Text = Color(0xFFFFFFFF); Muted = Color(0xFFB8B8B8); Rule = Color(0xFF242424)
                 LightBackground = Color(0xFF000000); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
                 SuccessSurface = Color(0xFF15372B); WarningSurface = Color(0xFF382B18); DangerSurface = Color(0xFF351B22)
@@ -69,6 +71,7 @@ object CastDooPalette {
             "white" -> {
                 Ink = Color(0xFFFFFFFF); Surface = Color(0xFFFFFFFF)
                 SurfaceRaised = Color(0xFFF5F5F5); SurfaceHighest = Color(0xFFEEEEEE)
+                ChatBackground = Color(0xFFFFFFFF)
                 Text = Color(0xFF111111); Muted = Color(0xFF666666); Rule = Color(0xFFE5E5E5)
                 LightBackground = Color(0xFFFFFFFF); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
@@ -80,6 +83,7 @@ object CastDooPalette {
             else -> { // Classic blue + white theme retained for existing users.
                 Ink = Color(0xFF23242C); Surface = Color(0xFFF0F5FC)
                 SurfaceRaised = Color(0xFFDCE9F8); SurfaceHighest = Color(0xFFCFDFF2)
+                ChatBackground = Color(0xFFE0EAF7)
                 Text = Color(0xFF1E1F27); Muted = Color(0xFF53566A); Rule = Color(0xFFBDCEE3)
                 LightBackground = Color(0xFFE0EAF7); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
