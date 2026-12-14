@@ -846,13 +846,11 @@ fun StreamForgeApp(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        // The dock is intentionally only a floating row of controls.
+                        // No parent card, backdrop, border, clip or shadow sits behind the options.
                         Box(
-                            modifier = Modifier
-                                .widthIn(min = 338.dp, max = 390.dp)
-                                .shadow(16.dp, RoundedCornerShape(30.dp))
-                                .clip(RoundedCornerShape(30.dp))
-                                .background(Panel)
-                                .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(30.dp))
+                            modifier = Modifier.widthIn(min = 338.dp, max = 390.dp),
+                            contentAlignment = Alignment.Center
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
