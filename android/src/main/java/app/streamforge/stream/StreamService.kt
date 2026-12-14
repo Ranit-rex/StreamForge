@@ -377,7 +377,9 @@ class StreamService : Service(), ConnectChecker {
                             source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
                             source.resize(captureWidth, captureHeight)
                             colorGradingFilter?.setScreenSourceSize(captureWidth, captureHeight)
-                            stream?.getGlInterface()?.setOrientationConfig(source.getOrientationConfig())
+                            // The captured app can rotate independently of the chosen output.
+                            // Keep the encoder canvas fixed to the selected aspect ratio.
+                            applyOutputOrientation(activeStreamWidth, activeStreamHeight)
                         }
                     }
                     status.value = update.fold(
