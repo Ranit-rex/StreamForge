@@ -474,7 +474,7 @@ fun CastDooWordmark(modifier: Modifier = Modifier, fontSize: TextUnit = 26.sp, a
         end = Offset(phase * span + span, fontSize.value)
     )
     val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = CastDooPalette.Ink)) { append("Cast") }
+        withStyle(SpanStyle(color = CastDooPalette.Text)) { append("Cast") }
         withStyle(SpanStyle(brush = brush)) { append("Doo") }
     }
     BasicText(
