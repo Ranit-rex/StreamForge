@@ -60,6 +60,7 @@ replace_once(
     """    // Stream and recording render the same composed scene through separate filter
     // passes. STREAM_ONLY filters (CastDoo's fixed watermark) never reach MP4.
     if (surfaceManagerEncoder.isReady && mainRender.isReady() && !limitFps) {
+      if (!surfaceManager.makeCurrent()) return
       mainRender.drawFilters(false, false)
       val w = if (muteVideo) 0 else encoderWidth
       val h = if (muteVideo) 0 else encoderHeight
@@ -73,6 +74,7 @@ replace_once(
       val h = if (muteVideo) 0 else encoderRecordHeight
       if (surfaceManagerEncoderRecord.makeCurrent()) {""",
     """    if (surfaceManagerEncoderRecord.isReady && mainRender.isReady() && !limitFps) {
+      if (!surfaceManager.makeCurrent()) return
       mainRender.drawFilters(false, true)
       val w = if (muteVideo) 0 else encoderRecordWidth
       val h = if (muteVideo) 0 else encoderRecordHeight
@@ -84,6 +86,7 @@ replace_once(
     """    if (takePhotoCallback != null && surfaceManagerPhoto.isReady && mainRender.isReady()) {
       if (surfaceManagerPhoto.makeCurrent()) {""",
     """    if (takePhotoCallback != null && surfaceManagerPhoto.isReady && mainRender.isReady()) {
+      if (!surfaceManager.makeCurrent()) return
       mainRender.drawFilters(false, true)
       if (surfaceManagerPhoto.makeCurrent()) {"""
 )
