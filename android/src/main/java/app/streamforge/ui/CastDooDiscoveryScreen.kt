@@ -1013,36 +1013,49 @@ private fun DiscoveryPostRow(
         }
 
         if (validMedia && mediaIsVideo) {
-            // Play Discovery videos inline with native Media3 controls.
-            val videoPlayer = remember(mediaUrl, context) {
-                ExoPlayer.Builder(context).build().apply {
-                    setMediaItem(MediaItem.fromUri(mediaUrl))
-                    playWhenReady = false
-                    prepare()
+            // Do not allocate a decoder or prepare a player while merely scrolling the feed.
+            // A player is created only after an explicit tap, then released with this row.
+            var videoStarted by remember(postId) { mutableStateOf(false) }
+            if (!videoStarted) {
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+                        .clickable { videoStarted = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("▶  Play video", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 }
-            }
-            DisposableEffect(videoPlayer) {
-                onDispose { videoPlayer.release() }
-            }
-            Box(
-                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(16.dp)).background(Color.Black)
-            ) {
-                AndroidView(
-                    factory = { viewContext ->
-                        PlayerView(viewContext).apply {
-                            player = videoPlayer
-                            useController = true
-                            controllerAutoShow = true
-                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                        }
-                    },
-                    update = { playerView ->
-                        if (playerView.player !== videoPlayer) playerView.player = videoPlayer
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+            } else {
+                val videoPlayer = remember(mediaUrl, context) {
+                    ExoPlayer.Builder(context).build().apply {
+                        setMediaItem(MediaItem.fromUri(mediaUrl))
+                        playWhenReady = true
+                        prepare()
+                    }
+                }
+                DisposableEffect(videoPlayer) {
+                    onDispose { videoPlayer.release() }
+                }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+                ) {
+                    AndroidView(
+                        factory = { viewContext ->
+                            PlayerView(viewContext).apply {
+                                player = videoPlayer
+                                useController = true
+                                controllerAutoShow = true
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            }
+                        },
+                        update = { playerView ->
+                            if (playerView.player !== videoPlayer) playerView.player = videoPlayer
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         } else if (validMedia) {
             // Keep the original image shape (including wide 20:9 images) while
