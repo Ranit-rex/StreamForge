@@ -58,7 +58,7 @@ object CastDooPalette {
             "black" -> {
                 Ink = Color(0xFF000000); Surface = Color(0xFF121212)
                 SurfaceRaised = Color(0xFF1C1C1E); SurfaceHighest = Color(0xFF27272A)
-                Text = Color(0xFFFFFFFF); Muted = Color(0xFFA1A1AA); Rule = Color(0xFF292929)
+                Text = Color(0xFFFFFFFF); Muted = Color(0xFFC4C4CC); Rule = Color(0xFF292929)
                 LightBackground = Color(0xFF000000); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
                 SuccessSurface = Color(0xFF15372B); WarningSurface = Color(0xFF382B18); DangerSurface = Color(0xFF351B22)
