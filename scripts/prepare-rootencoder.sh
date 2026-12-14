@@ -3,6 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="$ROOT/third_party/RootEncoder"
 PIN="cca548ab7942ab50d34dede272d5da90d46c6b67"
+echo "Preparing RootEncoder source at $PIN"
 if [ ! -d "$DEST/.git" ]; then
   mkdir -p "$(dirname "$DEST")"
   git init "$DEST"
@@ -13,4 +14,7 @@ fi
 git -C "$DEST" fetch --depth 1 origin "$PIN"
 git -C "$DEST" checkout --detach --force FETCH_HEAD
 test "$(git -C "$DEST" rev-parse HEAD)" = "$PIN"
+echo "Applying CastDoo stream-only watermark and recording patch"
 python3 "$ROOT/scripts/patch-rootencoder.py" "$DEST"
+touch "$DEST/.castdoo-patched"
+echo "RootEncoder patch ready"
