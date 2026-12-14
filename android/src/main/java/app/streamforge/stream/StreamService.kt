@@ -133,6 +133,8 @@ class StreamService : Service(), ConnectChecker {
     private var streamWatermarkBitmap: Bitmap? = null
     private var streamWatermarkInstalled = false
     private var creatorEntitlementListener: ListenerRegistration? = null
+    private val creatorEntitlementHandler = Handler(Looper.getMainLooper())
+    private var creatorEntitlementExpiryRunnable: Runnable? = null
     private val microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
@@ -611,6 +613,8 @@ class StreamService : Service(), ConnectChecker {
      */
     private fun installStreamWatermark(activeStream: GenericStream) {
         creatorEntitlementListener?.remove()
+        creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
+        creatorEntitlementExpiryRunnable = null
         streamWatermarkFilter?.let { old ->
             if (streamWatermarkInstalled) runCatching { activeStream.getGlInterface().removeFilter(old) }
         }
@@ -647,6 +651,8 @@ class StreamService : Service(), ConnectChecker {
             .collection("creator_entitlements")
             .document(uid)
             .addSnapshotListener { snapshot, error ->
+                creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
+                creatorEntitlementExpiryRunnable = null
                 val plan = snapshot?.getString("plan")?.lowercase(Locale.US)
                 val expiry = snapshot?.getTimestamp("expiresAt")?.toDate()
                 val paidCreator = error == null &&
@@ -654,6 +660,12 @@ class StreamService : Service(), ConnectChecker {
                     plan in setOf("plus", "max", "creator_plus", "creator_max") &&
                     expiry?.after(Date()) == true
                 setStreamWatermarkEnabled(!paidCreator, activeStream)
+                if (paidCreator && expiry != null) {
+                    val expiryDelay = (expiry.time - System.currentTimeMillis()).coerceAtLeast(0L)
+                    val expiryRunnable = Runnable { setStreamWatermarkEnabled(true, activeStream) }
+                    creatorEntitlementExpiryRunnable = expiryRunnable
+                    creatorEntitlementHandler.postDelayed(expiryRunnable, expiryDelay)
+                }
             }
     }
 
@@ -2767,6 +2779,8 @@ class StreamService : Service(), ConnectChecker {
         previewView = null
         creatorEntitlementListener?.remove()
         creatorEntitlementListener = null
+        creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
+        creatorEntitlementExpiryRunnable = null
         streamWatermarkBitmap?.let { if (!it.isRecycled) it.recycle() }
         streamWatermarkBitmap = null
         streamWatermarkFilter = null
