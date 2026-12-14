@@ -57,6 +57,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.compose.rememberAsyncImagePainter
@@ -1008,47 +1013,63 @@ private fun DiscoveryPostRow(
         }
 
         if (validMedia && mediaIsVideo) {
-            Box(
-                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(16.dp)).background(Color(0xFF111827))
-                    .clickable {
-                        runCatching {
-                            val videoMime = post.optString("media_mime_type").takeIf { it == "video/mp4" || it == "video/webm" } ?: mediaType.takeIf { it == "video/mp4" || it == "video/webm" } ?: if (mediaUri?.path?.endsWith(".webm", ignoreCase = true) == true) "video/webm" else "video/mp4"
-                            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(mediaUri!!, videoMime))
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier.size(58.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(29.dp))
-                    }
-                    Text("PLAY VIDEO", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            // Play Discovery videos inline with native Media3 controls.
+            val videoPlayer = remember(mediaUrl, context) {
+                ExoPlayer.Builder(context).build().apply {
+                    setMediaItem(MediaItem.fromUri(mediaUrl))
+                    playWhenReady = false
+                    prepare()
                 }
             }
+            DisposableEffect(videoPlayer) {
+                onDispose { videoPlayer.release() }
+            }
+            Box(
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(16.dp)).background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { viewContext ->
+                        PlayerView(viewContext).apply {
+                            player = videoPlayer
+                            useController = true
+                            controllerAutoShow = true
+                            resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                        }
+                    },
+                    update = { playerView ->
+                        if (playerView.player !== videoPlayer) playerView.player = videoPlayer
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         } else if (validMedia) {
-            // Decode feed images to a bounded size. The old rememberAsyncImagePainter
-            // path requested the original bitmap, which could exhaust Android memory
-            // when a large camera image was opened in the Discovery feed.
+            // Keep the original image shape (including wide 20:9 images) while
+            // limiting decoded bitmap dimensions to protect Android memory.
             val imageRequest = remember(mediaUrl, context) {
                 coil.request.ImageRequest.Builder(context)
                     .data(mediaUrl)
-                    .size(1080, 1350)
+                    .size(1600, 1600)
                     .crossfade(false)
                     .build()
             }
+            val imagePainter = rememberAsyncImagePainter(model = imageRequest)
+            val intrinsic = imagePainter.intrinsicSize
+            val naturalRatio = if (
+                intrinsic.width > 0f && intrinsic.height > 0f &&
+                intrinsic.width.isFinite() && intrinsic.height.isFinite()
+            ) intrinsic.width / intrinsic.height else 1f
+            val displayRatio = naturalRatio.coerceIn(0.5f, 2.5f)
             Box(
-                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(0.8f)
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(displayRatio)
                     .clip(RoundedCornerShape(16.dp)).background(Color(0xFFF1F4F8))
             ) {
-                AsyncImage(
-                    model = imageRequest,
+                Image(
+                    painter = imagePainter,
                     contentDescription = "Discovery post image",
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Fit
                 )
             }
         }
