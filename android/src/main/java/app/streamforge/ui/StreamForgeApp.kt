@@ -210,7 +210,7 @@ fun StreamForgeApp(
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedCreatorId by remember { mutableStateOf(initialCreatorId.orEmpty()) }
-    var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 18 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
+    var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 13 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
     var chatConversationOpen by remember { mutableStateOf(false) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
@@ -390,7 +390,7 @@ fun StreamForgeApp(
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && !keyboardOpen && !compactMode
-    val pageScrolls = selectedTab !in setOf(2, 5, 9, 14, 17, 19, 21, 22, 24)
+    val pageScrolls = selectedTab !in setOf(2, 5, 9, 17, 19)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
     MaterialTheme(
