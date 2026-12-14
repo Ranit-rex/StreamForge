@@ -1564,7 +1564,9 @@ private fun ChatRoom(
             IconButton(onClick = { if (matches.isNotEmpty()) matchIndex = (matchIndex + 1) % matches.size }, enabled = matches.size > 1) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Next match") }
         }
 
-        val wallBrush = when (wallpaper) {
+        val wallBrush = if (CastDooPalette.ChatBackground == Color(0xFF000000)) {
+            Brush.verticalGradient(listOf(Color(0xFF000000), Color(0xFF000000)))
+        } else when (wallpaper) {
             "pink" -> Brush.verticalGradient(listOf(Color(0xFFFBF3F7), Color(0xFFF5E4EE)))
             "blue" -> Brush.verticalGradient(listOf(Color(0xFFF3F8FF), Color(0xFFE3EEFC)))
             "plain" -> Brush.verticalGradient(listOf(Color.White, Color.White))
@@ -1720,7 +1722,7 @@ private fun Bubble(m: ChatEntry, replied: ChatEntry?, first: Boolean, last: Bool
     Column(Modifier.fillMaxWidth().padding(top = if (first) 6.dp else 0.dp), horizontalAlignment = if (m.mine) Alignment.End else Alignment.Start) {
         Box(
             Modifier.widthIn(max = 300.dp).clip(shape)
-                .background(if (m.mine) CastDooPalette.Accent else if (matched) Chat.match else Color.White)
+                .background(if (m.mine) CastDooPalette.Accent else if (matched) Chat.match else Chat.surface)
                 .then(if (highlighted) Modifier.border(2.dp, CastDooPalette.AccentPink, shape) else if (!m.mine) Modifier.border(1.dp, Chat.rule, shape) else Modifier)
                 .pointerInput(m.id) { detectTapGestures(onTap = { onTap() }, onLongPress = { onLong() }) }
         ) {
