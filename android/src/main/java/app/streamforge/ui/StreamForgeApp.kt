@@ -864,14 +864,18 @@ fun StreamForgeApp(
             }
             if (showProductTour && !compactMode) {
                 val tour = listOf(
-                    "Welcome to the new CastDoo" to "A cleaner interface with no permanent CastDoo heading. Your workspace now gets the full screen.",
-                    "Floating navigation" to "Use the floating dock to move between Studio, Home, Discover, Party and Creator. Open More for messages, account, settings and help.",
-                    "Studio and Scene" to "Studio contains your live and recording controls. Switch to Scene to arrange what viewers see.",
-                    "Discover" to "Explore creators and community activity from Discover. Open a creator profile to learn more.",
-                    "Party and messages" to "Join a Party for live interaction, or open Messages from the More menu for private conversations.",
-                    "AI assistant" to "The movable AI shortcut stays available above your workspace. Drag it away from important controls.",
-                    "Themes and personalisation" to "Settings now offers pure Black, pure White and your original Blue + White theme. Your selection is saved on this device.",
-                    "You're ready" to "You can replay this product tour any time from More → Replay product tour."
+                    "Welcome to the new CastDoo" to "The permanent CastDoo heading is gone, giving every screen more room. Your workspace now fills the display.",
+                    "Floating navigation" to "Use the floating dock for Studio, Home, Discover, Party and Creator. Open More for the rest of the app.",
+                    "Studio" to "Start or stop a live stream, begin a recording, and adjust your output settings from Studio.",
+                    "Scene" to "Open Scene to arrange your stream layout and choose what viewers see.",
+                    "Discover" to "Explore creators and community activity. Open a creator profile to connect and learn more.",
+                    "Party" to "Join a live room to talk and spend time with friends. Party rooms are temporary social spaces.",
+                    "Messages and calls" to "Open More → Messages for private conversations and calls. Unread conversations remain accessible from there.",
+                    "Creator profile" to "Your Creator area contains your public profile, followers, creator search and membership options.",
+                    "Recordings and editors" to "Open More → Recordings to find saved captures. Video and photo editors are available from the app tools.",
+                    "AI assistant" to "The movable AI shortcut stays above your workspace. Drag it away from important controls, or turn it off in Settings.",
+                    "Themes and personalisation" to "Settings offers pure Black, pure White and your original Blue + White theme. Your selection is saved on this device.",
+                    "Notifications, activity and help" to "Open More for notifications, activity history and the Help Centre. Replay this guide any time from More."
                 )
                 val step = tour[productTourStep.coerceIn(tour.indices)]
                 AlertDialog(
