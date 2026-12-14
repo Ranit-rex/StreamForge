@@ -6,11 +6,13 @@ dependencyResolutionManagement {
 // RootEncoder is built from its pinned upstream source so CastDoo can apply the
 // stream-only watermark renderer patch without maintaining an external fork.
 val rootEncoderSource = file("third_party/RootEncoder")
-val bootstrap = ProcessBuilder("bash", "scripts/prepare-rootencoder.sh")
-    .directory(rootDir)
-    .inheritIO()
-    .start()
-check(bootstrap.waitFor() == 0) { "Could not prepare the pinned RootEncoder source" }
+if (!rootEncoderSource.resolve(".castdoo-patched").isFile) {
+    val bootstrap = ProcessBuilder("bash", "scripts/prepare-rootencoder.sh")
+        .directory(rootDir)
+        .inheritIO()
+        .start()
+    check(bootstrap.waitFor() == 0) { "Could not prepare the pinned RootEncoder source" }
+}
 check(rootEncoderSource.resolve("settings.gradle.kts").isFile) {
     "Pinned RootEncoder source checkout is incomplete"
 }
