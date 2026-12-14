@@ -182,6 +182,14 @@ service cloud.firestore {
         && resource.data.status == 'accepted';
     }
 
+    // Creator membership entitlements are written only by trusted server code.
+    // Clients may read their own entitlement to remove the live watermark.
+    match /creator_entitlements/{uid} {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
     // Public release metadata is read-only to clients; Admin SDK publishes it.
     match /appReleases/{track} {
       allow get: if track in ['beta', 'stable'];
