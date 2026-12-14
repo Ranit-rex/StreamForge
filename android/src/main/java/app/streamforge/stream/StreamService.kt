@@ -622,8 +622,11 @@ class StreamService : Service(), ConnectChecker {
         streamWatermarkBitmap = bitmap
         val filter = ImageFilterRender().apply {
             setImage(bitmap)
-            // 4:1 mark sized from the encoded output frame, not the phone display.
-            setScale(0.19f, 0.0475f)
+            // Preserve the PNG's 4:1 pixel ratio using the selected encoded output dimensions.
+            // This scales against portrait, square, and landscape streams—not the phone display.
+            val widthScale = 0.20f
+            val outputAspect = activeStreamWidth.toFloat() / activeStreamHeight.coerceAtLeast(1)
+            setScale(widthScale, widthScale * outputAspect / 4f)
             setPosition(-0.76f, -0.82f)
             setRenderMode(RenderMode.STREAM_ONLY)
         }
