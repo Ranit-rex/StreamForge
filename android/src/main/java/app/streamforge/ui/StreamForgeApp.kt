@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -174,6 +175,7 @@ private fun outputDimensions(quality: StreamQuality, aspect: OutputAspect): Pair
     return (width.coerceAtLeast(2) / 2 * 2) to (height.coerceAtLeast(2) / 2 * 2)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StreamForgeApp(
     onStartStream: (String, Int, Int, Int, Int, String) -> Unit,
@@ -379,6 +381,11 @@ fun StreamForgeApp(
         labelMedium = baseTypography.labelMedium.copy(fontFamily = castDooFontFamily),
         labelSmall = baseTypography.labelSmall.copy(fontFamily = castDooFontFamily)
     )
+    val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    val showFloatingToolbar = selectedTab >= 0 && selectedTab != 21 && !keyboardOpen && !compactMode
+    val pageScrolls = selectedTab !in setOf(2, 5, 9, 14, 17, 19, 21, 22, 24)
+    var floatingToolbarExpanded by remember { mutableStateOf(true) }
+
     MaterialTheme(
         typography = castDooTypography,
         colorScheme = if (uiThemeMode != "black") lightColorScheme(
@@ -416,15 +423,22 @@ fun StreamForgeApp(
                     TextButton(onClick = onStopStream, enabled = isStreaming) { Text("END", color = LiveRed, fontWeight = FontWeight.Black, fontSize = 10.sp) }
                 }
             }
-            Column(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
+            Box(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
-                    Modifier.weight(1f).fillMaxWidth()
+                    Modifier.fillMaxSize().fillMaxWidth()
                         .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22 || selectedTab == 24) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
-                            horizontal = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
-                            vertical = when (selectedTab) { 2 -> 4.dp; 5, 14, 24 -> 0.dp; else -> 6.dp }
+                            start = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
+                            top = when (selectedTab) { 2 -> 4.dp; 5, 14, 24 -> 0.dp; else -> 6.dp },
+                            end = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
+                            bottom = when {
+                                showFloatingToolbar && pageScrolls -> 88.dp
+                                selectedTab == 2 -> 4.dp
+                                selectedTab == 5 || selectedTab == 14 || selectedTab == 24 -> 0.dp
+                                else -> 6.dp
+                            }
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
@@ -839,68 +853,75 @@ fun StreamForgeApp(
                         }
                     }
                 }
-                val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-                if (selectedTab >= 0 && selectedTab != 21 && !keyboardOpen) {
-                    // The wrapper stays fully transparent; only the floating dock is elevated.
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // The dock is intentionally only a floating row of controls.
-                        // No parent card, backdrop, border, clip or shadow sits behind the options.
-                        Box(
-                            modifier = Modifier.widthIn(min = 338.dp, max = 390.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                val destinations = listOf(
-                                    Triple(0, "Studio", Icons.Outlined.Videocam),
-                                    Triple(16, "Home", Icons.Outlined.Home),
-                                    Triple(14, "Chat", Icons.Outlined.ChatBubbleOutline),
-                                    Triple(9, "Party", Icons.Outlined.Groups),
-                                    Triple(18, "Creator", Icons.Outlined.AccountCircle)
-                                )
-                                destinations.forEach { (tab, label, icon) ->
-                                    val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
-                                    Box(
-                                        modifier = Modifier.weight(1f).height(54.dp)
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .background(if (selected) Accent.copy(alpha = if (uiThemeMode == "black") .28f else .14f) else Color.Transparent)
-                                            .clickable {
-                                                selectedTab = tab
-                                                if (tab == 18) selectedCreatorId = ""
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(icon, contentDescription = label, tint = if (selected) Accent else Muted, modifier = Modifier.size(25.dp))
-                                    }
-                                }
-                                Box {
-                                    IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(54.dp)) {
-                                        Text("•••", color = AppText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                    DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
-                                        DropdownMenuItem(text = { Text("Discover") }, onClick = { showQuickMenu = false; selectedTab = 24 })
-                                        DropdownMenuItem(text = { Text("Messages") }, onClick = { showQuickMenu = false; selectedTab = 14 })
-                                        DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
-                                        DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
-                                        DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
-                                        DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
-                                        DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
-                                        DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
-                                        DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
-                                        DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
-                                            showQuickMenu = false
-                                            productTourStep = 0
-                                            showProductTour = true
-                                        })
-                                    }
+                if (showFloatingToolbar) {
+                    HorizontalFloatingToolbar(
+                        expanded = floatingToolbarExpanded,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 4.dp)
+                            .navigationBarsPadding(),
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                        expandedShadowElevation = 12.dp,
+                        collapsedShadowElevation = 8.dp,
+                        leadingContent = {
+                            val destinations = listOf(
+                                Triple(0, "Studio", Icons.Outlined.Videocam),
+                                Triple(16, "Home", Icons.Outlined.Home),
+                                Triple(14, "Chat", Icons.Outlined.ChatBubbleOutline),
+                                Triple(9, "Party", Icons.Outlined.Groups),
+                                Triple(18, "Creator", Icons.Outlined.AccountCircle)
+                            )
+                            destinations.forEach { (tab, label, icon) ->
+                                val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
+                                IconButton(
+                                    onClick = {
+                                        selectedTab = tab
+                                        if (tab == 18) selectedCreatorId = ""
+                                    },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        icon,
+                                        contentDescription = label,
+                                        tint = if (selected) Accent else AppText.copy(alpha = 0.76f),
+                                        modifier = Modifier.size(23.dp)
+                                    )
                                 }
                             }
+                            Box {
+                                IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(44.dp)) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = AppText, modifier = Modifier.size(23.dp))
+                                }
+                                DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                                    DropdownMenuItem(text = { Text("Discover") }, onClick = { showQuickMenu = false; selectedTab = 24 })
+                                    DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
+                                    DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
+                                    DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
+                                    DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
+                                    DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
+                                    DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
+                                    DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
+                                    DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
+                                        showQuickMenu = false
+                                        productTourStep = 0
+                                        showProductTour = true
+                                    })
+                                }
+                            }
+                        }
+                    ) {
+                        IconButton(
+                            onClick = { floatingToolbarExpanded = !floatingToolbarExpanded },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(
+                                if (floatingToolbarExpanded) Icons.Outlined.MoreVert else Icons.Outlined.Explore,
+                                contentDescription = if (floatingToolbarExpanded) "Collapse navigation" else "Expand navigation",
+                                tint = Accent,
+                                modifier = Modifier.size(23.dp)
+                            )
                         }
                     }
                 }

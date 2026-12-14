@@ -98,7 +98,7 @@ dependencies {
  implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
  implementation("androidx.compose.ui:ui")
  implementation("androidx.compose.ui:ui-tooling-preview")
- implementation("androidx.compose.material3:material3")
+ implementation("androidx.compose.material3:material3:1.4.0-alpha11")
  implementation("androidx.compose.material:material-icons-extended")
  debugImplementation("androidx.compose.ui:ui-tooling")
  implementation("com.github.pedroSG94.RootEncoder:library:2.8.1")
