@@ -50,8 +50,8 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Migrate the old black-by-default preference to Device for users who never chose a theme.
- * Existing explicit White and Classic selections remain intact.
+ * Migrate the legacy black default to Device on light-system devices.
+ * Explicit White and Classic selections remain intact.
  */
 internal fun resolveCastDooThemePreference(context: android.content.Context, systemDark: Boolean): String {
     val prefs = context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE)
