@@ -84,7 +84,7 @@ private var Muted by mutableStateOf(CastDooPalette.LightMuted)
 private var AppText by mutableStateOf(CastDooPalette.LightText)
 private val LiveRed = CastDooPalette.Danger
 private val CardShape = RoundedCornerShape(18.dp)
-private val CardBorder = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
+private val CardBorder get() = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule)
 private val Good = CastDooPalette.Success
 
 private fun applyAppPalette(mode: String, accentHex: String) {
@@ -862,7 +862,7 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (showProductTour) {
+            if (showProductTour && !compactMode) {
                 val tour = listOf(
                     "Welcome to the new CastDoo" to "A cleaner interface with no permanent CastDoo heading. Your workspace now gets the full screen.",
                     "Floating navigation" to "Use the floating dock to move between Studio, Home, Discover, Party and Creator. Open More for messages, account, settings and help.",
