@@ -10,12 +10,14 @@ main_render = (root / "encoder/src/main/java/com/pedro/encoder/input/gl/render/M
 gl_stream = (root / "library/src/main/java/com/pedro/library/view/GlStreamInterface.kt").read_text()
 stream_base = (root / "library/src/main/java/com/pedro/library/base/StreamBase.kt").read_text()
 versions = (root / "gradle/libs.versions.toml").read_text()
+root_settings = (root / "settings.gradle.kts").read_text()
 markers = [
     "STREAM_ONLY" in render_mode and "RECORD_ONLY" in render_mode,
     "isRecord: Boolean = false" in main_render,
     "mainRender.drawFilters(false, false)" in gl_stream and "mainRender.drawFilters(false, true)" in gl_stream,
     "recordEncoderStarted" in stream_base and "startRecordEncoder()" in stream_base,
     'agp = "9.5.0"' in versions and 'kotlin = "2.4.20"' in versions,
+    "foojay-resolver-convention" not in root_settings,
 ]
 if all(markers):
     print("RootEncoder 2.8.1 already has the CastDoo patch.")
@@ -30,6 +32,15 @@ def replace_once(rel, old, new):
     if count != 1:
         raise SystemExit(f"Expected one patch target in {rel}, found {count}")
     path.write_text(text.replace(old, new, 1))
+
+replace_once(
+    "settings.gradle.kts",
+    """plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+""",
+    ""
+)
 
 replace_once(
     "gradle/libs.versions.toml",
