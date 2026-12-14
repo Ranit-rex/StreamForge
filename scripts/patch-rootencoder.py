@@ -33,8 +33,13 @@ def replace_once(rel, old, new):
 
 replace_once(
     "gradle/libs.versions.toml",
-    'agp = "9.3.2"\\nkotlin = "2.4.10"',
-    'agp = "9.5.0"\\nkotlin = "2.4.20"'
+    'agp = "9.3.2"',
+    'agp = "9.5.0"'
+)
+replace_once(
+    "gradle/libs.versions.toml",
+    'kotlin = "2.4.10"',
+    'kotlin = "2.4.20"'
 )
 
 replace_once(
