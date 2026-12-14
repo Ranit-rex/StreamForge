@@ -459,7 +459,7 @@ fun StreamForgeApp(
                             FilterChip(selected = selectedTab == 2, onClick = { selectedTab = 2 }, label = { Text("Scene") }, modifier = Modifier.weight(1f))
                         }
                     }
-                    if (isRecording && selectedTab != 5 && selectedTab != 14) RecordingDashboard(
+                    if (isRecording && selectedTab != 5) RecordingDashboard(
                         elapsed = recordingElapsedSeconds,
                         resolution = liveResolution,
                         paused = isRecordingPaused,
@@ -977,7 +977,7 @@ fun StreamForgeApp(
                     textContentColor = Muted
                 )
             }
-            if (selectedTab != 5 && selectedTab != 14 && aiEnabled) {
+            if (selectedTab != 5 && aiEnabled) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
