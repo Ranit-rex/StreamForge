@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
@@ -845,13 +846,13 @@ fun StreamForgeApp(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Surface(
-                            color = Panel,
-                            contentColor = AppText,
-                            shape = RoundedCornerShape(30.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-                            shadowElevation = 16.dp,
-                            modifier = Modifier.widthIn(min = 338.dp, max = 390.dp)
+                        Box(
+                            modifier = Modifier
+                                .widthIn(min = 338.dp, max = 390.dp)
+                                .shadow(16.dp, RoundedCornerShape(30.dp))
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(Panel)
+                                .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(30.dp))
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
