@@ -188,15 +188,11 @@ class MainActivity : ComponentActivity() {
         // Android 15 enforces edge-to-edge for targetSdk 35. Compose applies system-bar
         // insets to the content so the app header never sits underneath the status bar.
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
-        }
-        // Match the Android gesture/navigation region to the app bottom navigation.
+        // System bars are transparent; Compose updates icon contrast for the active theme.
         @Suppress("DEPRECATION")
         run {
-            window.statusBarColor = android.graphics.Color.rgb(240, 242, 246)
-            window.navigationBarColor = android.graphics.Color.rgb(243, 242, 246)
+            window.statusBarColor = android.graphics.Color.TRANSPARENT
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false

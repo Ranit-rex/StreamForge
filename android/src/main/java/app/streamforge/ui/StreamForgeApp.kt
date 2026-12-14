@@ -3,6 +3,7 @@ package app.streamforge.ui
 import app.streamforge.R
 import app.streamforge.CrashDiagnostics
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.view.TextureView
@@ -66,6 +67,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -183,6 +186,7 @@ fun StreamForgeApp(
     initialCreatorId: String? = null
  ) {
     val context = LocalContext.current
+    val systemBarView = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
     var server by remember { mutableStateOf(prefs.getString("stream_server", null) ?: platformPreset(platform)) }
@@ -245,6 +249,17 @@ fun StreamForgeApp(
     var showQuickMenu by remember { mutableStateOf(false) }
     var showProductTour by remember { mutableStateOf(!prefs.getBoolean("product_tour_seen", false)) }
     var productTourStep by remember { mutableIntStateOf(0) }
+    SideEffect {
+        val window = (systemBarView.context as? Activity)?.window
+        if (window != null) {
+            @Suppress("DEPRECATION")
+            run { window.statusBarColor = android.graphics.Color.TRANSPARENT; window.navigationBarColor = android.graphics.Color.TRANSPARENT }
+            WindowInsetsControllerCompat(window, systemBarView).apply {
+                isAppearanceLightStatusBars = uiThemeMode != "black"
+                isAppearanceLightNavigationBars = uiThemeMode != "black"
+            }
+        }
+    }
     LaunchedEffect(uiThemeMode, uiAccent) {
         applyAppPalette(uiThemeMode, uiAccent)
         prefs.edit().putString("ui_theme_mode", uiThemeMode).putString("ui_accent", uiAccent).apply()
@@ -412,6 +427,10 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
+                    if (selectedTab in setOf(0, 2, 3, 4, 9, 24)) {
+                        val pageHeading = when (selectedTab) { 0 -> "Studio"; 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; 9 -> "Party"; else -> "Discover" }
+                        Text(pageHeading, color = AppText, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
+                    }
                     if (selectedTab == 0 || selectedTab == 2) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio") }, modifier = Modifier.weight(1f))
@@ -832,7 +851,7 @@ fun StreamForgeApp(
                             shape = RoundedCornerShape(30.dp),
                             border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
                             shadowElevation = 16.dp,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.widthIn(min = 338.dp, max = 390.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),

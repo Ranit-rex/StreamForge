@@ -743,18 +743,18 @@ private val AVATAR_TINTS = listOf(Color(0xFFDCE9F8), Color(0xFFF9DDE9), Color(0x
 private val READ_TICK = Color(0xFF9BE7FF)
 
 /** Light chat theme: clean white base, blue for what you send, pink as the small accent. */
-internal val CastDooChatBackground = Color(0xFFFFFFFF)
+internal val CastDooChatBackground: Color get() = CastDooPalette.ChatBackground
 private object Chat {
-    val bg = CastDooChatBackground
-    val surface = Color(0xFFF0F2F7)
-    val raised = Color(0xFFE6E9F1)
-    val rule = Color(0xFFE1E4EC)
-    val text = Color(0xFF1E1F27)
-    val muted = Color(0xFF666B80)
-    val onAccent = Color(0xFFFFFFFF)
-    val accent = Color(0xFF246FE5)
-    val blueSoft = Color(0xFFDCE9F8)
-    val match = Color(0xFFFFE6BF)
+    val bg: Color get() = CastDooPalette.ChatBackground
+    val surface: Color get() = CastDooPalette.Surface
+    val raised: Color get() = CastDooPalette.SurfaceRaised
+    val rule: Color get() = CastDooPalette.Rule
+    val text: Color get() = CastDooPalette.Text
+    val muted: Color get() = CastDooPalette.Muted
+    val onAccent: Color get() = Color.White
+    val accent: Color get() = CastDooPalette.Accent
+    val blueSoft: Color get() = CastDooPalette.GlowBlue
+    val match: Color get() = CastDooPalette.WarningSurface
 }
 
 @Composable
