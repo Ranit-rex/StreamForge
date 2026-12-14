@@ -1032,7 +1032,7 @@ private fun ChatList(
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 104.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(fabOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
                     listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
@@ -1589,7 +1589,7 @@ private fun ChatRoom(
                     }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 itemsIndexed(rows, key = { _, it -> if (it is ChatEntry) "m${it.id}" else "d$it" }) { index, row ->
                     if (row is String) {
                         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1632,7 +1632,7 @@ private fun ChatRoom(
         }
 
         // Composer sits at the bottom and rides above the keyboard.
-        Column(Modifier.fillMaxWidth().background(Chat.bg).border(1.dp, Chat.outline, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).padding(horizontal = 10.dp).padding(top = 6.dp, bottom = 8.dp)) {
+        Column(Modifier.fillMaxWidth().background(Chat.bg).border(1.dp, Chat.outline, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).navigationBarsPadding().padding(horizontal = 10.dp).padding(top = 6.dp, bottom = 10.dp)) {
             if (replyMsg != null || editing != 0L) {
                 Surface(color = Chat.surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().border(1.dp, Chat.outline, RoundedCornerShape(16.dp)).padding(bottom = 6.dp)) {
                     Row(Modifier.padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
