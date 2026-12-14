@@ -652,7 +652,7 @@ class StreamService : Service(), ConnectChecker {
                 val paidCreator = error == null &&
                     snapshot?.getBoolean("active") == true &&
                     plan in setOf("plus", "max", "creator_plus", "creator_max") &&
-                    (expiry == null || expiry.after(Date()))
+                    expiry?.after(Date()) == true
                 setStreamWatermarkEnabled(!paidCreator, activeStream)
             }
     }
