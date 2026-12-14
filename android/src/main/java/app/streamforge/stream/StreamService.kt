@@ -1171,7 +1171,7 @@ class StreamService : Service(), ConnectChecker {
             streamResolution.value = "${profile.width} × ${profile.height}"
             streamFps.value = profile.fps
             stream?.forceBt709Color(true)
-            val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0) == true
+            val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
             if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} recording. Choose a lower preset.")
             stream?.getGlInterface()?.setCameraOrientation(0)
             stream?.changeVideoSource(createScreenSource(projection!!))
