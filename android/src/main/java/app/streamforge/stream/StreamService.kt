@@ -615,7 +615,8 @@ class StreamService : Service(), ConnectChecker {
             if (streamWatermarkInstalled) runCatching { activeStream.getGlInterface().removeFilter(old) }
         }
         streamWatermarkInstalled = false
-        streamWatermarkBitmap?.let { if (!it.isRecycled) it.recycle() }
+        // The GL thread may still be draining a queued filter removal. Keep the prior
+        // bitmap alive until service teardown instead of recycling it during replacement.
         val bitmap = BitmapFactory.decodeResource(resources, app.streamforge.R.drawable.castdoo_watermark)
             ?: throw IllegalStateException("CastDoo watermark PNG could not be loaded")
         streamWatermarkBitmap = bitmap
