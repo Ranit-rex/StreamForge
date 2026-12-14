@@ -64,7 +64,6 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
-import coil.compose.rememberAsyncImagePainter
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -1067,19 +1066,15 @@ private fun DiscoveryPostRow(
                     .crossfade(false)
                     .build()
             }
-            val imagePainter = rememberAsyncImagePainter(model = imageRequest)
-            val intrinsic = imagePainter.intrinsicSize
-            val naturalRatio = if (
-                intrinsic.width > 0f && intrinsic.height > 0f &&
-                intrinsic.width.isFinite() && intrinsic.height.isFinite()
-            ) intrinsic.width / intrinsic.height else 1f
-            val displayRatio = naturalRatio.coerceIn(0.5f, 2.5f)
+            // Never read painter.intrinsicSize here: remote Coil painters can report
+            // Size.Unspecified while loading. Keep the feed item on explicit constraints
+            // so Compose drawing never receives an unspecified image size.
             Box(
-                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(displayRatio)
+                Modifier.fillMaxWidth().padding(top = 3.dp).aspectRatio(16f / 9f)
                     .clip(RoundedCornerShape(16.dp)).background(Color(0xFFF1F4F8))
             ) {
-                Image(
-                    painter = imagePainter,
+                AsyncImage(
+                    model = imageRequest,
                     contentDescription = "Discovery post image",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Fit
