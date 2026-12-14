@@ -42,6 +42,9 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -208,6 +211,7 @@ fun StreamForgeApp(
     var showLiveDashboard by remember { mutableStateOf(true) }
     var selectedCreatorId by remember { mutableStateOf(initialCreatorId.orEmpty()) }
     var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 18 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
+    var chatConversationOpen by remember { mutableStateOf(false) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
     LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
     var previousAiTab by remember { mutableIntStateOf(0) }
@@ -382,7 +386,7 @@ fun StreamForgeApp(
         labelSmall = baseTypography.labelSmall.copy(fontFamily = castDooFontFamily)
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val showFloatingToolbar = selectedTab >= 0 && selectedTab != 21 && !keyboardOpen && !compactMode
+    val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && selectedTab != 21 && !(selectedTab == 14 && chatConversationOpen) && !keyboardOpen && !compactMode
     val pageScrolls = selectedTab !in setOf(2, 5, 9, 14, 17, 19, 21, 22, 24)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
@@ -491,7 +495,7 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        14 -> CastDooChatPage(onHome = { selectedTab = 16 })
+                        14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onConversationOpenChange = { chatConversationOpen = it })
                         24 -> CastDooDiscoveryScreen(onOpenCreator = { id -> selectedCreatorId = id; selectedTab = 22 })
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
@@ -858,11 +862,12 @@ fun StreamForgeApp(
                         expanded = floatingToolbarExpanded,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = 4.dp)
-                            .navigationBarsPadding(),
+                            .navigationBarsPadding()
+                            .padding(bottom = 1.dp)
+                            .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)),
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
                         shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
                         expandedShadowElevation = 12.dp,
                         collapsedShadowElevation = 8.dp,
                         leadingContent = {
@@ -880,19 +885,19 @@ fun StreamForgeApp(
                                         selectedTab = tab
                                         if (tab == 18) selectedCreatorId = ""
                                     },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(49.dp)
                                 ) {
                                     Icon(
                                         icon,
                                         contentDescription = label,
                                         tint = if (selected) Accent else AppText.copy(alpha = 0.76f),
-                                        modifier = Modifier.size(23.dp)
+                                        modifier = Modifier.size(25.dp)
                                     )
                                 }
                             }
                             Box {
-                                IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(44.dp)) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = AppText, modifier = Modifier.size(23.dp))
+                                IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(49.dp)) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = AppText, modifier = Modifier.size(25.dp))
                                 }
                                 DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
                                     DropdownMenuItem(text = { Text("Discover") }, onClick = { showQuickMenu = false; selectedTab = 24 })
@@ -914,13 +919,13 @@ fun StreamForgeApp(
                     ) {
                         IconButton(
                             onClick = { floatingToolbarExpanded = !floatingToolbarExpanded },
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(49.dp)
                         ) {
                             Icon(
-                                if (floatingToolbarExpanded) Icons.Outlined.MoreVert else Icons.Outlined.Explore,
+                                if (floatingToolbarExpanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
                                 contentDescription = if (floatingToolbarExpanded) "Collapse navigation" else "Expand navigation",
                                 tint = Accent,
-                                modifier = Modifier.size(23.dp)
+                                modifier = Modifier.size(27.dp)
                             )
                         }
                     }
@@ -929,7 +934,7 @@ fun StreamForgeApp(
             if (showProductTour && !compactMode) {
                 val tour = listOf(
                     "Welcome to the new CastDoo" to "The permanent CastDoo heading is gone, giving every screen more room. Your workspace now fills the display.",
-                    "Floating navigation" to "Use the larger floating dock for Studio, Home, Chat, Party and Creator. Discover is now inside More.",
+                    "Floating navigation" to "Use the floating toolbar for Studio, Home, Chat, Party and Creator. Tap the arrow to collapse or expand it. It hides inside private chats and AI.",
                     "Studio" to "Start or stop a live stream, begin a recording, and adjust your output settings from Studio.",
                     "Scene" to "Open Scene to arrange your stream layout and choose what viewers see.",
                     "Discover" to "Open More → Discover to explore creators and community activity, then open a creator profile to connect.",
@@ -978,7 +983,7 @@ fun StreamForgeApp(
                     textContentColor = Muted
                 )
             }
-            if (selectedTab != 5 && aiEnabled) {
+            if (selectedTab != 5 && selectedTab != 14 && aiEnabled) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
@@ -987,7 +992,7 @@ fun StreamForgeApp(
                     val minY = with(density) { 12.dp.toPx() }
                     LaunchedEffect(maxX, maxY) {
                         if (!aiPosition.x.isFinite() || !aiPosition.y.isFinite()) {
-                            aiPosition = Offset(maxX, maxY)
+                            aiPosition = Offset(maxX, (maxY * 0.58f).coerceAtLeast(minY))
                         } else {
                             aiPosition = Offset(aiPosition.x.coerceIn(0f, maxX), aiPosition.y.coerceIn(minY, maxY))
                         }
@@ -1020,7 +1025,10 @@ fun StreamForgeApp(
                         contentColor = Color.White,
                         shape = CircleShape
                     ) {
-                        Text("AI", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF111827)).border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF9ED8FF), modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp))
+                            Text("AI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
+                        }
                     }
                 }
             }

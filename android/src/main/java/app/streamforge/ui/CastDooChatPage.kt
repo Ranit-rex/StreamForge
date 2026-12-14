@@ -156,7 +156,7 @@ private suspend fun saveIncomingChatImage(context: Context, encoded: String): St
 
 /** Chat tab. Encrypted messages are relayed through CastDoo's Cloudflare chat server. */
 @Composable
-fun CastDooChatPage(onHome: () -> Unit) {
+fun CastDooChatPage(onHome: () -> Unit, onConversationOpenChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val networkAvailable = rememberCastDooInternetAvailable()
     val scope = rememberCoroutineScope()
@@ -166,6 +166,7 @@ fun CastDooChatPage(onHome: () -> Unit) {
     }
     var convos by remember { mutableStateOf(CastDooChatStore.load(context)) }
     var openId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(openId) { onConversationOpenChange(openId != null) }
     var socket by remember { mutableStateOf<WebSocket?>(null) }
     var connection by remember { mutableStateOf("Connecting securely…") }
     val typing = remember { mutableStateMapOf<String, Boolean>() }
@@ -1031,7 +1032,7 @@ private fun ChatList(
                 }
             }
         }
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
+        Column(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
             AnimatedVisibility(fabOpen) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.End) {
                     listOf(Triple("New group", Icons.Outlined.Groups, 0), Triple("New chat", Icons.Outlined.ChatBubbleOutline, 1)).forEach { (label, icon, which) ->
@@ -1049,7 +1050,7 @@ private fun ChatList(
             }
             val turn by animateFloatAsState(if (fabOpen) 45f else 0f, tween(200), label = "fab-turn")
             Box(
-                Modifier.size(58.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Brush.linearGradient(listOf(Chat.accent, CastDooPalette.AccentAlt)))
+                Modifier.size(56.dp).shadow(6.dp, CircleShape).clip(CircleShape).background(Brush.linearGradient(listOf(Chat.accent, CastDooPalette.AccentAlt))).border(1.dp, Chat.outline, CircleShape)
                     .castDooPress(cue = CastDooCue.Tap) { fabOpen = !fabOpen },
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Outlined.Add, contentDescription = if (fabOpen) "Close menu" else "New chat or group", tint = Chat.onAccent, modifier = Modifier.size(28.dp).rotate(turn)) }

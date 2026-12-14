@@ -60,7 +60,7 @@ object CastDooPalette {
                 Ink = Color(0xFF000000); Surface = Color(0xFF000000)
                 SurfaceRaised = Color(0xFF000000); SurfaceHighest = Color(0xFF000000)
                 ChatBackground = Color(0xFF000000)
-                Text = Color(0xFFFFFFFF); Muted = Color(0xFFB8B8B8); Rule = Color(0xFF242424)
+                Text = Color(0xFFFFFFFF); Muted = Color(0xFFB8B8B8); Rule = Color(0x66FFFFFF)
                 LightBackground = Color(0xFF000000); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
                 SuccessSurface = Color(0xFF15372B); WarningSurface = Color(0xFF382B18); DangerSurface = Color(0xFF351B22)
@@ -72,7 +72,7 @@ object CastDooPalette {
                 Ink = Color(0xFFFFFFFF); Surface = Color(0xFFFFFFFF)
                 SurfaceRaised = Color(0xFFF5F5F5); SurfaceHighest = Color(0xFFEEEEEE)
                 ChatBackground = Color(0xFFFFFFFF)
-                Text = Color(0xFF111111); Muted = Color(0xFF666666); Rule = Color(0xFFE5E5E5)
+                Text = Color(0xFF111111); Muted = Color(0xFF666666); Rule = Color(0x33111111)
                 LightBackground = Color(0xFFFFFFFF); LightSurface = Surface
                 LightSurfaceRaised = SurfaceRaised; LightText = Text; LightMuted = Muted; LightRule = Rule
                 SuccessSurface = Color(0xFFE4F4EA); WarningSurface = Color(0xFFFFF1DA); DangerSurface = Color(0xFFFBE8EB)
