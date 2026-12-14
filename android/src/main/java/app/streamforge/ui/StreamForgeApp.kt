@@ -858,7 +858,7 @@ fun StreamForgeApp(
                             }
                             Box {
                                 IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(48.dp)) {
-                                    Icon(androidx.compose.material.icons.Icons.Outlined.MoreVert, contentDescription = "More navigation", tint = Muted)
+                                    Text("•••", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                 }
                                 DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
                                     DropdownMenuItem(text = { Text("Messages") }, onClick = { showQuickMenu = false; selectedTab = 14 })
