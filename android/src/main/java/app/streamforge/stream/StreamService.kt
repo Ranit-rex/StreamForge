@@ -1222,6 +1222,9 @@ class StreamService : Service(), ConnectChecker {
                 nudgeScreenFrames()
             }
             .onFailure { error ->
+                // If encoder startup failed after the muxer opened, close the partial
+                // recording and release its dedicated encoder without touching Live.
+                if (activeStream.isRecording) runCatching { activeStream.stopRecord() }
                 recording.value = false
                 status.value = "Recording failed: ${error.message ?: error.javaClass.simpleName}"
                 if (!streaming.value) {
