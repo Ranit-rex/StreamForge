@@ -242,7 +242,7 @@ fun StreamForgeApp(
     val incomingPrivateCall = CastDooChatBridge.pendingCallId
     LaunchedEffect(incomingPrivateCall) { if (incomingPrivateCall.isNotBlank()) selectedTab = 14 }
     var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
-    val savedTheme = remember { prefs.getString("ui_theme_mode", null) }
+    val savedTheme = remember(context) { resolveCastDooThemePreference(context, androidx.compose.foundation.isSystemInDarkTheme()) }
     var uiThemeMode by remember {
         mutableStateOf(when (savedTheme) {
             "dark", "black" -> "black"

@@ -50,6 +50,25 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
+ * Migrate the legacy black default to Device on light-system devices.
+ * Explicit White and Classic selections remain intact.
+ */
+internal fun resolveCastDooThemePreference(context: android.content.Context, systemDark: Boolean): String {
+    val prefs = context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE)
+    val stored = prefs.getString("ui_theme_mode", null)
+    if (!prefs.getBoolean("ui_theme_device_default_migrated", false)) {
+        val migrated = when (stored) {
+            "white", "classic" -> stored
+            "black", "dark" -> if (systemDark) "black" else "system"
+            else -> "system"
+        }
+        prefs.edit().putString("ui_theme_mode", migrated).putBoolean("ui_theme_device_default_migrated", true).apply()
+        return migrated
+    }
+    return stored ?: "system"
+}
+
+/**
  * Opens the app with an animated splash. The real content is composed underneath a little before
  * the splash ends, so the sign-in check starts in the background and the login screen is ready the
  * moment the splash fades out. Phones that are not strong enough get a shorter, calmer splash.
@@ -57,7 +76,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun CastDooSplashGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val savedTheme = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE).getString("ui_theme_mode", null) }
+    val savedTheme = remember(context) { resolveCastDooThemePreference(context, androidx.compose.foundation.isSystemInDarkTheme()) }
     val splashTheme = when (savedTheme) {
         "black", "dark" -> "black"
         "white", "light" -> "white"
