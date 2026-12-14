@@ -87,13 +87,15 @@ private val CardBorder = androidx.compose.foundation.BorderStroke(1.dp, CastDooP
 private val Good = CastDooPalette.Success
 
 private fun applyAppPalette(mode: String, accentHex: String) {
-    val light = mode == "light"
+    CastDooPalette.applyTheme(mode)
+    val light = mode != "black"
     Background = if (light) CastDooPalette.LightBackground else CastDooPalette.Ink
     Panel = if (light) CastDooPalette.LightSurface else CastDooPalette.Surface
     PanelRaised = if (light) CastDooPalette.LightSurfaceRaised else CastDooPalette.SurfaceRaised
     Muted = if (light) CastDooPalette.LightMuted else CastDooPalette.Muted
     AppText = if (light) CastDooPalette.LightText else CastDooPalette.Text
-    Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(CastDooPalette.Accent)
+    Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(Color(0xFF8065D8))
+    CastDooPalette.Accent = Accent
 }
 
 private fun saveProgramPreviewScreenshot(context: android.content.Context): Boolean {
@@ -228,9 +230,24 @@ fun StreamForgeApp(
     val incomingPrivateCall = CastDooChatBridge.pendingCallId
     LaunchedEffect(incomingPrivateCall) { if (incomingPrivateCall.isNotBlank()) selectedTab = 14 }
     var aiPosition by remember { mutableStateOf(Offset(Float.NaN, Float.NaN)) }
-    var uiThemeMode by remember { mutableStateOf(prefs.getString("ui_theme_mode", "light") ?: "light") }
+    val savedTheme = remember { prefs.getString("ui_theme_mode", null) }
+    var uiThemeMode by remember {
+        mutableStateOf(when (savedTheme) {
+            "dark", "black" -> "black"
+            "white" -> "white"
+            "classic" -> "classic"
+            "light" -> "classic"
+            else -> "black"
+        })
+    }
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
-    LaunchedEffect(uiThemeMode, uiAccent) { applyAppPalette(uiThemeMode, uiAccent) }
+    var showQuickMenu by remember { mutableStateOf(false) }
+    var showProductTour by remember { mutableStateOf(!prefs.getBoolean("product_tour_seen", false)) }
+    var productTourStep by remember { mutableIntStateOf(0) }
+    LaunchedEffect(uiThemeMode, uiAccent) {
+        applyAppPalette(uiThemeMode, uiAccent)
+        prefs.edit().putString("ui_theme_mode", uiThemeMode).putString("ui_accent", uiAccent).apply()
+    }
     var elapsedSeconds by remember { mutableLongStateOf(0L) }
     var colorBrightness by remember { mutableFloatStateOf(prefs.getFloat("color_brightness", 1f)) }
     var colorContrast by remember { mutableFloatStateOf(prefs.getFloat("color_contrast", 1f)) }
@@ -325,7 +342,7 @@ fun StreamForgeApp(
     LaunchedEffect(isStreaming, isRecording) { CastDooFeedback.muted = isStreaming || isRecording }
 
     MaterialTheme(
-        colorScheme = if (uiThemeMode == "light") lightColorScheme(
+        colorScheme = if (uiThemeMode != "black") lightColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
@@ -372,9 +389,6 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab != 14 && selectedTab != 5 && selectedTab != 24) {
-                        StudioHeader(isStreaming, isRecording, unreadChats = CastDooChatBridge.unread, onChat = { selectedTab = 14 }, onSettings = { selectedTab = 4 }, onProfile = { selectedTab = 13 }, onSubscription = { selectedTab = 17 }, onActivity = { selectedTab = 20 })
-                    }
                     if (selectedTab == 0 || selectedTab == 2) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio") }, modifier = Modifier.weight(1f))
@@ -784,48 +798,112 @@ fun StreamForgeApp(
                 }
                 val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
                 if (selectedTab >= 0 && selectedTab != 21 && !keyboardOpen) {
-                    if (selectedTab != 9) HorizontalDivider(color = CastDooPalette.Rule, thickness = 1.dp)
-                    NavigationBar(
-                        containerColor = CastDooPalette.LightBackground,
-                        contentColor = Accent,
-                        tonalElevation = 0.dp,
-                        modifier = Modifier.fillMaxWidth()
+                    Surface(
+                        color = Panel,
+                        contentColor = AppText,
+                        shape = RoundedCornerShape(30.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+                        shadowElevation = 14.dp,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
-                    val destinations = buildList {
-                        add(Triple(0, "Studio", Icons.Outlined.Videocam))
-                        add(Triple(16, "Home", Icons.Outlined.Home))
-                        add(Triple(24, "Discover", Icons.Outlined.Explore))
-                        add(Triple(9, "Party", Icons.Outlined.Groups))
-                        add(Triple(18, "Creator", Icons.Outlined.AccountCircle))
-                    }
-                    destinations.forEach { (tab, label, icon) ->
-                        val isSelected = selectedTab == tab
-                        NavigationBarItem(
-                            selected = isSelected,
-                            onClick = {
-                                selectedTab = tab
-                                if (tab == 18) selectedCreatorId = ""
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = label,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            label = { Text(label, fontSize = 12.sp, maxLines = 1) },
-                            alwaysShowLabel = true,
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Accent,
-                                selectedTextColor = CastDooPalette.LightText,
-                                indicatorColor = CastDooPalette.LavenderTint,
-                                unselectedIconColor = CastDooPalette.LightMuted,
-                                unselectedTextColor = CastDooPalette.LightMuted
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val destinations = listOf(
+                                Triple(0, "Studio", Icons.Outlined.Videocam),
+                                Triple(16, "Home", Icons.Outlined.Home),
+                                Triple(24, "Discover", Icons.Outlined.Explore),
+                                Triple(9, "Party", Icons.Outlined.Groups),
+                                Triple(18, "Creator", Icons.Outlined.AccountCircle)
                             )
-                        )
-                    }
+                            destinations.forEach { (tab, label, icon) ->
+                                val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
+                                Box(
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                        .clip(RoundedCornerShape(22.dp))
+                                        .background(if (selected) Accent.copy(alpha = if (uiThemeMode == "black") .22f else .12f) else Color.Transparent)
+                                        .clickable {
+                                            selectedTab = tab
+                                            if (tab == 18) selectedCreatorId = ""
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(icon, contentDescription = label, tint = if (selected) Accent else Muted, modifier = Modifier.size(23.dp))
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(48.dp)) {
+                                    Icon(androidx.compose.material.icons.Icons.Outlined.MoreVert, contentDescription = "More navigation", tint = Muted)
+                                }
+                                DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                                    DropdownMenuItem(text = { Text("Messages") }, onClick = { showQuickMenu = false; selectedTab = 14 })
+                                    DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
+                                    DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
+                                    DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
+                                    DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
+                                    DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
+                                    DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
+                                    DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
+                                    DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
+                                        showQuickMenu = false
+                                        productTourStep = 0
+                                        showProductTour = true
+                                    })
+                                }
+                            }
+                        }
                     }
                 }
+            }
+            if (showProductTour) {
+                val tour = listOf(
+                    "Welcome to the new CastDoo" to "A cleaner interface with no permanent CastDoo heading. Your workspace now gets the full screen.",
+                    "Floating navigation" to "Use the floating dock to move between Studio, Home, Discover, Party and Creator. Open More for messages, account, settings and help.",
+                    "Studio and Scene" to "Studio contains your live and recording controls. Switch to Scene to arrange what viewers see.",
+                    "Discover" to "Explore creators and community activity from Discover. Open a creator profile to learn more.",
+                    "Party and messages" to "Join a Party for live interaction, or open Messages from the More menu for private conversations.",
+                    "AI assistant" to "The movable AI shortcut stays available above your workspace. Drag it away from important controls.",
+                    "Themes and personalisation" to "Settings now offers pure Black, pure White and your original Blue + White theme. Your selection is saved on this device.",
+                    "You're ready" to "You can replay this product tour any time from More → Replay product tour."
+                )
+                val step = tour[productTourStep.coerceIn(tour.indices)]
+                AlertDialog(
+                    onDismissRequest = {
+                        showProductTour = false
+                        prefs.edit().putBoolean("product_tour_seen", true).apply()
+                    },
+                    title = { Text(step.first, color = AppText, fontWeight = FontWeight.SemiBold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("CASTDOO GUIDE  ·  ${productTourStep + 1} OF ${tour.size}", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(step.second, color = Muted, lineHeight = 21.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                tour.indices.forEach { index ->
+                                    Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (index <= productTourStep) Accent else CastDooPalette.Rule))
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            if (productTourStep < tour.lastIndex) productTourStep++ else {
+                                showProductTour = false
+                                prefs.edit().putBoolean("product_tour_seen", true).apply()
+                            }
+                        }) { Text(if (productTourStep == tour.lastIndex) "Finish" else "Next", color = Accent) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showProductTour = false
+                            prefs.edit().putBoolean("product_tour_seen", true).apply()
+                        }) { Text("Skip", color = Muted) }
+                    },
+                    containerColor = Panel,
+                    titleContentColor = AppText,
+                    textContentColor = Muted
+                )
             }
             if (selectedTab != 5 && aiEnabled) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1423,9 +1501,10 @@ private fun SettingsPanel(
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Text("Interface theme", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = uiThemeMode == "dark", onClick = { onThemeMode("dark") }, label = { Text("Dark") })
-                FilterChip(selected = uiThemeMode == "light", onClick = { onThemeMode("light") }, label = { Text("Light") })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = uiThemeMode == "black", onClick = { onThemeMode("black") }, label = { Text("Black") })
+                FilterChip(selected = uiThemeMode == "white", onClick = { onThemeMode("white") }, label = { Text("White") })
+                FilterChip(selected = uiThemeMode == "classic", onClick = { onThemeMode("classic") }, label = { Text("Blue + White") })
             }
             Text("Accent colour", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             val colourBank = listOf("#8065D8", "#6B9FC8", "#32866C", "#B66B35", "#B95C68", "#A58BCB", "#85BFA9", "#DDAA8C", "#8C9DB2", "#D29AB2", "#777481", "#292733")
