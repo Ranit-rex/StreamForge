@@ -76,12 +76,13 @@ internal fun resolveCastDooThemePreference(context: android.content.Context, sys
 @Composable
 fun CastDooSplashGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val savedTheme = remember(context) { resolveCastDooThemePreference(context, androidx.compose.foundation.isSystemInDarkTheme()) }
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val savedTheme = remember(context, systemDark) { resolveCastDooThemePreference(context, systemDark) }
     val splashTheme = when (savedTheme) {
         "black", "dark" -> "black"
         "white", "light" -> "white"
         "classic" -> "classic"
-        else -> if (androidx.compose.foundation.isSystemInDarkTheme()) "black" else "white"
+        else -> if (systemDark) "black" else "white"
     }
     val rich = remember { CastDooPerformance.animationsEnabled(context) }
     // Compose the real app immediately behind the splash, then keep the branded reveal
