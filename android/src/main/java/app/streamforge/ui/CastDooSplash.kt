@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,6 +57,13 @@ import kotlinx.coroutines.delay
 @Composable
 fun CastDooSplashGate(content: @Composable () -> Unit) {
     val context = LocalContext.current
+    val savedTheme = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE).getString("ui_theme_mode", null) }
+    val splashTheme = when (savedTheme) {
+        "black", "dark" -> "black"
+        "white", "light" -> "white"
+        "classic" -> "classic"
+        else -> if (androidx.compose.foundation.isSystemInDarkTheme()) "black" else "white"
+    }
     val rich = remember { CastDooPerformance.animationsEnabled(context) }
     // Compose the real app immediately behind the splash, then keep the branded reveal
     // only long enough for the first content frame to be ready. Faster devices get a short reveal;
@@ -78,7 +84,7 @@ fun CastDooSplashGate(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         if (contentReady || finished) content()
         AnimatedVisibility(visible = !finished, exit = fadeOut(tween(120))) {
-            CastDooSplashScene(rich = rich, totalMs = totalMs)
+            CastDooSplashScene(rich = rich, totalMs = totalMs, theme = splashTheme)
         }
     }
 }
@@ -98,7 +104,11 @@ private fun easeOutBack(x: Float): Float {
  * then the colour opens from the centre like an iris and the sign-in screen is already there.
  */
 @Composable
-private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
+private fun CastDooSplashScene(rich: Boolean, totalMs: Long, theme: String) {
+    val dark = theme == "black"
+    val splashBackground = if (dark) Color.Black else Color.White
+    val foreground = if (dark) Color.White else Color(0xFF111111)
+    val markAccent = if (theme == "classic") Color(0xFF1763C6) else Color(0xFF8065D8)
     val timeline = remember { Animatable(0f) }
     LaunchedEffect(Unit) { timeline.animateTo(1f, tween(totalMs.toInt(), easing = LinearEasing)) }
     val t = timeline.value
@@ -114,10 +124,10 @@ private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
         Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawBehind {
-                drawRect(Brush.linearGradient(listOf(Color(0xFF1763C6), Color(0xFF6A56D6), Color(0xFFD96A9D)), Offset(0f, 0f), Offset(size.width, size.height)))
+                drawRect(splashBackground)
                 if (revealEased > 0f) {
                     val maxRadius = kotlin.math.hypot(size.width, size.height)
-                    drawCircle(Color.Black, radius = revealEased * maxRadius, center = Offset(size.width / 2f, size.height * .45f), blendMode = BlendMode.Clear)
+                    drawCircle(splashBackground, radius = revealEased * maxRadius, center = Offset(size.width / 2f, size.height * .45f), blendMode = BlendMode.Clear)
                 }
             },
         contentAlignment = Alignment.Center
@@ -133,8 +143,8 @@ private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
                     if (rich) for (i in 0 until 3) {
                         val p = (wave + i / 3f) % 1f
                         drawCircle(Color.White.copy(alpha = (1f - p) * .5f * segment(t, .12f, .3f)), radius = base + p * 70.dp.toPx(), center = center, style = Stroke(width = 2.dp.toPx()))
-                    } else drawCircle(Color.White.copy(alpha = .28f), radius = base + 16.dp.toPx(), center = center, style = Stroke(width = 2.dp.toPx()))
-                    drawCircle(Color.White, base, center)
+                    } else drawCircle(foreground.copy(alpha = .28f), radius = base + 16.dp.toPx(), center = center, style = Stroke(width = 2.dp.toPx()))
+                    drawCircle(foreground, base, center)
                     val k = markIn.coerceAtLeast(0f)
                     val tri = Path().apply {
                         moveTo(center.x - 10.dp.toPx() * k + 4.dp.toPx() * k, center.y - 17.dp.toPx() * k)
@@ -142,14 +152,14 @@ private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
                         lineTo(center.x - 10.dp.toPx() * k + 4.dp.toPx() * k, center.y + 17.dp.toPx() * k)
                         close()
                     }
-                    drawPath(tri, Brush.linearGradient(listOf(Color(0xFF1763C6), Color(0xFFD96A9D)), Offset(center.x - 20f, center.y - 20f), Offset(center.x + 30f, center.y + 30f)))
+                    drawPath(tri, markAccent)
                 }
             }
             Row(horizontalArrangement = Arrangement.Center) {
                 letters.forEachIndexed { i, ch ->
                     val p = easeOutBack(segment(t, .16f + i * .05f, .38f + i * .05f))
                     Text(
-                        ch.toString(), color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.ExtraBold,
+                        ch.toString(), color = foreground, fontSize = 48.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.graphicsLayer {
                             alpha = segment(t, .16f + i * .05f, .26f + i * .05f)
                             translationY = (1f - p) * 46.dp.toPx()
@@ -159,7 +169,7 @@ private fun CastDooSplashScene(rich: Boolean, totalMs: Long) {
             }
             Text(
                 "Stream, record, hang out",
-                color = Color.White.copy(alpha = .92f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                color = foreground.copy(alpha = .82f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(top = 8.dp).graphicsLayer { alpha = tagIn; translationY = (1f - tagIn) * 12.dp.toPx() }
             )
         }
