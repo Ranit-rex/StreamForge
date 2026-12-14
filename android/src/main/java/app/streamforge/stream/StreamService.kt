@@ -1181,8 +1181,8 @@ class StreamService : Service(), ConnectChecker {
             stream?.changeVideoSource(createScreenSource(projection!!))
             configureAudioMix(recordingMode = true)
             installColorFilters()
-            // Prepare the projection and encoder before the countdown. MainActivity starts
-            // the MP4 muxer at the exact countdown deadline, with no encoder warm-up afterward.
+            // Prepare the projection and primary stream/audio pipeline before the countdown.
+            // The isolated MP4 encoder is allocated only when recording actually starts.
             recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
             recordingStartRunnable = null
             status.value = "Ready to record"
