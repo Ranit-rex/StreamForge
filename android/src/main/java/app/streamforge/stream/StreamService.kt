@@ -51,6 +51,7 @@ import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.input.sources.OrientationForced
 import com.pedro.encoder.input.gl.render.RenderMode
 import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
 import com.pedro.library.generic.GenericStream
@@ -399,6 +400,12 @@ class StreamService : Service(), ConnectChecker {
         }
     }
 
+    /** Keep the encoded canvas orientation tied to the selected output ratio, not phone rotation. */
+    private fun applyOutputOrientation(width: Int, height: Int) {
+        val orientation = if (height > width) OrientationForced.PORTRAIT else OrientationForced.LANDSCAPE
+        stream?.getGlInterface()?.forceOrientation(orientation)
+    }
+
     private fun startStudioPreview(intent: Intent) {
         if (streaming.value || recording.value || studioPreviewReady.value) return
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
@@ -432,7 +439,7 @@ class StreamService : Service(), ConnectChecker {
             stream?.forceBt709Color(true)
             val prepared = stream?.prepareVideo(profile.width, profile.height, 4_500_000.coerceIn(profile.minBitrate, profile.maxBitrate), profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
             if (!prepared) throw IllegalStateException("Could not prepare the preview encoder")
-            stream?.getGlInterface()?.setCameraOrientation(0)
+            applyOutputOrientation(profile.width, profile.height)
             stream?.changeVideoSource(createScreenSource(projection!!))
             configureAudioMix()
             installColorFilters()
@@ -511,7 +518,7 @@ class StreamService : Service(), ConnectChecker {
                 stream?.forceBt709Color(true)
                 val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
                 if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
-                stream?.getGlInterface()?.setCameraOrientation(0)
+                applyOutputOrientation(profile.width, profile.height)
                 stream?.changeVideoSource(createScreenSource(projection!!))
                 configureAudioMix()
                 installColorFilters()
@@ -631,7 +638,8 @@ class StreamService : Service(), ConnectChecker {
             val widthScale = 0.20f
             val outputAspect = activeStreamWidth.toFloat() / activeStreamHeight.coerceAtLeast(1)
             setScale(widthScale, widthScale * outputAspect / 4f)
-            setPosition(-0.76f, -0.82f)
+            setPosition(-0.72f, -0.82f)
+            alpha = 0.92f
             setRenderMode(RenderMode.STREAM_ONLY)
         }
         streamWatermarkFilter = filter
