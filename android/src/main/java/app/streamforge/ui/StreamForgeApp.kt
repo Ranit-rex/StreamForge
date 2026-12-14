@@ -433,24 +433,24 @@ fun StreamForgeApp(
             Box(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
                     Modifier.fillMaxSize().fillMaxWidth()
-                        .then(if (selectedTab == 14) Modifier.background(CastDooChatBackground) else Modifier)
+                        .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 14 || selectedTab == 17 || selectedTab == 19 || selectedTab == 21 || selectedTab == 22 || selectedTab == 24) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 17 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
-                            start = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
-                            top = when (selectedTab) { 2 -> 4.dp; 5, 14, 24 -> 0.dp; else -> 6.dp },
-                            end = when (selectedTab) { 2 -> 8.dp; 5, 14, 24 -> 0.dp; else -> 14.dp },
+                            start = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
+                            top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
+                            end = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             bottom = when {
                                 showFloatingToolbar && pageScrolls -> 88.dp
                                 selectedTab == 2 -> 4.dp
-                                selectedTab == 5 || selectedTab == 14 || selectedTab == 24 -> 0.dp
+                                selectedTab == 5 -> 0.dp
                                 else -> 6.dp
                             }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 14 || selectedTab == 24) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab in setOf(0, 2, 3, 4, 9, 24)) {
-                        val pageHeading = when (selectedTab) { 0 -> "Studio"; 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; 9 -> "Party"; else -> "Discover" }
+                    if (selectedTab in setOf(0, 2, 3, 4, 9)) {
+                        val pageHeading = when (selectedTab) { 0 -> "Studio"; 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; else -> "Party" }
                         Text(pageHeading, color = AppText, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
                     }
                     if (selectedTab == 0 || selectedTab == 2) {
@@ -498,8 +498,6 @@ fun StreamForgeApp(
                             }
                         )
                         3 -> RecordingLibrary()
-                        14 -> CastDooChatPage(onHome = { selectedTab = 16 }, onConversationOpenChange = { chatConversationOpen = it })
-                        24 -> CastDooDiscoveryScreen(onOpenCreator = { id -> selectedCreatorId = id; selectedTab = 22 })
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
@@ -518,11 +516,8 @@ fun StreamForgeApp(
                         11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
-                        23 -> CastDooProfileEditScreen(onBack = { selectedTab = 18 })
-                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 18 })
-                        18 -> CastDooCreatorProfile(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 }, onOpenHelp = { selectedTab = 19 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 }, onOpenCreatorSearch = { selectedTab = 21 }, onOpenEdit = { selectedTab = 23 })
-                        21 -> CastDooCreatorSearchScreen(onBack = { selectedTab = 18 }, onOpenCreatorProfile = { id -> selectedCreatorId = id; selectedTab = 22 })
-                        22 -> CastDooPublicCreatorProfile(profileId = selectedCreatorId, onBack = { selectedCreatorId = ""; selectedTab = 21 })
+                        23 -> CastDooProfileEditScreen(onBack = { selectedTab = 13 })
+                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
@@ -877,16 +872,16 @@ fun StreamForgeApp(
                             val destinations = listOf(
                                 Triple(0, "Studio", Icons.Outlined.Videocam),
                                 Triple(16, "Home", Icons.Outlined.Home),
-                                Triple(14, "Chat", Icons.Outlined.ChatBubbleOutline),
+                                
                                 Triple(9, "Party", Icons.Outlined.Groups),
-                                Triple(18, "Creator", Icons.Outlined.AccountCircle)
+                                Triple(13, "Account", Icons.Outlined.AccountCircle)
                             )
                             destinations.forEach { (tab, label, icon) ->
                                 val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
                                 IconButton(
                                     onClick = {
                                         selectedTab = tab
-                                        if (tab == 18) selectedCreatorId = ""
+                                        if (tab == 13) selectedCreatorId = ""
                                     },
                                     modifier = Modifier.size(49.dp)
                                 ) {
@@ -903,7 +898,6 @@ fun StreamForgeApp(
                                     Icon(Icons.Outlined.MoreVert, contentDescription = "More", tint = AppText, modifier = Modifier.size(25.dp))
                                 }
                                 DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
-                                    DropdownMenuItem(text = { Text("Discover") }, onClick = { showQuickMenu = false; selectedTab = 24 })
                                     DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
                                     DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
                                     DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
@@ -937,13 +931,10 @@ fun StreamForgeApp(
             if (showProductTour && !compactMode) {
                 val tour = listOf(
                     "Welcome to the new CastDoo" to "The permanent CastDoo heading is gone, giving every screen more room. Your workspace now fills the display.",
-                    "Floating navigation" to "Use the floating toolbar for Studio, Home, Chat, Party and Creator. Tap the arrow to collapse or expand it. It hides inside private chats and AI.",
+                    "Floating navigation" to "Use the floating toolbar for Studio, Home, Party and Account. Tap the arrow to collapse or expand it.",
                     "Studio" to "Start or stop a live stream, begin a recording, and adjust your output settings from Studio.",
                     "Scene" to "Open Scene to arrange your stream layout and choose what viewers see.",
-                    "Discover" to "Open More → Discover to explore creators and community activity, then open a creator profile to connect.",
                     "Party" to "Join a live room to talk and spend time with friends. Party rooms are temporary social spaces.",
-                    "Messages and calls" to "Use Chat on the floating dock for private conversations and calls. Unread conversations are highlighted there.",
-                    "Creator profile" to "Your Creator area contains your public profile, followers, creator search and membership options.",
                     "Recordings and editors" to "Open More → Recordings to find saved captures. Video and photo editors are available from the app tools.",
                     "AI assistant" to "The movable AI shortcut stays above your workspace. Drag it away from important controls, or turn it off in Settings.",
                     "Themes and personalisation" to "Settings offers pure Black, pure White and your original Blue + White theme. Your selection is saved on this device.",
@@ -1901,7 +1892,7 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
             QuickTile("♧", "Notifications", "Your announcements", Modifier.weight(1f)) { onNavigate(12) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("◎", "Profile", "Account & preferences", Modifier.weight(1f)) { onNavigate(18) }
+            QuickTile("◎", "Account", "Personal details & preferences", Modifier.weight(1f)) { onNavigate(13) }
             QuickTile("✦", "Creator tools", "More workspace features", Modifier.weight(1f)) { onNavigate(8) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
