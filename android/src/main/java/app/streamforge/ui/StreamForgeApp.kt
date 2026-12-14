@@ -821,59 +821,66 @@ fun StreamForgeApp(
                 }
                 val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
                 if (selectedTab >= 0 && selectedTab != 21 && !keyboardOpen) {
-                    Surface(
-                        color = Panel,
-                        contentColor = AppText,
-                        shape = RoundedCornerShape(30.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
-                        shadowElevation = 14.dp,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)
+                    // The wrapper stays fully transparent; only the floating dock is elevated.
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            color = Panel,
+                            contentColor = AppText,
+                            shape = RoundedCornerShape(30.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, CastDooPalette.Rule),
+                            shadowElevation = 16.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            val destinations = listOf(
-                                Triple(0, "Studio", Icons.Outlined.Videocam),
-                                Triple(16, "Home", Icons.Outlined.Home),
-                                Triple(24, "Discover", Icons.Outlined.Explore),
-                                Triple(9, "Party", Icons.Outlined.Groups),
-                                Triple(18, "Creator", Icons.Outlined.AccountCircle)
-                            )
-                            destinations.forEach { (tab, label, icon) ->
-                                val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
-                                Box(
-                                    modifier = Modifier.weight(1f).height(48.dp)
-                                        .clip(RoundedCornerShape(22.dp))
-                                        .background(if (selected) Accent.copy(alpha = if (uiThemeMode == "black") .22f else .12f) else Color.Transparent)
-                                        .clickable {
-                                            selectedTab = tab
-                                            if (tab == 18) selectedCreatorId = ""
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(icon, contentDescription = label, tint = if (selected) Accent else Muted, modifier = Modifier.size(23.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val destinations = listOf(
+                                    Triple(0, "Studio", Icons.Outlined.Videocam),
+                                    Triple(16, "Home", Icons.Outlined.Home),
+                                    Triple(14, "Chat", Icons.Outlined.ChatBubbleOutline),
+                                    Triple(9, "Party", Icons.Outlined.Groups),
+                                    Triple(18, "Creator", Icons.Outlined.AccountCircle)
+                                )
+                                destinations.forEach { (tab, label, icon) ->
+                                    val selected = if (tab == 0) selectedTab == 0 || selectedTab == 2 else selectedTab == tab
+                                    Box(
+                                        modifier = Modifier.weight(1f).height(54.dp)
+                                            .clip(RoundedCornerShape(22.dp))
+                                            .background(if (selected) Accent.copy(alpha = if (uiThemeMode == "black") .28f else .14f) else Color.Transparent)
+                                            .clickable {
+                                                selectedTab = tab
+                                                if (tab == 18) selectedCreatorId = ""
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(icon, contentDescription = label, tint = if (selected) Accent else Muted, modifier = Modifier.size(25.dp))
+                                    }
                                 }
-                            }
-                            Box {
-                                IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(48.dp)) {
-                                    Text("•••", color = Muted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                }
-                                DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
-                                    DropdownMenuItem(text = { Text("Messages") }, onClick = { showQuickMenu = false; selectedTab = 14 })
-                                    DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
-                                    DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
-                                    DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
-                                    DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
-                                    DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
-                                    DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
-                                    DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
-                                    DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
-                                        showQuickMenu = false
-                                        productTourStep = 0
-                                        showProductTour = true
-                                    })
+                                Box {
+                                    IconButton(onClick = { showQuickMenu = true }, modifier = Modifier.size(54.dp)) {
+                                        Text("•••", color = AppText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    DropdownMenu(expanded = showQuickMenu, onDismissRequest = { showQuickMenu = false }) {
+                                        DropdownMenuItem(text = { Text("Discover") }, onClick = { showQuickMenu = false; selectedTab = 24 })
+                                        DropdownMenuItem(text = { Text("Messages") }, onClick = { showQuickMenu = false; selectedTab = 14 })
+                                        DropdownMenuItem(text = { Text("Account") }, onClick = { showQuickMenu = false; selectedTab = 13 })
+                                        DropdownMenuItem(text = { Text("Settings") }, onClick = { showQuickMenu = false; selectedTab = 4 })
+                                        DropdownMenuItem(text = { Text("Notifications") }, onClick = { showQuickMenu = false; selectedTab = 12 })
+                                        DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
+                                        DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
+                                        DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
+                                        DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
+                                        DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
+                                            showQuickMenu = false
+                                            productTourStep = 0
+                                            showProductTour = true
+                                        })
+                                    }
                                 }
                             }
                         }
@@ -883,12 +890,12 @@ fun StreamForgeApp(
             if (showProductTour && !compactMode) {
                 val tour = listOf(
                     "Welcome to the new CastDoo" to "The permanent CastDoo heading is gone, giving every screen more room. Your workspace now fills the display.",
-                    "Floating navigation" to "Use the floating dock for Studio, Home, Discover, Party and Creator. Open More for the rest of the app.",
+                    "Floating navigation" to "Use the larger floating dock for Studio, Home, Chat, Party and Creator. Discover is now inside More.",
                     "Studio" to "Start or stop a live stream, begin a recording, and adjust your output settings from Studio.",
                     "Scene" to "Open Scene to arrange your stream layout and choose what viewers see.",
-                    "Discover" to "Explore creators and community activity. Open a creator profile to connect and learn more.",
+                    "Discover" to "Open More → Discover to explore creators and community activity, then open a creator profile to connect.",
                     "Party" to "Join a live room to talk and spend time with friends. Party rooms are temporary social spaces.",
-                    "Messages and calls" to "Open More → Messages for private conversations and calls. Unread conversations remain accessible from there.",
+                    "Messages and calls" to "Use Chat on the floating dock for private conversations and calls. Unread conversations are highlighted there.",
                     "Creator profile" to "Your Creator area contains your public profile, followers, creator search and membership options.",
                     "Recordings and editors" to "Open More → Recordings to find saved captures. Video and photo editors are available from the app tools.",
                     "AI assistant" to "The movable AI shortcut stays above your workspace. Drag it away from important controls, or turn it off in Settings.",
