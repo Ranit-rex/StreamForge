@@ -51,9 +51,12 @@ import com.pedro.encoder.input.sources.audio.MixAudioSource
 import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
+import com.pedro.encoder.input.gl.render.RenderMode
+import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import app.streamforge.ui.PartyVoiceService
@@ -126,6 +129,10 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private var stream: GenericStream? = null
+    private var streamWatermarkFilter: ImageFilterRender? = null
+    private var streamWatermarkBitmap: Bitmap? = null
+    private var streamWatermarkInstalled = false
+    private var creatorEntitlementListener: ListenerRegistration? = null
     private val microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
@@ -421,7 +428,7 @@ class StreamService : Service(), ConnectChecker {
             streamResolution.value = "${profile.width} × ${profile.height}"
             streamFps.value = profile.fps
             stream?.forceBt709Color(true)
-            val prepared = stream?.prepareVideo(profile.width, profile.height, 4_500_000.coerceIn(profile.minBitrate, profile.maxBitrate), profile.fps, rotation = 0) == true
+            val prepared = stream?.prepareVideo(profile.width, profile.height, 4_500_000.coerceIn(profile.minBitrate, profile.maxBitrate), profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
             if (!prepared) throw IllegalStateException("Could not prepare the preview encoder")
             stream?.getGlInterface()?.setCameraOrientation(0)
             stream?.changeVideoSource(createScreenSource(projection!!))
@@ -500,7 +507,7 @@ class StreamService : Service(), ConnectChecker {
                 activeStreamHeight = profile.height
                 bitrateKbps.value = 0L
                 stream?.forceBt709Color(true)
-                val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0) == true
+                val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
                 if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
                 stream?.getGlInterface()?.setCameraOrientation(0)
                 stream?.changeVideoSource(createScreenSource(projection!!))
@@ -593,10 +600,69 @@ class StreamService : Service(), ConnectChecker {
         // changes update uniforms only; no filter-list mutations happen live.
         activeStream.getGlInterface().setFilter(filter)
         colorGradingFilter = filter
+        installStreamWatermark(activeStream)
         activeScreenSource?.let { filter.setScreenSourceSize(it.width, it.height) }
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
+    /**
+     * Fixed CastDoo PNG watermark. It is attached to the stream-only render pass,
+     * never to preview, local MP4 recording, or screenshots.
+     */
+    private fun installStreamWatermark(activeStream: GenericStream) {
+        creatorEntitlementListener?.remove()
+        streamWatermarkFilter?.let { old ->
+            if (streamWatermarkInstalled) runCatching { activeStream.getGlInterface().removeFilter(old) }
+        }
+        streamWatermarkInstalled = false
+        streamWatermarkBitmap?.let { if (!it.isRecycled) it.recycle() }
+        val bitmap = BitmapFactory.decodeResource(resources, app.streamforge.R.drawable.castdoo_watermark)
+            ?: throw IllegalStateException("CastDoo watermark PNG could not be loaded")
+        streamWatermarkBitmap = bitmap
+        val filter = ImageFilterRender().apply {
+            setImage(bitmap)
+            // 4:1 mark sized from the encoded output frame, not the phone display.
+            setScale(0.19f, 0.0475f)
+            setPosition(-0.76f, -0.82f)
+            setRenderMode(RenderMode.STREAM_ONLY)
+        }
+        streamWatermarkFilter = filter
+        activeStream.getGlInterface().addFilter(filter)
+        streamWatermarkInstalled = true
+        observeCreatorEntitlement(activeStream)
+    }
+
+    /**
+     * Entitlements are server-owned in creator_entitlements/{uid}. Missing,
+     * expired, malformed, or unreadable records fail closed to the Free watermark.
+     */
+    private fun observeCreatorEntitlement(activeStream: GenericStream) {
+        creatorEntitlementListener?.remove()
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+        creatorEntitlementListener = FirebaseFirestore.getInstance()
+            .collection("creator_entitlements")
+            .document(uid)
+            .addSnapshotListener { snapshot, error ->
+                val plan = snapshot?.getString("plan")?.lowercase(Locale.US)
+                val expiry = snapshot?.getTimestamp("expiresAt")?.toDate()
+                val paidCreator = error == null &&
+                    snapshot?.getBoolean("active") == true &&
+                    plan in setOf("plus", "max", "creator_plus", "creator_max") &&
+                    (expiry == null || expiry.after(Date()))
+                setStreamWatermarkEnabled(!paidCreator, activeStream)
+            }
+    }
+
+    private fun setStreamWatermarkEnabled(enabled: Boolean, activeStream: GenericStream) {
+        val filter = streamWatermarkFilter ?: return
+        if (enabled == streamWatermarkInstalled) return
+        if (enabled) {
+            activeStream.getGlInterface().addFilter(filter)
+        } else {
+            activeStream.getGlInterface().removeFilter(filter)
+        }
+        streamWatermarkInstalled = enabled
+    }
     private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
         if (!item.optBoolean("chromaKeyEnabled", false)) return null
         val key = runCatching { AndroidColor.parseColor(item.optString("chromaKeyColor", "#00FF00")) }.getOrNull() ?: return null
@@ -2692,6 +2758,12 @@ class StreamService : Service(), ConnectChecker {
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
         stream = null
         previewView = null
+        creatorEntitlementListener?.remove()
+        creatorEntitlementListener = null
+        streamWatermarkBitmap?.let { if (!it.isRecycled) it.recycle() }
+        streamWatermarkBitmap = null
+        streamWatermarkFilter = null
+        streamWatermarkInstalled = false
         colorGradingFilter = null
         runCatching { projection?.stop() }
         projection = null
