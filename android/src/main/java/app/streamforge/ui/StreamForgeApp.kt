@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.platform.LocalContext
@@ -236,7 +237,7 @@ fun StreamForgeApp(
             "dark", "black" -> "black"
             "white" -> "white"
             "classic" -> "classic"
-            "light" -> "classic"
+            "light" -> "black"
             else -> "black"
         })
     }
@@ -341,12 +342,16 @@ fun StreamForgeApp(
 
     LaunchedEffect(isStreaming, isRecording) { CastDooFeedback.muted = isStreaming || isRecording }
 
+    val castDooFontFamily = remember {
+        FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))
+    }
     MaterialTheme(
+        typography = Typography(defaultFontFamily = castDooFontFamily),
         colorScheme = if (uiThemeMode != "black") lightColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
             surfaceVariant = PanelRaised, onSurfaceVariant = Muted,
-            outline = if (uiThemeMode == "light") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
+            outline = if (uiThemeMode != "black") CastDooPalette.LightRule else CastDooPalette.Rule, error = CastDooPalette.Danger
         ) else darkColorScheme(
             primary = Accent, onPrimary = CastDooPalette.LightSurface, secondary = CastDooPalette.AccentAlt,
             background = Background, surface = Panel, onSurface = AppText,
