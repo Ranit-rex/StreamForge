@@ -15,7 +15,7 @@ markers = [
     "STREAM_ONLY" in render_mode and "RECORD_ONLY" in render_mode,
     "isRecord: Boolean = false" in main_render,
     "mainRender.drawFilters(false, false)" in gl_stream and "mainRender.drawFilters(false, true)" in gl_stream,
-    "recordEncoderStarted" in stream_base and "startRecordEncoder()" in stream_base,
+    "recordEncoderStarted" in stream_base and "recordEncoderPrepared" in stream_base and "startRecordEncoder()" in stream_base,
     'agp = "9.5.0"' in versions and 'kotlin = "2.4.20"' in versions,
     "foojay-resolver-convention" not in root_settings,
 ]
@@ -135,14 +135,21 @@ replace_once(
     "library/src/main/java/com/pedro/library/base/StreamBase.kt",
     """  private var differentRecordResolution = false""",
     """  private var differentRecordResolution = false
-  // The dedicated record encoder is prepared up front but only runs while recording.
+  // Allocate the isolated MP4 encoder only when recording is requested.
+  private var recordEncoderPrepared = false
   private var recordEncoderStarted = false"""
 )
 
 replace_once(
     "library/src/main/java/com/pedro/library/base/StreamBase.kt",
-    """    recordController.startRecord(path, listener, usedTracks)
-    if (!isStreaming) startSources()
+    """    if (differentRecordResolution && !recordEncoderPrepared) {
+      if (!videoEncoderRecord.prepareVideoEncoder()) {
+        throw IllegalStateException("Device cannot prepare an isolated recording encoder")
+      }
+      recordEncoderPrepared = true
+    }
+    recordController.startRecord(path, listener, usedTracks)
+    if (!isStreaming) startSources() else startRecordEncoder()
   }""",
     """    recordController.startRecord(path, listener, usedTracks)
     if (!isStreaming) startSources() else startRecordEncoder()
@@ -162,15 +169,13 @@ replace_once(
     """  fun stopRecord(): Boolean {
     // Stop the isolated MP4 encoder before finalizing the muxer. The live encoder
     // remains untouched, so a live session continues without a gap.
-    if (isStreaming && differentRecordResolution) {
-      stopRecordEncoder()
-    }
+    if (isStreaming && differentRecordResolution) stopRecordEncoder()
     recordController.stopRecord()
+    if (differentRecordResolution) recordEncoderPrepared = false
     if (!isStreaming) {
       stopSources()
       return prepareEncoders()
     }
-    if (differentRecordResolution && !videoEncoderRecord.prepareVideoEncoder()) return false
     return true
   }"""
 )
@@ -192,6 +197,12 @@ replace_once(
   }""",
     """  private fun startRecordEncoder() {
     if (!differentRecordResolution || recordEncoderStarted) return
+    if (!recordEncoderPrepared) {
+      if (!videoEncoderRecord.prepareVideoEncoder()) {
+        throw IllegalStateException("Device cannot prepare an isolated recording encoder")
+      }
+      recordEncoderPrepared = true
+    }
     val startTs = TimeUtils.getCurrentTimeMicro()
     videoEncoderRecord.start(startTs)
     glInterface.addMediaCodecRecordSurface(videoEncoderRecord.inputSurface)
@@ -229,9 +240,26 @@ replace_once(
     """    glInterface.removeMediaCodecSurface()
     glInterface.removeMediaCodecRecordSurface()
     videoEncoder.stop()
-    videoEncoderRecord.stop()
+    if (recordEncoderPrepared) videoEncoderRecord.stop()
+    recordEncoderPrepared = false
     recordEncoderStarted = false
     audioEncoder.stop()"""
+)
+
+replace_once(
+    "library/src/main/java/com/pedro/library/base/StreamBase.kt",
+    """  private fun prepareEncoders(): Boolean {
+    if (differentRecordResolution) {
+      val result = videoEncoderRecord.prepareVideoEncoder()
+      if (!result) return false
+    }
+    return videoEncoder.prepareVideoEncoder() && audioEncoder.prepareAudioEncoder()
+  }""",
+    """  private fun prepareEncoders(): Boolean {
+    // The recording encoder is prepared lazily by startRecord. This keeps live-only
+    // sessions compatible with devices that cannot allocate a second video encoder.
+    return videoEncoder.prepareVideoEncoder() && audioEncoder.prepareAudioEncoder()
+  }"""
 )
 
 replace_once(
@@ -245,7 +273,7 @@ replace_once(
     }
     glInterface.removeMediaCodecSurface()""",
     """  fun resetVideoEncoder(): Boolean {
-    if (differentRecordResolution) {
+    if (differentRecordResolution && recordEncoderPrepared) {
       if (recordEncoderStarted) glInterface.removeMediaCodecRecordSurface()
       val result = videoEncoderRecord.reset()
       if (!result) return false
