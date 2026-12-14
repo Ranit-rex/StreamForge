@@ -48,6 +48,11 @@ object CastDooPalette {
     var GlowPink by mutableStateOf(Color(0xFFE88CB4))
     var GlowLilac by mutableStateOf(Color(0xFF8DAEF0))
 
+    init {
+        applyTheme("black")
+        Accent = Color(0xFF8065D8)
+    }
+
     fun applyTheme(mode: String) {
         when (mode) {
             "black" -> {
