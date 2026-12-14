@@ -143,7 +143,7 @@ replace_once(
 replace_once(
     "library/src/main/java/com/pedro/library/base/StreamBase.kt",
     """    recordController.startRecord(path, listener, usedTracks)
-    if (!isStreaming) startSources() else startRecordEncoder()
+    if (!isStreaming) startSources()
   }""",
     """    if (differentRecordResolution && !recordEncoderPrepared) {
       if (!videoEncoderRecord.prepareVideoEncoder()) {
