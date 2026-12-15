@@ -52,12 +52,9 @@ import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.OrientationForced
-import com.pedro.encoder.input.gl.render.RenderMode
-import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import app.streamforge.ui.PartyVoiceService
@@ -130,12 +127,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private var stream: GenericStream? = null
-    private var streamWatermarkFilter: ImageFilterRender? = null
-    private var streamWatermarkBitmap: Bitmap? = null
-    private var streamWatermarkInstalled = false
-    private var creatorEntitlementListener: ListenerRegistration? = null
-    private val creatorEntitlementHandler = Handler(Looper.getMainLooper())
-    private var creatorEntitlementExpiryRunnable: Runnable? = null
     private val microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
@@ -237,6 +228,7 @@ class StreamService : Service(), ConnectChecker {
             val elapsed = ((clock - startedAt).coerceAtLeast(0L) / 1000L)
             overlayTimerLabel?.text = String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60)
             overlayBubbleTimer?.text = String.format(Locale.US, "%02d:%02d", (elapsed % 3600) / 60, elapsed % 60)
+            overlayRoot?.visibility = if (getSharedPreferences("castdoo_app_state", MODE_PRIVATE).getBoolean("foreground", false)) View.GONE else View.VISIBLE
             overlayStatsLabel?.text = "${streamResolution.value}  •  ${bitrateKbps.value} kbps  •  ${streamFps.value} FPS"
             overlayModeLabel?.text = if (streaming.value && recording.value) "Live + recording" else if (recording.value) "Local recording" else "Live stream"
             overlayConnectionLabel?.text = when { streaming.value -> "Connected · ${networkHealth.value}"; recording.value -> "Local capture · ready"; else -> "Session ending" }
@@ -611,84 +603,10 @@ class StreamService : Service(), ConnectChecker {
         // changes update uniforms only; no filter-list mutations happen live.
         activeStream.getGlInterface().setFilter(filter)
         colorGradingFilter = filter
-        installStreamWatermark(activeStream)
         activeScreenSource?.let { filter.setScreenSourceSize(it.width, it.height) }
         applyScene(getSharedPreferences("streamforge_studio", 0).getInt("active_scene", 0))
     }
 
-    /**
-     * Fixed CastDoo PNG watermark. It is attached to the stream-only render pass,
-     * never to preview, local MP4 recording, or screenshots.
-     */
-    private fun installStreamWatermark(activeStream: GenericStream) {
-        creatorEntitlementListener?.remove()
-        creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
-        creatorEntitlementExpiryRunnable = null
-        streamWatermarkFilter?.let { old ->
-            if (streamWatermarkInstalled) runCatching { activeStream.getGlInterface().removeFilter(old) }
-        }
-        streamWatermarkInstalled = false
-        // The GL thread may still be draining a queued filter removal. Keep the prior
-        // bitmap alive until service teardown instead of recycling it during replacement.
-        val bitmap = BitmapFactory.decodeResource(resources, app.streamforge.R.drawable.castdoo_watermark)
-            ?: throw IllegalStateException("CastDoo watermark PNG could not be loaded")
-        streamWatermarkBitmap = bitmap
-        val filter = ImageFilterRender().apply {
-            setImage(bitmap)
-            // Preserve the PNG's 4:1 pixel ratio using the selected encoded output dimensions.
-            // This scales against portrait, square, and landscape streams—not the phone display.
-            val widthScale = 0.20f
-            val outputAspect = activeStreamWidth.toFloat() / activeStreamHeight.coerceAtLeast(1)
-            setScale(widthScale, widthScale * outputAspect / 4f)
-            setPosition(-0.72f, -0.82f)
-            alpha = 0.92f
-            setRenderMode(RenderMode.STREAM_ONLY)
-        }
-        streamWatermarkFilter = filter
-        activeStream.getGlInterface().addFilter(filter)
-        streamWatermarkInstalled = true
-        observeCreatorEntitlement(activeStream)
-    }
-
-    /**
-     * Entitlements are server-owned in creator_entitlements/{uid}. Missing,
-     * expired, malformed, or unreadable records fail closed to the Free watermark.
-     */
-    private fun observeCreatorEntitlement(activeStream: GenericStream) {
-        creatorEntitlementListener?.remove()
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-        creatorEntitlementListener = FirebaseFirestore.getInstance()
-            .collection("creator_entitlements")
-            .document(uid)
-            .addSnapshotListener { snapshot, error ->
-                creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
-                creatorEntitlementExpiryRunnable = null
-                val plan = snapshot?.getString("plan")?.lowercase(Locale.US)
-                val expiry = snapshot?.getTimestamp("expiresAt")?.toDate()
-                val paidCreator = error == null &&
-                    snapshot?.getBoolean("active") == true &&
-                    plan in setOf("plus", "max", "creator_plus", "creator_max") &&
-                    expiry?.after(Date()) == true
-                setStreamWatermarkEnabled(!paidCreator, activeStream)
-                if (paidCreator && expiry != null) {
-                    val expiryDelay = (expiry.time - System.currentTimeMillis()).coerceAtLeast(0L)
-                    val expiryRunnable = Runnable { setStreamWatermarkEnabled(true, activeStream) }
-                    creatorEntitlementExpiryRunnable = expiryRunnable
-                    creatorEntitlementHandler.postDelayed(expiryRunnable, expiryDelay)
-                }
-            }
-    }
-
-    private fun setStreamWatermarkEnabled(enabled: Boolean, activeStream: GenericStream) {
-        val filter = streamWatermarkFilter ?: return
-        if (enabled == streamWatermarkInstalled) return
-        if (enabled) {
-            activeStream.getGlInterface().addFilter(filter)
-        } else {
-            activeStream.getGlInterface().removeFilter(filter)
-        }
-        streamWatermarkInstalled = enabled
-    }
     private fun sceneChromaKeyFilter(item: org.json.JSONObject): android.graphics.ColorFilter? {
         if (!item.optBoolean("chromaKeyEnabled", false)) return null
         val key = runCatching { AndroidColor.parseColor(item.optString("chromaKeyColor", "#00FF00")) }.getOrNull() ?: return null
@@ -2787,14 +2705,6 @@ class StreamService : Service(), ConnectChecker {
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
         stream = null
         previewView = null
-        creatorEntitlementListener?.remove()
-        creatorEntitlementListener = null
-        creatorEntitlementExpiryRunnable?.let { creatorEntitlementHandler.removeCallbacks(it) }
-        creatorEntitlementExpiryRunnable = null
-        streamWatermarkBitmap?.let { if (!it.isRecycled) it.recycle() }
-        streamWatermarkBitmap = null
-        streamWatermarkFilter = null
-        streamWatermarkInstalled = false
         colorGradingFilter = null
         runCatching { projection?.stop() }
         projection = null
