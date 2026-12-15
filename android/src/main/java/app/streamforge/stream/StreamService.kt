@@ -228,7 +228,8 @@ class StreamService : Service(), ConnectChecker {
             val elapsed = ((clock - startedAt).coerceAtLeast(0L) / 1000L)
             overlayTimerLabel?.text = String.format(Locale.US, "%02d:%02d:%02d", elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60)
             overlayBubbleTimer?.text = String.format(Locale.US, "%02d:%02d", (elapsed % 3600) / 60, elapsed % 60)
-            overlayRoot?.visibility = if (getSharedPreferences("castdoo_app_state", MODE_PRIVATE).getBoolean("foreground", false)) View.GONE else View.VISIBLE
+            // Keep the floating live controls visible over CastDoo and other apps.
+            overlayRoot?.visibility = View.VISIBLE
             overlayStatsLabel?.text = "${streamResolution.value}  •  ${bitrateKbps.value} kbps  •  ${streamFps.value} FPS"
             overlayModeLabel?.text = if (streaming.value && recording.value) "Live + recording" else if (recording.value) "Local recording" else "Live stream"
             overlayConnectionLabel?.text = when { streaming.value -> "Connected · ${networkHealth.value}"; recording.value -> "Local capture · ready"; else -> "Session ending" }
