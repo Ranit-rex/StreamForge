@@ -411,67 +411,17 @@ fun Modifier.castDooTouchTilt(maxDegrees: Float = 5f): Modifier {
 // ---- backdrop + wordmark -----------------------------------------------------------------
 
 /** Graphite-grey canvas with slowly drifting pink, blue and lilac glows that react to tilt. */
-@Composable
-fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.LightBackground, content: @Composable () -> Unit) {
-    val reduced = rememberReducedMotion()
-    val tilt = LocalSpatialTilt.current
-    val transition = rememberInfiniteTransition(label = "castdoo-backdrop")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "drift"
-    )
-    val phase = if (reduced) 0.5f else drift
-    Box(
-        modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawRect(base)
-                if (base == Color(0xFF000000)) return@drawBehind
-                val t = tilt.value
-                val w = size.width
-                val h = size.height
-                // Oversized radial fields overlap into a soft atmospheric fog, not hard light spots.
-                val r = maxOf(w, h) * 1.12f
-                fun glow(color: Color, alpha: Float, cx: Float, cy: Float, radius: Float) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)),
-                            center = Offset(cx, cy),
-                            radius = radius
-                        ),
-                        radius = radius,
-                        center = Offset(cx, cy)
-                    )
-                }
-                glow(CastDooPalette.GlowBlue, 0.48f, w * (0.88f - 0.24f * phase) + t.x * 52f, h * (0.12f + 0.12f * phase) + t.y * 42f, r * 1.02f)
-                glow(CastDooPalette.GlowPink, 0.13f, w * (0.12f + 0.22f * phase) - t.x * 58f, h * (0.88f - 0.10f * phase) - t.y * 52f, r * 1.04f)
-                glow(CastDooPalette.GlowLilac, 0.10f, w * (0.50f + 0.08f * (phase - 0.5f)) + t.x * 28f, h * 0.50f + t.y * 28f, r * 0.86f)
-            }
-    ) { content() }
-}
-
 /**
  * CastDoo's text-based wordmark: "Cast" in ink, "Doo" in a flowing blue → lilac → pink gradient,
  * with a swoosh underline. Replaces the old image logo everywhere.
  */
 @Composable
-fun CastDooWordmark(modifier: Modifier = Modifier, fontSize: TextUnit = 26.sp, animated: Boolean = true) {
-    val reduced = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "castdoo-wordmark")
-    val shift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Reverse),
-        label = "shift"
-    )
-    val phase = if (animated && !reduced) shift else 0.3f
+fun CastDooWordmark(modifier: Modifier = Modifier, fontSize: TextUnit = 26.sp, @Suppress("UNUSED_PARAMETER") animated: Boolean = true) {
     val span = fontSize.value * 3.2f
     val brush = Brush.linearGradient(
         colors = listOf(CastDooPalette.AccentAlt, CastDooPalette.Accent, CastDooPalette.AccentPink, CastDooPalette.Accent),
-        start = Offset(phase * span, 0f),
-        end = Offset(phase * span + span, fontSize.value)
+        start = Offset(span * 0.3f, 0f),
+        end = Offset(span * 1.3f, fontSize.value)
     )
     val text = buildAnnotatedString {
         withStyle(SpanStyle(color = CastDooPalette.Text)) { append("Cast") }
@@ -481,8 +431,8 @@ fun CastDooWordmark(modifier: Modifier = Modifier, fontSize: TextUnit = 26.sp, a
         text = text,
         style = TextStyle(
             fontSize = fontSize,
-            fontWeight = FontWeight.Black,
-            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.SemiBold,
+            fontStyle = FontStyle.Normal,
             letterSpacing = (-0.04f * fontSize.value).sp
         ),
         modifier = modifier.drawBehind {
