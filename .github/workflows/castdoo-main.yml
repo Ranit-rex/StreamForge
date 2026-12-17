@@ -1,5 +1,5 @@
 name: CastDoo Main AAB
-# Sentinel 10- room ID + CastDoo Party and App Links validation build
+# Sentinel 10- room ID + CastDoo Party and App Links validation build; includes live support audio/chat and aspect-ratio layout fixes
 on:
   pull_request:
     branches: [main]
