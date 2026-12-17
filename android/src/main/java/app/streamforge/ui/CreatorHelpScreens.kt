@@ -1,5 +1,7 @@
 package app.streamforge.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -162,7 +164,7 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("A real person when you need one.", color = androidx.compose.ui.graphics.Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
-                    Text("Find an answer, send us a message or ask for a callback. We’ll help you get back to creating.", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f), fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("Find an answer, start a live voice call or chat with our team. We’ll help you get back to creating.", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f), fontSize = 12.sp, lineHeight = 18.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(color = CastDooPalette.Accent.copy(alpha = .18f), shape = RoundedCornerShape(50)) {
                             Text("CREATOR SUPPORT", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
