@@ -732,6 +732,32 @@ async function handler(req,res) {
   }
 
 
+  if (req.method === "POST" && /^\/api\/support\/calls\/[a-f0-9-]+\/ice-servers$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to configure support audio." });
+      const callId = url.pathname.split("/")[4];
+      const input = await body(req);
+      const rows = Array.isArray(input.iceServers) ? input.iceServers.slice(0, 8) : [];
+      const iceServers = rows.map(item => {
+        const raw = item?.urls;
+        const urls = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : [];
+        return {
+          urls: urls.map(value => String(value || "").trim().slice(0, 240)).filter(Boolean).slice(0, 6),
+          username: String(item?.username || "").slice(0, 256),
+          credential: String(item?.credential || "").slice(0, 512)
+        };
+      }).filter(item => item.urls.length > 0);
+      if (!iceServers.length) return send(res, 400, { error: "No usable ICE servers were provided." });
+      const d = await database();
+      const result = await d.collection("support_call_requests").updateOne(
+        { callId, uid: identity.id, status: "pending", expiresAt: { $gt: new Date() } },
+        { $set: { iceServers, iceServersUpdatedAt: new Date() } }
+      );
+      return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not configure support audio." }); }
+  }
+
   // Authenticated in-app support chat. A user can only read/write their own conversation.
   if (req.method === "POST" && url.pathname === "/api/support/conversations") {
     try {
@@ -870,7 +896,7 @@ async function handler(req,res) {
     const callId = url.pathname.split("/")[5];
     const call = await d.collection("support_call_requests").findOne({ callId, status: { $in: ["pending", "accepted", "ended", "declined"] } });
     if (!call) return send(res, 404, { error: "Support call is no longer available." });
-    return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
+    return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, iceServers: call.iceServers || [], userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
   }
   if (req.method === "POST" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+\/candidates$/i.test(url.pathname)) {
     const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
