@@ -648,7 +648,7 @@ async function handler(req,res) {
     }
   }
 
-  if (req.method === "GET" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+$/i.test(url.pathname)) {
+  if (req.method === "GET" && /^\/api\/support\/calls\/[a-f0-9-]+$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to check your support call." });
@@ -659,7 +659,7 @@ async function handler(req,res) {
       return send(res, 200, { callId, status: call.status, answerSdp: call.answerSdp || "", adminCandidates: call.adminCandidates || [], endedAt: call.endedAt || null, expiresAt: call.expiresAt });
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not check support call." }); }
   }
-  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/offer$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/support\/calls\/[a-f0-9-]+\/offer$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to start a support call." });
@@ -675,7 +675,7 @@ async function handler(req,res) {
       return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not publish call offer." }); }
   }
-  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/candidates$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/support\/calls\/[a-f0-9-]+\/candidates$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to send call media data." });
@@ -691,7 +691,7 @@ async function handler(req,res) {
       return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not send call candidate." }); }
   }
-  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/end$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/support\/calls\/[a-f0-9-]+\/end$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to end your support call." });
@@ -860,7 +860,7 @@ async function handler(req,res) {
     return send(res, 200, { updated: true, enabled: input.enabled });
   }
 
-  if (req.method === "GET" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+$/i.test(url.pathname)) {
+  if (req.method === "GET" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+$/i.test(url.pathname)) {
     const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
@@ -872,7 +872,7 @@ async function handler(req,res) {
     if (!call) return send(res, 404, { error: "Support call is no longer available." });
     return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
   }
-  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+\\/candidates$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+\/candidates$/i.test(url.pathname)) {
     const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
@@ -889,7 +889,7 @@ async function handler(req,res) {
     );
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
   }
-  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+\\/end$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+\/end$/i.test(url.pathname)) {
     const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
