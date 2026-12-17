@@ -9,3 +9,5 @@
 -keepclasseswithmembernames class * { native <methods>; }
 -keep class app.castdoo.admin.AdminMainActivity { *; }
 -keep class app.castdoo.admin.SupportVoiceEngine { *; }
+-keep class app.castdoo.admin.SupportVoiceEngine { *; }
+-keep class app.castdoo.admin.SupportVoiceEngine$* { *; }
