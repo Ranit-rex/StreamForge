@@ -11,3 +11,8 @@
 -keep class app.castdoo.admin.SupportVoiceEngine { *; }
 -keep class app.castdoo.admin.SupportVoiceEngine { *; }
 -keep class app.castdoo.admin.SupportVoiceEngine$* { *; }
+
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**
+-dontwarn org.checkerframework.**
+-dontwarn javax.annotation.**
