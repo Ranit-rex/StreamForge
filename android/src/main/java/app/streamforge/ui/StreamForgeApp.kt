@@ -1335,39 +1335,50 @@ private fun RecordingDashboard(
     onTogglePause: () -> Unit,
     onStop: () -> Unit
 ) {
+    // Match the live dashboard's visual language without changing the recorder.
     Surface(
-        color = Panel,
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 2.dp,
+        color = CastDooPalette.DangerSurface,
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Surface(
-                        color = if (paused) CastDooPalette.Warning else LiveRed,
-                        shape = CircleShape,
-                        modifier = Modifier.size(8.dp)
-                    ) {}
-                    Text(if (paused) "Recording paused" else "Recording", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(color = if (paused) CastDooPalette.Warning else LiveRed, shape = RoundedCornerShape(50)) {
+                    Text(
+                        if (paused) "● PAUSED" else "● RECORDING",
+                        Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = AppText,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black
+                    )
                 }
-                Text(formatDuration(elapsed), color = AppText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("MP4 · $resolution · saved locally", color = Muted, fontSize = 10.sp)
+                Spacer(Modifier.width(9.dp))
+                Text(formatDuration(elapsed), color = AppText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                Text("LOCAL MP4", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
-            TextButton(onClick = onTogglePause, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(if (paused) "Resume" else "Pause", color = Accent, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                LiveMetric("Output", resolution, Modifier.weight(1f))
+                LiveMetric("Format", "MP4", Modifier.weight(1f))
+                LiveMetric("Saved to", "Device", Modifier.weight(1f))
             }
-            Button(
-                onClick = onStop,
-                colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
-                shape = RoundedCornerShape(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
-            ) {
-                Text("Stop", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onTogglePause,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = if (paused) Accent else AppText)
+                ) {
+                    Text(if (paused) "Resume" else "Pause", fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onStop,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LiveRed)
+                ) {
+                    Text("Stop recording", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
