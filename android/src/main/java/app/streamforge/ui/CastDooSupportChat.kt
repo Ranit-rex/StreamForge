@@ -70,6 +70,8 @@ fun CastDooSupportChat() {
                 "/api/support/conversations",
                 "POST",
                 JSONObject().put("displayName", CastDooChatBridge.myDisplayName.trim().take(60))
+                    .put("platform", "android")
+                    .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
             )
             val conversation = response.optJSONObject("conversation")
             val id = conversation?.optString("id").orEmpty()
