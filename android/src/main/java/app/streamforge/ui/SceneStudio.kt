@@ -1009,6 +1009,7 @@ fun SceneStudio(
         }
     }
     var active by remember { mutableIntStateOf(prefs.getInt("active_scene", 0)) }
+    var showAspectMenu by remember { mutableStateOf(false) }
     var selected by remember { mutableLongStateOf(-1L) }
     var addDialog by remember { mutableStateOf(false) }
     var websiteDialog by remember { mutableStateOf(false) }
@@ -1191,24 +1192,27 @@ fun SceneStudio(
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Output aspect", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text(selectedAspect, color = CastDooPalette.Muted, fontSize = 11.sp)
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("16:9", "9:16", "1:1", "4:5", "5:4", "4:3", "3:2", "2:3", "3:4", "21:9").forEach { ratio ->
-                    FilterChip(
-                        selected = selectedAspect == ratio,
-                        enabled = !isStreaming && !previewReady,
-                        onClick = { onAspectChange(ratio) },
-                        label = { Text(ratio, fontSize = 10.sp) }
-                    )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Output format", color = CastDooPalette.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Box {
+                TextButton(
+                    onClick = { showAspectMenu = true },
+                    enabled = !isStreaming && !previewReady,
+                    contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
+                    modifier = Modifier.height(28.dp)
+                ) { Text("$selectedAspect  ▾", fontSize = 10.sp) }
+                DropdownMenu(expanded = showAspectMenu, onDismissRequest = { showAspectMenu = false }) {
+                    listOf("16:9", "9:16", "1:1", "4:5", "5:4", "4:3", "3:2", "2:3", "3:4", "21:9").forEach { ratio ->
+                        DropdownMenuItem(
+                            text = { Text(ratio, fontSize = 12.sp) },
+                            onClick = { onAspectChange(ratio); showAspectMenu = false },
+                            enabled = !isStreaming && !previewReady
+                        )
+                    }
                 }
             }
-            if (isStreaming || previewReady) Text("Stop the active session or preview to change output format.", color = CastDooPalette.Muted, fontSize = 10.sp)
         }
+        if (isStreaming || previewReady) Text("Stop the active session or preview to change output format.", color = CastDooPalette.Muted, fontSize = 9.sp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1473,7 +1477,7 @@ fun SceneStudio(
         }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             scenes.forEachIndexed { i, item ->
@@ -1487,8 +1491,8 @@ fun SceneStudio(
                     onClick = { active = i; selected = NO_SELECTION; CastDooFeedback.perform(context, CastDooCue.Select) }
                 ) {
                     Text(item.name, color = if (i == index) CastDooPalette.LightSurface else CastDooPalette.Text,
-                        fontSize = 12.sp, fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                        fontSize = 10.sp, fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                 }
             }
             Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(50), onClick = {
