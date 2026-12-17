@@ -434,8 +434,11 @@ class StreamService : Service(), ConnectChecker {
             stream?.forceBt709Color(true)
             val prepared = stream?.prepareVideo(profile.width, profile.height, 4_500_000.coerceIn(profile.minBitrate, profile.maxBitrate), profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
             if (!prepared) throw IllegalStateException("Could not prepare the preview encoder")
-            applyOutputOrientation(profile.width, profile.height)
             stream?.changeVideoSource(createScreenSource(projection!!))
+            // Re-apply after source initialization: changeVideoSource installs the
+            // ScreenSource's native orientation config, which otherwise overrides
+            // the selected output orientation and can shrink portrait capture.
+            applyOutputOrientation(profile.width, profile.height)
             configureAudioMix()
             installColorFilters()
             studioPreviewReady.value = true
@@ -1118,10 +1121,6 @@ class StreamService : Service(), ConnectChecker {
             stream?.forceBt709Color(true)
             val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
             if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} recording. Choose a lower preset.")
-            // Match the exact forced output orientation used by Live. The local MP4
-            // recorder shares the same MediaProjection + ScreenSource + GL capture graph.
-            // Only its recording encoder/muxer remains separate for MP4 output.
-            applyOutputOrientation(profile.width, profile.height)
             stream?.changeVideoSource(createScreenSource(projection!!))
             configureAudioMix(recordingMode = true)
             installColorFilters()
