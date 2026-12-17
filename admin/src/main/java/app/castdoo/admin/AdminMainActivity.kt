@@ -2746,7 +2746,6 @@ private fun AdminSupportCalls(token: String) {
         }
     }
     fun endCall() {
-        voiceEngine?.endCall()
         voiceEngine = null
         activeCallId = ""
         voiceStatus = "Call ended"
@@ -2755,7 +2754,7 @@ private fun AdminSupportCalls(token: String) {
     }
 
     DisposableEffect(voiceEngine) {
-        onDispose { voiceEngine?.close() }
+        onDispose { voiceEngine?.endCall() }
     }
     LaunchedEffect(token) {
         loadSettings()
