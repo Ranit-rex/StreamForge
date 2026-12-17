@@ -389,7 +389,7 @@ fun StreamForgeApp(
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && !keyboardOpen && !compactMode
-    val pageScrolls = selectedTab !in setOf(2, 5, 9, 19)
+    val pageScrolls = selectedTab !in setOf(2, 5, 9, 19, 21)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
     MaterialTheme(
@@ -451,14 +451,14 @@ fun StreamForgeApp(
                     if (selectedTab != 5) {
                         CastDooGlobalTopBar(onSubscription = { selectedTab = 17 })
                     }
-                    if (selectedTab in setOf(0, 2, 3, 4, 9)) {
-                        val pageHeading = when (selectedTab) { 0 -> "Studio"; 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; else -> "Party" }
-                        Text(pageHeading, color = AppText, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
+                    if (selectedTab in setOf(2, 3, 4, 9)) {
+                        val pageHeading = when (selectedTab) { 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; else -> "Party" }
+                        Text(pageHeading, color = AppText, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp))
                     }
                     if (selectedTab == 0 || selectedTab == 2) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio") }, modifier = Modifier.weight(1f))
-                            FilterChip(selected = selectedTab == 2, onClick = { selectedTab = 2 }, label = { Text("Scene") }, modifier = Modifier.weight(1f))
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio", fontSize = 11.sp) }, modifier = Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(10.dp))
+                            FilterChip(selected = selectedTab == 2, onClick = { selectedTab = 2 }, label = { Text("Scene", fontSize = 11.sp) }, modifier = Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(10.dp))
                         }
                     }
                     if (isRecording && selectedTab != 5) RecordingDashboard(
@@ -503,10 +503,19 @@ fun StreamForgeApp(
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
-                            unreadChats = CastDooChatBridge.unread,
                             aiEnabled = aiEnabled,
                             onNavigate = { selectedTab = it },
-                            onOpenAi = { previousAiTab = 16; selectedTab = 5 }
+                            onOpenAi = { previousAiTab = 16; selectedTab = 5 },
+                            onOpenGuide = { selectedTab = 21 },
+                            onOpenHelp = { selectedTab = 19 },
+                            onStartRecording = {
+                                selectedTab = 0
+                                if (!isRecording) showRecordingConfirm = true
+                            },
+                            onGoLive = {
+                                selectedTab = 0
+                                if (!isStreaming) destinationExpanded = true
+                            }
                         )
                         5 -> if (aiEnabled) PlayoviaAiPage(
                             onBack = { selectedTab = previousAiTab },
@@ -522,6 +531,7 @@ fun StreamForgeApp(
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 13 })
                         17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
+                        21 -> CastDooGuideCenter(onBack = { selectedTab = 16 }, onOpenStudio = { selectedTab = 0 }, onOpenScenes = { selectedTab = 2 })
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
                         7 -> DestinationsPanel()
