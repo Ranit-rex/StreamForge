@@ -38,37 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
 
-
-private const val CASTDOO_SUPPORT_API = "https://streamforge-admin-api-y6ie.onrender.com"
-
-private suspend fun castDooSupportRequest(context: android.content.Context, path: String, method: String = "GET", payload: JSONObject? = null): JSONObject =
-    withContext(Dispatchers.IO) {
-        val token = CastDooChatNetwork.currentAccessToken(context)
-        val connection = (URL(CASTDOO_SUPPORT_API + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 10000
-            readTimeout = 15000
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Accept", "application/json")
-            if (method != "GET") {
-                setRequestProperty("Content-Type", "application/json")
-                doOutput = true
-            }
-        }
-        try {
-            if (method != "GET") connection.outputStream.use { it.write((payload ?: JSONObject()).toString().toByteArray(Charsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val data = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
-            if (code !in 200..299) throw IllegalStateException(data.optString("error").ifBlank { "Support service unavailable ($code)." })
-            data
-        } finally { connection.disconnect() }
-    }
 
 private const val CASTDOO_SUPPORT_EMAIL = "riderog27@gmail.com"
 
@@ -78,13 +48,6 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
     var expanded by remember { mutableStateOf(-1) }
     var requestingCall by remember { mutableStateOf(false) }
     var callStatus by remember { mutableStateOf("") }
-    val supportScope = rememberCoroutineScope()
-    var supportChatOpen by remember { mutableStateOf(false) }
-    var supportConversationId by remember { mutableStateOf("") }
-    var supportMessages by remember { mutableStateOf(emptyList<JSONObject>()) }
-    var supportDraft by remember { mutableStateOf("") }
-    var supportChatStatus by remember { mutableStateOf("") }
-    var supportChatBusy by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var languageMenu by remember { mutableStateOf(false) }
     var languageName by remember { mutableStateOf("English") }
@@ -231,87 +194,6 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
         if (callStatus.isNotBlank()) {
             Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(callStatus, color = CastDooPalette.Text, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(12.dp))
-            }
-        }
-
-        OutlinedButton(
-            onClick = {
-                supportChatOpen = !supportChatOpen
-                if (supportChatOpen && supportConversationId.isBlank()) {
-                    supportChatBusy = true
-                    supportChatStatus = "Connecting to CastDoo support…"
-                    supportScope.launch {
-                        runCatching {
-                            castDooSupportRequest(context, "/api/support/conversations", "POST",
-                                JSONObject().put("displayName", CastDooChatBridge.myDisplayName.trim().take(60)))
-                        }.onSuccess { result ->
-                            supportConversationId = result.optJSONObject("conversation")?.optString("id").orEmpty()
-                            supportChatStatus = if (supportConversationId.isNotBlank()) "Connected · our team will reply here." else "Could not open support chat."
-                        }.onFailure { supportChatStatus = it.message ?: "Support chat unavailable." }
-                        supportChatBusy = false
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp)
-        ) { Text(if (supportChatOpen) "Hide support chat" else "Message support") }
-        if (supportChatOpen) {
-            LaunchedEffect(supportConversationId) {
-                if (supportConversationId.isNotBlank()) {
-                    while (true) {
-                        runCatching {
-                            castDooSupportRequest(context, "/api/support/conversations/$supportConversationId/messages")
-                        }.onSuccess { result ->
-                            val array = result.optJSONArray("messages")
-                            supportMessages = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                            supportChatStatus = "Support chat · " + result.optString("status", "open")
-                        }.onFailure { supportChatStatus = it.message ?: "Could not refresh messages." }
-                        delay(2500)
-                    }
-                }
-            }
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("CastDoo support", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text(supportChatStatus.ifBlank { "Start a conversation with our support team." }, color = CastDooPalette.Muted, fontSize = 10.sp)
-                    supportMessages.takeLast(30).forEach { message ->
-                        val fromAdmin = message.optString("sender") == "admin"
-                        Surface(color = if (fromAdmin) CastDooPalette.BlueTint else CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp)) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(if (fromAdmin) "CASTDOO SUPPORT" else "YOU", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                Text(message.optString("message"), color = CastDooPalette.Text, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = supportDraft, onValueChange = { supportDraft = it },
-                        modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-                        label = { Text("Write a message") }, shape = RoundedCornerShape(12.dp)
-                    )
-                    Button(
-                        onClick = {
-                            val message = supportDraft.trim()
-                            if (message.isNotBlank() && supportConversationId.isNotBlank() && !supportChatBusy) {
-                                supportChatBusy = true
-                                supportScope.launch {
-                                    runCatching {
-                                        castDooSupportRequest(context, "/api/support/conversations/$supportConversationId/messages", "POST", JSONObject().put("message", message))
-                                    }.onSuccess {
-                                        supportDraft = ""
-                                        runCatching { castDooSupportRequest(context, "/api/support/conversations/$supportConversationId/messages") }
-                                            .onSuccess { result ->
-                                                val array = result.optJSONArray("messages")
-                                                supportMessages = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                                            }
-                                    }.onFailure { supportChatStatus = it.message ?: "Message could not be sent." }
-                                    supportChatBusy = false
-                                }
-                            }
-                        },
-                        enabled = supportDraft.isNotBlank() && supportConversationId.isNotBlank() && !supportChatBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (supportChatBusy) "Sending…" else "Send message") }
-                }
             }
         }
 
