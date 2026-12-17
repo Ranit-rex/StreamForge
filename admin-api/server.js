@@ -101,7 +101,9 @@ async function database() {
       db.collection("subscriptions").createIndex({ uid: 1 }, { unique: true }),
       db.collection("home_posters").createIndex({ active: 1, priority: 1, updatedAt: -1 }),
       db.collection("support_call_requests").createIndex({ status: 1, createdAt: 1 }),
-      db.collection("support_call_requests").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+      db.collection("support_call_requests").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection("support_conversations").createIndex({ uid: 1, status: 1, updatedAt: -1 }),
+      db.collection("support_messages").createIndex({ conversationId: 1, createdAt: 1 })
     ]);
     return db;
   })().catch(error => { connecting = null; throw error; });
@@ -669,6 +671,66 @@ async function handler(req,res) {
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not request a support call." }); }
   }
 
+
+  // Authenticated in-app support chat. A user can only read/write their own conversation.
+  if (req.method === "POST" && url.pathname === "/api/support/conversations") {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to contact CastDoo support." });
+      const d = await database();
+      const now = new Date();
+      let conversation = await d.collection("support_conversations").findOne(
+        { uid: identity.id, status: { $in: ["open", "waiting"] } },
+        { sort: { updatedAt: -1 } }
+      );
+      if (!conversation) {
+        const input = await body(req);
+        conversation = {
+          conversationId: crypto.randomUUID(), uid: identity.id,
+          identityProvider: identity.provider, email: identity.email || "",
+          displayName: String(input.displayName || "").trim().slice(0, 60),
+          status: "open", createdAt: now, updatedAt: now, lastMessageAt: now
+        };
+        await d.collection("support_conversations").insertOne(conversation);
+        await d.collection("admin_events").insertOne({ type: "support.chat_opened", uid: identity.id, createdAt: now });
+      }
+      return send(res, 200, { conversation: {
+        id: conversation.conversationId, status: conversation.status,
+        displayName: conversation.displayName || "", createdAt: conversation.createdAt
+      }});
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not open support chat." }); }
+  }
+  if (req.method === "GET" && /^\\/api\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to view support messages." });
+      const conversationId = url.pathname.split("/")[4];
+      const d = await database();
+      const conversation = await d.collection("support_conversations").findOne({ conversationId, uid: identity.id });
+      if (!conversation) return send(res, 404, { error: "Support conversation not found." });
+      const messages = await d.collection("support_messages").find({ conversationId }).sort({ createdAt: 1 }).limit(200).toArray();
+      return send(res, 200, { status: conversation.status, messages: messages.map(({ _id, conversationId: _cid, ...m }) => ({ ...m, id: String(_id) })) });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not load support messages." }); }
+  }
+  if (req.method === "POST" && /^\\/api\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to send support messages." });
+      const conversationId = url.pathname.split("/")[4];
+      const input = await body(req);
+      const message = String(input.message || "").trim().slice(0, 4000);
+      if (!message) return send(res, 400, { error: "Write a message first." });
+      const d = await database();
+      const conversation = await d.collection("support_conversations").findOne({ conversationId, uid: identity.id, status: { $in: ["open", "waiting"] } });
+      if (!conversation) return send(res, 404, { error: "This support conversation is closed or unavailable." });
+      const now = new Date();
+      const doc = { conversationId, uid: identity.id, sender: "user", senderId: identity.id, message, createdAt: now };
+      const result = await d.collection("support_messages").insertOne(doc);
+      await d.collection("support_conversations").updateOne({ _id: conversation._id }, { $set: { updatedAt: now, lastMessageAt: now, lastMessagePreview: message.slice(0, 140), lastSender: "user" } });
+      return send(res, 201, { message: { id: String(result.insertedId), sender: "user", message, createdAt: now } });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not send support message." }); }
+  }
+
   if (req.method === "GET" && url.pathname === "/api/home-posters") {
     try {
       const d = await database();
@@ -679,6 +741,47 @@ async function handler(req,res) {
 
   if (!url.pathname.startsWith("/api/")) return send(res,404,{error:"Not found"});
   if (!(await authorized(req))) return send(res,401,{error:"Admin account not authorized"});
+
+
+  if (req.method === "GET" && url.pathname === "/api/admin/support/conversations") {
+    const d = await database();
+    const conversations = await d.collection("support_conversations").find({})
+      .sort({ updatedAt: -1 }).limit(60).toArray();
+    return send(res, 200, { conversations: conversations.map(({ _id, ...c }) => ({
+      id: c.conversationId, uid: c.uid, email: c.email || "",
+      displayName: c.displayName || "", identityProvider: c.identityProvider || "",
+      status: c.status, createdAt: c.createdAt, updatedAt: c.updatedAt,
+      lastMessageAt: c.lastMessageAt, lastMessagePreview: c.lastMessagePreview || "",
+      lastSender: c.lastSender || ""
+    })) });
+  }
+  if (req.method === "GET" && /^\\/api\\/admin\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+    const conversationId = url.pathname.split("/")[5];
+    const d = await database();
+    const conversation = await d.collection("support_conversations").findOne({ conversationId });
+    if (!conversation) return send(res, 404, { error: "Support conversation not found." });
+    const messages = await d.collection("support_messages").find({ conversationId }).sort({ createdAt: 1 }).limit(300).toArray();
+    return send(res, 200, { conversation: {
+      id: conversationId, uid: conversation.uid, email: conversation.email || "",
+      displayName: conversation.displayName || "", identityProvider: conversation.identityProvider || "",
+      status: conversation.status, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt
+    }, messages: messages.map(({ _id, conversationId: _cid, ...m }) => ({ ...m, id: String(_id) })) });
+  }
+  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+    const conversationId = url.pathname.split("/")[5];
+    const input = await body(req);
+    const message = String(input.message || "").trim().slice(0, 4000);
+    if (!message) return send(res, 400, { error: "Write a reply first." });
+    const d = await database();
+    const conversation = await d.collection("support_conversations").findOne({ conversationId, status: { $in: ["open", "waiting"] } });
+    if (!conversation) return send(res, 404, { error: "This support conversation is closed or unavailable." });
+    const now = new Date();
+    const doc = { conversationId, uid: conversation.uid, sender: "admin", senderId: "admin", message, createdAt: now };
+    const result = await d.collection("support_messages").insertOne(doc);
+    await d.collection("support_conversations").updateOne({ _id: conversation._id }, { $set: { updatedAt: now, lastMessageAt: now, lastMessagePreview: message.slice(0, 140), lastSender: "admin" } });
+    await d.collection("admin_audit_logs").insertOne({ action: "support.chat_replied", targetId: conversationId, createdAt: now });
+    return send(res, 201, { message: { id: String(result.insertedId), sender: "admin", message, createdAt: now } });
+  }
 
   if (url.pathname === "/api/admin/support/calling" && ["GET", "POST"].includes(req.method)) {
     const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
