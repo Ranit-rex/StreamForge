@@ -1149,8 +1149,11 @@ class StreamService : Service(), ConnectChecker {
         if (activeStream.isRecording) return
         val directory = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
         if (!directory.exists()) directory.mkdirs()
-        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        recordFile = File(directory, "StreamForge_$stamp.mp4")
+        val numberPattern = Regex("""CastDoo Recording No (\\d+)""", RegexOption.IGNORE_CASE)
+        val nextNumber = (directory.listFiles()?.mapNotNull {
+            numberPattern.find(it.nameWithoutExtension)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }?.maxOrNull() ?: 0) + 1
+        recordFile = File(directory, "CastDoo Recording No $nextNumber.mp4")
         runCatching { activeStream.startRecord(recordFile!!.absolutePath) { } }
             .onSuccess {
                 CastDooTestingAnalytics.track(this, "recording_start")
