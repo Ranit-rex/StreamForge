@@ -884,7 +884,7 @@ async function handler(req,res) {
     const candidate = String(input.candidate || "").slice(0, 2048);
     if (!candidate) return send(res, 400, { error: "ICE candidate is missing." });
     const result = await d.collection("support_call_requests").updateOne(
-      { callId, status: "accepted", expiresAt: { $gt: new Date() } },
+      { callId, status: { $in: ["pending", "accepted"] }, expiresAt: { $gt: new Date() } },
       { $push: { adminCandidates: { candidate, sdpMid: String(input.sdpMid || "").slice(0, 128), sdpMLineIndex: Number(input.sdpMLineIndex) || 0, createdAt: new Date() } } }
     );
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
@@ -929,8 +929,10 @@ async function handler(req,res) {
     const status = input.accept === true ? "accepted" : "declined";
     const answerSdp = String(input.answerSdp || "").slice(0, 30000);
     if (status === "accepted" && !answerSdp) return send(res, 400, { error: "A WebRTC answer is required to accept a live call." });
+    const matchCall = { callId, status: "pending", expiresAt: { $gt: new Date() } };
+    if (status === "accepted") matchCall.offerSdp = { $type: "string" };
     const result = await d.collection("support_call_requests").updateOne(
-      { callId, status: "pending", offerSdp: { $type: "string" }, expiresAt: { $gt: new Date() } },
+      matchCall,
       { $set: { status, answerSdp: status === "accepted" ? answerSdp : "", answeredBy: device.label || "Admin device", answeredAt: new Date() } }
     );
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount), status });
