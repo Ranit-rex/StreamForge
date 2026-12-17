@@ -54,7 +54,7 @@ fun RecordingLibrary() {
             val found = withContext(Dispatchers.IO) {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
                 val found = dir.listFiles()?.filter { it.isFile && it.extension.equals("mp4", true) }.orEmpty()
-                val numberPattern = Regex("""CastDoo Recording No (\\d+)""", RegexOption.IGNORE_CASE)
+                val numberPattern = Regex("""CastDoo Recording No (\d+)""", RegexOption.IGNORE_CASE)
                 var nextNumber = found.mapNotNull { numberPattern.find(it.nameWithoutExtension)?.groupValues?.getOrNull(1)?.toIntOrNull() }.maxOrNull() ?: 0
                 found.filter { it.nameWithoutExtension.startsWith("StreamForge_", true) }
                     .sortedBy { it.lastModified() }
