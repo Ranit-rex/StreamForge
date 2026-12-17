@@ -2628,6 +2628,7 @@ private fun AdminSupportInbox(token: String) {
                     Text(item.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
                     Text(item.optString("lastMessagePreview").ifBlank { "No message preview" }, color = Color(0xFF53566A), fontSize = 11.sp, maxLines = 2)
                     Text("CastDoo UID: ${item.optString("uid")} · ${item.optString("identityProvider").uppercase()} · ${item.optString("status").uppercase()}", color = Color(0xFF246FE5), fontSize = 9.sp)
+                    if (item.optString("device").isNotBlank()) Text("Device: ${item.optString("device")}", color = Color(0xFF53566A), fontSize = 9.sp)
                     if (item.optString("email").isNotBlank()) Text(item.optString("email"), color = Color(0xFF53566A), fontSize = 10.sp)
                 }
             }
@@ -2636,7 +2637,7 @@ private fun AdminSupportInbox(token: String) {
         if (person != null) {
             Divider(color = Color(0xFFBDCEE3))
             Text("Conversation details", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            AdminCard(person.optString("displayName").ifBlank { "CastDoo user" }, "UID: ${person.optString("uid")} · Email: ${person.optString("email").ifBlank { "Not provided" }} · Provider: ${person.optString("identityProvider").uppercase()} · Status: ${person.optString("status")}")
+            AdminCard(person.optString("displayName").ifBlank { "CastDoo user" }, "UID: ${person.optString("uid")} · Email: ${person.optString("email").ifBlank { "Not provided" }} · Provider: ${person.optString("identityProvider").uppercase()} · Device: ${person.optString("device").ifBlank { "Unknown" }} · Platform: ${person.optString("platform").ifBlank { "Android" }} · Status: ${person.optString("status")}")
             Text("MESSAGE HISTORY", color = Color(0xFF246FE5), fontSize = 10.sp, fontWeight = FontWeight.Black)
             messages.forEach { msg ->
                 val fromAdmin = msg.optString("sender") == "admin"
