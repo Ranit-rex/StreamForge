@@ -85,10 +85,7 @@ class SupportVoiceEngine(
                 audioSource = factory?.createAudioSource(constraints)
                 localTrack = audioSource?.let { factory?.createAudioTrack("castdoo-support-audio", it) }
                 val currentFactory = factory ?: throw IllegalStateException("Audio engine unavailable")
-                val servers = listOf(
-                    PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-                    PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-                )
+                val servers = fetchIceServersAndPublish()
                 val config = PeerConnection.RTCConfiguration(servers).apply {
                     sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                     continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
@@ -147,6 +144,49 @@ class SupportVoiceEngine(
         }
         override fun onTrack(transceiver: RtpTransceiver?) {
             (transceiver?.receiver?.track() as? AudioTrack)?.setEnabled(true)
+        }
+    }
+
+    private fun fetchIceServersAndPublish(): List<PeerConnection.IceServer> {
+        val fallbackJson = JSONArray().put(JSONObject().put("urls", "stun:stun.l.google.com:19302"))
+        val fallback = listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        return try {
+            val connection = (URL("https://streamforge-chat-api.onrender.com/api/voice/ice-servers").openConnection() as HttpURLConnection)
+            val response = try {
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 3000
+                connection.readTimeout = 3000
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                connection.setRequestProperty("Accept", "application/json")
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                if (code !in 200..299) throw IllegalStateException("ICE relay service returned $code")
+                JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+            } finally { connection.disconnect() }
+            val rows = response.optJSONArray("iceServers") ?: fallbackJson
+            val servers = mutableListOf<PeerConnection.IceServer>()
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
+                val raw = item.opt("urls")
+                val urls = when (raw) {
+                    is JSONArray -> (0 until raw.length()).mapNotNull { raw.optString(it).takeIf(String::isNotBlank) }
+                    is String -> listOf(raw).filter(String::isNotBlank)
+                    else -> emptyList()
+                }
+                if (urls.isEmpty()) continue
+                val builder = PeerConnection.IceServer.builder(urls)
+                item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
+                item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
+                servers.add(builder.createIceServer())
+            }
+            if (servers.isEmpty()) throw IllegalStateException("No usable ICE servers")
+            request("/api/support/calls/$callId/ice-servers", "POST", JSONObject().put("iceServers", rows))
+            publish("Secure voice relay ready")
+            servers
+        } catch (error: Exception) {
+            publish("Using direct voice route · relay unavailable")
+            runCatching { request("/api/support/calls/$callId/ice-servers", "POST", JSONObject().put("iceServers", fallbackJson)) }
+            fallback
         }
     }
 
