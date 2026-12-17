@@ -15,6 +15,7 @@ android {
         applicationId = "com.castdoo.admin"
         minSdk = 26
         targetSdk = 35
+        ndk { abiFilters += setOf("arm64-v8a") }
         versionCode = adminBuildNumber
         versionName = "Admin build $adminBuildNumber"
     }
@@ -24,6 +25,13 @@ android {
     }
     kotlin {
         compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    }
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
 }
