@@ -700,7 +700,7 @@ async function handler(req,res) {
       }});
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not open support chat." }); }
   }
-  if (req.method === "GET" && /^\\/api\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+  if (req.method === "GET" && /^\/api\/support\/conversations\/[a-f0-9-]+\/messages$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to view support messages." });
@@ -712,7 +712,7 @@ async function handler(req,res) {
       return send(res, 200, { status: conversation.status, messages: messages.map(({ _id, conversationId: _cid, ...m }) => ({ ...m, id: String(_id) })) });
     } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not load support messages." }); }
   }
-  if (req.method === "POST" && /^\\/api\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/support\/conversations\/[a-f0-9-]+\/messages$/i.test(url.pathname)) {
     try {
       const identity = await verifiedAppIdentity(req);
       if (!identity?.id) return send(res, 401, { error: "Sign in to send support messages." });
@@ -755,7 +755,7 @@ async function handler(req,res) {
       lastSender: c.lastSender || ""
     })) });
   }
-  if (req.method === "GET" && /^\\/api\\/admin\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+  if (req.method === "GET" && /^\/api\/admin\/support\/conversations\/[a-f0-9-]+\/messages$/i.test(url.pathname)) {
     const conversationId = url.pathname.split("/")[5];
     const d = await database();
     const conversation = await d.collection("support_conversations").findOne({ conversationId });
@@ -767,7 +767,7 @@ async function handler(req,res) {
       status: conversation.status, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt
     }, messages: messages.map(({ _id, conversationId: _cid, ...m }) => ({ ...m, id: String(_id) })) });
   }
-  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/conversations\\/[a-f0-9-]+\\/messages$/i.test(url.pathname)) {
+  if (req.method === "POST" && /^\/api\/admin\/support\/conversations\/[a-f0-9-]+\/messages$/i.test(url.pathname)) {
     const conversationId = url.pathname.split("/")[5];
     const input = await body(req);
     const message = String(input.message || "").trim().slice(0, 4000);
