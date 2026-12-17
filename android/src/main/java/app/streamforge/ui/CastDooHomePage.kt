@@ -11,12 +11,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.ViewQuilt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,109 +37,94 @@ import androidx.compose.ui.unit.sp
 internal fun CastDooHomePage(
     isStreaming: Boolean,
     isRecording: Boolean,
-    unreadChats: Int,
     aiEnabled: Boolean,
     onNavigate: (Int) -> Unit,
-    onOpenAi: () -> Unit
+    onOpenAi: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenHelp: () -> Unit,
+    onStartRecording: () -> Unit,
+    onGoLive: () -> Unit
 ) {
     val active = isStreaming || isRecording
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                when {
-                    isStreaming -> "You are live"
-                    isRecording -> "Recording is active"
-                    else -> "Your workspace"
-                },
-                color = CastDooPalette.Text,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                if (active) "Your session is running. Open Studio to manage it."
-                else "Everything you use, without the extra clutter.",
-                color = CastDooPalette.Muted,
-                fontSize = 12.sp
-            )
-        }
-
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Surface(
             color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(22.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
-                Modifier.padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    color = if (isStreaming) CastDooPalette.DangerSurface else CastDooPalette.BlueTint,
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(
-                        if (isStreaming) Icons.Outlined.Videocam else Icons.Outlined.FiberManualRecord,
-                        contentDescription = null,
-                        tint = if (isStreaming) CastDooPalette.Danger else CastDooPalette.Accent,
-                        modifier = Modifier.padding(12.dp).size(24.dp)
-                    )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        if (isStreaming) "Live session"
-                        else if (isRecording) "Local recording"
-                        else "Ready when you are",
-                        color = CastDooPalette.Text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        if (isStreaming) "Manage your stream and controls in Studio."
-                        else if (isRecording) "Pause or finish your current recording in Studio."
-                        else "Start a live stream or record your screen from Studio.",
-                        color = CastDooPalette.Muted,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
+            Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    "Studio  ›",
-                    color = CastDooPalette.Accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(CastDooPalette.BlueTint)
-                        .castDooPress(cue = CastDooCue.Select) { onNavigate(0) }
-                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                    when {
+                        isStreaming -> "YOU ARE LIVE"
+                        isRecording -> "RECORDING IN PROGRESS"
+                        else -> "YOUR CREATOR SPACE"
+                    },
+                    color = if (active) CastDooPalette.Danger else CastDooPalette.Accent,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.1.sp
                 )
+                Text(
+                    when {
+                        isStreaming -> "Your stream is on air"
+                        isRecording -> "Your recording is running"
+                        else -> "Create. Capture. Connect."
+                    },
+                    color = CastDooPalette.Text,
+                    fontSize = 23.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    if (active) "Your current session is ready to manage in Studio."
+                    else "Everything you need to make your next stream or recording.",
+                    color = CastDooPalette.Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Button(
+                        onClick = onStartRecording,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Danger, contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Outlined.FiberManualRecord, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(7.dp))
+                        Text(if (isRecording) "Recording" else "Record", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    Button(
+                        onClick = onGoLive,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Danger, contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Outlined.Videocam, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(7.dp))
+                        Text(if (isStreaming) "Live now" else "Go Live", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
             }
         }
 
-        Text("Your tools", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeDestination(
-                "Scenes", "Build your layout", Icons.Outlined.ViewQuilt,
+                "Scenes", "Design your stream", Icons.Outlined.ViewQuilt,
                 Modifier.weight(1f), onClick = { onNavigate(2) }
             )
             HomeDestination(
-                "Recordings", "Watch saved videos", Icons.Outlined.VideoLibrary,
+                "Recordings", "Your saved videos", Icons.Outlined.VideoLibrary,
                 Modifier.weight(1f), onClick = { onNavigate(3) }
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeDestination(
-                "Party", "Talk with friends", Icons.Outlined.Groups,
+                "Party", "Connect with people", Icons.Outlined.Groups,
                 Modifier.weight(1f), onClick = { onNavigate(9) }
             )
             HomeDestination(
-                if (unreadChats > 0) "Chat · $unreadChats" else "Chat",
-                "Messages and calls", Icons.Outlined.ChatBubbleOutline,
-                Modifier.weight(1f), onClick = { onNavigate(14) }
+                "Guide", "See how features work", Icons.Outlined.Book,
+                Modifier.weight(1f), onClick = onOpenGuide
             )
         }
         if (aiEnabled) {
@@ -144,6 +132,20 @@ internal fun CastDooHomePage(
                 "CastDoo AI", "Your creator assistant", Icons.Outlined.AutoAwesome,
                 Modifier.fillMaxWidth(), onClick = onOpenAi
             )
+        }
+        Surface(
+            color = CastDooPalette.BlueTint,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select, onClick = onOpenHelp)
+        ) {
+            Row(Modifier.padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.HelpOutline, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(23.dp))
+                Column(Modifier.weight(1f).padding(start = 11.dp)) {
+                    Text("Help & Support", color = CastDooPalette.Text, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Search guides, FAQs and feature explanations", color = CastDooPalette.Muted, fontSize = 11.sp)
+                }
+                Text("Open  ›", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -162,7 +164,7 @@ private fun HomeDestination(
         modifier = modifier.castDooPress(cue = CastDooCue.Select, onClick = onClick)
     ) {
         Row(
-            Modifier.padding(horizontal = 13.dp, vertical = 15.dp),
+            Modifier.padding(horizontal = 13.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
