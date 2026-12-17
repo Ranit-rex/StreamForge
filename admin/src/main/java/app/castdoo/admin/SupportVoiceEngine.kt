@@ -78,14 +78,15 @@ class SupportVoiceEngine(
                 }
                 audioSource = factory?.createAudioSource(constraints)
                 localTrack = audioSource?.let { factory?.createAudioTrack("castdoo-support-admin-audio", it) }
-                val servers = listOf(
-                    PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
-                    PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer()
-                )
+                publish("Waiting for caller audio offer…")
+                val call = waitForOffer()
+                val servers = parseIceServers(call.optJSONArray("iceServers"))
                 val config = PeerConnection.RTCConfiguration(servers).apply {
                     sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                     continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                     iceTransportsType = PeerConnection.IceTransportsType.ALL
+                    bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+                    rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
                 }
                 peer = factory?.createPeerConnection(config, observer())
                     ?: throw IllegalStateException("Could not create audio connection")
@@ -94,13 +95,45 @@ class SupportVoiceEngine(
                 if (peer?.addTrack(track, listOf("castdoo-support-audio")) == null) {
                     throw IllegalStateException("Could not attach microphone")
                 }
-                publish("Waiting for caller audio offer…")
+                createAnswer(call.optString("offerSdp"))
                 pollSignals()
             } catch (error: Throwable) {
                 publish("Voice setup failed: " + (error.message ?: "audio error"))
                 close()
             }
         }
+    }
+
+    private fun waitForOffer(): JSONObject {
+        repeat(24) {
+            if (closed) throw IllegalStateException("Call was closed")
+            val data = request("/api/admin/support/calls/$callId")
+            if (data.optString("offerSdp").isNotBlank()) return data
+            Thread.sleep(500L)
+        }
+        throw IllegalStateException("Caller did not finish preparing the voice offer.")
+    }
+
+    private fun parseIceServers(rows: JSONArray?): List<PeerConnection.IceServer> {
+        val result = mutableListOf<PeerConnection.IceServer>()
+        if (rows != null) {
+            for (index in 0 until rows.length()) {
+                val item = rows.optJSONObject(index) ?: continue
+                val raw = item.opt("urls")
+                val urls = when (raw) {
+                    is JSONArray -> (0 until raw.length()).mapNotNull { raw.optString(it).takeIf(String::isNotBlank) }
+                    is String -> listOf(raw).filter(String::isNotBlank)
+                    else -> emptyList()
+                }
+                if (urls.isEmpty()) continue
+                val builder = PeerConnection.IceServer.builder(urls)
+                item.optString("username").takeIf(String::isNotBlank)?.let(builder::setUsername)
+                item.optString("credential").takeIf(String::isNotBlank)?.let(builder::setPassword)
+                result.add(builder.createIceServer())
+            }
+        }
+        if (result.isEmpty()) result.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        return result
     }
 
     private fun observer() = object : PeerConnection.Observer {
