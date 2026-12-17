@@ -1,6 +1,8 @@
 package app.castdoo.admin
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
@@ -2656,22 +2659,21 @@ private fun AdminSupportInbox(token: String) {
 }
 
 
+
 @Composable
 private fun AdminSupportCalls(token: String) {
+    val context = LocalContext.current
     var enabled by remember { mutableStateOf(false) }
     var calls by remember { mutableStateOf(JSONArray()) }
     var status by remember { mutableStateOf("Checking callback inbox…") }
     var busyId by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
+    var pendingAcceptId by remember { mutableStateOf("") }
+    var activeCallId by remember { mutableStateOf("") }
+    var voicePeer by remember { mutableStateOf<SupportVoicePeer?>(null) }
+    var voiceStatus by remember { mutableStateOf("No active voice call") }
+    var micEnabled by remember { mutableStateOf(true) }
 
-    fun loadSettings() {
-        adminRequest(token, "GET", "/api/admin/support/calling", JSONObject()) { ok, data ->
-            if (ok) {
-                enabled = data.optBoolean("enabled", false)
-                status = if (enabled) "This admin device is receiving callback requests." else "Enable the support line to receive requests."
-            } else status = data.optString("error", "Could not check support calling.")
-        }
-    }
     fun refreshCalls() {
         if (!enabled) return
         refreshing = true
@@ -2679,8 +2681,16 @@ private fun AdminSupportCalls(token: String) {
             refreshing = false
             if (ok) {
                 calls = data.optJSONArray("calls") ?: JSONArray()
-                status = if (calls.length() == 0) "No pending callback requests." else "${calls.length()} request(s) waiting."
+                status = if (calls.length() == 0) "No pending callback requests." else "${calls.length()} request(s) waiting or active."
             } else status = data.optString("error", "Callback inbox unavailable.")
+        }
+    }
+    fun loadSettings() {
+        adminRequest(token, "GET", "/api/admin/support/calling", JSONObject()) { ok, data ->
+            if (ok) {
+                enabled = data.optBoolean("enabled", false)
+                status = if (enabled) "This admin device is receiving callback requests." else "Enable the support line to receive requests."
+            } else status = data.optString("error", "Could not check support calling.")
         }
     }
     fun setEnabled(value: Boolean) {
@@ -2693,18 +2703,92 @@ private fun AdminSupportCalls(token: String) {
             } else status = data.optString("error", "Could not update support line.")
         }
     }
-    fun answer(id: String, accept: Boolean) {
+    fun decline(id: String) {
         if (id.isBlank()) return
         busyId = id
-        adminRequest(token, "POST", "/api/admin/support/calls/$id/answer", JSONObject().put("accept", accept)) { ok, data ->
+        adminRequest(token, "POST", "/api/admin/support/calls/$id/answer", JSONObject().put("accept", false)) { ok, data ->
             busyId = ""
-            if (ok) {
-                status = if (accept) "Callback accepted. Contact the creator using the details below." else "Callback declined."
-                refreshCalls()
-            } else status = data.optString("error", "Request expired or could not be updated.")
+            status = if (ok) "Callback declined." else data.optString("error", "Request expired or could not be updated.")
+            refreshCalls()
         }
     }
+    fun startAccept(id: String) {
+        if (id.isBlank()) return
+        busyId = id
+        adminRequest(token, "GET", "/api/admin/support/calls/$id", JSONObject()) { ok, data ->
+            if (!ok) {
+                busyId = ""
+                status = data.optString("error", "Could not load caller's voice offer.")
+                return@adminRequest
+            }
+            val offer = data.optString("offerSdp")
+            if (offer.isBlank()) {
+                busyId = ""
+                status = "The creator is still preparing the voice connection. Refresh and try again."
+                return@adminRequest
+            }
+            val peer = SupportVoicePeer(
+                context,
+                onIceCandidate = { candidate ->
+                    val payload = JSONObject()
+                        .put("candidate", candidate.sdp)
+                        .put("sdpMid", candidate.sdpMid)
+                        .put("sdpMLineIndex", candidate.sdpMLineIndex)
+                    adminRequest(token, "POST", "/api/admin/support/calls/$id/candidates", payload) { _, _ -> }
+                },
+                onState = { next ->
+                    Handler(Looper.getMainLooper()).post { voiceStatus = next }
+                }
+            )
+            voicePeer?.close()
+            voicePeer = peer
+            peer.acceptOffer(offer) { answerSdp ->
+                adminRequest(token, "POST", "/api/admin/support/calls/$id/answer",
+                    JSONObject().put("accept", true).put("answerSdp", answerSdp)) { accepted, result ->
+                    busyId = ""
+                    if (accepted) {
+                        activeCallId = id
+                        voiceStatus = "Answer sent · connecting audio…"
+                        status = "Live support call started."
+                    } else {
+                        peer.close()
+                        voicePeer = null
+                        status = result.optString("error", "Could not accept this voice call.")
+                    }
+                    refreshCalls()
+                }
+            }
+        }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val id = pendingAcceptId
+        pendingAcceptId = ""
+        if (granted && id.isNotBlank()) startAccept(id)
+        else if (!granted) status = "Microphone permission is required to answer a support call."
+    }
+    fun accept(id: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startAccept(id)
+        } else {
+            pendingAcceptId = id
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    fun endCall() {
+        val id = activeCallId
+        if (id.isBlank()) return
+        adminRequest(token, "POST", "/api/admin/support/calls/$id/end", JSONObject()) { _, _ -> }
+        voicePeer?.close()
+        voicePeer = null
+        activeCallId = ""
+        voiceStatus = "Call ended"
+        status = "Support call ended."
+        refreshCalls()
+    }
 
+    DisposableEffect(Unit) {
+        onDispose { voicePeer?.close() }
+    }
     LaunchedEffect(token) {
         loadSettings()
         while (true) {
@@ -2712,10 +2796,36 @@ private fun AdminSupportCalls(token: String) {
             if (enabled) refreshCalls() else loadSettings()
         }
     }
+    LaunchedEffect(activeCallId) {
+        if (activeCallId.isNotBlank()) {
+            val seen = mutableSetOf<String>()
+            while (activeCallId.isNotBlank()) {
+                adminRequest(token, "GET", "/api/admin/support/calls/$activeCallId", JSONObject()) { ok, data ->
+                    if (ok) {
+                        val candidates = data.optJSONArray("userCandidates") ?: JSONArray()
+                        for (index in 0 until candidates.length()) {
+                            val item = candidates.optJSONObject(index) ?: continue
+                            val candidate = item.optString("candidate")
+                            val key = candidate + "|" + item.optString("sdpMid") + "|" + item.optInt("sdpMLineIndex")
+                            if (candidate.isNotBlank() && seen.add(key)) {
+                                voicePeer?.addRemoteCandidate(candidate, item.optString("sdpMid"), item.optInt("sdpMLineIndex"))
+                            }
+                        }
+                    } else {
+                        voiceStatus = "Caller disconnected or call expired."
+                        voicePeer?.close()
+                        voicePeer = null
+                        activeCallId = ""
+                    }
+                }
+                delay(1500)
+            }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Call support", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Text("Manage callback requests from signed-in CastDoo creators.", color = Color(0xFF53566A), fontSize = 12.sp)
+        Text("Answer creators directly with in-app two-way voice audio.", color = Color(0xFF53566A), fontSize = 12.sp)
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2726,6 +2836,20 @@ private fun AdminSupportCalls(token: String) {
             }
         }
         Text(status, color = if (status.contains("could not", true) || status.contains("unavailable", true)) Color(0xFFB0384A) else Color(0xFF53566A), fontSize = 11.sp)
+        if (activeCallId.isNotBlank()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFDCE9F8)), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("LIVE SUPPORT CALL", color = Color(0xFF246FE5), fontSize = 10.sp, fontWeight = FontWeight.Black)
+                    Text(voiceStatus, color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { micEnabled = !micEnabled; voicePeer?.setMicEnabled(micEnabled) }, modifier = Modifier.weight(1f)) {
+                            Text(if (micEnabled) "Mute microphone" else "Unmute microphone")
+                        }
+                        Button(onClick = ::endCall, modifier = Modifier.weight(1f)) { Text("End call") }
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Waiting requests", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = ::refreshCalls, enabled = enabled && !refreshing) { Text(if (refreshing) "Refreshing…" else "Refresh") }
@@ -2743,24 +2867,25 @@ private fun AdminSupportCalls(token: String) {
                 val email = item.optString("email").ifBlank { "Not provided" }
                 val provider = item.optString("identityProvider").ifBlank { "unknown" }
                 val device = item.optString("device").ifBlank { "Unknown device" }
+                val hasOffer = item.optBoolean("hasOffer")
                 Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text(displayName, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Text(item.optString("topic").ifBlank { "General support" }, color = Color(0xFF53566A), fontSize = 12.sp)
                         Text("User ID: $uid\nEmail: $email\nSign-in: $provider\nDevice: $device\nRequested: ${item.optString("createdAt")}", color = Color(0xFF53566A), fontSize = 10.sp, lineHeight = 15.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { answer(id, true) }, enabled = busyId != id, modifier = Modifier.weight(1f)) {
-                                Text(if (busyId == id) "Saving…" else "Accept callback")
+                            Button(onClick = { accept(id) }, enabled = busyId != id && hasOffer && activeCallId.isBlank(), modifier = Modifier.weight(1f)) {
+                                Text(if (busyId == id) "Connecting…" else if (hasOffer) "Accept & connect" else "Preparing call…")
                             }
-                            OutlinedButton(onClick = { answer(id, false) }, enabled = busyId != id, modifier = Modifier.weight(1f)) { Text("Decline") }
+                            OutlinedButton(onClick = { decline(id) }, enabled = busyId != id, modifier = Modifier.weight(1f)) { Text("Decline") }
                         }
                     }
                 }
             }
         }
-        Text("Accepting records the callback assignment; it does not start an in-app voice call.", color = Color(0xFF7A8192), fontSize = 10.sp, lineHeight = 15.sp)
     }
 }
+
 
 private fun formatInfraBytes(bytes: Long): String = when {
     bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
