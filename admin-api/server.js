@@ -861,7 +861,7 @@ async function handler(req,res) {
   }
 
   if (req.method === "GET" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+$/i.test(url.pathname)) {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
@@ -873,7 +873,7 @@ async function handler(req,res) {
     return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
   }
   if (req.method === "POST" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+\/candidates$/i.test(url.pathname)) {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
@@ -890,7 +890,7 @@ async function handler(req,res) {
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
   }
   if (req.method === "POST" && /^\/api\/admin\/support\/calls\/[a-f0-9-]+\/end$/i.test(url.pathname)) {
-    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
     const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
     const d = await database();
