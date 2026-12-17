@@ -131,7 +131,7 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
         if (granted) requestSupportCall() else callStatus = "Microphone permission is required for a live support call."
     }
     DisposableEffect(supportVoiceEngine) {
-        onDispose { supportVoiceEngine?.close() }
+        onDispose { supportVoiceEngine?.endCall() }
     }
     val faqs = listOf(
         "How do I start a live stream?" to "Open Studio, choose your RTMP destination, add your server address and stream key, then tap Go Live. Keep your stream key private.",
@@ -242,7 +242,7 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         OutlinedButton(onClick = { supportVoiceMuted = !supportVoiceMuted; supportVoiceEngine?.setMuted(supportVoiceMuted) }, modifier = Modifier.weight(1f)) { Text(if (supportVoiceMuted) "Unmute" else "Mute") }
                         OutlinedButton(onClick = { supportVoiceSpeaker = !supportVoiceSpeaker; supportVoiceEngine?.setSpeaker(supportVoiceSpeaker) }, modifier = Modifier.weight(1f)) { Text(if (supportVoiceSpeaker) "Speaker on" else "Speaker off") }
-                        Button(onClick = { supportVoiceEngine?.endCall(); supportVoiceEngine = null; supportVoiceCallId = ""; supportVoiceStatus = ""; callStatus = "Support call ended." }, modifier = Modifier.weight(1f)) { Text("End call") }
+                        Button(onClick = { supportVoiceEngine = null; supportVoiceCallId = ""; supportVoiceStatus = ""; callStatus = "Support call ended." }, modifier = Modifier.weight(1f)) { Text("End call") }
                     }
                 }
             }
