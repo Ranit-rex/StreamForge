@@ -647,6 +647,64 @@ async function handler(req,res) {
       return send(res, 503, { ok: false, error: String(error.message || "Party control request failed").slice(0, 180) });
     }
   }
+
+  if (req.method === "GET" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to check your support call." });
+      const callId = url.pathname.split("/")[4];
+      const d = await database();
+      const call = await d.collection("support_call_requests").findOne({ callId, uid: identity.id });
+      if (!call) return send(res, 404, { error: "Support call not found." });
+      return send(res, 200, { callId, status: call.status, answerSdp: call.answerSdp || "", adminCandidates: call.adminCandidates || [], endedAt: call.endedAt || null, expiresAt: call.expiresAt });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not check support call." }); }
+  }
+  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/offer$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to start a support call." });
+      const callId = url.pathname.split("/")[4];
+      const input = await body(req);
+      const offerSdp = String(input.sdp || "").slice(0, 30000);
+      if (!offerSdp) return send(res, 400, { error: "WebRTC offer is missing." });
+      const d = await database();
+      const result = await d.collection("support_call_requests").updateOne(
+        { callId, uid: identity.id, status: "pending", expiresAt: { $gt: new Date() } },
+        { $set: { offerSdp, offerCreatedAt: new Date() } }
+      );
+      return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not publish call offer." }); }
+  }
+  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/candidates$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to send call media data." });
+      const callId = url.pathname.split("/")[4];
+      const input = await body(req);
+      const candidate = String(input.candidate || "").slice(0, 2048);
+      if (!candidate) return send(res, 400, { error: "ICE candidate is missing." });
+      const d = await database();
+      const result = await d.collection("support_call_requests").updateOne(
+        { callId, uid: identity.id, status: { $in: ["pending", "accepted"] }, expiresAt: { $gt: new Date() } },
+        { $push: { userCandidates: { candidate, sdpMid: String(input.sdpMid || "").slice(0, 128), sdpMLineIndex: Number(input.sdpMLineIndex) || 0, createdAt: new Date() } } }
+      );
+      return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not send call candidate." }); }
+  }
+  if (req.method === "POST" && /^\\/api\\/support\\/calls\\/[a-f0-9-]+\\/end$/i.test(url.pathname)) {
+    try {
+      const identity = await verifiedAppIdentity(req);
+      if (!identity?.id) return send(res, 401, { error: "Sign in to end your support call." });
+      const callId = url.pathname.split("/")[4];
+      const d = await database();
+      const result = await d.collection("support_call_requests").updateOne(
+        { callId, uid: identity.id, status: { $in: ["pending", "accepted"] } },
+        { $set: { status: "ended", endedAt: new Date() } }
+      );
+      return send(res, result.matchedCount ? 200 : 404, { ended: Boolean(result.matchedCount) });
+    } catch (error) { return send(res, error.status || 500, { error: error.status ? error.message : "Could not end support call." }); }
+  }
+
   if (req.method === "POST" && url.pathname === "/api/support/calls") {
     try {
       const identity = await verifiedAppIdentity(req);
@@ -801,6 +859,50 @@ async function handler(req,res) {
     await d.collection("admin_audit_logs").insertOne({ action: input.enabled ? "support.calls_enabled" : "support.calls_disabled", actor: device.label || "admin_device", createdAt: new Date() });
     return send(res, 200, { updated: true, enabled: input.enabled });
   }
+
+  if (req.method === "GET" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+$/i.test(url.pathname)) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
+    const callId = url.pathname.split("/")[5];
+    const call = await d.collection("support_call_requests").findOne({ callId, status: { $in: ["pending", "accepted"] }, expiresAt: { $gt: new Date() } });
+    if (!call) return send(res, 404, { error: "Support call is no longer available." });
+    return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
+  }
+  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+\\/candidates$/i.test(url.pathname)) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
+    const callId = url.pathname.split("/")[5];
+    const input = await body(req);
+    const candidate = String(input.candidate || "").slice(0, 2048);
+    if (!candidate) return send(res, 400, { error: "ICE candidate is missing." });
+    const result = await d.collection("support_call_requests").updateOne(
+      { callId, status: "accepted", expiresAt: { $gt: new Date() } },
+      { $push: { adminCandidates: { candidate, sdpMid: String(input.sdpMid || "").slice(0, 128), sdpMLineIndex: Number(input.sdpMLineIndex) || 0, createdAt: new Date() } } }
+    );
+    return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount) });
+  }
+  if (req.method === "POST" && /^\\/api\\/admin\\/support\\/calls\\/[a-f0-9-]+\\/end$/i.test(url.pathname)) {
+    const match = String(req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i);
+    if (!match) return send(res, 401, { error: "Admin device session required." });
+    const tokenHash = crypto.createHash("sha256").update(match[1]).digest("hex");
+    const d = await database();
+    const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
+    if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
+    const callId = url.pathname.split("/")[5];
+    const result = await d.collection("support_call_requests").updateOne(
+      { callId, status: "accepted" }, { $set: { status: "ended", endedAt: new Date() } }
+    );
+    return send(res, result.matchedCount ? 200 : 404, { ended: Boolean(result.matchedCount) });
+  }
+
   if (req.method === "GET" && url.pathname === "/api/admin/support/calls") {
     const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
     if (!match) return send(res, 401, { error: "Admin device session required." });
@@ -811,9 +913,9 @@ async function handler(req,res) {
     await d.collection("admin_devices").updateOne({ _id: device._id }, { $set: { lastSeenAt: new Date() } });
     const now = new Date();
     const calls = await d.collection("support_call_requests").find({
-      status: "pending", expiresAt: { $gt: now }
+      status: { $in: ["pending", "accepted"] }, expiresAt: { $gt: now }
     }).sort({ createdAt: 1 }).limit(10).toArray();
-    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt })) });
+    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt, status, offerSdp }) => ({ id: callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt, status, hasOffer: Boolean(offerSdp) })) });
   }
   if (req.method === "POST" && url.pathname.startsWith("/api/admin/support/calls/") && url.pathname.endsWith("/answer")) {
     const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
@@ -825,9 +927,11 @@ async function handler(req,res) {
     const callId = url.pathname.split("/").slice(-2)[0];
     const input = await body(req);
     const status = input.accept === true ? "accepted" : "declined";
+    const answerSdp = String(input.answerSdp || "").slice(0, 30000);
+    if (status === "accepted" && !answerSdp) return send(res, 400, { error: "A WebRTC answer is required to accept a live call." });
     const result = await d.collection("support_call_requests").updateOne(
-      { callId, status: "pending", expiresAt: { $gt: new Date() } },
-      { $set: { status, answeredBy: device.label || "Admin device", answeredAt: new Date() } }
+      { callId, status: "pending", offerSdp: { $type: "string" }, expiresAt: { $gt: new Date() } },
+      { $set: { status, answerSdp: status === "accepted" ? answerSdp : "", answeredBy: device.label || "Admin device", answeredAt: new Date() } }
     );
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount), status });
   }
