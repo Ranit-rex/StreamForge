@@ -662,6 +662,8 @@ async function handler(req,res) {
       const request = {
         callId: crypto.randomUUID(), uid: identity.id, identityProvider: identity.provider,
         displayName: String(input.displayName || "").trim().slice(0, 60),
+        email: String(identity.email || "").trim().slice(0, 160),
+        device: String(req.headers["user-agent"] || "Unknown device").slice(0, 240),
         topic: String(input.topic || "General support").trim().slice(0, 100),
         status: "pending", createdAt: now, expiresAt: new Date(now.getTime() + 3 * 60 * 1000)
       };
@@ -688,6 +690,8 @@ async function handler(req,res) {
         conversation = {
           conversationId: crypto.randomUUID(), uid: identity.id,
           identityProvider: identity.provider, email: identity.email || "",
+          device: String(req.headers["user-agent"] || "Unknown device").slice(0, 240),
+          platform: String(input.platform || "android").slice(0, 24),
           displayName: String(input.displayName || "").trim().slice(0, 60),
           status: "open", createdAt: now, updatedAt: now, lastMessageAt: now
         };
@@ -809,7 +813,7 @@ async function handler(req,res) {
     const calls = await d.collection("support_call_requests").find({
       status: "pending", expiresAt: { $gt: now }
     }).sort({ createdAt: 1 }).limit(10).toArray();
-    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, displayName, topic, createdAt, expiresAt })) });
+    return send(res, 200, { callingEnabled: true, calls: calls.map(({ _id, callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt }) => ({ id: callId, uid, identityProvider, email, device, displayName, topic, createdAt, expiresAt })) });
   }
   if (req.method === "POST" && url.pathname.startsWith("/api/admin/support/calls/") && url.pathname.endsWith("/answer")) {
     const match = String(req.headers.authorization || "").match(/^Bearer\s+(.+)$/i);
