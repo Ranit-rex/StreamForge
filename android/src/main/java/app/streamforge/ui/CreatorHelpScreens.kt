@@ -102,62 +102,118 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
     }
     val translateText = filteredFaqs.firstOrNull()?.let { it.first + "\n" + it.second }
         ?: "CastDoo help and support"
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Help & Support", color = CastDooPalette.Text, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onBack) { Text("Back") }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("CASTDOO CARE", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("Help & support", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
+            TextButton(onClick = onBack) { Text("Close") }
         }
-        Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Outlined.HelpOutline, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(28.dp))
-                Text("How can we help?", color = androidx.compose.ui.graphics.Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Text("Search feature guides, listen to answers or translate help with Google Translate.", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f), fontSize = 13.sp, lineHeight = 19.sp)
-                Button(onClick = {
+
+        Surface(color = CastDooPalette.Ink, shape = RoundedCornerShape(26.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("A real person when you need one.", color = androidx.compose.ui.graphics.Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp)
+                    Text("Find an answer, send us a message or ask for a callback. We’ll help you get back to creating.", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .78f), fontSize = 12.sp, lineHeight = 18.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(color = CastDooPalette.Accent.copy(alpha = .18f), shape = RoundedCornerShape(50)) {
+                            Text("CREATOR SUPPORT", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                        }
+                    }
+                }
+                Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                    Surface(color = androidx.compose.ui.graphics.Color.White.copy(alpha = .07f), shape = CircleShape, modifier = Modifier.size(98.dp)) {}
+                    Surface(color = androidx.compose.ui.graphics.Color.White.copy(alpha = .10f), shape = CircleShape, modifier = Modifier.size(76.dp)) {}
+                    Surface(color = CastDooPalette.Accent, shape = RoundedCornerShape(24.dp), modifier = Modifier.size(54.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.HelpOutline, contentDescription = "CastDoo support", tint = CastDooPalette.Ink, modifier = Modifier.size(30.dp))
+                        }
+                    }
+                    Surface(color = CastDooPalette.Danger, shape = CircleShape, modifier = Modifier.size(17.dp).align(Alignment.TopEnd)) {}
+                    Surface(color = CastDooPalette.AccentAlt, shape = CircleShape, modifier = Modifier.size(13.dp).align(Alignment.BottomStart)) {}
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, CastDooPalette.Rule),
+                modifier = Modifier.weight(1f).clickable {
                     val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$CASTDOO_SUPPORT_EMAIL")).apply {
                         putExtra(Intent.EXTRA_SUBJECT, "CastDoo support")
                     }
                     runCatching { context.startActivity(intent) }
-                }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Icon(Icons.Outlined.Email, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Email support")
                 }
-                OutlinedButton(
-                    enabled = !requestingCall,
-                    onClick = {
-                        requestingCall = true
-                        callStatus = "Sending call request…"
-                        val firebaseUser = FirebaseAuth.getInstance().currentUser
-                        if (firebaseUser != null) {
-                            firebaseUser.getIdToken(false).addOnSuccessListener { result -> sendCallRequest(result.token.orEmpty()) }
-                                .addOnFailureListener { requestingCall = false; callStatus = "Could not verify your account. Please email support." }
-                        } else {
-                            Thread {
-                                val token = getCastDooSupabaseAccessToken(context).orEmpty()
-                                Handler(Looper.getMainLooper()).post { sendCallRequest(token) }
-                            }.start()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
-                ) {
-                    Icon(Icons.Outlined.Mic, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (requestingCall) "Requesting…" else "Request a support call")
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Email, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.padding(10.dp).size(21.dp))
+                    }
+                    Text("Email us", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Send details and screenshots", color = CastDooPalette.Muted, fontSize = 10.sp, lineHeight = 14.sp)
                 }
-                if (callStatus.isNotBlank()) Text(callStatus, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .82f), fontSize = 11.sp, lineHeight = 16.sp)
-                Text(CASTDOO_SUPPORT_EMAIL, color = androidx.compose.ui.graphics.Color.White.copy(alpha = .72f), fontSize = 12.sp)
+            }
+            Surface(
+                color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, CastDooPalette.Rule),
+                modifier = Modifier.weight(1f).clickable(enabled = !requestingCall) {
+                    requestingCall = true
+                    callStatus = "Sending callback request…"
+                    val firebaseUser = FirebaseAuth.getInstance().currentUser
+                    if (firebaseUser != null) {
+                        firebaseUser.getIdToken(false).addOnSuccessListener { result -> sendCallRequest(result.token.orEmpty()) }
+                            .addOnFailureListener { requestingCall = false; callStatus = "Could not verify your account. Please email support." }
+                    } else {
+                        Thread {
+                            val token = getCastDooSupabaseAccessToken(context).orEmpty()
+                            Handler(Looper.getMainLooper()).post { sendCallRequest(token) }
+                        }.start()
+                    }
+                }
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp)) {
+                        Icon(Icons.Outlined.Mic, contentDescription = null, tint = CastDooPalette.AccentAlt, modifier = Modifier.padding(10.dp).size(21.dp))
+                    }
+                    Text(if (requestingCall) "Requesting…" else "Call me back", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Ask our team to contact you", color = CastDooPalette.Muted, fontSize = 10.sp, lineHeight = 14.sp)
+                }
             }
         }
+        if (callStatus.isNotBlank()) {
+            Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(callStatus, color = CastDooPalette.Text, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(12.dp))
+            }
+        }
+        Text(CASTDOO_SUPPORT_EMAIL, color = CastDooPalette.Muted, fontSize = 11.sp)
+
+        Text("Find your answer", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(
-            value = searchQuery, onValueChange = { searchQuery = it; expanded = -1 },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text("Search any CastDoo feature") },
-            placeholder = { Text("Try: recording, scene, audio, live…") }
+            value = searchQuery,
+            onValueChange = { searchQuery = it; expanded = -1 },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            label = { Text("Search the help library") },
+            placeholder = { Text("Try “screen capture” or “audio”") }
         )
+
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Help language", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Help language", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("English by default. Translation uses the internet.", color = CastDooPalette.Muted, fontSize = 10.sp)
+            }
             Box {
-                OutlinedButton(onClick = { languageMenu = true }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp), modifier = Modifier.height(36.dp)) {
+                OutlinedButton(onClick = { languageMenu = true }, contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp), modifier = Modifier.height(38.dp)) {
                     Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
                     Text(languageName, fontSize = 11.sp)
@@ -168,27 +224,45 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                val url = "https://translate.google.com/?sl=en&tl=$languageCode&text=${Uri.encode(translateText)}&op=translate"
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            }, enabled = languageCode != "en") {
-                Text("Translate", fontSize = 11.sp)
-            }
         }
         if (languageCode != "en") {
-            Text("Google Translate opens online with the selected help text and language.", color = CastDooPalette.Muted, fontSize = 10.sp)
+            OutlinedButton(
+                onClick = {
+                    val url = "https://translate.google.com/?sl=en&tl=$languageCode&text=${Uri.encode(translateText)}&op=translate"
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(7.dp))
+                Text("Translate help with Google")
+            }
         }
-        Text("Feature guides & FAQs", color = CastDooPalette.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Feature guides", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${filteredFaqs.size} articles", color = CastDooPalette.Muted, fontSize = 10.sp)
+        }
         if (filteredFaqs.isEmpty()) {
-            Text("No matching help article. Try another keyword or email support.", color = CastDooPalette.Muted, fontSize = 12.sp)
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Text("No article matches that search. Try another phrase or email our team.", color = CastDooPalette.Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            }
         }
         filteredFaqs.forEachIndexed { index, item ->
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.clickable { expanded = if (expanded == index) -1 else index }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Surface(
+                color = CastDooPalette.Surface,
+                shape = RoundedCornerShape(17.dp),
+                border = BorderStroke(1.dp, CastDooPalette.Rule),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    Modifier.clickable { expanded = if (expanded == index) -1 else index }.padding(15.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(item.first, color = CastDooPalette.Text, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text(if (expanded == index) "−" else "+", color = CastDooPalette.Accent, fontSize = 20.sp)
+                        Text(if (expanded == index) "−" else "+", color = CastDooPalette.Accent, fontSize = 21.sp)
                     }
                     if (expanded == index) {
                         Text(item.second, color = CastDooPalette.Muted, fontSize = 12.sp, lineHeight = 18.sp)
@@ -203,20 +277,22 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                                 Spacer(Modifier.width(5.dp))
                                 Text("Listen")
                             }
-                            TextButton(onClick = {
-                                val url = "https://translate.google.com/?sl=en&tl=$languageCode&text=${Uri.encode(item.first + "\n" + item.second)}&op=translate"
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                            }, enabled = languageCode != "en") {
-                                Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Translate")
+                            if (languageCode != "en") {
+                                TextButton(onClick = {
+                                    val url = "https://translate.google.com/?sl=en&tl=$languageCode&text=${Uri.encode(item.first + "\n" + item.second)}&op=translate"
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }) {
+                                    Icon(Icons.Outlined.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Translate")
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
     }
 }
 
