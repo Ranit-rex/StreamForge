@@ -191,6 +191,12 @@ class SupportVoiceEngine(
                     if (offer.isNotBlank() && !answerStarted) createAnswer(offer)
                     addCandidates(data.optJSONArray("userCandidates"))
                 } catch (error: Exception) {
+                    val message = error.message.orEmpty()
+                    if (message.contains("no longer available", true) || message.contains("not found", true)) {
+                        publish("Caller ended the call")
+                        close()
+                        return@thread
+                    }
                     if (!closed) publish("Reconnecting to support…")
                 }
                 try { Thread.sleep(1100L) } catch (_: InterruptedException) { return@thread }
