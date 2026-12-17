@@ -517,7 +517,21 @@ class StreamService : Service(), ConnectChecker {
                 val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
                 if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
                 applyOutputOrientation(profile.width, profile.height)
-                stream?.changeVideoSource(createScreenSource(projection!!))
+                val screenSource = createScreenSource(projection!!)
+                stream?.changeVideoSource(screenSource)
+                // The encoder canvas is the selected output (for example 1280×720),
+                // but the MediaProjection virtual display must mirror the phone's
+                // actual display dimensions. Otherwise Android letterboxes a portrait
+                // display inside the landscape encoder surface, making it look tiny.
+                val displayMetrics = resources.displayMetrics
+                val captureWidth = (displayMetrics.widthPixels - displayMetrics.widthPixels % 2).coerceAtLeast(2)
+                val captureHeight = (displayMetrics.heightPixels - displayMetrics.heightPixels % 2).coerceAtLeast(2)
+                check(screenSource.init(captureWidth, captureHeight, profile.fps, 0)) {
+                    "Unsupported phone screen capture dimensions"
+                }
+                screenSource.surfaceTexture?.setDefaultBufferSize(profile.width, profile.height)
+                screenSource.resize(captureWidth, captureHeight)
+                applyOutputOrientation(profile.width, profile.height)
                 configureAudioMix()
                 installColorFilters()
             } else {
