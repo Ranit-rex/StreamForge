@@ -258,8 +258,6 @@ fun StreamForgeApp(
     } else uiThemeMode
     var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
     var showQuickMenu by remember { mutableStateOf(false) }
-    var showProductTour by remember { mutableStateOf(!prefs.getBoolean("product_tour_seen", false)) }
-    var productTourStep by remember { mutableIntStateOf(0) }
     SideEffect {
         val window = (systemBarView.context as? Activity)?.window
         if (window != null) {
@@ -391,7 +389,7 @@ fun StreamForgeApp(
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && !keyboardOpen && !compactMode
-    val pageScrolls = selectedTab !in setOf(2, 5, 9, 17, 19)
+    val pageScrolls = selectedTab !in setOf(2, 5, 9, 19)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
     MaterialTheme(
@@ -436,7 +434,7 @@ fun StreamForgeApp(
                     Modifier.fillMaxSize().fillMaxWidth()
                         .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 17 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             start = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
@@ -450,6 +448,9 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
+                    if (selectedTab != 5) {
+                        CastDooGlobalTopBar(onSubscription = { selectedTab = 17 })
+                    }
                     if (selectedTab in setOf(0, 2, 3, 4, 9)) {
                         val pageHeading = when (selectedTab) { 0 -> "Studio"; 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; else -> "Party" }
                         Text(pageHeading, color = AppText, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp))
@@ -906,11 +907,6 @@ fun StreamForgeApp(
                                     DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
                                     DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
                                     DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
-                                    DropdownMenuItem(text = { Text("Replay product tour") }, onClick = {
-                                        showQuickMenu = false
-                                        productTourStep = 0
-                                        showProductTour = true
-                                    })
                                 }
                             }
                         }
@@ -928,55 +924,6 @@ fun StreamForgeApp(
                         }
                     }
                 }
-            }
-            if (showProductTour && !compactMode) {
-                val tour = listOf(
-                    "Welcome to the new CastDoo" to "The permanent CastDoo heading is gone, giving every screen more room. Your workspace now fills the display.",
-                    "Floating navigation" to "Use the floating toolbar for Studio, Home, Party and Account. Tap the arrow to collapse or expand it.",
-                    "Studio" to "Start or stop a live stream, begin a recording, and adjust your output settings from Studio.",
-                    "Scene" to "Open Scene to arrange your stream layout and choose what viewers see.",
-                    "Party" to "Join a live room to talk and spend time with friends. Party rooms are temporary social spaces.",
-                    "Recordings and editors" to "Open More → Recordings to find saved captures. Video and photo editors are available from the app tools.",
-                    "AI assistant" to "The movable AI shortcut stays above your workspace. Drag it away from important controls, or turn it off in Settings.",
-                    "Themes and personalisation" to "Settings offers pure Black, pure White and your original Blue + White theme. Your selection is saved on this device.",
-                    "Notifications, activity and help" to "Open More for notifications, activity history and the Help Centre. Replay this guide any time from More."
-                )
-                val step = tour[productTourStep.coerceIn(tour.indices)]
-                AlertDialog(
-                    onDismissRequest = {
-                        showProductTour = false
-                        prefs.edit().putBoolean("product_tour_seen", true).apply()
-                    },
-                    title = { Text(step.first, color = AppText, fontWeight = FontWeight.SemiBold) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("CASTDOO GUIDE  ·  ${productTourStep + 1} OF ${tour.size}", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Text(step.second, color = Muted, lineHeight = 21.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                tour.indices.forEach { index ->
-                                    Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (index <= productTourStep) Accent else CastDooPalette.Rule))
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = {
-                            if (productTourStep < tour.lastIndex) productTourStep++ else {
-                                showProductTour = false
-                                prefs.edit().putBoolean("product_tour_seen", true).apply()
-                            }
-                        }) { Text(if (productTourStep == tour.lastIndex) "Finish" else "Next", color = Accent) }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            showProductTour = false
-                            prefs.edit().putBoolean("product_tour_seen", true).apply()
-                        }) { Text("Skip", color = Muted) }
-                    },
-                    containerColor = Panel,
-                    titleContentColor = AppText,
-                    textContentColor = Muted
-                )
             }
             if (selectedTab != 5 && aiEnabled) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -1379,6 +1326,31 @@ private fun RecordingDashboard(
                 ) {
                     Text("Stop recording", fontWeight = FontWeight.SemiBold)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CastDooGlobalTopBar(onSubscription: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CastDooWordmark(fontSize = 22.sp, animated = false)
+        Spacer(Modifier.weight(1f))
+        Surface(
+            color = CastDooPalette.BlueTint,
+            shape = CircleShape,
+            modifier = Modifier.castDooPress(cue = CastDooCue.Select, onClick = onSubscription)
+        ) {
+            Row(
+                Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text("✦", color = CastDooPalette.Accent, fontSize = 14.sp)
+                Text("Go Plus", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }
