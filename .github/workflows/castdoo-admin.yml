@@ -65,17 +65,21 @@ jobs:
           CASTDOO_PRIVATE_ADMIN_PAIRING_CODE: ${{ secrets.CASTDOO_ADMIN_PAIRING_CODE }}
         run: |
           test -n "$CASTDOO_PRIVATE_ADMIN_PAIRING_CODE" || { echo "::error::Add CASTDOO_ADMIN_PAIRING_CODE in GitHub Actions secrets."; exit 1; }
-          gradle --no-daemon --stacktrace :admin:assembleDebug -PstreamforgeBuildNumber="$BUILD_NUMBER" -PcastdooPrivateAdminPairingCode="$CASTDOO_PRIVATE_ADMIN_PAIRING_CODE"
+          gradle --no-daemon --stacktrace :admin:assembleRelease -PstreamforgeBuildNumber="$BUILD_NUMBER" -PcastdooPrivateAdminPairingCode="$CASTDOO_PRIVATE_ADMIN_PAIRING_CODE"
       - name: Name and verify APK
         shell: bash
         run: |
           set -euo pipefail
-          OUT="admin/build/outputs/apk/debug"
+          OUT="admin/build/outputs/apk/release"
           APK="$(find "$OUT" -maxdepth 1 -type f -name '*.apk' | head -n 1)"
           test -n "$APK"
-          mv "$APK" "$OUT/CastDoo-Admin-build-${BUILD_NUMBER}.apk"
+          SIGNED="$OUT/CastDoo-Admin-build-${BUILD_NUMBER}.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$SIGNED" "$APK"
+          "$APKSIGNER" verify --verbose "$SIGNED"
           AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$OUT/CastDoo-Admin-build-${BUILD_NUMBER}.apk" | grep -F "package: name='com.castdoo.admin'"
+          "$AAPT" dump badging "$SIGNED" | grep -F "package: name='com.castdoo.admin'"
       - name: Save signing key
         if: steps.signing-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -86,7 +90,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: CastDoo-Admin-APK
-          path: admin/build/outputs/apk/debug/CastDoo-Admin-build-${{ env.BUILD_NUMBER }}.apk
+          path: admin/build/outputs/apk/release/CastDoo-Admin-build-${{ env.BUILD_NUMBER }}.apk
           if-no-files-found: error
           archive: false
           retention-days: 14
