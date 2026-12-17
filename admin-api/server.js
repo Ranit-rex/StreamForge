@@ -933,7 +933,7 @@ async function handler(req,res) {
     if (status === "accepted") matchCall.offerSdp = { $type: "string" };
     const result = await d.collection("support_call_requests").updateOne(
       matchCall,
-      { $set: { status, answerSdp: status === "accepted" ? answerSdp : "", answeredBy: device.label || "Admin device", answeredAt: new Date() } }
+      { $set: { status, answerSdp: status === "accepted" ? answerSdp : "", answeredBy: device.label || "Admin device", answeredAt: new Date(), ...(status === "accepted" ? { expiresAt: new Date(Date.now() + 3 * 60 * 60 * 1000) } : {}) } }
     );
     return send(res, result.matchedCount ? 200 : 404, { updated: Boolean(result.matchedCount), status });
   }
