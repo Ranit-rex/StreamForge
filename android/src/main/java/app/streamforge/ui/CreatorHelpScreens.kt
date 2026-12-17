@@ -10,6 +10,9 @@ import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -48,6 +51,11 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
     var expanded by remember { mutableStateOf(-1) }
     var requestingCall by remember { mutableStateOf(false) }
     var callStatus by remember { mutableStateOf("") }
+    var supportVoiceCallId by remember { mutableStateOf("") }
+    var supportVoiceStatus by remember { mutableStateOf("") }
+    var supportVoiceEngine by remember { mutableStateOf<SupportVoiceEngine?>(null) }
+    var supportVoiceMuted by remember { mutableStateOf(false) }
+    var supportVoiceSpeaker by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var languageMenu by remember { mutableStateOf(false) }
     var languageName by remember { mutableStateOf("English") }
@@ -80,12 +88,42 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val response = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
-                val statusText = if (code in 200..299) "Your request is in the support queue. An available admin may contact you." else response.optString("error", "Could not request a support call.")
-                Handler(Looper.getMainLooper()).post { requestingCall = false; callStatus = statusText }
+                val callId = response.optString("callId")
+                val statusText = if (code in 200..299) "Calling CastDoo support…" else response.optString("error", "Could not start a support call.")
+                Handler(Looper.getMainLooper()).post {
+                    requestingCall = false
+                    callStatus = statusText
+                    if (code in 200..299 && callId.isNotBlank()) {
+                        supportVoiceEngine?.close()
+                        supportVoiceCallId = callId
+                        supportVoiceEngine = SupportVoiceEngine(context, callId, token, false) { supportVoiceStatus = it }.also { it.start() }
+                    }
+                }
             } catch (error: Exception) {
                 Handler(Looper.getMainLooper()).post { requestingCall = false; callStatus = "Could not connect. Please email support instead." }
             } finally { connection?.disconnect() }
         }.start()
+    }
+    fun requestSupportCall() {
+        if (requestingCall) return
+        requestingCall = true
+        callStatus = "Requesting a live support call…"
+        val firebaseUser = FirebaseAuth.getInstance().currentUser
+        if (firebaseUser != null) {
+            firebaseUser.getIdToken(false).addOnSuccessListener { result -> sendCallRequest(result.token.orEmpty()) }
+                .addOnFailureListener { requestingCall = false; callStatus = "Could not verify your account. Please sign in again." }
+        } else {
+            Thread {
+                val token = getCastDooSupabaseAccessToken(context).orEmpty()
+                Handler(Looper.getMainLooper()).post { sendCallRequest(token) }
+            }.start()
+        }
+    }
+    val micPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) requestSupportCall() else callStatus = "Microphone permission is required for a live support call."
+    }
+    DisposableEffect(supportVoiceEngine) {
+        onDispose { supportVoiceEngine?.close() }
     }
     val faqs = listOf(
         "How do I start a live stream?" to "Open Studio, choose your RTMP destination, add your server address and stream key, then tap Go Live. Keep your stream key private.",
@@ -167,18 +205,11 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
             Surface(
                 color = CastDooPalette.Surface, shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, CastDooPalette.Rule),
-                modifier = Modifier.weight(1f).clickable(enabled = !requestingCall) {
-                    requestingCall = true
-                    callStatus = "Sending callback request…"
-                    val firebaseUser = FirebaseAuth.getInstance().currentUser
-                    if (firebaseUser != null) {
-                        firebaseUser.getIdToken(false).addOnSuccessListener { result -> sendCallRequest(result.token.orEmpty()) }
-                            .addOnFailureListener { requestingCall = false; callStatus = "Could not verify your account. Please email support." }
+                modifier = Modifier.weight(1f).clickable(enabled = !requestingCall && supportVoiceCallId.isBlank()) {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        requestSupportCall()
                     } else {
-                        Thread {
-                            val token = getCastDooSupabaseAccessToken(context).orEmpty()
-                            Handler(Looper.getMainLooper()).post { sendCallRequest(token) }
-                        }.start()
+                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
             ) {
@@ -186,14 +217,26 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                     Surface(color = CastDooPalette.LavenderTint, shape = RoundedCornerShape(12.dp)) {
                         Icon(Icons.Outlined.Mic, contentDescription = null, tint = CastDooPalette.AccentAlt, modifier = Modifier.padding(10.dp).size(21.dp))
                     }
-                    Text(if (requestingCall) "Requesting…" else "Call me back", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("Ask our team to contact you", color = CastDooPalette.Muted, fontSize = 10.sp, lineHeight = 14.sp)
+                    Text(if (requestingCall) "Requesting…" else "Call support", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("Talk live with a CastDoo support admin", color = CastDooPalette.Muted, fontSize = 10.sp, lineHeight = 14.sp)
                 }
             }
         }
         if (callStatus.isNotBlank()) {
             Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(13.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(callStatus, color = CastDooPalette.Text, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(12.dp))
+            }
+        }
+        if (supportVoiceCallId.isNotBlank()) {
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(supportVoiceStatus.ifBlank { "Connecting to CastDoo support…" }, color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        OutlinedButton(onClick = { supportVoiceMuted = !supportVoiceMuted; supportVoiceEngine?.setMuted(supportVoiceMuted) }, modifier = Modifier.weight(1f)) { Text(if (supportVoiceMuted) "Unmute" else "Mute") }
+                        OutlinedButton(onClick = { supportVoiceSpeaker = !supportVoiceSpeaker; supportVoiceEngine?.setSpeaker(supportVoiceSpeaker) }, modifier = Modifier.weight(1f)) { Text(if (supportVoiceSpeaker) "Speaker on" else "Speaker off") }
+                        Button(onClick = { supportVoiceEngine?.endCall(); supportVoiceEngine = null; supportVoiceCallId = ""; supportVoiceStatus = ""; callStatus = "Support call ended." }, modifier = Modifier.weight(1f)) { Text("End call") }
+                    }
+                }
             }
         }
 
