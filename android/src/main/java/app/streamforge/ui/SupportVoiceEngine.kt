@@ -236,6 +236,14 @@ class SupportVoiceEngine(
                         request("/api/support/calls/$callId")
                     }
                     val status = data.optString("status")
+                    if (!adminSide && status == "pending") {
+                        val expiry = runCatching { java.time.Instant.parse(data.optString("expiresAt")).toEpochMilli() }.getOrNull()
+                        if (expiry != null && System.currentTimeMillis() > expiry) {
+                            publish("Support team is unavailable right now")
+                            close()
+                            return@thread
+                        }
+                    }
                     if (status == "declined" || status == "ended") {
                         publish(if (status == "declined") "Support call was declined" else "Call ended")
                         close()
