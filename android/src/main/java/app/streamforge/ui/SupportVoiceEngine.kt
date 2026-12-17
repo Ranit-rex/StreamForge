@@ -151,7 +151,7 @@ class SupportVoiceEngine(
         val fallbackJson = JSONArray().put(JSONObject().put("urls", "stun:stun.l.google.com:19302"))
         val fallback = listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
         return try {
-            val connection = (URL("https://streamforge-chat-api.onrender.com/api/voice/ice-servers").openConnection() as HttpURLConnection)
+            val connection = (URL(CastDooChatNetwork.BASE_URL + "/api/voice/ice-servers").openConnection() as HttpURLConnection)
             val response = try {
                 connection.requestMethod = "GET"
                 connection.connectTimeout = 3000
