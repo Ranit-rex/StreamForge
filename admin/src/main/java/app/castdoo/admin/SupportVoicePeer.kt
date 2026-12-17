@@ -128,7 +128,7 @@ internal class SupportVoicePeer(
         }
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
-        override fun onIceCandidate(candidate: IceCandidate) { if (!closed) onIceCandidate(candidate) }
+        override fun onIceCandidate(candidate: IceCandidate) { if (!closed) this@SupportVoicePeer.onIceCandidate(candidate) }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>?) {}
         override fun onAddStream(stream: org.webrtc.MediaStream?) {}
         override fun onRemoveStream(stream: org.webrtc.MediaStream?) {}
