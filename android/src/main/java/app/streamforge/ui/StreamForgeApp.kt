@@ -435,7 +435,7 @@ fun StreamForgeApp(
                     Modifier.fillMaxSize().fillMaxWidth()
                         .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 19) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             start = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
