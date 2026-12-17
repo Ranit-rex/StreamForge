@@ -314,7 +314,7 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
             }
         }
 
-        Text(CASTDOO_SUPPORT_EMAIL, color = CastDooPalette.Muted, fontSize = 11.sp)
+        CastDooSupportChat()
 
         Text("Find your answer", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(
