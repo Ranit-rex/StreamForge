@@ -53,6 +53,16 @@ fun RecordingLibrary() {
         scope.launch {
             val found = withContext(Dispatchers.IO) {
                 val dir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: context.filesDir
+                val found = dir.listFiles()?.filter { it.isFile && it.extension.equals("mp4", true) }.orEmpty()
+                val numberPattern = Regex("""CastDoo Recording No (\\d+)""", RegexOption.IGNORE_CASE)
+                var nextNumber = found.mapNotNull { numberPattern.find(it.nameWithoutExtension)?.groupValues?.getOrNull(1)?.toIntOrNull() }.maxOrNull() ?: 0
+                found.filter { it.nameWithoutExtension.startsWith("StreamForge_", true) }
+                    .sortedBy { it.lastModified() }
+                    .forEach { legacy ->
+                        nextNumber += 1
+                        val renamed = File(dir, "CastDoo Recording No $nextNumber.mp4")
+                        if (!renamed.exists()) legacy.renameTo(renamed)
+                    }
                 dir.listFiles()?.filter { it.isFile && it.extension.equals("mp4", true) }
                     ?.sortedByDescending { it.lastModified() } ?: emptyList()
             }
@@ -138,7 +148,7 @@ fun RecordingLibrary() {
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(file.nameWithoutExtension, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault()).format(Date(file.lastModified())), color = CastDooPalette.Muted, fontSize = 11.sp)
+                            Text(recordingDateLabel(file.lastModified()), color = CastDooPalette.Muted, fontSize = 11.sp)
                             Text(String.format(Locale.US, "%.1f MB", file.length() / 1048576.0), color = CastDooPalette.Muted, fontSize = 11.sp)
                         }
                     }
@@ -224,7 +234,9 @@ private fun InAppVideoPlayer(file: File, onClose: () -> Unit) {
                     androidx.media3.ui.PlayerView(viewContext).apply {
                         useController = true
                         this.player = player
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                         controllerShowTimeoutMs = 3500
+                        controllerAutoShow = true
                         setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     }
                 }
@@ -234,4 +246,12 @@ private fun InAppVideoPlayer(file: File, onClose: () -> Unit) {
             }
         }
     }
+}
+
+
+private fun recordingDateLabel(timestamp: Long): String {
+    val formatter = SimpleDateFormat("dd MMM yyyy · hh:mm a", Locale.ENGLISH).apply {
+        timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    }
+    return "${formatter.format(Date(timestamp))} IST"
 }
