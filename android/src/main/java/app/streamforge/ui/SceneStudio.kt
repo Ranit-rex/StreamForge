@@ -1233,8 +1233,9 @@ fun SceneStudio(
                             val canvasRatio = outputAspectRatio.coerceIn(0.45f, 2.4f)
                             val canvasContainerWidth = minOf(maxWidth, 440.dp * canvasRatio)
                             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.width(canvasContainerWidth).align(Alignment.Center)) {
-                            Column(Modifier.padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Box(Modifier.width(canvasContainerWidth).align(Alignment.CenterHorizontally)) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(canvasRatio).background(CastDooPalette.Ink)) {
                                     // One display: the live capture while a preview or session is running,
                                     // otherwise the scene drawn from its layers. Editing handles sit on top.
@@ -1427,6 +1428,7 @@ fun SceneStudio(
                                             }
                                         }
                                     }
+                                }
                                 }
                                 if (sourceMessage.isNotBlank()) Text(sourceMessage, color = CastDooPalette.AccentAlt, fontSize = 10.sp)
                                 if (scene.layers.isEmpty()) Text("Your gameplay, camera and other sources will appear here. Add a source to build this scene.", color = CastDooPalette.AccentAlt, fontSize = 11.sp)
