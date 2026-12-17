@@ -868,7 +868,7 @@ async function handler(req,res) {
     const device = await d.collection("admin_devices").findOne({ tokenHash, revokedAt: null, supportCallsEnabled: true });
     if (!device) return send(res, 403, { error: "Turn on support calling on this admin device first." });
     const callId = url.pathname.split("/")[5];
-    const call = await d.collection("support_call_requests").findOne({ callId, status: { $in: ["pending", "accepted"] }, expiresAt: { $gt: new Date() } });
+    const call = await d.collection("support_call_requests").findOne({ callId, status: { $in: ["pending", "accepted", "ended", "declined"] } });
     if (!call) return send(res, 404, { error: "Support call is no longer available." });
     return send(res, 200, { id: callId, uid: call.uid, displayName: call.displayName, offerSdp: call.offerSdp || "", status: call.status, userCandidates: call.userCandidates || [], adminCandidates: call.adminCandidates || [] });
   }
