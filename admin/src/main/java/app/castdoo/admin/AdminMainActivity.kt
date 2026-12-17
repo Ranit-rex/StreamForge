@@ -2717,7 +2717,13 @@ private fun AdminSupportCalls(token: String) {
         if (id.isBlank() || activeCallId.isNotBlank()) return
         busyId = id
         voiceStatus = "Preparing microphone and WebRTC…"
-        val engine = SupportVoiceEngine(context, id, token) { next -> voiceStatus = next }
+        val engine = SupportVoiceEngine(context, id, token) { next ->
+            voiceStatus = next
+            if (next == "Call ended" || next == "Support call was declined") {
+                activeCallId = ""
+                voiceEngine = null
+            }
+        }
         voiceEngine?.close()
         voiceEngine = engine
         activeCallId = id
