@@ -251,6 +251,12 @@ class SupportVoiceEngine(
                         addCandidates(data.optJSONArray("adminCandidates"))
                     }
                 } catch (error: Exception) {
+                    val message = error.message.orEmpty()
+                    if (message.contains("not found", true) || message.contains("expired", true)) {
+                        publish("Support call expired")
+                        close()
+                        return@thread
+                    }
                     if (!closed) publish("Reconnecting to support…")
                 }
                 try { Thread.sleep(1100L) } catch (_: InterruptedException) { return@thread }
