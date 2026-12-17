@@ -98,7 +98,13 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
                     if (code in 200..299 && callId.isNotBlank()) {
                         supportVoiceEngine?.close()
                         supportVoiceCallId = callId
-                        supportVoiceEngine = SupportVoiceEngine(context, callId, token, false) { supportVoiceStatus = it }.also { it.start() }
+                        supportVoiceEngine = SupportVoiceEngine(context, callId, token, false) { next ->
+                            supportVoiceStatus = next
+                            if (next == "Call ended" || next == "Support call was declined") {
+                                supportVoiceCallId = ""
+                                supportVoiceEngine = null
+                            }
+                        }.also { it.start() }
                     }
                 }
             } catch (error: Exception) {
