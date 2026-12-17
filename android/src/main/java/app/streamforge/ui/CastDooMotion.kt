@@ -410,6 +410,13 @@ fun Modifier.castDooTouchTilt(maxDegrees: Float = 5f): Modifier {
 
 // ---- backdrop + wordmark -----------------------------------------------------------------
 
+/** Static backdrop: avoids a permanent GPU animation while the app is idle. */
+@Composable
+fun CastDooBackdrop(modifier: Modifier = Modifier, base: Color = CastDooPalette.LightBackground, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxSize().background(base)) { content() }
+}
+
+
 /** Graphite-grey canvas with slowly drifting pink, blue and lilac glows that react to tilt. */
 /**
  * CastDoo's text-based wordmark: "Cast" in ink, "Doo" in a flowing blue → lilac → pink gradient,
