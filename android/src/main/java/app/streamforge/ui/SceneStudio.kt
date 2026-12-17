@@ -1231,7 +1231,8 @@ fun SceneStudio(
                 }
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
                             val canvasRatio = outputAspectRatio.coerceIn(0.45f, 2.4f)
-                            val canvasContainerWidth = minOf(maxWidth, 440.dp * canvasRatio)
+                            // Keep the editor column stable; only the canvas below changes shape.
+                             val canvasContainerWidth = minOf(maxWidth, 440.dp)
                             Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().padding(3.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
