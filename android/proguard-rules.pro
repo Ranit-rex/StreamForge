@@ -56,3 +56,5 @@
 # Voice state models are shared across Compose and the long-lived foreground service.
 -keep class app.streamforge.ui.VoiceParticipant { *; }
 -keep class app.streamforge.ui.VoiceEngineState { *; }
+-keep class app.streamforge.ui.SupportVoiceEngine { *; }
+-keep class app.streamforge.ui.SupportVoiceEngine$* { *; }
