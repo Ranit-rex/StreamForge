@@ -368,7 +368,7 @@ private fun AdminRoot(
                             "overview", "analytics" -> "overview"
                             "users" -> "users"
                             "push", "announcements", "campaigns" -> "push"
-                            "reports", "devices", "audit", "support" -> "reports"
+                            "reports", "devices", "audit", "support", "support_calls" -> "reports"
                             "testing" -> "testing"
                             "community" -> "settings"
                             else -> "settings"
@@ -401,14 +401,14 @@ private fun AdminRoot(
                     "overview", "analytics" -> "overview"
                     "users" -> "users"
                     "push", "announcements", "campaigns" -> "push"
-                    "reports", "devices", "audit" -> "reports"
+                    "reports", "devices", "audit", "support_calls" -> "reports"
                     "testing" -> "testing"
                     else -> "settings"
                 }
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
-                    "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "devices" to "Devices", "audit" to "Audit")
+                    "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "support_calls" to "Call support", "devices" to "Devices", "audit" to "Audit")
                     "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "community" to "Servers", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
                     else -> emptyList()
                 }
@@ -432,6 +432,7 @@ private fun AdminRoot(
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
                     "support" -> AdminSupportInbox(token)
+                    "support_calls" -> AdminSupportCalls(token)
                     "campaigns" -> AdminCampaigns(token)
                     "versions" -> ReleaseManager(token)
                     "audit" -> AdminAudit(token)
@@ -2650,6 +2651,113 @@ private fun AdminSupportInbox(token: String) {
             OutlinedTextField(value = draft, onValueChange = { draft = it }, label = { Text("Reply to user") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
             Button(onClick = { sendReply() }, enabled = draft.isNotBlank() && !sending, modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send reply") }
         }
+    }
+}
+
+
+@Composable
+private fun AdminSupportCalls(token: String) {
+    var enabled by remember { mutableStateOf(false) }
+    var calls by remember { mutableStateOf(JSONArray()) }
+    var status by remember { mutableStateOf("Checking callback inbox…") }
+    var busyId by remember { mutableStateOf("") }
+    var refreshing by remember { mutableStateOf(false) }
+
+    fun loadSettings() {
+        adminRequest(token, "GET", "/api/admin/support/calling", JSONObject()) { ok, data ->
+            if (ok) {
+                enabled = data.optBoolean("enabled", false)
+                status = if (enabled) "This admin device is receiving callback requests." else "Enable the support line to receive requests."
+            } else status = data.optString("error", "Could not check support calling.")
+        }
+    }
+    fun refreshCalls() {
+        if (!enabled) return
+        refreshing = true
+        adminRequest(token, "GET", "/api/admin/support/calls", JSONObject()) { ok, data ->
+            refreshing = false
+            if (ok) {
+                calls = data.optJSONArray("calls") ?: JSONArray()
+                status = if (calls.length() == 0) "No pending callback requests." else "${calls.length()} request(s) waiting."
+            } else status = data.optString("error", "Callback inbox unavailable.")
+        }
+    }
+    fun setEnabled(value: Boolean) {
+        status = if (value) "Enabling support line…" else "Pausing support line…"
+        adminRequest(token, "POST", "/api/admin/support/calling", JSONObject().put("enabled", value)) { ok, data ->
+            if (ok) {
+                enabled = data.optBoolean("enabled", value)
+                status = if (enabled) "Support line is on." else "Support line is paused."
+                if (enabled) refreshCalls() else calls = JSONArray()
+            } else status = data.optString("error", "Could not update support line.")
+        }
+    }
+    fun answer(id: String, accept: Boolean) {
+        if (id.isBlank()) return
+        busyId = id
+        adminRequest(token, "POST", "/api/admin/support/calls/$id/answer", JSONObject().put("accept", accept)) { ok, data ->
+            busyId = ""
+            if (ok) {
+                status = if (accept) "Callback accepted. Contact the creator using the details below." else "Callback declined."
+                refreshCalls()
+            } else status = data.optString("error", "Request expired or could not be updated.")
+        }
+    }
+
+    LaunchedEffect(token) {
+        loadSettings()
+        while (true) {
+            delay(5000)
+            if (enabled) refreshCalls() else loadSettings()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Call support", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Manage callback requests from signed-in CastDoo creators.", color = Color(0xFF53566A), fontSize = 12.sp)
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Receive callback requests", color = Color(0xFF1E1F27), fontWeight = FontWeight.SemiBold)
+                    Text("Keep this switch on while an admin is available.", color = Color(0xFF53566A), fontSize = 11.sp)
+                }
+                Switch(checked = enabled, onCheckedChange = ::setEnabled)
+            }
+        }
+        Text(status, color = if (status.contains("could not", true) || status.contains("unavailable", true)) Color(0xFFB0384A) else Color(0xFF53566A), fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Waiting requests", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = ::refreshCalls, enabled = enabled && !refreshing) { Text(if (refreshing) "Refreshing…" else "Refresh") }
+        }
+        if (!enabled) {
+            AdminCard("Support line is paused", "Turn on Receive callback requests to show the pending queue on this admin device.")
+        } else if (calls.length() == 0) {
+            AdminCard("No one is waiting", "New callback requests will appear here automatically.")
+        } else {
+            for (index in 0 until calls.length()) {
+                val item = calls.optJSONObject(index) ?: continue
+                val id = item.optString("id")
+                val displayName = item.optString("displayName").ifBlank { "CastDoo creator" }
+                val uid = item.optString("uid")
+                val email = item.optString("email").ifBlank { "Not provided" }
+                val provider = item.optString("identityProvider").ifBlank { "unknown" }
+                val device = item.optString("device").ifBlank { "Unknown device" }
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text(displayName, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text(item.optString("topic").ifBlank { "General support" }, color = Color(0xFF53566A), fontSize = 12.sp)
+                        Text("User ID: $uid\nEmail: $email\nSign-in: $provider\nDevice: $device\nRequested: ${item.optString("createdAt")}", color = Color(0xFF53566A), fontSize = 10.sp, lineHeight = 15.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { answer(id, true) }, enabled = busyId != id, modifier = Modifier.weight(1f)) {
+                                Text(if (busyId == id) "Saving…" else "Accept callback")
+                            }
+                            OutlinedButton(onClick = { answer(id, false) }, enabled = busyId != id, modifier = Modifier.weight(1f)) { Text("Decline") }
+                        }
+                    }
+                }
+            }
+        }
+        Text("Accepting records the callback assignment; it does not start an in-app voice call.", color = Color(0xFF7A8192), fontSize = 10.sp, lineHeight = 15.sp)
     }
 }
 
