@@ -368,7 +368,7 @@ private fun AdminRoot(
                             "overview", "analytics" -> "overview"
                             "users" -> "users"
                             "push", "announcements", "campaigns" -> "push"
-                            "reports", "devices", "audit" -> "reports"
+                            "reports", "devices", "audit", "support" -> "reports"
                             "testing" -> "testing"
                             "community" -> "settings"
                             else -> "settings"
@@ -408,7 +408,7 @@ private fun AdminRoot(
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
-                    "reports" -> listOf("reports" to "Reports", "devices" to "Devices", "audit" to "Audit")
+                    "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "devices" to "Devices", "audit" to "Audit")
                     "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "community" to "Servers", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
                     else -> emptyList()
                 }
@@ -431,6 +431,7 @@ private fun AdminRoot(
                     "announcements" -> AdminAnnouncements(token)
                     "devices" -> AdminDevices(token)
                     "reports" -> AdminReports(token)
+                    "support" -> AdminSupportInbox(token)
                     "campaigns" -> AdminCampaigns(token)
                     "versions" -> ReleaseManager(token)
                     "audit" -> AdminAudit(token)
@@ -2551,6 +2552,106 @@ private fun AdminOperations(token: String) {
     }
 }
 
+
+
+@Composable
+private fun AdminSupportInbox(token: String) {
+    var conversations by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var selectedId by remember { mutableStateOf("") }
+    var selectedConversation by remember { mutableStateOf<JSONObject?>(null) }
+    var messages by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var draft by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("Loading support inbox…") }
+    var sending by remember { mutableStateOf(false) }
+
+    fun refreshInbox() {
+        adminRequest(token, "GET", "/api/admin/support/conversations", JSONObject()) { ok, data ->
+            if (ok) {
+                val arr = data.optJSONArray("conversations")
+                conversations = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }
+                status = "${conversations.size} support conversation(s) · live refresh"
+                if (selectedId.isBlank() && conversations.isNotEmpty()) selectedId = conversations.first().optString("id")
+            } else status = data.optString("error", "Support inbox unavailable")
+        }
+    }
+    fun refreshMessages(id: String) {
+        if (id.isBlank()) return
+        adminRequest(token, "GET", "/api/admin/support/conversations/$id/messages", JSONObject()) { ok, data ->
+            if (ok) {
+                selectedConversation = data.optJSONObject("conversation")
+                val arr = data.optJSONArray("messages")
+                messages = (0 until (arr?.length() ?: 0)).mapNotNull { arr?.optJSONObject(it) }
+            } else status = data.optString("error", "Could not load conversation")
+        }
+    }
+    fun sendReply() {
+        val id = selectedId
+        val value = draft.trim()
+        if (id.isBlank() || value.isBlank() || sending) return
+        sending = true
+        adminRequest(token, "POST", "/api/admin/support/conversations/$id/messages", JSONObject().put("message", value)) { ok, data ->
+            sending = false
+            if (ok) { draft = ""; refreshMessages(id); refreshInbox() }
+            else status = data.optString("error", "Reply failed")
+        }
+    }
+    LaunchedEffect(token) {
+        refreshInbox()
+        while (true) { delay(8000); refreshInbox() }
+    }
+    LaunchedEffect(selectedId) {
+        if (selectedId.isNotBlank()) {
+            refreshMessages(selectedId)
+            while (true) { delay(2500); refreshMessages(selectedId) }
+        } else {
+            selectedConversation = null
+            messages = emptyList()
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Support inbox", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+        OutlinedButton(onClick = { refreshInbox() }, modifier = Modifier.fillMaxWidth()) { Text("Refresh inbox") }
+        if (conversations.isEmpty()) {
+            AdminCard("No support chats yet", "Messages sent from CastDoo Help & Support will appear here.")
+        }
+        conversations.forEach { item ->
+            val id = item.optString("id")
+            val active = id == selectedId
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable { selectedId = id },
+                colors = CardDefaults.cardColors(containerColor = if (active) Color(0xFFDCE9F8) else Color(0xFFF0F5FC)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(item.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text(item.optString("lastMessagePreview").ifBlank { "No message preview" }, color = Color(0xFF53566A), fontSize = 11.sp, maxLines = 2)
+                    Text("CastDoo UID: ${item.optString("uid")} · ${item.optString("identityProvider").uppercase()} · ${item.optString("status").uppercase()}", color = Color(0xFF246FE5), fontSize = 9.sp)
+                    if (item.optString("email").isNotBlank()) Text(item.optString("email"), color = Color(0xFF53566A), fontSize = 10.sp)
+                }
+            }
+        }
+        val person = selectedConversation
+        if (person != null) {
+            Divider(color = Color(0xFFBDCEE3))
+            Text("Conversation details", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            AdminCard(person.optString("displayName").ifBlank { "CastDoo user" }, "UID: ${person.optString("uid")} · Email: ${person.optString("email").ifBlank { "Not provided" }} · Provider: ${person.optString("identityProvider").uppercase()} · Status: ${person.optString("status")}")
+            Text("MESSAGE HISTORY", color = Color(0xFF246FE5), fontSize = 10.sp, fontWeight = FontWeight.Black)
+            messages.forEach { msg ->
+                val fromAdmin = msg.optString("sender") == "admin"
+                Card(colors = CardDefaults.cardColors(containerColor = if (fromAdmin) Color(0xFFDCE9F8) else Color(0xFFF0F5FC)), shape = RoundedCornerShape(12.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(if (fromAdmin) "ADMIN" else "USER", color = Color(0xFF246FE5), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text(msg.optString("message"), color = Color(0xFF1E1F27), fontSize = 13.sp)
+                        Text(msg.optString("createdAt"), color = Color(0xFF53566A), fontSize = 9.sp)
+                    }
+                }
+            }
+            OutlinedTextField(value = draft, onValueChange = { draft = it }, label = { Text("Reply to user") }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4)
+            Button(onClick = { sendReply() }, enabled = draft.isNotBlank() && !sending, modifier = Modifier.fillMaxWidth()) { Text(if (sending) "Sending…" else "Send reply") }
+        }
+    }
+}
 
 private fun formatInfraBytes(bytes: Long): String = when {
     bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
