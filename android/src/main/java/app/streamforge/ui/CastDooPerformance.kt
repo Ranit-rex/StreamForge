@@ -3,6 +3,7 @@ package app.streamforge.ui
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import java.io.File
 
@@ -17,10 +18,20 @@ object CastDooPerformance {
     private var cached: Boolean? = null
 
     fun animationsEnabled(context: Context): Boolean {
+        val appContext = context.applicationContext
+        if (isThermallyConstrained(appContext)) return false
         cached?.let { return it }
-        val result = runCatching { compute(context.applicationContext) }.getOrDefault(false)
+        val result = runCatching { compute(appContext) }.getOrDefault(false)
         cached = result
         return result
+    }
+
+    private fun isThermallyConstrained(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return runCatching {
+            power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE
+        }.getOrDefault(false)
     }
 
     private fun compute(context: Context): Boolean {
