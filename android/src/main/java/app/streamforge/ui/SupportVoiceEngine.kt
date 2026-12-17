@@ -90,6 +90,8 @@ class SupportVoiceEngine(
                     sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
                     continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
                     iceTransportsType = PeerConnection.IceTransportsType.ALL
+                    bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+                    rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
                 }
                 peer = currentFactory.createPeerConnection(config, observer())
                     ?: throw IllegalStateException("Could not create audio connection")
