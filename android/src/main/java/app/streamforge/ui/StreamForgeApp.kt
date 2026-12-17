@@ -318,6 +318,7 @@ fun StreamForgeApp(
     var recordingAdvancedExpanded by remember { mutableStateOf(false) }
     var recordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var destinationExpanded by remember { mutableStateOf(false) }
+    var showStudioAspectMenu by remember { mutableStateOf(false) }
     var audioExpanded by remember { mutableStateOf(false) }
     var studioColorExpanded by remember { mutableStateOf(false) }
     var qualityExpanded by remember { mutableStateOf(false) }
@@ -634,28 +635,33 @@ fun StreamForgeApp(
                                 else (if (studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · ")) + " · " + (if (studioPreviewReady) liveFps else selectedQuality.fps) + " fps" + (if (studioPreviewReady) " · standby" else ""),
                                 color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp)
                             )
-                            Column(Modifier.fillMaxWidth().padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Output aspect", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                    Spacer(Modifier.weight(1f))
-                                    Text("${streamAspect.id} · ${streamOutputSize.first} × ${streamOutputSize.second}", color = Muted, fontSize = 11.sp)
-                                }
-                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    outputAspects.forEach { aspect ->
-                                        FilterChip(
-                                            selected = streamAspect == aspect,
-                                            enabled = !isStreaming && !isRecording && !studioPreviewReady,
-                                            onClick = {
-                                                streamAspect = aspect
-                                                prefs.edit().putString("stream_aspect", aspect.id).apply()
-                                            },
-                                            label = { Text(aspect.label, fontSize = 11.sp) }
-                                        )
+                            Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Output format", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("${streamOutputSize.first} × ${streamOutputSize.second}", color = Muted, fontSize = 9.sp)
+                                Box {
+                                    TextButton(
+                                        onClick = { showStudioAspectMenu = true },
+                                        enabled = !isStreaming && !isRecording && !studioPreviewReady,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(28.dp)
+                                    ) { Text("${streamAspect.id}  ▾", fontSize = 10.sp) }
+                                    DropdownMenu(expanded = showStudioAspectMenu, onDismissRequest = { showStudioAspectMenu = false }) {
+                                        outputAspects.forEach { aspect ->
+                                            DropdownMenuItem(
+                                                text = { Text(aspect.label, fontSize = 12.sp) },
+                                                onClick = {
+                                                    streamAspect = aspect
+                                                    prefs.edit().putString("stream_aspect", aspect.id).apply()
+                                                    showStudioAspectMenu = false
+                                                },
+                                                enabled = !isStreaming && !isRecording && !studioPreviewReady
+                                            )
+                                        }
                                     }
                                 }
-                                if (isStreaming || isRecording || studioPreviewReady) {
-                                    Text("Stop the active session or preview to change output format.", color = Muted, fontSize = 10.sp)
-                                }
+                            }
+                            if (isStreaming || isRecording || studioPreviewReady) {
+                                Text("Stop the active session or preview to change output format.", color = Muted, fontSize = 9.sp)
                             }
                             if (isStreaming) {
                                 if (showLiveDashboard) LiveDashboard(
