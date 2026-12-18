@@ -1228,7 +1228,9 @@ fun StudioPreviewSurface(
                                         val generation = ++StreamService.previewSurfaceGeneration
                                         viewContext.startService(Intent(viewContext, StreamService::class.java)
                                             .setAction(StreamService.ACTION_PREVIEW_SURFACE_READY)
-                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
+                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation)
+                                            .putExtra(StreamService.EXTRA_PREVIEW_WIDTH, width)
+                                            .putExtra(StreamService.EXTRA_PREVIEW_HEIGHT, height))
                                     }
                                 }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
