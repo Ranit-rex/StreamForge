@@ -1244,7 +1244,13 @@ fun StudioPreviewSurface(
                             }
                         }
                     },
-                    update = { StreamService.previewView = it },
+                    update = {
+                        // Preview-only center crop: removes the letterboxed top/bottom
+                        // space without changing the encoded stream or recording output.
+                        it.scaleX = 1.12f
+                        it.scaleY = 1.12f
+                        StreamService.previewView = it
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
