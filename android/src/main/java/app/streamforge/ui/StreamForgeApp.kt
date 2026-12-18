@@ -1217,7 +1217,19 @@ fun StudioPreviewSurface(
                                             .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
                                     }
                                 }
-                                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {}
+                                override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
+                                    // TextureView can be measured again after its SurfaceTexture becomes available
+                                    // (for example during the first live layout pass). Rebind the GL preview to
+                                    // the final surface size so it cannot remain rendered in a stale, tiny viewport.
+                                    if (width > 0 && height > 0 && StreamService.previewView === view &&
+                                        (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value)
+                                    ) {
+                                        val generation = ++StreamService.previewSurfaceGeneration
+                                        viewContext.startService(Intent(viewContext, StreamService::class.java)
+                                            .setAction(StreamService.ACTION_PREVIEW_SURFACE_READY)
+                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
+                                    }
+                                }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
                                     val generation = ++StreamService.previewSurfaceGeneration
