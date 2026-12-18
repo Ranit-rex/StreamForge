@@ -459,6 +459,7 @@ class StreamService : Service(), ConnectChecker {
 
     private fun stopStudioPreview() {
         if (streaming.value || recording.value) return
+        previewAttachedView = null
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
         projection?.stop()
         projection = null
@@ -1287,6 +1288,7 @@ class StreamService : Service(), ConnectChecker {
     private var recordingPauseStartedAt = 0L
 
     private fun stopRecording() {
+        if (!streaming.value) previewAttachedView = null
         recordingPrepared.value = false
         recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
         recordingStartRunnable = null
@@ -1385,6 +1387,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun stopStream(finalStatus: String = "Stream stopped") {
+        previewAttachedView = null
         // If live and local recording are active together, finalize the recording
         // before tearing down MediaProjection and the GL/encoder graph.
         if (recording.value) {
