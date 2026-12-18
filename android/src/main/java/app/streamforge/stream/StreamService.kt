@@ -273,15 +273,37 @@ class StreamService : Service(), ConnectChecker {
         val audioEnhancements = studioPrefs.getBoolean("audio_enhancements", true)
         microphoneGain.value = studioPrefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
         gameAudioGain.value = studioPrefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
+        initializeStreamPipeline()
+    }
+
+    /**
+     * Build a new RootEncoder graph for each capture session. A stopped MediaProjection /
+     * ScreenSource must never be reused by a later Live session when Android delivers the
+     * next start intent before this Service instance has finished shutting down.
+     */
+    private fun initializeStreamPipeline() {
+        if (stream != null) return
+        val studioPrefs = getSharedPreferences("streamforge_studio", 0)
+        val audioBitrate = studioPrefs.getInt("audio_bitrate_kbps", 128).coerceIn(64, 320) * 1_000
+        val audioEnhancements = studioPrefs.getBoolean("audio_enhancements", true)
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
-            // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
             getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             prepareAudio(44_100, true, audioBitrate, echoCanceler = audioEnhancements, noiseSuppressor = audioEnhancements)
-            // A smaller queue detects upload congestion sooner on mobile networks.
             getStreamClient().resizeCache(200)
             getStreamClient().setReTries(5)
         }
+    }
+
+    private fun releaseStreamPipeline() {
+        val oldStream = stream ?: return
+        runCatching { if (oldStream.isOnPreview) oldStream.stopPreview() }
+        runCatching { if (oldStream.isStreaming) oldStream.stopStream() }
+        runCatching { oldStream.release() }
+        stream = null
+        activeScreenSource = null
+        colorGradingFilter = null
+        mixedAudioSource = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -406,6 +428,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startStudioPreview(intent: Intent) {
+        initializeStreamPipeline()
         if (streaming.value || recording.value || studioPreviewReady.value) return
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -474,6 +497,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startScreenStream(intent: Intent) {
+        initializeStreamPipeline()
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
@@ -1098,6 +1122,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startLocalRecording(intent: Intent) {
+        initializeStreamPipeline()
         recordingPrepared.value = false
         if (streaming.value || recording.value) {
             startRecording()
@@ -1386,6 +1411,9 @@ class StreamService : Service(), ConnectChecker {
         colorGradingFilter = null
         status.value = finalStatus
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        // Release the encoder/source graph before a subsequent start intent can be
+        // delivered to this same Service instance. The next session gets a new graph.
+        releaseStreamPipeline()
         stopSelf()
     }
 
