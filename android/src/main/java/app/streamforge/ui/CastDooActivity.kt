@@ -59,23 +59,12 @@ internal object CastDooActivity {
         return ((now + java.util.TimeZone.getDefault().getOffset(now)) / 86_400_000L).toInt()
     }
 
-    private fun weekKey(): String {
-        val calendar = java.util.Calendar.getInstance().apply {
-            firstDayOfWeek = java.util.Calendar.MONDAY
-            set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
-        }
-        return calendar.timeInMillis.toString()
-    }
-
     fun record(context: Context, kind: String) {
         val xp = xpFor[kind] ?: return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val today = day()
         val doneToday = prefs.getStringSet("quests_$today", emptySet()).orEmpty().toMutableSet()
         doneToday.add(kind)
-        val week = weekKey()
-        val nextDailyXp = prefs.getInt("daily_xp_$today", 0) + xp
-        val nextWeeklyXp = prefs.getInt("weekly_xp_$week", 0) + xp
         val feed = JSONArray(prefs.getString("feed", "[]"))
         val next = JSONArray()
         next.put(JSONObject().put("k", kind).put("t", System.currentTimeMillis()))
@@ -83,8 +72,6 @@ internal object CastDooActivity {
         prefs.edit()
             .putInt("xp", prefs.getInt("xp", 0) + xp)
             .putInt("count_$kind", prefs.getInt("count_$kind", 0) + 1)
-            .putInt("daily_xp_$today", nextDailyXp)
-            .putInt("weekly_xp_$week", nextWeeklyXp)
             .putStringSet("quests_$today", doneToday)
             .putString("feed", next.toString())
             .apply()
@@ -93,11 +80,6 @@ internal object CastDooActivity {
 
     fun xp(context: Context): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("xp", 0)
     fun level(xp: Int): Int = xp / 100 + 1
-    fun xpReward(kind: String): Int = xpFor[kind] ?: 0
-    fun weeklyXp(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("weekly_xp_${weekKey()}", 0)
-    fun dailyXp(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("daily_xp_${day()}", 0)
     fun count(context: Context, kind: String): Int = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt("count_$kind", 0)
     fun doneToday(context: Context): Set<String> =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getStringSet("quests_${day()}", emptySet()).orEmpty()
@@ -138,36 +120,20 @@ internal fun CastDooActivityTab() {
     val streak = CastDooDailyStreak.streak(context)
     val followerCount = CastDooSocialCache.myProfile?.followersCount ?: 0
     val quests = listOf(
-        Quest("streak", "Claim the daily flame", "Keep your daily streak alive"),
+        Quest("streak", "Claim the daily flame", "Tap the flame in the top bar"),
         Quest("record", "Record a clip", "Start a screen recording"),
-        Quest("live", "Go live", "Start a creator broadcast"),
-        Quest("party", "Join a party", "Spend time with your community")
+        Quest("live", "Go live or join a party", "Stream, or hop into a party room", alt = "party")
     )
-    val clipCount = CastDooActivity.count(context, "record")
-    val liveCount = CastDooActivity.count(context, "live")
-    val partyCount = CastDooActivity.count(context, "party")
     val badges = listOf(
-        Badge("First clip", "Record once", Color(0xFF3D7BE8), clipCount >= 1),
-        Badge("Clip maker", "Record 5 clips", Color(0xFF3D7BE8), clipCount >= 5),
-        Badge("Clip pro", "Record 25 clips", Color(0xFF3D7BE8), clipCount >= 25),
-        Badge("On air", "Go live once", Color(0xFFD96A9D), liveCount >= 1),
-        Badge("Regular host", "Go live 10 times", Color(0xFFD96A9D), liveCount >= 10),
-        Badge("Broadcast pro", "Go live 50 times", Color(0xFFD96A9D), liveCount >= 50),
-        Badge("Party starter", "Join a party", Color(0xFF8E7CE8), partyCount >= 1),
-        Badge("Party regular", "Join 10 parties", Color(0xFF8E7CE8), partyCount >= 10),
+        Badge("First clip", "Record once", Color(0xFF3D7BE8), CastDooActivity.count(context, "record") >= 1),
+        Badge("On air", "Go live once", Color(0xFFD96A9D), CastDooActivity.count(context, "live") >= 1),
+        Badge("Party starter", "Join a party", Color(0xFF8E7CE8), CastDooActivity.count(context, "party") >= 1),
         Badge("Social", "Reach 3 followers", Color(0xFF2FA878), followerCount >= 3),
-        Badge("Creator circle", "Reach 10 followers", Color(0xFF2FA878), followerCount >= 10),
         Badge("3 day streak", "Keep the flame 3 days", Color(0xFFE8754A), streak >= 3),
         Badge("Week warrior", "Keep the flame 7 days", Color(0xFFE8754A), streak >= 7),
-        Badge("Level 5", "Reach level 5", Color(0xFF1763C6), level >= 5),
-        Badge("Level 10", "Reach level 10", Color(0xFF1763C6), level >= 10),
-        Badge("1K club", "Earn 1,000 XP", Color(0xFF1763C6), xp >= 1000)
+        Badge("Level 5", "Reach level 5", Color(0xFF1763C6), level >= 5)
     )
-    val weekXp = CastDooActivity.weeklyXp(context)
-    val todayXp = CastDooActivity.dailyXp(context)
-    val weeklyGoal = 300
-    val weeklyProgress = (weekXp.toFloat() / weeklyGoal).coerceIn(0f, 1f)
-    val feed = remember(tick) { CastDooActivity.feed(context).take(8) }
+    val feed = remember(tick) { CastDooActivity.feed(context).take(6) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Level card
@@ -198,31 +164,8 @@ internal fun CastDooActivityTab() {
                         Text(quest.title, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(quest.hint, color = CastDooPalette.Muted, fontSize = 11.sp)
                     }
-                    Text(if (ok) "Done" else "+${CastDooActivity.xpReward(quest.kind)} xp", color = if (ok) Color(0xFF2FA878) else CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(if (ok) "Done" else "+${when (quest.kind) { "streak" -> 20; "record" -> 30; else -> 40 }} xp", color = if (ok) Color(0xFF2FA878) else CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-            }
-        }
-        ActivityCard("Weekly momentum") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("$weekXp / $weeklyGoal XP", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    Text("$todayXp XP earned today · Resets Monday", color = CastDooPalette.Muted, fontSize = 11.sp)
-                }
-                Text(if (weekXp >= weeklyGoal) "Goal reached" else "${(weeklyGoal - weekXp).coerceAtLeast(0)} to go", color = if (weekXp >= weeklyGoal) Color(0xFF2FA878) else CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised)) {
-                Box(Modifier.fillMaxWidth(weeklyProgress).height(8.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.Accent))
-            }
-        }
-        // Creator stats
-        ActivityCard("Creator stats") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActivityStat("Clips", clipCount.toString(), Modifier.weight(1f))
-                ActivityStat("Live", liveCount.toString(), Modifier.weight(1f))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActivityStat("Parties", partyCount.toString(), Modifier.weight(1f))
-                ActivityStat("Followers", followerCount.toString(), Modifier.weight(1f))
             }
         }
         // Badges
@@ -255,17 +198,6 @@ internal fun CastDooActivityTab() {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActivityStat(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(
-        modifier.clip(RoundedCornerShape(13.dp)).background(CastDooPalette.SurfaceRaised).padding(horizontal = 11.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(value, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        Text(label, color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
