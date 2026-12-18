@@ -128,6 +128,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private var stream: GenericStream? = null
+    @Volatile private var previewAttachedView: TextureView? = null
     private val microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
@@ -542,15 +543,55 @@ class StreamService : Service(), ConnectChecker {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
         if (generation != previewSurfaceGeneration) return
         val activeStream = stream ?: return
+        val targetView = previewView ?: return
+        if (!targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0) return
+
+        // A size-only callback belongs to the already attached TextureView. Update
+        // RootEncoder's preview viewport directly instead of restarting the GL surface.
+        if (previewAttachedView === targetView && activeStream.isOnPreview) {
+            runCatching {
+                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
+            }
+            return
+        }
+
+        // A new Compose AndroidView can replace the old TextureView between live
+        // sessions. Detach the old preview first, then wait until RootEncoder has
+        // completed that stop before attaching the new surface.
         if (activeStream.isOnPreview) runCatching { activeStream.stopPreview() }
+        previewAttachedView = null
+        schedulePreviewSurfaceAttach(generation, targetView, 0)
+    }
+
+    private fun schedulePreviewSurfaceAttach(generation: Int, targetView: TextureView, attempt: Int) {
         Handler(Looper.getMainLooper()).postDelayed({
-            if (generation == previewSurfaceGeneration && previewView?.isAvailable == true) startPreviewIfAvailable()
-        }, 120L)
+            if (generation != previewSurfaceGeneration || previewView !== targetView ||
+                !targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0
+            ) return@postDelayed
+            val activeStream = stream ?: return@postDelayed
+            if (activeStream.isOnPreview) {
+                if (attempt < 8) {
+                    runCatching { activeStream.stopPreview() }
+                    schedulePreviewSurfaceAttach(generation, targetView, attempt + 1)
+                }
+                return@postDelayed
+            }
+            runCatching {
+                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
+                activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                activeStream.startPreview(targetView)
+                previewAttachedView = targetView
+            }.onFailure {
+                previewAttachedView = null
+                status.value = "Preview unavailable: ${it.message ?: "surface error"}"
+            }
+        }, if (attempt == 0) 120L else 80L)
     }
 
     private fun detachPreviewSurface(intent: Intent) {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
         if (generation != previewSurfaceGeneration) return
+        previewAttachedView = null
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
     }
 
@@ -586,11 +627,13 @@ class StreamService : Service(), ConnectChecker {
         val view = previewView ?: return
         if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
-        // Fill only the on-device GL preview viewport. RootEncoder applies this
-        // mode in drawScreenPreview; the encoder/recording canvas remains unchanged.
+        // Keep RootEncoder's preview viewport aligned to the current TextureView.
+        // This affects only the local GL preview, not stream or recording dimensions.
         runCatching {
+            activeStream.getGlInterface().setPreviewResolution(view.width, view.height)
             activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
             activeStream.startPreview(view)
+            previewAttachedView = view
         }
             .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
     }
