@@ -84,8 +84,6 @@ class StreamService : Service(), ConnectChecker {
         const val ACTION_STOP_PREVIEW = "app.streamforge.STOP_PREVIEW"
         const val ACTION_CHANGE_CAPTURE_SOURCE = "app.streamforge.CHANGE_CAPTURE_SOURCE"
         const val EXTRA_PREVIEW_GENERATION = "preview_surface_generation"
-        const val EXTRA_PREVIEW_WIDTH = "preview_surface_width"
-        const val EXTRA_PREVIEW_HEIGHT = "preview_surface_height"
         @Volatile var previewSurfaceGeneration = 0
         const val ACTION_TOGGLE_MIC = "app.streamforge.TOGGLE_MIC"
         const val ACTION_SET_LIVE_BITRATE = "app.streamforge.SET_LIVE_BITRATE"
@@ -541,28 +539,12 @@ class StreamService : Service(), ConnectChecker {
 
     private fun attachPreviewSurface(intent: Intent) {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
-        val expectedWidth = intent.getIntExtra(EXTRA_PREVIEW_WIDTH, 0)
-        val expectedHeight = intent.getIntExtra(EXTRA_PREVIEW_HEIGHT, 0)
         if (generation != previewSurfaceGeneration) return
         val activeStream = stream ?: return
-        val targetView = previewView ?: return
-        if (!targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0) return
-        if (expectedWidth > 0 && expectedHeight > 0 &&
-            (targetView.width != expectedWidth || targetView.height != expectedHeight)
-        ) return
         if (activeStream.isOnPreview) runCatching { activeStream.stopPreview() }
         Handler(Looper.getMainLooper()).postDelayed({
-            val currentView = previewView
-            if (generation == previewSurfaceGeneration &&
-                currentView != null &&
-                currentView === targetView &&
-                currentView.isAvailable &&
-                currentView.width > 0 && currentView.height > 0 &&
-                (expectedWidth <= 0 || (currentView.width == expectedWidth && currentView.height == expectedHeight))
-            ) {
-                startPreviewIfAvailable()
-            }
-        }, 180L)
+            if (generation == previewSurfaceGeneration && previewView?.isAvailable == true) startPreviewIfAvailable()
+        }, 120L)
     }
 
     private fun detachPreviewSurface(intent: Intent) {
