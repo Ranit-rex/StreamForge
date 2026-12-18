@@ -135,6 +135,9 @@ class StreamService : Service(), ConnectChecker {
     private var colorGradingFilter: ColorGradingFilterRender? = null
     private var projection: MediaProjection? = null
     private var activeScreenSource: ScreenSource? = null
+    // Track the exact TextureView currently bound to RootEncoder's GL preview.
+    // Compose can destroy/recreate this view between Live sessions while the service survives.
+    private var previewAttachedView: TextureView? = null
     private var recordFile: File? = null
     @Volatile private var recordingStartRunnable: Runnable? = null
     private var requestedVideoBitrate = 4_500_000
@@ -302,6 +305,7 @@ class StreamService : Service(), ConnectChecker {
         runCatching { oldStream.release() }
         stream = null
         activeScreenSource = null
+        previewAttachedView = null
         colorGradingFilter = null
         mixedAudioSource = null
     }
@@ -589,6 +593,7 @@ class StreamService : Service(), ConnectChecker {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
         if (generation != previewSurfaceGeneration) return
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
+        previewAttachedView = null
     }
 
     private fun changeCaptureSource(intent: Intent) {
@@ -621,15 +626,22 @@ class StreamService : Service(), ConnectChecker {
     private fun startPreviewIfAvailable() {
         val activeStream = stream ?: return
         val view = previewView ?: return
-        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
+        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
+        // Do not trust isOnPreview by itself: it only says that some TextureView is
+        // attached. After Compose recreates AndroidView, that may be the previous
+        // session's SurfaceTexture with a stale (often tiny) viewport.
+        if (activeStream.isOnPreview && previewAttachedView === view) return
         runCatching {
-            // RootEncoder keeps a separate preview viewport; refresh it from the
-            // actual TextureView dimensions before attaching each new live surface.
+            if (activeStream.isOnPreview) activeStream.stopPreview()
+            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             activeStream.getGlInterface().setPreviewResolution(view.width, view.height)
             activeStream.startPreview(view)
+            previewAttachedView = view
+        }.onFailure {
+            previewAttachedView = null
+            status.value = "Preview unavailable: ${it.message ?: "surface error"}"
         }
-            .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
     }
 
     private fun installColorFilters() {
@@ -1408,6 +1420,7 @@ class StreamService : Service(), ConnectChecker {
         runCatching { projection?.stop() }
         projection = null
         activeScreenSource = null
+        previewAttachedView = null
         colorGradingFilter = null
         status.value = finalStatus
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -2759,6 +2772,7 @@ class StreamService : Service(), ConnectChecker {
         sceneImages.clear()
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
         stream = null
+        previewAttachedView = null
         // previewView is owned by the Compose AndroidView, not by this Service.
         // Keep its reference across Service restarts; AndroidView may retain the same
         // TextureView, so SurfaceTexture callbacks are not guaranteed to fire again.
