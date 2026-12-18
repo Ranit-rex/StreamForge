@@ -441,7 +441,6 @@ fun StreamForgeApp(
                             top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
                             end = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             bottom = when {
-                                showFloatingToolbar && selectedTab == 0 && isStreaming -> 192.dp
                                 showFloatingToolbar && (pageScrolls || selectedTab == 9) -> if (selectedTab == 0) 144.dp else 112.dp
                                 selectedTab == 2 -> 4.dp
                                 selectedTab == 5 -> 0.dp
@@ -1223,14 +1222,12 @@ fun StudioPreviewSurface(
                                     // (for example during the first live layout pass). Rebind the GL preview to
                                     // the final surface size so it cannot remain rendered in a stale, tiny viewport.
                                     if (width > 0 && height > 0 && StreamService.previewView === view &&
-                                        StreamService.streaming.value
+                                        (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value)
                                     ) {
                                         val generation = ++StreamService.previewSurfaceGeneration
                                         viewContext.startService(Intent(viewContext, StreamService::class.java)
                                             .setAction(StreamService.ACTION_PREVIEW_SURFACE_READY)
-                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation)
-                                            .putExtra(StreamService.EXTRA_PREVIEW_WIDTH, width)
-                                            .putExtra(StreamService.EXTRA_PREVIEW_HEIGHT, height))
+                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
                                     }
                                 }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
