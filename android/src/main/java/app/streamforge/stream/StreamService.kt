@@ -2731,7 +2731,10 @@ class StreamService : Service(), ConnectChecker {
         sceneImages.clear()
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
         stream = null
-        previewView = null
+        // previewView is owned by the Compose AndroidView, not by this Service.
+        // Keep its reference across Service restarts; AndroidView may retain the same
+        // TextureView, so SurfaceTexture callbacks are not guaranteed to fire again.
+        // The view clears this reference itself from onSurfaceTextureDestroyed.
         colorGradingFilter = null
         runCatching { projection?.stop() }
         projection = null
