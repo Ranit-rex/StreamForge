@@ -1222,7 +1222,7 @@ fun StudioPreviewSurface(
                                     // (for example during the first live layout pass). Rebind the GL preview to
                                     // the final surface size so it cannot remain rendered in a stale, tiny viewport.
                                     if (width > 0 && height > 0 && StreamService.previewView === view &&
-                                        (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value)
+                                        StreamService.streaming.value
                                     ) {
                                         val generation = ++StreamService.previewSurfaceGeneration
                                         viewContext.startService(Intent(viewContext, StreamService::class.java)
