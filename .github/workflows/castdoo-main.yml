@@ -19,7 +19,7 @@ on:
         type: choice
         options: [stable, beta]
   push:
-    branches: [main, redesign/castdoo-black-white-floating-ui, feature/castdoo-party-social-link-fixes, feature/castdoo-ui-redesign, feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/castdoo-activity-upgrades, feature/sentinel-party-server-10-prefix, feature/castdoo-admin-analytics-main-safe, castdoo/rotation-fix-run-848, castdoo/main-run-935-followups, feat/creator-memberships-watermark-nav]
+    branches: [main, redesign/castdoo-black-white-floating-ui, feature/castdoo-party-social-link-fixes, feature/castdoo-ui-redesign, feature/castdoo-ui-polish, feature/castdoo-main-party-call-api-optimization, feature/castdoo-api-usage-monitor, feature/sentinel-party-server-10-prefix, feature/castdoo-admin-analytics-main-safe, castdoo/rotation-fix-run-848, castdoo/main-run-935-followups, feat/creator-memberships-watermark-nav]
     paths:
       - "android/**"
       - "settings.gradle.kts"
@@ -173,6 +173,3 @@ jobs:
           if-no-files-found: error
           archive: false
           retention-days: 14
-# Rebuild trigger for restored workflow #1499 baseline.
-
-# Manual rebuild requested: rerun the existing Main APK/AAB pipeline.
