@@ -174,3 +174,5 @@ jobs:
           archive: false
           retention-days: 14
 # Rebuild trigger for restored workflow #1499 baseline.
+
+# Manual rebuild requested: rerun the existing Main APK/AAB pipeline.
