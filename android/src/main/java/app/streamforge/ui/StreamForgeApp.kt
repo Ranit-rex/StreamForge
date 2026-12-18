@@ -441,6 +441,7 @@ fun StreamForgeApp(
                             top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
                             end = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             bottom = when {
+                                showFloatingToolbar && selectedTab == 0 && isStreaming -> 192.dp
                                 showFloatingToolbar && (pageScrolls || selectedTab == 9) -> if (selectedTab == 0) 144.dp else 112.dp
                                 selectedTab == 2 -> 4.dp
                                 selectedTab == 5 -> 0.dp
