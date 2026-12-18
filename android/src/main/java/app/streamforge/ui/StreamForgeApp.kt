@@ -1194,13 +1194,20 @@ fun StudioPreviewSurface(
 ) {
     // One fixed 16:9 slot; the rounded frame itself shrinks to the chosen output aspect,
     // so there is no empty black area around a portrait or ultra-wide picture.
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = if (compact) 0.dp else 8.dp).aspectRatio(16f / 9f)) {
+    // SceneStudio already owns the canvas aspect ratio. In compact/editor mode,
+    // the live TextureView must fill that exact canvas instead of imposing a second
+    // fixed 16:9 parent and a second aspect-ratio measurement pass.
+    BoxWithConstraints(
+        if (compact) Modifier.fillMaxSize()
+        else Modifier.fillMaxWidth().padding(horizontal = 8.dp).aspectRatio(16f / 9f)
+    ) {
         val ratio = outputAspectRatio.coerceIn(0.45f, 2.4f)
         val fitWidth = if (ratio >= maxWidth / maxHeight) maxWidth else maxHeight * ratio
         Surface(
             color = Color.Black,
             shape = if (compact) RoundedCornerShape(0.dp) else RoundedCornerShape(14.dp),
-            modifier = Modifier.align(Alignment.Center).width(fitWidth).aspectRatio(ratio)
+            modifier = if (compact) Modifier.fillMaxSize()
+            else Modifier.align(Alignment.Center).width(fitWidth).aspectRatio(ratio)
         ) {
             Box(Modifier.fillMaxSize()) {
             if (isStreaming || (sourceMonitorOnly && previewReady)) {
