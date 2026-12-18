@@ -52,6 +52,7 @@ import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -585,7 +586,12 @@ class StreamService : Service(), ConnectChecker {
         val view = previewView ?: return
         if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
-        runCatching { activeStream.startPreview(view) }
+        // Fill only the on-device GL preview viewport. RootEncoder applies this
+        // mode in drawScreenPreview; the encoder/recording canvas remains unchanged.
+        runCatching {
+            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+            activeStream.startPreview(view)
+        }
             .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
     }
 
