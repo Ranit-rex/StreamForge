@@ -554,6 +554,7 @@ class StreamService : Service(), ConnectChecker {
         Handler(Looper.getMainLooper()).postDelayed({
             val currentView = previewView
             if (generation == previewSurfaceGeneration &&
+                currentView != null &&
                 currentView === targetView &&
                 currentView.isAvailable &&
                 currentView.width > 0 && currentView.height > 0 &&
