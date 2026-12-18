@@ -52,7 +52,6 @@ import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.OrientationForced
-import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -135,9 +134,6 @@ class StreamService : Service(), ConnectChecker {
     private var colorGradingFilter: ColorGradingFilterRender? = null
     private var projection: MediaProjection? = null
     private var activeScreenSource: ScreenSource? = null
-    // Track the exact TextureView currently bound to RootEncoder's GL preview.
-    // Compose can destroy/recreate this view between Live sessions while the service survives.
-    private var previewAttachedView: TextureView? = null
     private var recordFile: File? = null
     @Volatile private var recordingStartRunnable: Runnable? = null
     private var requestedVideoBitrate = 4_500_000
@@ -276,38 +272,14 @@ class StreamService : Service(), ConnectChecker {
         val audioEnhancements = studioPrefs.getBoolean("audio_enhancements", true)
         microphoneGain.value = studioPrefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
         gameAudioGain.value = studioPrefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
-        initializeStreamPipeline()
-    }
-
-    /**
-     * Build a new RootEncoder graph for each capture session. A stopped MediaProjection /
-     * ScreenSource must never be reused by a later Live session when Android delivers the
-     * next start intent before this Service instance has finished shutting down.
-     */
-    private fun initializeStreamPipeline() {
-        if (stream != null) return
-        val studioPrefs = getSharedPreferences("streamforge_studio", 0)
-        val audioBitrate = studioPrefs.getInt("audio_bitrate_kbps", 128).coerceIn(64, 320) * 1_000
-        val audioEnhancements = studioPrefs.getBoolean("audio_enhancements", true)
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
+            // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
-            getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             prepareAudio(44_100, true, audioBitrate, echoCanceler = audioEnhancements, noiseSuppressor = audioEnhancements)
+            // A smaller queue detects upload congestion sooner on mobile networks.
             getStreamClient().resizeCache(200)
             getStreamClient().setReTries(5)
         }
-    }
-
-    private fun releaseStreamPipeline() {
-        val oldStream = stream ?: return
-        runCatching { if (oldStream.isOnPreview) oldStream.stopPreview() }
-        runCatching { if (oldStream.isStreaming) oldStream.stopStream() }
-        runCatching { oldStream.release() }
-        stream = null
-        activeScreenSource = null
-        previewAttachedView = null
-        colorGradingFilter = null
-        mixedAudioSource = null
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -432,7 +404,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startStudioPreview(intent: Intent) {
-        initializeStreamPipeline()
         if (streaming.value || recording.value || studioPreviewReady.value) return
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -501,7 +472,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startScreenStream(intent: Intent) {
-        initializeStreamPipeline()
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
@@ -580,20 +550,25 @@ class StreamService : Service(), ConnectChecker {
         if (expectedWidth > 0 && expectedHeight > 0 &&
             (targetView.width != expectedWidth || targetView.height != expectedHeight)
         ) return
-        // Update the GL preview viewport in place. Do not tear down and restart
-        // the preview for a TextureView resize: that can race repeated live sessions.
-        runCatching {
-            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
-            activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
-        }
-        startPreviewIfAvailable()
+        if (activeStream.isOnPreview) runCatching { activeStream.stopPreview() }
+        Handler(Looper.getMainLooper()).postDelayed({
+            val currentView = previewView
+            if (generation == previewSurfaceGeneration &&
+                currentView != null &&
+                currentView === targetView &&
+                currentView.isAvailable &&
+                currentView.width > 0 && currentView.height > 0 &&
+                (expectedWidth <= 0 || (currentView.width == expectedWidth && currentView.height == expectedHeight))
+            ) {
+                startPreviewIfAvailable()
+            }
+        }, 180L)
     }
 
     private fun detachPreviewSurface(intent: Intent) {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
         if (generation != previewSurfaceGeneration) return
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
-        previewAttachedView = null
     }
 
     private fun changeCaptureSource(intent: Intent) {
@@ -626,22 +601,10 @@ class StreamService : Service(), ConnectChecker {
     private fun startPreviewIfAvailable() {
         val activeStream = stream ?: return
         val view = previewView ?: return
-        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null) return
+        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
-        // Do not trust isOnPreview by itself: it only says that some TextureView is
-        // attached. After Compose recreates AndroidView, that may be the previous
-        // session's SurfaceTexture with a stale (often tiny) viewport.
-        if (activeStream.isOnPreview && previewAttachedView === view) return
-        runCatching {
-            if (activeStream.isOnPreview) activeStream.stopPreview()
-            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
-            activeStream.getGlInterface().setPreviewResolution(view.width, view.height)
-            activeStream.startPreview(view)
-            previewAttachedView = view
-        }.onFailure {
-            previewAttachedView = null
-            status.value = "Preview unavailable: ${it.message ?: "surface error"}"
-        }
+        runCatching { activeStream.startPreview(view) }
+            .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
     }
 
     private fun installColorFilters() {
@@ -1134,7 +1097,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startLocalRecording(intent: Intent) {
-        initializeStreamPipeline()
         recordingPrepared.value = false
         if (streaming.value || recording.value) {
             startRecording()
@@ -1420,13 +1382,9 @@ class StreamService : Service(), ConnectChecker {
         runCatching { projection?.stop() }
         projection = null
         activeScreenSource = null
-        previewAttachedView = null
         colorGradingFilter = null
         status.value = finalStatus
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-        // Release the encoder/source graph before a subsequent start intent can be
-        // delivered to this same Service instance. The next session gets a new graph.
-        releaseStreamPipeline()
         stopSelf()
     }
 
@@ -2772,11 +2730,7 @@ class StreamService : Service(), ConnectChecker {
         sceneImages.clear()
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
         stream = null
-        previewAttachedView = null
-        // previewView is owned by the Compose AndroidView, not by this Service.
-        // Keep its reference across Service restarts; AndroidView may retain the same
-        // TextureView, so SurfaceTexture callbacks are not guaranteed to fire again.
-        // The view clears this reference itself from onSurfaceTextureDestroyed.
+        previewView = null
         colorGradingFilter = null
         runCatching { projection?.stop() }
         projection = null
