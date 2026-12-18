@@ -547,11 +547,13 @@ class StreamService : Service(), ConnectChecker {
         val targetView = previewView ?: return
         if (!targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0) return
 
-        // A size-only callback belongs to the already attached TextureView. Update
-        // RootEncoder's preview viewport directly instead of restarting the GL surface.
+        // Preview resolution is the captured/encoded frame size, not the TextureView's
+        // physical pixel size. The GL surface owns its own viewport; feeding view pixels
+        // back as the frame size changes the GL aspect ratio after relayouts.
         if (previewAttachedView === targetView && activeStream.isOnPreview) {
             runCatching {
-                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
+                activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
             }
             return
         }
@@ -578,7 +580,7 @@ class StreamService : Service(), ConnectChecker {
                 return@postDelayed
             }
             runCatching {
-                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
+                activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
                 activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
                 activeStream.startPreview(targetView)
                 previewAttachedView = targetView
@@ -628,10 +630,11 @@ class StreamService : Service(), ConnectChecker {
         val view = previewView ?: return
         if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
-        // Keep RootEncoder's preview viewport aligned to the current TextureView.
-        // This affects only the local GL preview, not stream or recording dimensions.
+        // Keep the GL preview's source resolution aligned with the active capture/output.
+        // TextureView dimensions are only the display viewport and must not redefine the
+        // frame aspect ratio; this is especially important after repeated Compose relayouts.
         runCatching {
-            activeStream.getGlInterface().setPreviewResolution(view.width, view.height)
+            activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
             activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
             activeStream.startPreview(view)
             previewAttachedView = view
