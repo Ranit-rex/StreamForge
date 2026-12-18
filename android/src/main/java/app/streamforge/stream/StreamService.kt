@@ -52,6 +52,7 @@ import com.pedro.encoder.input.sources.audio.SilenceAudioSource
 import com.pedro.encoder.input.sources.video.NoVideoSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.encoder.input.sources.OrientationForced
+import com.pedro.encoder.utils.gl.AspectRatioMode
 import com.pedro.library.generic.GenericStream
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -275,6 +276,7 @@ class StreamService : Service(), ConnectChecker {
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
             // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
+            getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
             prepareAudio(44_100, true, audioBitrate, echoCanceler = audioEnhancements, noiseSuppressor = audioEnhancements)
             // A smaller queue detects upload congestion sooner on mobile networks.
             getStreamClient().resizeCache(200)
@@ -550,19 +552,13 @@ class StreamService : Service(), ConnectChecker {
         if (expectedWidth > 0 && expectedHeight > 0 &&
             (targetView.width != expectedWidth || targetView.height != expectedHeight)
         ) return
-        if (activeStream.isOnPreview) runCatching { activeStream.stopPreview() }
-        Handler(Looper.getMainLooper()).postDelayed({
-            val currentView = previewView
-            if (generation == previewSurfaceGeneration &&
-                currentView != null &&
-                currentView === targetView &&
-                currentView.isAvailable &&
-                currentView.width > 0 && currentView.height > 0 &&
-                (expectedWidth <= 0 || (currentView.width == expectedWidth && currentView.height == expectedHeight))
-            ) {
-                startPreviewIfAvailable()
-            }
-        }, 180L)
+        // Update the GL preview viewport in place. Do not tear down and restart
+        // the preview for a TextureView resize: that can race repeated live sessions.
+        runCatching {
+            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Adjust)
+            activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
+        }
+        startPreviewIfAvailable()
     }
 
     private fun detachPreviewSurface(intent: Intent) {
@@ -603,7 +599,12 @@ class StreamService : Service(), ConnectChecker {
         val view = previewView ?: return
         if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
-        runCatching { activeStream.startPreview(view) }
+        runCatching {
+            // RootEncoder keeps a separate preview viewport; refresh it from the
+            // actual TextureView dimensions before attaching each new live surface.
+            activeStream.getGlInterface().setPreviewResolution(view.width, view.height)
+            activeStream.startPreview(view)
+        }
             .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
     }
 
