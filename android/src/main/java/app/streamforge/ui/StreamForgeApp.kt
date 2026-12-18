@@ -1245,10 +1245,8 @@ fun StudioPreviewSurface(
                         }
                     },
                     update = {
-                        // Preview-only center crop: removes the letterboxed top/bottom
-                        // space without changing the encoded stream or recording output.
-                        it.scaleX = 1.12f
-                        it.scaleY = 1.12f
+                        // Keep the TextureView at its natural layout size. GL preview
+                        // fill/crop is configured in StreamService, not by scaling this view.
                         StreamService.previewView = it
                     },
                     modifier = Modifier.fillMaxSize()
