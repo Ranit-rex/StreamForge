@@ -43,6 +43,9 @@ import android.view.TextureView
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.pedro.common.ConnectChecker
@@ -2172,18 +2175,47 @@ class StreamService : Service(), ConnectChecker {
             }
         ), LinearLayout.LayoutParams(-1, -2, 1f).apply { topMargin = dp(7) })
 
-        // Chat
+        // Chat: reuse the exact YouTube link saved by the Studio Chat tab.
         val chatPage = addPage("Chat")
-        val chatFeed = label("No live chat connected", 11f, 0xFF3B4152.toInt()).apply {
-            gravity = Gravity.START
-            setPadding(dp(2), dp(2), dp(2), dp(2))
+        val chatWebView = WebView(this).apply {
+            setBackgroundColor(AndroidColor.WHITE)
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
+            webChromeClient = WebChromeClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) {
+                    view.evaluateJavascript(YouTubeLiveChatUrl.hideChromeCss(), null)
+                }
+            }
         }
-        overlayChatText = chatFeed
-        chatPage.addView(heading("Live chat"))
-        chatPage.addView(glassCard().apply { addView(chatFeed) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        chatPage.addView(tile("⌂", "Set up chat in CastDoo", 0xFFECE4F4.toInt()) {
-            startActivity(Intent(this, app.streamforge.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(7) })
+        chatPage.addView(heading("YouTube live chat"))
+        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(292)))
+        val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
+            gravity = Gravity.START
+        }
+        chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(34)))
+        chatPage.addView(tile("↻", "Reload saved chat link", 0xFFDCE8FB.toInt()) {
+            val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
+            val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
+            if (target == null) {
+                chatStatus.text = "No valid YouTube LIVE link saved. Open Studio → Chat first."
+            } else {
+                chatStatus.text = "Loading YouTube live chat…"
+                chatWebView.loadUrl(target)
+            }
+        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(5) })
+        chatPage.post {
+            val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
+            val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
+            if (target != null) {
+                chatStatus.text = "Loading YouTube live chat…"
+                chatWebView.loadUrl(target)
+            }
+        }
 
         // Party: Join and Create are separate pages. Inside a room both show the room.
         val user = FirebaseAuth.getInstance().currentUser
