@@ -517,7 +517,6 @@ class StreamService : Service(), ConnectChecker {
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
         val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(800_000, 35_000_000)
-        val usePreparedPreview = studioPreviewReady.value && projection != null
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
@@ -525,7 +524,7 @@ class StreamService : Service(), ConnectChecker {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        if (endpoint.isBlank() || (!usePreparedPreview && projectionData == null)) {
+        if (endpoint.isBlank() || projectionData == null) {
             status.value = "Missing screen permission or destination"
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -540,15 +539,13 @@ class StreamService : Service(), ConnectChecker {
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         )
         try {
-            // Do not reuse the previous session's GL surface, encoder, filters or
-            // RootEncoder instance. Keep only the permission token when Studio had
-            // already prepared a preview; the ScreenSource itself is recreated below.
-            resetStreamEngineForNewLiveSession(keepProjection = usePreparedPreview)
-            if (!usePreparedPreview) {
-                val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                projection = manager.getMediaProjection(resultCode, projectionData!!)
-                    ?: throw IllegalStateException("Screen capture permission was not granted")
-            }
+            // Every broadcast receives a fresh screen-capture grant after the
+            // previous Studio standby service has been stopped by MainActivity.
+            // Rebuild the encoder/GL graph and MediaProjection from that new grant.
+            resetStreamEngineForNewLiveSession(keepProjection = false)
+            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projection = manager.getMediaProjection(resultCode, projectionData)
+                ?: throw IllegalStateException("Screen capture permission was not granted")
             val activeProjection = projection
                 ?: throw IllegalStateException("Screen capture permission expired · choose the screen again")
             val profile = resolveEncoderProfile(width, height, fps)
