@@ -392,7 +392,7 @@ fun StreamForgeApp(
     )
     val keyboardOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val showFloatingToolbar = selectedTab >= 0 && selectedTab != 5 && !keyboardOpen && !compactMode
-    val pageScrolls = selectedTab !in setOf(2, 5, 9, 19, 21)
+    val pageScrolls = selectedTab !in setOf(2, 5, 6, 9, 19, 21)
     var floatingToolbarExpanded by remember { mutableStateOf(true) }
 
     MaterialTheme(
@@ -437,7 +437,7 @@ fun StreamForgeApp(
                     Modifier.fillMaxSize().fillMaxWidth()
                         .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
-                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
+                        .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 6 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             start = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
                             top = when (selectedTab) { 2 -> 4.dp; 5 -> 0.dp; else -> 6.dp },
@@ -525,7 +525,7 @@ fun StreamForgeApp(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
                         ) else Box(Modifier.fillMaxSize())
-                        6 -> LiveChatPanel()
+                        6 -> LiveChatPanel(Modifier.weight(1f))
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel(Modifier.weight(1f))
