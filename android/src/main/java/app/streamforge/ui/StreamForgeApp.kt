@@ -214,7 +214,13 @@ fun StreamForgeApp(
     var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 13 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
     var chatConversationOpen by remember { mutableStateOf(false) }
     var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
-    LaunchedEffect(Unit) { if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply() }
+    LaunchedEffect(Unit) {
+        if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply()
+        if (prefs.getBoolean("open_chat_tab", false)) {
+            prefs.edit().putBoolean("open_chat_tab", false).apply()
+            selectedTab = 6
+        }
+    }
     var previousAiTab by remember { mutableIntStateOf(0) }
     // Home keeps its own scroll position; every other page opens at the top instead of inheriting it.
     val homeScroll = rememberScrollState()
