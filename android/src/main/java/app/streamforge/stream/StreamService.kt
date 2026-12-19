@@ -1,4 +1,4 @@
-package app.streamforge.stream
+package a\n        openSettingsPage = { showPage("Settings") }pp.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
 
@@ -1656,7 +1656,7 @@ class StreamService : Service(), ConnectChecker {
         // Heavier animation only on strong phones (8 GB+ RAM, 8+ cores, high clocks).
         val fancy = app.streamforge.ui.CastDooPerformance.animationsEnabled(this)
         // The whole console is drawn at this fraction of its design size.
-        val uiScale = 0.68f
+        val uiScale = 0.82f
         fun glass(color: Int, radius: Int, stroke: Int = 0x80AEB8CC.toInt()) = GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
@@ -1745,7 +1745,7 @@ class StreamService : Service(), ConnectChecker {
             elevation = dp(26).toFloat()
         }
         val panelRoot = android.widget.FrameLayout(this).apply { visibility = View.GONE }
-        panelRoot.addView(panel, android.widget.FrameLayout.LayoutParams(dp(300), dp(450)))
+        panelRoot.addView(panel, android.widget.FrameLayout.LayoutParams(dp(340), dp(520)))
         panel.pivotX = 0f
         panel.pivotY = 0f
         overlayPanel = panelRoot
@@ -1767,7 +1767,7 @@ class StreamService : Service(), ConnectChecker {
         }
         panel.addView(main, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
-        val header = LinearLayout(this).apply {
+        var refreshActivePage: () -> Unit = {}\n        var openSettingsPage: () -> Unit = {}\n        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -1788,7 +1788,7 @@ class StreamService : Service(), ConnectChecker {
             setPadding(dp(9), dp(7), dp(9), dp(7))
             maxLines = 1
         }
-        header.addView(sessionBadge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(7) })
+        header.addView(sessionBadge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(5) })\n        header.addView(action("↻", 0xFFDCE8FB.toInt()) { refreshActivePage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })\n        header.addView(action("⚙", 0xFFE8EAF1.toInt()) { openSettingsPage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })
         val close = label("×", 22f, 0xFFB03A6C.toInt(), true).apply {
             background = glass(0xFFFBE1EC.toInt(), 14, 0x66D6598F.toInt())
             isClickable = true
@@ -2197,7 +2197,7 @@ class StreamService : Service(), ConnectChecker {
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
         }
-        chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(34)))
+        chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(28)))
         chatPage.addView(tile("↻", "Reload saved chat link", 0xFFDCE8FB.toInt()) {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
             val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
@@ -2505,7 +2505,7 @@ class StreamService : Service(), ConnectChecker {
         }
         var panelWidth = currentPanelWidth()
         // Preserve the existing fixed height; landscape changes width only.
-        val panelHeight = 450
+        val panelHeight = 520
         val panelParams = WindowManager.LayoutParams(
             (dp(panelWidth) * uiScale).toInt(), (dp(panelHeight) * uiScale).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -3068,4 +3068,4 @@ private class OverlayAmbientView(context: android.content.Context) : View(contex
         if (!animator.isStarted) return
         if (isVisible) animator.resume() else animator.pause()
     }
-}
+}\n        refreshActivePage = {\n            if (activePage == "Chat") {\n                val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()\n                val target = YouTubeLiveChatUrl.toChatUrl(savedLink)\n                if (target != null) chatWebView.reload() else chatStatus.text = "Add a YouTube LIVE link in Studio → Chat first."\n            } else { overlayPartyRefresh?.invoke() }\n        }
