@@ -8,9 +8,11 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,7 +34,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import app.streamforge.stream.YouTubeLiveChatUrl
 
 @Composable
-fun LiveChatPanel() {
+fun LiveChatPanel(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("streamforge_chat", Context.MODE_PRIVATE) }
     var videoUrl by remember { mutableStateOf(prefs.getString("youtube_video_id", "").orEmpty()) }
@@ -40,17 +42,38 @@ fun LiveChatPanel() {
     var loadError by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        Text("LIVE CHAT", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
-        Text("YouTube live chat", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Live chat", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("YouTube audience messages", color = CastDooPalette.Muted, fontSize = 12.sp)
+            }
+            Button(
+                onClick = { webView?.reload() },
+                enabled = loadedUrl != null,
+                shape = RoundedCornerShape(11.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.SurfaceRaised, contentColor = CastDooPalette.Text)
+            ) { Text("↻ Refresh", fontWeight = FontWeight.SemiBold) }
+        }
+
+        Surface(
+            color = CastDooPalette.Surface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 OutlinedTextField(
                     value = videoUrl,
                     onValueChange = { videoUrl = it; loadError = "" },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Paste YouTube live URL") },
-                    placeholder = { Text("youtube.com/watch?v=…") },
+                    label = { Text("YouTube LIVE link") },
+                    placeholder = { Text("Paste your live video URL") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -67,23 +90,31 @@ fun LiveChatPanel() {
                             }
                         },
                         enabled = videoUrl.isNotBlank(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(42.dp),
                         shape = RoundedCornerShape(11.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)
-                    ) { Text("LOAD CHAT", fontWeight = FontWeight.Black) }
+                    ) { Text("Load chat", fontWeight = FontWeight.Bold) }
                     Button(
-                        onClick = { webView?.reload() },
-                        enabled = loadedUrl != null,
+                        onClick = { videoUrl = ""; loadedUrl = null; prefs.edit().remove("youtube_video_id").apply() },
+                        modifier = Modifier.height(42.dp),
                         shape = RoundedCornerShape(11.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.SurfaceRaised, contentColor = CastDooPalette.Text)
-                    ) { Text("RELOAD") }
+                    ) { Text("Clear") }
                 }
                 if (loadError.isNotBlank()) Text(loadError, color = CastDooPalette.Warning, fontSize = 11.sp)
             }
         }
-        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+
+        Surface(
+            color = CastDooPalette.Surface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().weight(1f)
+        ) {
             if (loadedUrl == null) {
-                Text("Paste your YouTube LIVE link and tap Load Chat.", color = CastDooPalette.Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+                Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
+                    Text("Your chat will appear here", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Paste your YouTube LIVE link above and tap Load chat. Scroll upward inside the chat to read earlier messages when YouTube makes them available.", color = CastDooPalette.Muted, fontSize = 12.sp)
+                }
             } else {
                 AndroidView(
                     factory = { ctx ->
@@ -95,6 +126,8 @@ fun LiveChatPanel() {
                             settings.mediaPlaybackRequiresUserGesture = false
                             isVerticalScrollBarEnabled = true
                             isHorizontalScrollBarEnabled = false
+                            isNestedScrollingEnabled = true
+                            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView, url: String?) {
@@ -110,14 +143,15 @@ fun LiveChatPanel() {
                         webView = view
                         if (view.tag != loadedUrl) {
                             view.tag = loadedUrl
-                            view.loadUrl(loadedUrl!!)
+                            if (loadedUrl == null) view.loadUrl("about:blank") else view.loadUrl(loadedUrl!!)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(480.dp)
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
     }
+
     DisposableEffect(Unit) {
         onDispose {
             webView?.apply { stopLoading(); loadUrl("about:blank"); destroy() }
