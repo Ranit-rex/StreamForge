@@ -51,7 +51,7 @@ object CastDooPalette {
 
     init {
         applyTheme("black")
-        Accent = Color(0xFF8065D8)
+        Accent = Color(0xFF246FE5)
     }
 
     fun applyTheme(mode: String) {
