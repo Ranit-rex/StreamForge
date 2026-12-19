@@ -328,6 +328,7 @@ fun StreamForgeApp(
     val isRecording by StreamService.recording.collectAsState()
     val isRecordingPaused by StreamService.recordingPaused.collectAsState()
     val studioPreviewReady by StreamService.studioPreviewReady.collectAsState()
+    val livePreviewSessionKey by StreamService.livePreviewSessionKey.collectAsState()
     val bitrate by StreamService.bitrateKbps.collectAsState()
     val liveResolution by StreamService.streamResolution.collectAsState()
     val liveFps by StreamService.streamFps.collectAsState()
@@ -629,7 +630,7 @@ fun StreamForgeApp(
                                 onStop = onStopStudioPreview,
                                 onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 sourceMonitorOnly = true,
-                                previewSessionKey = 0
+                                previewSessionKey = livePreviewSessionKey
                             )
                             Text(
                                 if (isStreaming) "Live · $liveResolution · $liveFps fps · " + (if (bitrate > 0) "$bitrate kbps" else "starting")
