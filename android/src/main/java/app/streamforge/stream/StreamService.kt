@@ -1,4 +1,4 @@
-package a\n        openSettingsPage = { showPage("Settings") }pp.streamforge.stream
+package app.streamforge.stream
 
 import app.streamforge.ui.CastDooTestingAnalytics
 
@@ -2193,7 +2193,7 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         chatPage.addView(heading("YouTube live chat"))
-        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(292)))
+        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(338)))
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
         }
@@ -3068,4 +3068,4 @@ private class OverlayAmbientView(context: android.content.Context) : View(contex
         if (!animator.isStarted) return
         if (isVisible) animator.resume() else animator.pause()
     }
-}\n        refreshActivePage = {\n            if (activePage == "Chat") {\n                val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()\n                val target = YouTubeLiveChatUrl.toChatUrl(savedLink)\n                if (target != null) chatWebView.reload() else chatStatus.text = "Add a YouTube LIVE link in Studio → Chat first."\n            } else { overlayPartyRefresh?.invoke() }\n        }
+}
