@@ -1819,7 +1819,7 @@ class StreamService : Service(), ConnectChecker {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ).apply { topMargin = dp(5) })
 
-        val pageNames = listOf("Status", "Scenes", "Graphics", "Party", "Audio", "Chat", "Settings", "More")
+        val pageNames = listOf("Status", "Scenes", "Graphics", "Party", "Chat", "Settings", "More")
         val pageIcons = listOf("📊", "🎬", "🎨", "👥", "🎙️", "💬", "⚙️", "☰")
         val pages = linkedMapOf<String, View>()
         val navButtons = linkedMapOf<String, TextView>()
@@ -2074,7 +2074,17 @@ class StreamService : Service(), ConnectChecker {
                 val gap = dp(8)
                 val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 val scroller = object : android.widget.HorizontalScrollView(this) {
-                    override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+                    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN || ev.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
+                    val intercepted = super.onInterceptTouchEvent(ev)
+                    if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                        parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    return intercepted
+                }
+                override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
                         val handled = super.onTouchEvent(ev)
                         if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
                             postDelayed({
@@ -2196,6 +2206,9 @@ class StreamService : Service(), ConnectChecker {
 
         // Chat: reuse the exact YouTube link saved by the Studio Chat tab.
         val chatPage = addPage("Chat")
+        // ScrollView normally measures its child as wrap-content; force this page body to
+        // the viewport height so the weighted WebView receives the entire remaining area.
+        chatPage.layoutParams = android.widget.FrameLayout.LayoutParams(-1, -1)
         val chatWebView = WebView(this).apply {
             setBackgroundColor(AndroidColor.WHITE)
             settings.javaScriptEnabled = true
@@ -2229,18 +2242,12 @@ class StreamService : Service(), ConnectChecker {
         }
         chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(28)))
         val chatActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        chatActions.addView(tile("↻", "Reload", 0xFFDCE8FB.toInt()) {
-            val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
-            val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
-            if (target == null) chatStatus.text = "No valid YouTube LIVE link saved. Open Studio → Chat first."
-            else { chatStatus.text = "Loading YouTube live chat…"; chatWebView.loadUrl(target) }
-        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
         chatActions.addView(tile("×", "Reset link", 0xFFFBE1EC.toInt()) {
             getSharedPreferences("streamforge_chat", MODE_PRIVATE).edit().remove("youtube_video_id").apply()
             chatWebView.stopLoading()
             chatWebView.loadUrl("about:blank")
             chatStatus.text = "Saved YouTube LIVE link cleared."
-        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }, LinearLayout.LayoutParams(-1, dp(40)))
         chatPage.addView(chatActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
         chatPage.post {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
