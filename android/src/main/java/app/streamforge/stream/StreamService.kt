@@ -2313,11 +2313,14 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         chatPage.addView(heading("YouTube live chat"))
+        // Reclaim the small unused strip below the chat without changing popup dimensions.
+        chatPage.setPadding(dp(2), dp(1), dp(2), 0)
         chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, 0, 1f))
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
+            setPadding(dp(2), dp(1), dp(2), 0)
         }
-        chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(28)))
+        chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(16)))
         chatPage.post {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
             val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
