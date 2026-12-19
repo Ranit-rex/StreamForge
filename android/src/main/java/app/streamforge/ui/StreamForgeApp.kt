@@ -1292,7 +1292,7 @@ fun StudioPreviewSurface(
 @Composable
 private fun CastDooDebugPanel() {
     val context = LocalContext.current
-    if (!castDooIsPrimaryOwner(context)) return
+    val owner = castDooIsPrimaryOwner(context)
     val snapshot by StreamService.debugSnapshot.collectAsState()
     var message by remember { mutableStateOf("Ready to collect a diagnostic trace.") }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -1301,6 +1301,7 @@ private fun CastDooDebugPanel() {
             message = if (ok) "Diagnostic log exported." else "Could not export the log. Try again."
         }
     }
+    if (!owner) return
     Surface(
         color = Panel,
         shape = CardShape,
