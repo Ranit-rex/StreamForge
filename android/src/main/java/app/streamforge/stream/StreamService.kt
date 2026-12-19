@@ -557,17 +557,24 @@ class StreamService : Service(), ConnectChecker {
         }
     }
 
+    // All preview starts go through this single serialized path. Previously the
+    // surface callback and the stream-connection callback could both call
+    // startPreview() independently while RootEncoder was still attaching the GL
+    // surface. That race could leave the next Live session using a stale viewport.
     private fun attachPreviewSurface(intent: Intent) {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
         if (generation != previewSurfaceGeneration) return
-        val activeStream = stream ?: return
         val targetView = previewView ?: return
-        if (!targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0) return
+        requestPreviewAttach(generation, targetView)
+    }
 
-        // Preview resolution is the captured/encoded frame size, not the TextureView's
-        // physical pixel size. The GL surface owns its own viewport; feeding view pixels
-        // back as the frame size changes the GL aspect ratio after relayouts.
-        if (previewAttachedView === targetView && activeStream.isOnPreview) {
+    private fun requestPreviewAttach(generation: Int, targetView: TextureView) {
+        if (generation != previewSurfaceGeneration || previewView !== targetView ||
+            !targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0
+        ) return
+
+        val activeStream = stream ?: return
+        if (activeStream.isOnPreview && previewAttachedView === targetView) {
             runCatching {
                 activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
                 activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
@@ -575,11 +582,12 @@ class StreamService : Service(), ConnectChecker {
             return
         }
 
-        // A new Compose AndroidView can replace the old TextureView between live
-        // sessions. Detach the old preview first, then wait until RootEncoder has
-        // completed that stop before attaching the new surface.
-        if (activeStream.isOnPreview) runCatching { activeStream.stopPreview() }
-        previewAttachedView = null
+        // If another TextureView owns the preview, request one stop. RootEncoder
+        // completes this asynchronously; the attach loop below waits for it.
+        if (activeStream.isOnPreview && previewAttachedView != null) {
+            previewAttachedView = null
+            runCatching { activeStream.stopPreview() }
+        }
         schedulePreviewSurfaceAttach(generation, targetView, 0)
     }
 
@@ -588,19 +596,30 @@ class StreamService : Service(), ConnectChecker {
             if (generation != previewSurfaceGeneration || previewView !== targetView ||
                 !targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0
             ) return@postDelayed
+
             val activeStream = stream ?: return@postDelayed
             if (activeStream.isOnPreview) {
-                // stopPreview() is asynchronous in RootEncoder. Repeatedly invoking it
-                // while GL is still tearing down can race the next surface attachment.
-                // Wait for the old preview to release instead of stopping it again.
+                // A start may already be in progress from an earlier queued callback.
+                // If it belongs to this exact view, do not stop/restart it or reset its
+                // viewport. If it belongs to the previous view, wait for its stop.
+                if (previewAttachedView === targetView) {
+                    runCatching {
+                        activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                        activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                    }
+                    return@postDelayed
+                }
                 if (attempt < 30) schedulePreviewSurfaceAttach(generation, targetView, attempt + 1)
                 else status.value = "Preview surface is still releasing · try again"
                 return@postDelayed
             }
+
             runCatching {
                 activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
                 activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
                 activeStream.startPreview(targetView)
+                // Set ownership immediately so a second queued callback cannot start
+                // another GL preview against the same TextureView.
                 previewAttachedView = targetView
             }.onFailure {
                 previewAttachedView = null
@@ -649,32 +668,9 @@ class StreamService : Service(), ConnectChecker {
         if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
 
-        // If Compose replaced the TextureView while RootEncoder still owns the old
-        // preview surface, stop it once and wait for GL to finish before rebinding.
-        if (activeStream.isOnPreview) {
-            if (previewAttachedView === view) {
-                runCatching {
-                    activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
-                    activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
-                }
-                return
-            }
-            previewAttachedView = null
-            runCatching { activeStream.stopPreview() }
-            schedulePreviewSurfaceAttach(previewSurfaceGeneration, view, 0)
-            return
-        }
-
-        // Keep the GL preview's source resolution aligned with the active capture/output.
-        // TextureView dimensions are only the display viewport and must not redefine the
-        // frame aspect ratio; this is especially important after repeated Compose relayouts.
-        runCatching {
-            activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
-            activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
-            activeStream.startPreview(view)
-            previewAttachedView = view
-        }
-            .onFailure { status.value = "Preview unavailable: ${it.message ?: "surface error"}" }
+        // Do not start GL preview here directly. Surface callbacks also request an
+        // attach, so both events must use the same serialized attach path.
+        requestPreviewAttach(previewSurfaceGeneration, view)
     }
 
     private fun installColorFilters() {
