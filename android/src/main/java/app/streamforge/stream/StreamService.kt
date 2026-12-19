@@ -1820,7 +1820,7 @@ class StreamService : Service(), ConnectChecker {
         ).apply { topMargin = dp(5) })
 
         val pageNames = listOf("Status", "Scenes", "Graphics", "Party", "Chat", "Settings", "More")
-        val pageIcons = listOf("📊", "🎬", "🎨", "👥", "🎙️", "💬", "⚙️", "☰")
+        val pageIcons = listOf("📊", "🎬", "🎨", "👥", "💬", "⚙️", "☰")
         val pages = linkedMapOf<String, View>()
         val navButtons = linkedMapOf<String, TextView>()
         var activePage = "Status"
@@ -1999,6 +1999,7 @@ class StreamService : Service(), ConnectChecker {
             PartyVoiceService.state.value.participants.forEach { PartyVoiceService.setRemoteVolume(this, it.id, teammateVolume) }
         }
         val levelBars = ArrayList<Triple<android.widget.SeekBar, () -> Float, Int>>()
+        val audioMeters = ArrayList<OverlayAudioMeter>()
         fun levelRow(caption: String, getter: () -> Float, maxPct: Int, onChange: (Float) -> Unit): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2018,8 +2019,16 @@ class StreamService : Service(), ConnectChecker {
             addView(bar, LinearLayout.LayoutParams(0, dp(28), 1f))
         }
         fun soundCard(): LinearLayout = glassCard().apply {
+            fun addMeter() {
+                val meter = OverlayAudioMeter(this@StreamService)
+                audioMeters.add(meter)
+                addView(meter, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(2); bottomMargin = dp(1) })
+            }
+            addMeter()
             addView(levelRow("Mic", { microphoneGain.value }, 200) { updateAudioMix(it, gameAudioGain.value) })
+            addMeter()
             addView(levelRow("Device", { gameAudioGain.value }, 200) { updateAudioMix(microphoneGain.value, it) })
+            addMeter()
             addView(levelRow("Party", { teammateVolume }, 100) {
                 teammateVolume = it.coerceIn(0f, 1f)
                 studioPrefs.edit().putFloat("overlay_teammate_volume", teammateVolume).apply()
@@ -2476,6 +2485,11 @@ class StreamService : Service(), ConnectChecker {
             if (activePage == "Scenes") {
                 val sceneSignature = "${activeSceneIndex}|${getSharedPreferences("streamforge_studio", 0).getString("scenes", "").orEmpty().hashCode()}"
                 if (sceneSignature != lastSceneSignature) { lastSceneSignature = sceneSignature; renderScenes() }
+            }
+            if (audioMeters.size >= 3) {
+                audioMeters[0].level = if (voice.micEnabled) voice.localLevel.coerceIn(0f, 1f) else 0f
+                audioMeters[1].level = if (gameAudioAvailable.value) 0.35f else 0f
+                audioMeters[2].level = if (inParty && voice.speaking.isNotEmpty()) 0.82f else 0f
             }
             if (activePage != "Party") return@refresh
             val signature = "$activePage|$partyMode|$inParty|${voice.participants.joinToString { it.id + it.muted }}|${if (inParty) voice.speaking.toString() else ""}|${voice.micEnabled}|${voice.speakerEnabled}|${voice.mediaConnected}|${voice.status}"
@@ -3096,6 +3110,27 @@ private class OverlaySceneThumb(context: android.content.Context, private val la
             val r = round * .6f
             canvas.drawRoundRect(x * w, y * h, (x + lw) * w, (y + lh) * h, r, r, paint)
         }
+    }
+}
+
+/** Compact live level meter used above each popup audio channel. */
+private class OverlayAudioMeter(context: android.content.Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var level: Float = 0f
+        set(value) { field = value.coerceIn(0f, 1f); invalidate() }
+    override fun onDraw(canvas: Canvas) {
+        val h = height.toFloat()
+        val w = width.toFloat()
+        val radius = h / 2f
+        paint.color = 0x223B4152
+        canvas.drawRoundRect(0f, 0f, w, h, radius, radius, paint)
+        val fill = w * level
+        paint.color = when {
+            level >= .78f -> 0xFFE34F55.toInt()
+            level >= .48f -> 0xFFE6B83F.toInt()
+            else -> 0xFF35B879.toInt()
+        }
+        if (fill > 0f) canvas.drawRoundRect(0f, 0f, fill, h, radius, radius, paint)
     }
 }
 
