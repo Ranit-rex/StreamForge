@@ -472,11 +472,9 @@ class StreamService : Service(), ConnectChecker {
 
     private fun stopStudioPreview() {
         if (streaming.value || recording.value) return
+        // Keep teardown ownership in onDestroy. Stopping the GL preview here and
+        // again during release can enqueue duplicate asynchronous GL stop requests.
         previewAttachedView = null
-        runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
-        projection?.stop()
-        projection = null
-        activeScreenSource = null
         studioPreviewReady.value = false
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
         colorGradingFilter = null
@@ -1441,12 +1439,10 @@ class StreamService : Service(), ConnectChecker {
             recordingPauseStartedAt = 0L
             recordingStartedAt.value = 0L
         }
-        runCatching {
-            stream?.let {
-                if (it.isStreaming) it.stopStream()
-                if (it.isOnPreview) it.stopPreview()
-            }
-        }
+        // Stop the network stream here, but leave GL preview teardown and engine
+        // release to onDestroy. RootEncoder preview shutdown is asynchronous; issuing
+        // another stopPreview during onDestroy can race the same GL surface.
+        runCatching { stream?.let { if (it.isStreaming) it.stopStream() } }
         streaming.value = false
         studioPreviewReady.value = false
         streamStartedAt.value = 0L
@@ -2806,7 +2802,15 @@ class StreamService : Service(), ConnectChecker {
         videoSourceFps.clear()
         sceneImages.values.forEach { if (!it.isRecycled) it.recycle() }
         sceneImages.clear()
-        runCatching { stream?.let { if (it.isOnPreview) it.stopPreview(); it.release() } }
+        // This is the single owner of GL preview shutdown for a service instance.
+        // Stop the preview once, release the RootEncoder graph, then stop its
+        // MediaProjection so capture callbacks cannot outlive the GL source.
+        runCatching {
+            stream?.let {
+                if (it.isOnPreview) it.stopPreview()
+                it.release()
+            }
+        }
         stream = null
         previewView = null
         colorGradingFilter = null
