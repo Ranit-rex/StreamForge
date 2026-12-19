@@ -104,6 +104,25 @@ fun LiveChatPanel(modifier: Modifier = Modifier) {
             Text(loadError, color = CastDooPalette.Warning, fontSize = 11.sp)
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            Button(
+                onClick = {
+                    webView?.stopLoading()
+                    webView?.loadUrl("about:blank")
+                    prefs.edit().remove("youtube_video_id").remove("youtube_active_chat_id").apply()
+                    videoUrl = ""
+                    loadedUrl = null
+                    loadError = ""
+                },
+                modifier = Modifier.weight(1f).height(40.dp),
+                shape = RoundedCornerShape(11.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.SurfaceRaised, contentColor = CastDooPalette.Text)
+            ) { Text("Reset link", fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
+        }
+
         Surface(
             color = CastDooPalette.Surface,
             shape = RoundedCornerShape(14.dp),
