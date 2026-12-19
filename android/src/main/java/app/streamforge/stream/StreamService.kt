@@ -646,7 +646,7 @@ class StreamService : Service(), ConnectChecker {
         if (activeStream.isOnPreview && previewAttachedView === targetView) {
             runCatching {
                 activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
-                activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
             }
             return
         }
@@ -678,7 +678,7 @@ class StreamService : Service(), ConnectChecker {
                 if (previewAttachedView === targetView) {
                     runCatching {
                         activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
-                        activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                        activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
                     }
                     return@postDelayed
                 }
@@ -689,7 +689,7 @@ class StreamService : Service(), ConnectChecker {
 
             runCatching {
                 activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
-                activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
                 debug("PREVIEW_START_BEFORE", "target=" + targetView.width + "x" + targetView.height)
                 activeStream.startPreview(targetView)
                 debug("PREVIEW_START_AFTER", "glPreview=" + activeStream.isOnPreview)
