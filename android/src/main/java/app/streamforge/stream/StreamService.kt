@@ -474,6 +474,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startStudioPreview(intent: Intent) {
+        debug("STUDIO_PREVIEW_START_REQUEST")
         if (streaming.value || recording.value || studioPreviewReady.value) return
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -528,6 +529,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun stopStudioPreview() {
+        debug("STUDIO_PREVIEW_STOP_REQUEST")
         if (streaming.value || recording.value) return
         // Keep teardown ownership in onDestroy. Stopping the GL preview here and
         // again during release can enqueue duplicate asynchronous GL stop requests.
@@ -711,6 +713,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun changeCaptureSource(intent: Intent) {
+        debug("CAPTURE_SOURCE_CHANGE_REQUEST")
         val wasStreaming = streaming.value
         if (recording.value) {
             status.value = "Stop local recording before changing capture source"
@@ -797,6 +800,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun applyScene(sceneIndex: Int, sceneJsonOverride: String? = null) {
+        if (sceneIndex != activeSceneIndex) debug("SCENE_CHANGE", "sceneIndex=" + sceneIndex + " hasOverride=" + (sceneJsonOverride != null))
         val filter = colorGradingFilter ?: return
         val prefs = getSharedPreferences("streamforge_studio", 0)
         val raw = sceneJsonOverride ?: prefs.getString("scenes", "[]").orEmpty()
@@ -1238,6 +1242,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startLocalRecording(intent: Intent) {
+        debug("LOCAL_RECORDING_CAPTURE_REQUEST")
         recordingPrepared.value = false
         if (streaming.value || recording.value) {
             startRecording()
@@ -1376,6 +1381,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun toggleRecordingPause() {
+        debug("RECORDING_PAUSE_TOGGLE_REQUEST", "currentlyPaused=" + recordingPaused.value)
         val activeStream = stream ?: return
         if (!recording.value) return
         runCatching {
@@ -1483,6 +1489,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun setLiveBitrate(requested: Int) {
+        debug("LIVE_BITRATE_CHANGE_REQUEST", "requested=" + requested)
         val active = stream ?: return
         if (!streaming.value || !active.isStreaming) return
         val safeBitrate = requested.coerceIn(600_000, 35_000_000)
@@ -1569,6 +1576,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun updateAudioMix(micGain: Float, gameGain: Float) {
+        debug("AUDIO_MIX_UPDATE", "micGain=" + micGain + " gameGain=" + gameGain)
         val safeMic = micGain.coerceIn(0f, 2f)
         val safeGame = gameGain.coerceIn(0f, 2f)
         microphoneGain.value = safeMic
@@ -1586,6 +1594,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun toggleMicrophone() {
+        debug("MICROPHONE_TOGGLE_REQUEST", "mutedBefore=" + microphoneMuted.value)
         val muted = !microphoneMuted.value
         val activeStream = stream
         if (activeStream == null) {
@@ -2792,6 +2801,7 @@ class StreamService : Service(), ConnectChecker {
     }
     override fun onNewBitrate(bitrate: Long) {
         bitrateKbps.value = bitrate / 1000
+        CastDooDebugLog.event(this, "NETWORK_BITRATE_CALLBACK", "bitrate=" + bitrate + " bitrateKbps=" + bitrateKbps.value + " resolution=" + streamResolution.value + " fps=" + streamFps.value)
         val activeStream = stream
         val now = SystemClock.elapsedRealtime()
         if (streaming.value && adaptiveBitrateEnabled && activeStream != null && now - lastBitrateAdjustmentAt >= 5_000L) {
