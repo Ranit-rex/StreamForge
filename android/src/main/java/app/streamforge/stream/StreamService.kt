@@ -2019,8 +2019,8 @@ class StreamService : Service(), ConnectChecker {
         }
         fun soundCard(): LinearLayout = glassCard().apply {
             addView(levelRow("Mic", { microphoneGain.value }, 200) { updateAudioMix(it, gameAudioGain.value) })
-            addView(levelRow("Game", { gameAudioGain.value }, 200) { updateAudioMix(microphoneGain.value, it) })
-            addView(levelRow("Team", { teammateVolume }, 100) {
+            addView(levelRow("Device", { gameAudioGain.value }, 200) { updateAudioMix(microphoneGain.value, it) })
+            addView(levelRow("Party", { teammateVolume }, 100) {
                 teammateVolume = it.coerceIn(0f, 1f)
                 studioPrefs.edit().putFloat("overlay_teammate_volume", teammateVolume).apply()
                 applyTeammateVolume()
@@ -2511,7 +2511,13 @@ class StreamService : Service(), ConnectChecker {
             addView(overlayToggle("Show connection status", "show_connection", true) { connectionLine.visibility = if (it) View.VISIBLE else View.GONE })
             addView(overlayToggle("Show Live / Recording badge", "show_session_badge", true) { sessionBadge.visibility = if (it) View.VISIBLE else View.GONE })
             addView(overlayToggle("Show audio mixer on Status", "show_status_mixer", true) { statusSoundCard.visibility = if (it) View.VISIBLE else View.GONE })
-            addView(overlayToggle("Haptic feedback on controls", "haptics", true))
+            addView(overlayToggle("Show navigation labels", "show_nav_labels", true) { show ->
+                navButtons.forEach { (name, button) ->
+                    val index = pageNames.indexOf(name)
+                    val icon = pageIcons.getOrNull(index).orEmpty()
+                    button.text = if (show) icon + " " + name else icon
+                }
+            })
             addView(overlayToggle("Keep screen awake while popup is open", "keep_awake", false) { panelRoot.keepScreenOn = it })
             addView(label("Popup transparency", 10f, 0xFF666D82.toInt(), true).apply { gravity = Gravity.START; setPadding(0, dp(7), 0, 0) })
             addView(android.widget.SeekBar(this@StreamService).apply {
@@ -2569,6 +2575,11 @@ class StreamService : Service(), ConnectChecker {
         statusSoundCard.visibility = if (settingEnabled("show_status_mixer", true)) View.VISIBLE else View.GONE
         panel.alpha = (1f - overlaySettingsPrefs.getInt("panel_transparency", 0) / 100f).coerceIn(.65f, 1f)
         panelRoot.keepScreenOn = settingEnabled("keep_awake", false)
+        navButtons.forEach { (name, button) ->
+            val index = pageNames.indexOf(name)
+            val icon = pageIcons.getOrNull(index).orEmpty()
+            button.text = if (settingEnabled("show_nav_labels", true)) icon + " " + name else icon
+        }
         showPage("Status")
         fitPagesWithoutScrolling()
 
