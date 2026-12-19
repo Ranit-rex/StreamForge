@@ -2821,7 +2821,6 @@ class StreamService : Service(), ConnectChecker {
         applyScene(activeSceneIndex)
         microphoneMuted.value = false
         Handler(Looper.getMainLooper()).post { showFloatingControls() }
-        YouTubeLiveChat.start(this)
         status.value = "LIVE"
         debug("NETWORK_STATE_LIVE")
         applyThermalBitrateLimit()
