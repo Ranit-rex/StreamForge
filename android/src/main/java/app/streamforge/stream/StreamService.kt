@@ -2785,11 +2785,12 @@ class StreamService : Service(), ConnectChecker {
         Handler(Looper.getMainLooper()).post { showFloatingControls() }
         YouTubeLiveChat.start(this)
         status.value = "LIVE"
+        debug("NETWORK_STATE_LIVE")
         applyThermalBitrateLimit()
         updateOngoingNotification(if (recording.value) "LIVE · Local recording active" else "LIVE · Streaming active")
     }
     override fun onConnectionFailed(reason: String) {
-        debug("NETWORK_CONNECTION_FAILED", "reason=" + reason)
+        debug("NETWORK_CONNECTION_FAILED", "reasonLength=" + reason.length + " reasonHash=" + reason.hashCode())
         streaming.value = false
         streamStartedAt.value = 0L
         val retrying = runCatching { stream?.getStreamClient()?.reTry(3_000L, reason) ?: false }.getOrDefault(false)
