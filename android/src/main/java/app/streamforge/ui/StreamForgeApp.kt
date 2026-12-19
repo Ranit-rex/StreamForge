@@ -776,23 +776,26 @@ fun StreamForgeApp(
                                 onMicrophoneGain = {
                                     microphoneGain = it
                                     prefs.edit().putFloat("audio_mic_gain", it).apply()
-                                    // Always forward mixer edits to the shared service state.
-                                    // The service owns the authoritative gains for both Studio and popup.
-                                    context.startService(Intent(context, StreamService::class.java).apply {
-                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
-                                        putExtra(StreamService.EXTRA_MIC_GAIN, it)
-                                        putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
-                                    })
+                                    // Use service state, not the potentially stale Compose screen flags.
+                                    if (StreamService.streaming.value || StreamService.recording.value) {
+                                        context.startService(Intent(context, StreamService::class.java).apply {
+                                            action = StreamService.ACTION_UPDATE_AUDIO_MIX
+                                            putExtra(StreamService.EXTRA_MIC_GAIN, it)
+                                            putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
+                                        })
+                                    }
                                 },
                                 onGameGain = {
                                     gameGain = it
                                     prefs.edit().putFloat("audio_game_gain", it).apply()
-                                    // Always forward mixer edits to the shared service state.
-                                    context.startService(Intent(context, StreamService::class.java).apply {
-                                        action = StreamService.ACTION_UPDATE_AUDIO_MIX
-                                        putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
-                                        putExtra(StreamService.EXTRA_GAME_GAIN, it)
-                                    })
+                                    // Use service state, not the potentially stale Compose screen flags.
+                                    if (StreamService.streaming.value || StreamService.recording.value) {
+                                        context.startService(Intent(context, StreamService::class.java).apply {
+                                            action = StreamService.ACTION_UPDATE_AUDIO_MIX
+                                            putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
+                                            putExtra(StreamService.EXTRA_GAME_GAIN, it)
+                                        })
+                                    }
                                 },
                                 onNoiseCancellation = {
                                     audioEnhancements = it
