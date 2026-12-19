@@ -266,7 +266,8 @@ fun StreamForgeApp(
     var uiAccent by remember {
         val savedAccent = prefs.getString("ui_accent", null)
         mutableStateOf(
-            if (savedAccent.isNullOrBlank() || savedAccent.equals("#8065D8", ignoreCase = true)) "#246FE5"
+            // Restore CastDoo's original purple accent; migrate the previous blue default.
+            if (savedAccent.isNullOrBlank() || savedAccent.equals("#246FE5", ignoreCase = true)) "#8065D8"
             else savedAccent
         )
     }
@@ -775,7 +776,9 @@ fun StreamForgeApp(
                                 onMicrophoneGain = {
                                     microphoneGain = it
                                     prefs.edit().putFloat("audio_mic_gain", it).apply()
-                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
+                                    // Always forward mixer edits to the shared service state.
+                                    // The service owns the authoritative gains for both Studio and popup.
+                                    context.startService(Intent(context, StreamService::class.java).apply {
                                         action = StreamService.ACTION_UPDATE_AUDIO_MIX
                                         putExtra(StreamService.EXTRA_MIC_GAIN, it)
                                         putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
@@ -784,7 +787,8 @@ fun StreamForgeApp(
                                 onGameGain = {
                                     gameGain = it
                                     prefs.edit().putFloat("audio_game_gain", it).apply()
-                                    if (isStreaming || isRecording) context.startService(Intent(context, StreamService::class.java).apply {
+                                    // Always forward mixer edits to the shared service state.
+                                    context.startService(Intent(context, StreamService::class.java).apply {
                                         action = StreamService.ACTION_UPDATE_AUDIO_MIX
                                         putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
                                         putExtra(StreamService.EXTRA_GAME_GAIN, it)
