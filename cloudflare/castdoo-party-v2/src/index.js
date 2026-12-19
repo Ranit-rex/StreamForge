@@ -305,7 +305,12 @@ export class PartyRoom {
     if (["speaking", "mute"].includes(data.type)) {
       const active = Boolean(data.active);
       if (data.type === "mute") this.sql.exec("UPDATE members SET muted=? WHERE member_id=?", active ? 1 : 0, actor.memberId);
-      this.broadcast({ type: data.type, memberId: actor.memberId, displayName: actor.displayName, active }, actor.memberId);
+      const payload = { type: data.type, memberId: actor.memberId, displayName: actor.displayName, active };
+      if (data.type === "speaking") {
+        const level = Number(data.level);
+        payload.level = active && Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0;
+      }
+      this.broadcast(payload, actor.memberId);
       return;
     }
     const targetId = String(data.to || "");
