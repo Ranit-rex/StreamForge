@@ -2223,7 +2223,6 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         chatPage.addView(heading("YouTube live chat"))
-        chatPage.layoutParams = android.widget.ScrollView.LayoutParams(-1, -1)
         chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, 0, 1f))
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
