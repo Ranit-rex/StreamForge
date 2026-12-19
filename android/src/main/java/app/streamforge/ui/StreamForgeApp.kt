@@ -525,7 +525,7 @@ fun StreamForgeApp(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
                         ) else Box(Modifier.fillMaxSize())
-                        6 -> LiveChatPanel(Modifier.weight(1f))
+                        6 -> LiveChatPanel(Modifier.weight(1f).fillMaxWidth())
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel(Modifier.weight(1f))
