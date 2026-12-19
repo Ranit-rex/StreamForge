@@ -3080,14 +3080,35 @@ class StreamService : Service(), ConnectChecker {
     override fun onBind(intent: Intent?): IBinder? = null
 }
 
-/** Small drawing of a scene: each visible layer as a coloured block at its real position. */
+/** Popup thumbnail renderer mirrors the saved scene's real layer positions and content. */
 private class OverlaySceneThumb(context: android.content.Context, private val layers: org.json.JSONArray?, private val large: Boolean) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bitmapCache = HashMap<String, Bitmap?>()
+    private fun contentBitmap(raw: String, kind: String): Bitmap? {
+        if (raw.isBlank()) return null
+        if (bitmapCache.containsKey(raw)) return bitmapCache[raw]
+        val uri = runCatching { Uri.parse(raw) }.getOrNull()
+        val bitmap = runCatching {
+            when {
+                kind == "video" || kind == "gif" -> MediaMetadataRetriever().let { retriever ->
+                    try {
+                        if (uri?.scheme == "content" || uri?.scheme == "file") retriever.setDataSource(context, uri)
+                        else retriever.setDataSource(raw)
+                        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    } finally { retriever.release() }
+                }
+                uri?.scheme == "content" || uri?.scheme == "file" -> context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                else -> BitmapFactory.decodeFile(raw)
+            }
+        }.getOrNull()
+        bitmapCache[raw] = bitmap
+        return bitmap
+    }
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         val round = h * if (large) .08f else .14f
-        paint.color = 0xFF2B2D38.toInt()
+        paint.color = 0xFF171C2A.toInt()
         canvas.drawRoundRect(0f, 0f, w, h, round, round, paint)
         val array = layers ?: return
         for (i in 0 until array.length()) {
@@ -3097,18 +3118,62 @@ private class OverlaySceneThumb(context: android.content.Context, private val la
             val y = layer.optDouble("y", 0.0).toFloat()
             val lw = layer.optDouble("width", 1.0).toFloat()
             val lh = layer.optDouble("height", 1.0).toFloat()
-            paint.color = when (layer.optString("kind")) {
-                "screen" -> 0xFF3D7BE8.toInt()
-                "camera" -> 0xFFD6598F.toInt()
-                "background" -> 0xFF6A56D6.toInt()
-                "text", "timer" -> 0xFFF4F6FA.toInt()
-                "image" -> 0xFF3FBF94.toInt()
-                "video", "gif" -> 0xFFE8892F.toInt()
-                else -> 0xFF959CB0.toInt()
+            val kind = layer.optString("kind")
+            val rect = RectF(x * w, y * h, (x + lw) * w, (y + lh) * h)
+            val alpha = (layer.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f) * 255).toInt()
+            when (kind) {
+                "background" -> {
+                    paint.color = runCatching { AndroidColor.parseColor(layer.optString("textColor", "#FF202B45")) }.getOrDefault(0xFF202B45.toInt())
+                    paint.alpha = alpha
+                    canvas.drawRect(rect, paint)
+                }
+                "image", "video", "gif" -> {
+                    val bitmap = contentBitmap(layer.optString("text"), kind)
+                    if (bitmap != null && !bitmap.isRecycled) {
+                        paint.alpha = alpha
+                        canvas.drawBitmap(bitmap, null, rect, paint)
+                    } else {
+                        paint.color = if (kind == "image") 0xFF3FBF94.toInt() else 0xFFE8892F.toInt()
+                        paint.alpha = alpha
+                        canvas.drawRoundRect(rect, round * .5f, round * .5f, paint)
+                        paint.color = AndroidColor.WHITE
+                        paint.textSize = (rect.height() * .22f).coerceAtLeast(7f)
+                        canvas.drawText(if (kind == "image") "IMAGE" else "MEDIA", rect.left + 3f, rect.centerY(), paint)
+                    }
+                }
+                "text", "timer" -> {
+                    paint.color = runCatching { AndroidColor.parseColor(layer.optString("textColor", "#FFFFFFFF")) }.getOrDefault(AndroidColor.WHITE)
+                    paint.alpha = alpha
+                    paint.textSize = (rect.height() * .48f * layer.optDouble("fontSizeScale", 1.0).toFloat()).coerceIn(7f, h * .35f)
+                    paint.typeface = Typeface.create(layer.optString("fontFamily", "sans-serif"), Typeface.BOLD)
+                    val value = layer.optString("text").ifBlank { if (kind == "timer") "00:00" else "Text" }
+                    canvas.save()
+                    canvas.clipRect(rect)
+                    canvas.drawText(value, rect.left + 2f, rect.centerY() + paint.textSize * .34f, paint)
+                    canvas.restore()
+                }
+                "camera" -> {
+                    paint.color = 0xFFD6598F.toInt()
+                    paint.alpha = alpha
+                    canvas.drawRoundRect(rect, round * .6f, round * .6f, paint)
+                    paint.color = AndroidColor.WHITE
+                    paint.textSize = (rect.height() * .25f).coerceAtLeast(7f)
+                    canvas.drawText("CAM", rect.left + 3f, rect.centerY(), paint)
+                }
+                "screen" -> {
+                    paint.color = 0xFF294E8A.toInt()
+                    paint.alpha = alpha
+                    canvas.drawRoundRect(rect, round * .4f, round * .4f, paint)
+                    paint.color = 0xFFBBD7FF.toInt()
+                    paint.textSize = (rect.height() * .16f).coerceAtLeast(6f)
+                    canvas.drawText("SCREEN", rect.left + 3f, rect.centerY(), paint)
+                }
+                else -> {
+                    paint.color = 0xFF959CB0.toInt()
+                    paint.alpha = alpha
+                    canvas.drawRoundRect(rect, round * .4f, round * .4f, paint)
+                }
             }
-            paint.alpha = if (layer.optString("kind") == "background") 200 else 235
-            val r = round * .6f
-            canvas.drawRoundRect(x * w, y * h, (x + lw) * w, (y + lh) * h, r, r, paint)
         }
     }
 }
