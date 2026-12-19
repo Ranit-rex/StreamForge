@@ -363,26 +363,30 @@ class StreamService : Service(), ConnectChecker {
 
     /** Keep app-window capture dimensions in sync with Android's selected-content picker. */
     private fun createScreenSource(activeProjection: MediaProjection): ScreenSource {
+        // Bind resize/visibility callbacks to the ScreenSource created for this exact
+        // MediaProjection. A delayed callback from an old capture grant must never
+        // resize the next session's source or change its GL output orientation.
+        var callbackSource: ScreenSource? = null
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
-                if (width > 0 && height > 0) {
-                    val update = runCatching {
-                        activeScreenSource?.let { source ->
-                            // RootEncoder derives GL orientation from VideoSource.width/height.
-                            // Refresh those dimensions when the selected app rotates.
-                            val captureWidth = (width - width % 2).coerceAtLeast(2)
-                            val captureHeight = (height - height % 2).coerceAtLeast(2)
-                            check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
-                                "Unsupported captured app dimensions"
-                            }
-                            source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
-                            source.resize(captureWidth, captureHeight)
-                            colorGradingFilter?.setScreenSourceSize(captureWidth, captureHeight)
-                            // The captured app can rotate independently of the chosen output.
-                            // Keep the encoder canvas fixed to the selected aspect ratio.
-                            applyOutputOrientation(activeStreamWidth, activeStreamHeight)
-                        }
+                if (width <= 0 || height <= 0) return
+                val source = callbackSource ?: return
+                if (projection !== activeProjection || activeScreenSource !== source) return
+                val update = runCatching {
+                    // RootEncoder derives GL orientation from VideoSource.width/height.
+                    // Refresh only the source owned by this projection when its app rotates.
+                    val captureWidth = (width - width % 2).coerceAtLeast(2)
+                    val captureHeight = (height - height % 2).coerceAtLeast(2)
+                    check(source.init(captureWidth, captureHeight, source.fps, source.rotation)) {
+                        "Unsupported captured app dimensions"
                     }
+                    source.surfaceTexture?.setDefaultBufferSize(captureWidth, captureHeight)
+                    source.resize(captureWidth, captureHeight)
+                    colorGradingFilter?.setScreenSourceSize(captureWidth, captureHeight)
+                    // Keep the encoder canvas fixed to the selected output aspect ratio.
+                    applyOutputOrientation(activeStreamWidth, activeStreamHeight)
+                }
+                if (projection === activeProjection && activeScreenSource === source) {
                     status.value = update.fold(
                         onSuccess = { "Captured app · ${width}×${height}" },
                         onFailure = { "Capture orientation update failed: ${it.message ?: "unknown"}" }
@@ -391,6 +395,8 @@ class StreamService : Service(), ConnectChecker {
             }
 
             override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                val source = callbackSource ?: return
+                if (projection !== activeProjection || activeScreenSource !== source) return
                 status.value = if (isVisible) {
                     "Selected app visible"
                 } else {
@@ -398,8 +404,9 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
         }
-        return ScreenSource(applicationContext, activeProjection, callback).also {
-            activeScreenSource = it
+        return ScreenSource(applicationContext, activeProjection, callback).also { source ->
+            callbackSource = source
+            activeScreenSource = source
         }
     }
 
@@ -585,10 +592,11 @@ class StreamService : Service(), ConnectChecker {
             ) return@postDelayed
             val activeStream = stream ?: return@postDelayed
             if (activeStream.isOnPreview) {
-                if (attempt < 8) {
-                    runCatching { activeStream.stopPreview() }
-                    schedulePreviewSurfaceAttach(generation, targetView, attempt + 1)
-                }
+                // stopPreview() is asynchronous in RootEncoder. Repeatedly invoking it
+                // while GL is still tearing down can race the next surface attachment.
+                // Wait for the old preview to release instead of stopping it again.
+                if (attempt < 30) schedulePreviewSurfaceAttach(generation, targetView, attempt + 1)
+                else status.value = "Preview surface is still releasing · try again"
                 return@postDelayed
             }
             runCatching {
@@ -640,8 +648,25 @@ class StreamService : Service(), ConnectChecker {
     private fun startPreviewIfAvailable() {
         val activeStream = stream ?: return
         val view = previewView ?: return
-        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null || activeStream.isOnPreview) return
+        if ((!activeStream.isStreaming && !studioPreviewReady.value && !recording.value) || projection == null) return
         if (!view.isAvailable || view.width <= 0 || view.height <= 0) return
+
+        // If Compose replaced the TextureView while RootEncoder still owns the old
+        // preview surface, stop it once and wait for GL to finish before rebinding.
+        if (activeStream.isOnPreview) {
+            if (previewAttachedView === view) {
+                runCatching {
+                    activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                    activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                }
+                return
+            }
+            previewAttachedView = null
+            runCatching { activeStream.stopPreview() }
+            schedulePreviewSurfaceAttach(previewSurfaceGeneration, view, 0)
+            return
+        }
+
         // Keep the GL preview's source resolution aligned with the active capture/output.
         // TextureView dimensions are only the display viewport and must not redefine the
         // frame aspect ratio; this is especially important after repeated Compose relayouts.
@@ -2667,6 +2692,10 @@ class StreamService : Service(), ConnectChecker {
         CastDooTestingAnalytics.track(this, "stream_start")
         streaming.value = true
         streamStartedAt.value = System.currentTimeMillis()
+        // Recording starts its preview after the capture pipeline is ready. Do the
+        // same only after the live connection succeeds; the earlier call in
+        // startScreenStream can run before RootEncoder reports itself streaming.
+        Handler(Looper.getMainLooper()).post { startPreviewIfAvailable() }
         applyScene(activeSceneIndex)
         microphoneMuted.value = false
         Handler(Looper.getMainLooper()).post { showFloatingControls() }
