@@ -629,7 +629,7 @@ fun StreamForgeApp(
                                 onStop = onStopStudioPreview,
                                 onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 sourceMonitorOnly = true,
-                                previewSessionKey = if (isStreaming) StreamService.streamPreviewSession else 0
+                                previewSessionKey = 0
                             )
                             Text(
                                 if (isStreaming) "Live · $liveResolution · $liveFps fps · " + (if (bitrate > 0) "$bitrate kbps" else "starting")
