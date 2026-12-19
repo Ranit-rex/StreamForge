@@ -86,6 +86,8 @@ class StreamService : Service(), ConnectChecker {
         const val ACTION_CHANGE_CAPTURE_SOURCE = "app.streamforge.CHANGE_CAPTURE_SOURCE"
         const val EXTRA_PREVIEW_GENERATION = "preview_surface_generation"
         @Volatile var previewSurfaceGeneration = 0
+        // Compose key for a brand-new Live preview TextureView on every session.
+        val livePreviewSessionKey = MutableStateFlow(0)
         const val ACTION_TOGGLE_MIC = "app.streamforge.TOGGLE_MIC"
         const val ACTION_SET_LIVE_BITRATE = "app.streamforge.SET_LIVE_BITRATE"
         const val ACTION_UPDATE_AUDIO_MIX = "app.streamforge.UPDATE_AUDIO_MIX"
@@ -506,6 +508,9 @@ class StreamService : Service(), ConnectChecker {
             status.value = "Stop local recording before starting a new live stream"
             return
         }
+        // A new live attempt always receives a new Compose AndroidView identity.
+        // This prevents a previous session TextureView from being reused after stop.
+        livePreviewSessionKey.value = livePreviewSessionKey.value + 1
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification("Resetting live preview…"),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
@@ -2809,6 +2814,9 @@ class StreamService : Service(), ConnectChecker {
         }
         stream = null
         previewView = null
+        previewAttachedView = null
+        // Invalidate delayed attach callbacks from the destroyed service instance.
+        previewSurfaceGeneration += 1
         colorGradingFilter = null
         runCatching { projection?.stop() }
         projection = null
