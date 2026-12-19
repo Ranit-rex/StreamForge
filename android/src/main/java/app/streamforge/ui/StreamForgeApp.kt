@@ -1286,7 +1286,6 @@ fun StudioPreviewSurface(
         }
         }
     }
-    if (!compact) CastDooDebugPanel()
 }
 
 @Composable
@@ -1792,6 +1791,7 @@ private fun SettingsPanel(
             Text(diagnosticsStatus, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
     }
+    CastDooDebugPanel()
     }
     }
 }
