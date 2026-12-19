@@ -645,7 +645,7 @@ class StreamService : Service(), ConnectChecker {
         val activeStream = stream ?: return
         if (activeStream.isOnPreview && previewAttachedView === targetView) {
             runCatching {
-                activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
                 activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
             }
             return
@@ -677,7 +677,7 @@ class StreamService : Service(), ConnectChecker {
                 // viewport. If it belongs to the previous view, wait for its stop.
                 if (previewAttachedView === targetView) {
                     runCatching {
-                        activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                        activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
                         activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
                     }
                     return@postDelayed
@@ -688,7 +688,7 @@ class StreamService : Service(), ConnectChecker {
             }
 
             runCatching {
-                activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
+                activeStream.getGlInterface().setPreviewResolution(targetView.width, targetView.height)
                 activeStream.getGlInterface().setAspectRatioMode(if (streaming.value) AspectRatioMode.Adjust else AspectRatioMode.Fill)
                 debug("PREVIEW_START_BEFORE", "target=" + targetView.width + "x" + targetView.height)
                 activeStream.startPreview(targetView)
