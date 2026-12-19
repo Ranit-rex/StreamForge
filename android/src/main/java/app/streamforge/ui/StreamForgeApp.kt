@@ -531,7 +531,13 @@ fun StreamForgeApp(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
                         ) else Box(Modifier.fillMaxSize())
-                        6 -> LiveChatPanel(Modifier.weight(1f).fillMaxWidth())
+                        6 -> Box(
+                            Modifier.weight(1f, fill = true).fillMaxWidth().fillMaxHeight()
+                        ) {
+                            // Give the in-app chat its own bounded viewport; the chat panel
+                            // then allocates the remaining height to its message surface.
+                            LiveChatPanel(Modifier.fillMaxSize())
+                        }
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel(Modifier.weight(1f))
