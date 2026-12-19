@@ -1767,7 +1767,9 @@ class StreamService : Service(), ConnectChecker {
         }
         panel.addView(main, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
 
-        var refreshActivePage: () -> Unit = {}\n        var openSettingsPage: () -> Unit = {}\n        val header = LinearLayout(this).apply {
+        var refreshActivePage: () -> Unit = {}
+        var openSettingsPage: () -> Unit = {}
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -1788,7 +1790,9 @@ class StreamService : Service(), ConnectChecker {
             setPadding(dp(9), dp(7), dp(9), dp(7))
             maxLines = 1
         }
-        header.addView(sessionBadge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(5) })\n        header.addView(action("↻", 0xFFDCE8FB.toInt()) { refreshActivePage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })\n        header.addView(action("⚙", 0xFFE8EAF1.toInt()) { openSettingsPage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })
+        header.addView(sessionBadge, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(5) })
+        header.addView(action("↻", 0xFFDCE8FB.toInt()) { refreshActivePage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })
+        header.addView(action("⚙", 0xFFE8EAF1.toInt()) { openSettingsPage() }, LinearLayout.LayoutParams(dp(38), dp(40)).apply { marginEnd = dp(5) })
         val close = label("×", 22f, 0xFFB03A6C.toInt(), true).apply {
             background = glass(0xFFFBE1EC.toInt(), 14, 0x66D6598F.toInt())
             isClickable = true
@@ -1881,6 +1885,7 @@ class StreamService : Service(), ConnectChecker {
             }
             onPageShown(name)
         }
+        openSettingsPage = { showPage("Settings") }
 
         sidebar.addView(label("CD", 17f, 0xFFFFFFFF.toInt(), true).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFD6598F.toInt(), 0xFF3D7BE8.toInt())).apply { cornerRadius = dp(15).toFloat() }
@@ -2183,6 +2188,8 @@ class StreamService : Service(), ConnectChecker {
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.mediaPlaybackRequiresUserGesture = false
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
             webChromeClient = WebChromeClient()
@@ -2215,6 +2222,14 @@ class StreamService : Service(), ConnectChecker {
                 chatStatus.text = "Loading YouTube live chat…"
                 chatWebView.loadUrl(target)
             }
+        }
+
+        refreshActivePage = {
+            if (activePage == "Chat") {
+                val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
+                val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
+                if (target != null) chatWebView.reload() else chatStatus.text = "Add a YouTube LIVE link in Studio → Chat first."
+            } else { overlayPartyRefresh?.invoke() }
         }
 
         // Party: Join and Create are separate pages. Inside a room both show the room.
