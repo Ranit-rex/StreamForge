@@ -2523,7 +2523,7 @@ class StreamService : Service(), ConnectChecker {
         var screenHeightDp = (resources.displayMetrics.heightPixels / density).toInt()
         var isLandscape = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         fun currentPanelWidth(): Int = if (isLandscape) {
-            (screenWidthDp * 0.70f).toInt().coerceAtMost(screenWidthDp - 24).coerceAtLeast(240)
+            (screenWidthDp * 0.62f).toInt().coerceAtMost(screenWidthDp - 24).coerceAtLeast(240)
         } else {
             (screenWidthDp - 28).coerceIn(300, 500)
         }
