@@ -2190,6 +2190,15 @@ class StreamService : Service(), ConnectChecker {
             settings.mediaPlaybackRequiresUserGesture = false
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
             webChromeClient = WebChromeClient()
