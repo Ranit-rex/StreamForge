@@ -376,28 +376,34 @@ class StreamService : Service(), ConnectChecker {
     private data class EncoderProfile(val width: Int, val height: Int, val fps: Int, val minBitrate: Int, val maxBitrate: Int)
 
     /** Resolve a supported H.264 profile; requested UI qualities are not hardware guarantees. */
-    private fun resolveEncoderProfile(requestedWidth: Int, requestedHeight: Int, requestedFps: Int): EncoderProfile {
+    private fun resolveEncoderProfile(requestedWidth: Int, requestedHeight: Int, requestedFps: Int, requireExactResolution: Boolean = false): EncoderProfile {
         // Build candidate sizes from the requested output ratio instead of only
         // landscape presets. This keeps portrait, square and ultrawide outputs real
         // encoder dimensions rather than stretching a 16:9 stream into the preview.
         val requestedRatio = requestedWidth.toFloat() / requestedHeight.coerceAtLeast(1)
         val requestedLongEdge = maxOf(requestedWidth, requestedHeight)
-        val edgePresets = (if (lowRamDevice) listOf(1280, 854, 640) else listOf(3840, 2560, 1920, 1280, 854, 640))
-            .filter { it <= requestedLongEdge }
-        val sizes = edgePresets.map { longEdge ->
-            val width: Int
-            val height: Int
-            if (requestedRatio >= 1f) {
-                width = longEdge
-                height = (longEdge / requestedRatio).toInt()
-            } else {
-                height = longEdge
-                width = (longEdge * requestedRatio).toInt()
-            }
-            (width.coerceAtLeast(2) / 2 * 2) to (height.coerceAtLeast(2) / 2 * 2)
-        }.filter { (width, height) ->
-            width >= 320 && height >= 320 && width <= requestedWidth && height <= requestedHeight
-        }.sortedByDescending { it.first * it.second }
+        val sizes = if (requireExactResolution) {
+            // Live output must never silently downgrade the resolution selected in Studio.
+            // Check the exact requested dimensions against the device H.264 encoder below.
+            listOf(requestedWidth to requestedHeight)
+        } else {
+            val edgePresets = (if (lowRamDevice) listOf(1280, 854, 640) else listOf(3840, 2560, 1920, 1280, 854, 640))
+                .filter { it <= requestedLongEdge }
+            edgePresets.map { longEdge ->
+                val width: Int
+                val height: Int
+                if (requestedRatio >= 1f) {
+                    width = longEdge
+                    height = (longEdge / requestedRatio).toInt()
+                } else {
+                    height = longEdge
+                    width = (longEdge * requestedRatio).toInt()
+                }
+                (width.coerceAtLeast(2) / 2 * 2) to (height.coerceAtLeast(2) / 2 * 2)
+            }.filter { (width, height) ->
+                width >= 320 && height >= 320 && width <= requestedWidth && height <= requestedHeight
+            }.sortedByDescending { it.first * it.second }
+        }
         val encoders = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
             info.isEncoder && info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
         }
@@ -413,7 +419,7 @@ class StreamService : Service(), ConnectChecker {
                 if (caps != null) return EncoderProfile(width, height, fps, caps.bitrateRange.lower, caps.bitrateRange.upper)
             }
         }
-        throw IllegalStateException("This device has no compatible H.264 screen encoder profile")
+        throw IllegalStateException(if (requireExactResolution) "This device cannot encode the selected " + requestedWidth + "×" + requestedHeight + " live resolution. Choose a supported quality." else "This device has no compatible H.264 screen encoder profile")
     }
 
     /** Keep app-window capture dimensions in sync with Android's selected-content picker. */
@@ -583,7 +589,7 @@ class StreamService : Service(), ConnectChecker {
             debug("LIVE_PROJECTION_CREATED")
             val activeProjection = projection
                 ?: throw IllegalStateException("Screen capture permission expired · choose the screen again")
-            val profile = resolveEncoderProfile(width, height, fps)
+            val profile = resolveEncoderProfile(width, height, fps, requireExactResolution = true)
             val encoderBitrate = bitrate.coerceIn(profile.minBitrate, profile.maxBitrate)
             requestedVideoBitrate = encoderBitrate
             activeVideoBitrate = encoderBitrate
