@@ -1809,6 +1809,8 @@ class StreamService : Service(), ConnectChecker {
         }
         overlayConnectionLabel = connectionLine
         main.addView(connectionLine, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(27)).apply { topMargin = dp(4) })
+        val overlaySettingsPrefs = getSharedPreferences("castdoo_overlay_settings", MODE_PRIVATE)
+        fun settingEnabled(key: String, default: Boolean = true) = overlaySettingsPrefs.getBoolean(key, default)
 
         val pageHost = android.widget.FrameLayout(this)
         // A slow moving colour wash behind the pages, like a looping video background.
@@ -1885,7 +1887,12 @@ class StreamService : Service(), ConnectChecker {
             }
             onPageShown(name)
         }
-        openSettingsPage = { showPage("Settings") }
+        openSettingsPage = {
+            if (activePage == "Chat") {
+                getSharedPreferences("streamforge_studio", MODE_PRIVATE).edit().putBoolean("open_chat_tab", true).apply()
+                startActivity(Intent(this, app.streamforge.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            } else showPage("Settings")
+        }
 
         sidebar.addView(label("CD", 17f, 0xFFFFFFFF.toInt(), true).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFD6598F.toInt(), 0xFF3D7BE8.toInt())).apply { cornerRadius = dp(15).toFloat() }
@@ -2019,7 +2026,8 @@ class StreamService : Service(), ConnectChecker {
                 applyTeammateVolume()
             })
         }
-        statusPage.addView(soundCard(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
+        val statusSoundCard = soundCard()
+        statusPage.addView(statusSoundCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(7) })
         val stop = action(if (recording.value) "Stop and save recording" else "End live", 0xFFFBE1EC.toInt()) {
             if (recording.value) stopRecording() else stopStream("Stream stopped")
         }.apply { setTextColor(0xFFB03A6C.toInt()); textSize = 12f; minHeight = dp(38) }
@@ -2170,8 +2178,14 @@ class StreamService : Service(), ConnectChecker {
 
         // Audio
         val audioPage = addPage("Audio")
-        audioPage.addView(heading("Mix"))
+        audioPage.addView(heading("Live audio mix"))
         audioPage.addView(soundCard())
+        audioPage.addView(glassCard().apply {
+            addView(label("Mic  ·  Your voice", 10f, 0xFF303747.toInt(), true))
+            addView(label("Game / device  ·  Screen and game audio", 10f, 0xFF303747.toInt(), true).apply { setPadding(0, dp(5), 0, 0) })
+            addView(label("Party / team  ·  Remote voice chat", 10f, 0xFF303747.toInt(), true).apply { setPadding(0, dp(5), 0, 0) })
+            addView(label("Background audio is included in device audio; it is not independently captured by the current mixer.", 9f, 0xFF666D82.toInt()).apply { setPadding(0, dp(7), 0, 0) })
+        })
         audioPage.addView(tileRow(
             micTile(),
             tile("🔊", "Team sound", 0xFFD6E3FC.toInt(), 0xFF1F57B8.toInt()) {
@@ -2209,21 +2223,26 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         chatPage.addView(heading("YouTube live chat"))
-        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(292)))
+        chatPage.layoutParams = android.widget.ScrollView.LayoutParams(-1, -1)
+        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, 0, 1f))
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
         }
         chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(28)))
-        chatPage.addView(tile("↻", "Reload saved chat link", 0xFFDCE8FB.toInt()) {
+        val chatActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        chatActions.addView(tile("↻", "Reload", 0xFFDCE8FB.toInt()) {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
             val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
-            if (target == null) {
-                chatStatus.text = "No valid YouTube LIVE link saved. Open Studio → Chat first."
-            } else {
-                chatStatus.text = "Loading YouTube live chat…"
-                chatWebView.loadUrl(target)
-            }
-        }, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(5) })
+            if (target == null) chatStatus.text = "No valid YouTube LIVE link saved. Open Studio → Chat first."
+            else { chatStatus.text = "Loading YouTube live chat…"; chatWebView.loadUrl(target) }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(5) })
+        chatActions.addView(tile("×", "Reset link", 0xFFFBE1EC.toInt()) {
+            getSharedPreferences("streamforge_chat", MODE_PRIVATE).edit().remove("youtube_video_id").apply()
+            chatWebView.stopLoading()
+            chatWebView.loadUrl("about:blank")
+            chatStatus.text = "Saved YouTube LIVE link cleared."
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        chatPage.addView(chatActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
         chatPage.post {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
             val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
@@ -2468,17 +2487,60 @@ class StreamService : Service(), ConnectChecker {
         }
 
         val settingsPage = addPage("Settings")
-        settingsPage.addView(heading("Capture"))
+        settingsPage.addView(heading("Session · read only"))
         settingsPage.addView(glassCard().apply {
-            addView(label("Output  ·  ${streamResolution.value}", 13f, 0xFF22252F.toInt(), true).apply { gravity = Gravity.START })
-            addView(label("Frame rate  ·  ${streamFps.value} FPS", 11f, 0xFF666D82.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(6), 0, 0) })
-            addView(label("Bitrate  ·  ${bitrateKbps.value} kbps", 11f, 0xFF666D82.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(6), 0, 0) })
+            addView(label("Output  ·  " + streamResolution.value, 12f, 0xFF22252F.toInt(), true).apply { gravity = Gravity.START })
+            addView(label("Frame rate  ·  " + streamFps.value + " FPS", 10.5f, 0xFF666D82.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
+            addView(label("Current bitrate  ·  " + bitrateKbps.value + " kbps", 10.5f, 0xFF666D82.toInt()).apply { gravity = Gravity.START; setPadding(0, dp(5), 0, 0) })
         })
-        settingsPage.addView(heading("Floating console"))
+        settingsPage.addView(heading("Popup preferences"))
+        fun overlayToggle(title: String, key: String, default: Boolean = true, onChanged: (Boolean) -> Unit = {}): View =
+            android.widget.CheckBox(this).apply {
+                text = title
+                textSize = 11f
+                setTextColor(0xFF303747.toInt())
+                buttonTintList = android.content.res.ColorStateList.valueOf(0xFF8065D8.toInt())
+                isChecked = settingEnabled(key, default)
+                setPadding(dp(3), dp(2), dp(3), dp(2))
+                setOnCheckedChangeListener { _, checked ->
+                    overlaySettingsPrefs.edit().putBoolean(key, checked).apply()
+                    onChanged(checked)
+                }
+            }
         settingsPage.addView(glassCard().apply {
-            addView(label("Drag the round CastDoo button anywhere. Tap it to open or close this panel, or tap outside the panel to close it.", 10.5f, 0xFF666D82.toInt()).apply { gravity = Gravity.START })
+            addView(overlayToggle("Show connection status", "show_connection", true) { connectionLine.visibility = if (it) View.VISIBLE else View.GONE })
+            addView(overlayToggle("Show Live / Recording badge", "show_session_badge", true) { sessionBadge.visibility = if (it) View.VISIBLE else View.GONE })
+            addView(overlayToggle("Show audio mixer on Status", "show_status_mixer", true) { statusSoundCard.visibility = if (it) View.VISIBLE else View.GONE })
+            addView(overlayToggle("Haptic feedback on controls", "haptics", true))
+            addView(overlayToggle("Keep screen awake while popup is open", "keep_awake", false) { panelRoot.keepScreenOn = it })
+            addView(label("Popup transparency", 10f, 0xFF666D82.toInt(), true).apply { gravity = Gravity.START; setPadding(0, dp(7), 0, 0) })
+            addView(android.widget.SeekBar(this@StreamService).apply {
+                max = 35
+                progress = overlaySettingsPrefs.getInt("panel_transparency", 0).coerceIn(0, 35)
+                progressTintList = android.content.res.ColorStateList.valueOf(0xFF8065D8.toInt())
+                thumbTintList = android.content.res.ColorStateList.valueOf(0xFFD6598F.toInt())
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                        if (fromUser) {
+                            panel.alpha = (1f - progress / 100f).coerceIn(.65f, 1f)
+                            overlaySettingsPrefs.edit().putInt("panel_transparency", progress).apply()
+                        }
+                    }
+                    override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                })
+            }, LinearLayout.LayoutParams(-1, dp(30)))
         })
-        settingsPage.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        settingsPage.addView(action("Reset popup preferences", 0xFFECE4F4.toInt()) {
+            overlaySettingsPrefs.edit().clear().apply()
+            connectionLine.visibility = View.VISIBLE
+            sessionBadge.visibility = View.VISIBLE
+            statusSoundCard.visibility = View.VISIBLE
+            panel.alpha = 1f
+            panelRoot.keepScreenOn = false
+            showPage("Settings")
+        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(6) })
+        settingsPage.addView(label("Bitrate and output are shown for monitoring only. Stream and recording settings stay unchanged.", 9f, 0xFF666D82.toInt()).apply { setPadding(dp(2), dp(5), dp(2), 0) })
 
         val morePage = addPage("More")
         morePage.addView(heading("Tools"))
@@ -2502,6 +2564,11 @@ class StreamService : Service(), ConnectChecker {
             val nav = navButtons[name]
             nav?.setOnClickListener { showPage(name) }
         }
+        connectionLine.visibility = if (settingEnabled("show_connection", true)) View.VISIBLE else View.GONE
+        sessionBadge.visibility = if (settingEnabled("show_session_badge", true)) View.VISIBLE else View.GONE
+        statusSoundCard.visibility = if (settingEnabled("show_status_mixer", true)) View.VISIBLE else View.GONE
+        panel.alpha = (1f - overlaySettingsPrefs.getInt("panel_transparency", 0) / 100f).coerceIn(.65f, 1f)
+        panelRoot.keepScreenOn = settingEnabled("keep_awake", false)
         showPage("Status")
         fitPagesWithoutScrolling()
 
