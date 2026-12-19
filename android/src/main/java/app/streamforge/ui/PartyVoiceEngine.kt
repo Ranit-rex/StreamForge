@@ -59,6 +59,7 @@ internal data class VoiceEngineState(
     val participants: List<VoiceParticipant> = emptyList(),
     val localSpeaking: Boolean = false,
     val localLevel: Float = 0f,
+    val remoteLevel: Float = 0f,
     val micCapturing: Boolean = false,
     val remoteScreenTrack: VideoTrack? = null,
     val localScreenTrack: VideoTrack? = null,
@@ -97,6 +98,7 @@ internal class PartyVoiceEngine(
     private val pendingVideoRenegotiations = ConcurrentHashMap.newKeySet<String>()
     private val peerNames = ConcurrentHashMap<String, String>()
     private val speaking = ConcurrentHashMap.newKeySet<String>()
+    private val remoteLevels = ConcurrentHashMap<String, Float>()
     private val mutedMembers = ConcurrentHashMap.newKeySet<String>()
     private val screenSharingMembers = ConcurrentHashMap.newKeySet<String>()
     private val locallyMutedPeers = ConcurrentHashMap.newKeySet<String>()
@@ -520,6 +522,7 @@ internal class PartyVoiceEngine(
                 mutedMembers.clear()
                 screenSharingMembers.clear()
                 speaking.clear()
+                remoteLevels.clear()
                 for (index in 0 until list.length()) {
                     val peer = list.optJSONObject(index) ?: continue
                     val id = peer.optString("memberId")
@@ -548,13 +551,18 @@ internal class PartyVoiceEngine(
             "ice" -> receiveIce(message)
             "speaking" -> {
                 val id = message.optString("memberId")
-                if (message.optBoolean("active")) speaking.add(id) else speaking.remove(id)
+                val active = message.optBoolean("active")
+                if (active) speaking.add(id) else speaking.remove(id)
+                remoteLevels[id] = if (active) message.optDouble("level", 0.0).toFloat().coerceIn(0f, 1f) else 0f
                 publish("Party voice active")
             }
             "mute" -> {
                 val id = message.optString("memberId")
                 if (message.optBoolean("active")) mutedMembers.add(id) else mutedMembers.remove(id)
-                if (message.optBoolean("active")) speaking.remove(id)
+                if (message.optBoolean("active")) {
+                    speaking.remove(id)
+                    remoteLevels[id] = 0f
+                }
                 publish("Party voice active")
             }
             "screen-share" -> {
@@ -906,6 +914,7 @@ internal class PartyVoiceEngine(
 
     private fun removePeer(peerId: String) {
         if (peerId.isBlank()) return
+        remoteLevels.remove(peerId)
         synchronized(lock) {
             peers.remove(peerId)?.let { runCatching { it.close() } }
             remoteTracks.remove(peerId)
@@ -1042,6 +1051,9 @@ internal class PartyVoiceEngine(
         }
         if (changed || now - lastMicUiPublishAt >= 120L) {
             lastMicUiPublishAt = now
+            // Forward a small real PCM RMS value so other party members can meter
+            // this speaker without relying on the coarse speaking on/off signal.
+            send(JSONObject().put("type", "speaking").put("active", active).put("level", level))
             publish(currentStatus)
         }
     }
@@ -1093,6 +1105,7 @@ internal class PartyVoiceEngine(
                 participants = participants,
                 localSpeaking = localSpeaking,
                 localLevel = localLevel,
+                remoteLevel = remoteLevels.filterKeys { it != memberId }.values.maxOrNull() ?: 0f,
                 micCapturing = micCapturing,
                 remoteScreenTrack = remoteVideoTracks.entries.firstOrNull { it.key in screenSharingMembers }?.value,
                 localScreenTrack = if (screenSharing) screenVideoTrack else null,
