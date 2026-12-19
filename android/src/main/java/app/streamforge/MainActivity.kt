@@ -214,14 +214,17 @@ class MainActivity : ComponentActivity() {
                     pendingBitrate = bitrate
                     pendingCaptureMode = if (Build.VERSION.SDK_INT >= 34) captureMode else "FULL"
                     if (StreamService.studioPreviewReady.value) {
-                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, StreamService::class.java).apply {
-                            action = StreamService.ACTION_START_STREAM
-                            putExtra(StreamService.EXTRA_ENDPOINT, endpoint)
-                            putExtra(StreamService.EXTRA_WIDTH, width)
-                            putExtra(StreamService.EXTRA_HEIGHT, height)
-                            putExtra(StreamService.EXTRA_FPS, fps)
-                            putExtra(StreamService.EXTRA_BITRATE, bitrate)
-                        })
+                        // A live session must begin from a clean MediaProjection and
+                        // RootEncoder service instance, not from the Studio standby graph.
+                        sendServiceAction(StreamService.ACTION_STOP_STUDIO_PREVIEW)
+                        Handler(Looper.getMainLooper()).postDelayed({
+                            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                                waitingForOverlayPermission = true
+                                startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)), 7402)
+                            } else {
+                                beginBroadcastPermissions()
+                            }
+                        }, 700L)
                     } else if (!Settings.canDrawOverlays(this@MainActivity)) {
                         waitingForOverlayPermission = true
                         startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)), 7402)
