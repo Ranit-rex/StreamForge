@@ -50,22 +50,28 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 /**
- * Migrate the legacy black default to Device on light-system devices.
- * Explicit White and Classic selections remain intact.
+ * CastDoo's blue and white Classic appearance is the branded default.
+ * Explicit Black and White selections remain respected, while the old
+ * Device/System default is migrated to CastDoo instead of following Android.
  */
 internal fun resolveCastDooThemePreference(context: android.content.Context, systemDark: Boolean): String {
     val prefs = context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE)
     val stored = prefs.getString("ui_theme_mode", null)
-    if (!prefs.getBoolean("ui_theme_device_default_migrated", false)) {
-        val migrated = when (stored) {
-            "white", "classic" -> stored
-            "black", "dark" -> if (systemDark) "black" else "system"
-            else -> "system"
-        }
-        prefs.edit().putString("ui_theme_mode", migrated).putBoolean("ui_theme_device_default_migrated", true).apply()
-        return migrated
+    val resolved = when (stored) {
+        "black", "dark" -> "black"
+        "white", "light" -> "white"
+        "classic" -> "classic"
+        // "system" was the previous device-following default.
+        null, "system" -> "classic"
+        else -> "classic"
     }
-    return stored ?: "system"
+    if (stored != resolved || !prefs.getBoolean("ui_theme_device_default_migrated", false)) {
+        prefs.edit()
+            .putString("ui_theme_mode", resolved)
+            .putBoolean("ui_theme_device_default_migrated", true)
+            .apply()
+    }
+    return resolved
 }
 
 /**
