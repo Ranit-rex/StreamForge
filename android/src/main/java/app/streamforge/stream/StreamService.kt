@@ -107,6 +107,7 @@ class StreamService : Service(), ConnectChecker {
         const val EXTRA_BITRATE = "stream_bitrate"
         private const val CHANNEL_ID = "streamforge_live"
         private const val NOTIFICATION_ID = 7401
+        val debugSnapshot = MutableStateFlow("Waiting for service diagnostics")
         val status = MutableStateFlow("Ready")
         val streaming = MutableStateFlow(false)
         val recording = MutableStateFlow(false)
@@ -131,6 +132,56 @@ class StreamService : Service(), ConnectChecker {
 
     private var stream: GenericStream? = null
     @Volatile private var previewAttachedView: TextureView? = null
+
+    /** Records lifecycle state without exposing stream keys, tokens, or captured content. */
+    private fun debug(event: String, extra: String = "") {
+        val view = previewView
+        val source = activeScreenSource
+        val active = stream
+        val runtime = Runtime.getRuntime()
+        val metrics = runCatching { resources.displayMetrics }.getOrNull()
+        val snapshot = listOf(
+            "event=" + event,
+            "status=" + status.value,
+            "live=" + streaming.value,
+            "recording=" + recording.value,
+            "recordingPaused=" + recordingPaused.value,
+            "studioPreviewReady=" + studioPreviewReady.value,
+            "streamIsStreaming=" + runCatching { active?.isStreaming }.getOrNull(),
+            "streamIsOnPreview=" + runCatching { active?.isOnPreview }.getOrNull(),
+            "streamIsRecording=" + runCatching { active?.isRecording }.getOrNull(),
+            "previewAttachedExists=" + (previewAttachedView != null),
+            "previewAttachedMatchesCurrent=" + (previewAttachedView != null && previewAttachedView === view),
+            "previewSurfaceGeneration=" + previewSurfaceGeneration,
+            "livePreviewSessionKey=" + livePreviewSessionKey.value,
+            "previewViewAvailable=" + runCatching { view?.isAvailable }.getOrNull(),
+            "previewViewSize=" + (view?.width ?: 0) + "x" + (view?.height ?: 0),
+            "outputSize=" + activeStreamWidth + "x" + activeStreamHeight,
+            "sourceSize=" + (source?.width ?: 0) + "x" + (source?.height ?: 0),
+            "sourceRotation=" + source?.rotation,
+            "sourceFps=" + source?.fps,
+            "projectionExists=" + (projection != null),
+            "colorFilterExists=" + (colorGradingFilter != null),
+            "streamResolution=" + streamResolution.value,
+            "fps=" + streamFps.value,
+            "bitrateKbps=" + bitrateKbps.value,
+            "requestedBitrate=" + requestedVideoBitrate,
+            "activeBitrate=" + activeVideoBitrate,
+            "microphoneMuted=" + microphoneMuted.value,
+            "gameAudioAvailable=" + gameAudioAvailable.value,
+            "thermalStatus=" + thermalStatus,
+            "lowRamDevice=" + lowRamDevice,
+            "device=" + Build.MANUFACTURER + "/" + Build.MODEL,
+            "sdk=" + Build.VERSION.SDK_INT,
+            "display=" + (metrics?.widthPixels ?: 0) + "x" + (metrics?.heightPixels ?: 0) + "@" + metrics?.density,
+            "heapUsedKB=" + (runtime.totalMemory() - runtime.freeMemory()) / 1024L,
+            "heapMaxKB=" + runtime.maxMemory() / 1024L,
+            "details=" + extra.replace("\n", " ").take(2500)
+        ).joinToString(" | ")
+        debugSnapshot.value = snapshot
+        CastDooDebugLog.event(this, event, snapshot)
+    }
+
     private var microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
@@ -257,6 +308,7 @@ class StreamService : Service(), ConnectChecker {
 
     override fun onCreate() {
         super.onCreate()
+        debug("SERVICE_ON_CREATE")
         createNotificationChannel()
         val activityManager = getSystemService(ActivityManager::class.java)
         val memoryInfo = ActivityManager.MemoryInfo()
@@ -270,6 +322,7 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         createStreamEngine()
+        debug("STREAM_ENGINE_CREATED")
     }
 
     /** Build a fresh RootEncoder/GL/audio graph. Used for app startup and each new live session. */
@@ -486,6 +539,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startScreenStream(intent: Intent) {
+        debug("LIVE_START_REQUEST")
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
@@ -522,6 +576,7 @@ class StreamService : Service(), ConnectChecker {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, projectionData)
                 ?: throw IllegalStateException("Screen capture permission was not granted")
+            debug("LIVE_PROJECTION_CREATED")
             val activeProjection = projection
                 ?: throw IllegalStateException("Screen capture permission expired · choose the screen again")
             val profile = resolveEncoderProfile(width, height, fps)
@@ -548,16 +603,20 @@ class StreamService : Service(), ConnectChecker {
             if (!prepared) {
                 throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
             }
+            debug("LIVE_ENCODER_PREPARED", "profile=" + profile.width + "x" + profile.height + "@" + profile.fps + " bitrate=" + encoderBitrate)
             applyOutputOrientation(profile.width, profile.height)
             stream?.changeVideoSource(createScreenSource(activeProjection))
+            debug("LIVE_SCREEN_SOURCE_ATTACHED")
             applyOutputOrientation(profile.width, profile.height)
             configureAudioMix()
             installColorFilters()
 
             stream?.startStream(endpoint)
+            debug("LIVE_NETWORK_START_CALLED")
             status.value = "Connecting…"
             startPreviewIfAvailable()
         } catch (error: Exception) {
+            CastDooDebugLog.error(this, "LIVE_START_EXCEPTION", error, debugSnapshot.value)
             stopStream("Could not start: ${error.message ?: error.javaClass.simpleName}")
         }
     }
@@ -574,6 +633,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun requestPreviewAttach(generation: Int, targetView: TextureView) {
+        debug("PREVIEW_ATTACH_REQUEST", "requestedGeneration=" + generation + " target=" + targetView.width + "x" + targetView.height + " available=" + targetView.isAvailable)
         if (generation != previewSurfaceGeneration || previewView !== targetView ||
             !targetView.isAvailable || targetView.width <= 0 || targetView.height <= 0
         ) return
@@ -589,7 +649,10 @@ class StreamService : Service(), ConnectChecker {
 
         // If another TextureView owns the preview, request one stop. RootEncoder
         // completes this asynchronously; the attach loop below waits for it.
-        if (activeStream.isOnPreview && previewAttachedView != null) {
+        if (activeStream.isOnPreview && previewAttachedView !== targetView) {
+            // A null owner reference does not prove the GL preview has stopped.
+            // Stop any preview not owned by this exact TextureView before reattaching.
+            debug("PREVIEW_STALE_GL_SURFACE_STOP", "oldViewTracked=" + (previewAttachedView != null))
             previewAttachedView = null
             runCatching { activeStream.stopPreview() }
         }
@@ -603,6 +666,7 @@ class StreamService : Service(), ConnectChecker {
             ) return@postDelayed
 
             val activeStream = stream ?: return@postDelayed
+            if (attempt == 0 || attempt % 5 == 0) debug("PREVIEW_ATTACH_WAIT", "attempt=" + attempt + " glPreview=" + activeStream.isOnPreview + " trackedView=" + (previewAttachedView === targetView))
             if (activeStream.isOnPreview) {
                 // A start may already be in progress from an earlier queued callback.
                 // If it belongs to this exact view, do not stop/restart it or reset its
@@ -622,12 +686,15 @@ class StreamService : Service(), ConnectChecker {
             runCatching {
                 activeStream.getGlInterface().setPreviewResolution(activeStreamWidth, activeStreamHeight)
                 activeStream.getGlInterface().setAspectRatioMode(AspectRatioMode.Fill)
+                debug("PREVIEW_START_BEFORE", "target=" + targetView.width + "x" + targetView.height)
                 activeStream.startPreview(targetView)
+                debug("PREVIEW_START_AFTER", "glPreview=" + activeStream.isOnPreview)
                 // Set ownership immediately so a second queued callback cannot start
                 // another GL preview against the same TextureView.
                 previewAttachedView = targetView
             }.onFailure {
                 previewAttachedView = null
+                CastDooDebugLog.error(this, "PREVIEW_ATTACH_EXCEPTION", it, debugSnapshot.value)
                 status.value = "Preview unavailable: ${it.message ?: "surface error"}"
             }
         }, if (attempt == 0) 120L else 80L)
@@ -635,6 +702,7 @@ class StreamService : Service(), ConnectChecker {
 
     private fun detachPreviewSurface(intent: Intent) {
         val generation = intent.getIntExtra(EXTRA_PREVIEW_GENERATION, -1)
+        debug("PREVIEW_DETACH_REQUEST", "generation=" + generation)
         if (generation != previewSurfaceGeneration) return
         previewAttachedView = null
         runCatching { stream?.let { if (it.isOnPreview) it.stopPreview() } }
@@ -1233,6 +1301,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startRecording() {
+        debug("RECORDING_START_REQUEST")
         recordingPrepared.value = false
         val activeStream = stream ?: return
         if (activeStream.isRecording) return
@@ -1248,6 +1317,7 @@ class StreamService : Service(), ConnectChecker {
                 CastDooTestingAnalytics.track(this, "recording_start")
                 recording.value = true
                 recordingStartedAt.value = System.currentTimeMillis()
+                debug("RECORDING_STARTED", "fileName=" + (recordFile?.name ?: "unknown"))
                 status.value = if (streaming.value) "Recording locally" else "Recording screen locally"
                 updateOngoingNotification(if (streaming.value) "LIVE · Local recording active" else "Local screen recording active")
                 // The scene was initially composed while recording=false, so animated
@@ -1259,6 +1329,7 @@ class StreamService : Service(), ConnectChecker {
                 nudgeScreenFrames()
             }
             .onFailure { error ->
+                CastDooDebugLog.error(this, "RECORDING_START_EXCEPTION", error, debugSnapshot.value)
                 // If encoder startup failed after the muxer opened, close the partial
                 // recording and release its dedicated encoder without touching Live.
                 if (activeStream.isRecording) runCatching { activeStream.stopRecord() }
@@ -1327,6 +1398,7 @@ class StreamService : Service(), ConnectChecker {
     private var recordingPauseStartedAt = 0L
 
     private fun stopRecording() {
+        debug("RECORDING_STOP_REQUEST")
         if (!streaming.value) previewAttachedView = null
         recordingPrepared.value = false
         recordingStartRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
@@ -1338,6 +1410,7 @@ class StreamService : Service(), ConnectChecker {
         recordingPaused.value = false
         recordingPauseStartedAt = 0L
         recordingStartedAt.value = 0L
+        debug("RECORDING_STOPPED", "fileName=" + (completedFile?.name ?: "unknown") + " liveContinues=" + streaming.value)
         status.value = if (streaming.value) "LIVE" else "Recording saved"
         if (streaming.value) {
             if (completedFile != null) saveRecordingToGallery(completedFile)
@@ -1426,6 +1499,7 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun stopStream(finalStatus: String = "Stream stopped") {
+        debug("LIVE_STOP_REQUEST", "finalStatus=" + finalStatus)
         previewAttachedView = null
         // If live and local recording are active together, finalize the recording
         // before tearing down MediaProjection and the GL/encoder graph.
@@ -1455,6 +1529,7 @@ class StreamService : Service(), ConnectChecker {
         // while the GL preview is still asynchronously shutting down.
         colorGradingFilter = null
         status.value = finalStatus
+        debug("LIVE_STOP_COMPLETE", "finalStatus=" + finalStatus)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
@@ -2686,6 +2761,7 @@ class StreamService : Service(), ConnectChecker {
 
     override fun onConnectionStarted(url: String) { status.value = "Connecting to destination…" }
     override fun onConnectionSuccess() {
+        debug("NETWORK_CONNECTION_SUCCESS")
         CastDooTestingAnalytics.track(this, "stream_start")
         streaming.value = true
         streamStartedAt.value = System.currentTimeMillis()
@@ -2702,6 +2778,7 @@ class StreamService : Service(), ConnectChecker {
         updateOngoingNotification(if (recording.value) "LIVE · Local recording active" else "LIVE · Streaming active")
     }
     override fun onConnectionFailed(reason: String) {
+        debug("NETWORK_CONNECTION_FAILED", "reason=" + reason)
         streaming.value = false
         streamStartedAt.value = 0L
         val retrying = runCatching { stream?.getStreamClient()?.reTry(3_000L, reason) ?: false }.getOrDefault(false)
@@ -2745,16 +2822,18 @@ class StreamService : Service(), ConnectChecker {
         status.value = if (streaming.value) "LIVE • ${bitrate / 1000} kbps" else status.value
     }
     override fun onDisconnect() {
+        debug("NETWORK_DISCONNECTED")
         streaming.value = false
         streamStartedAt.value = 0L
         Handler(Looper.getMainLooper()).post { hideFloatingControls() }
         YouTubeLiveChat.stop()
         status.value = "Disconnected"
     }
-    override fun onAuthError() { stopStream("Authentication failed · check your stream key") }
-    override fun onAuthSuccess() { status.value = "Destination authenticated" }
+    override fun onAuthError() { debug("DESTINATION_AUTH_ERROR"); stopStream("Authentication failed · check your stream key") }
+    override fun onAuthSuccess() { debug("DESTINATION_AUTH_SUCCESS"); status.value = "Destination authenticated" }
 
     override fun onDestroy() {
+        debug("SERVICE_ON_DESTROY_BEGIN")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener) }
         }
@@ -2822,6 +2901,7 @@ class StreamService : Service(), ConnectChecker {
         projection = null
         activeScreenSource = null
         studioPreviewReady.value = false
+        debug("SERVICE_ON_DESTROY_COMPLETE")
         super.onDestroy()
     }
 
