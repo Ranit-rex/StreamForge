@@ -207,54 +207,64 @@ private fun CastDooUpdateScreen(
     onUpdate: () -> Unit,
     onContinue: (() -> Unit)? = null
 ) {
-    CastDooBackdrop(base = CastDooNavy) {
-        Surface(Modifier.fillMaxSize(), color = Color.Transparent) {
+    val white = Color(0xFFFFFFFF)
+    val blue = Color(0xFF246FE5)
+    val ink = Color(0xFF172033)
+    val muted = Color(0xFF66758D)
+    val panel = Color(0xFFF3F7FF)
+    val line = Color(0xFFDCE7F8)
+
+    Surface(Modifier.fillMaxSize(), color = white) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.Start
         ) {
             CastDooWordmark(fontSize = 30.sp, animated = true)
-            Spacer(Modifier.height(22.dp))
-            Spacer(Modifier.height(22.dp))
-            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
+            Spacer(Modifier.height(30.dp))
+            Surface(color = Color(0xFFEAF2FF), shape = RoundedCornerShape(50)) {
                 Text(
                     if (mandatory) "REQUIRED UPDATE" else "NEW VERSION AVAILABLE",
                     Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    color = CastDooCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                    color = blue, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
                 )
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                if (mandatory) "Update CastDoo to continue" else "A better CastDoo is ready",
-                color = CastDooPalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
+                if (mandatory) "Update CastDoo to continue" else "A new CastDoo update is ready",
+                color = ink, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(10.dp))
             Text(
                 if (mandatory) "This installed build is no longer supported. Install the latest version to keep using CastDoo."
-                else "There’s a newer version with improvements waiting for you.",
-                color = CastDooMuted, fontSize = 14.sp, lineHeight = 21.sp
+                else "Get the latest improvements, fixes and creator tools.",
+                color = muted, fontSize = 14.sp, lineHeight = 21.sp
             )
-            Spacer(Modifier.height(24.dp))
-            Surface(color = CastDooPanel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("UPDATE DETAILS", color = CastDooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+            Spacer(Modifier.height(26.dp))
+            Surface(
+                color = panel,
+                shape = RoundedCornerShape(22.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                    Text("UPDATE DETAILS", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text("Latest version", color = CastDooMuted, fontSize = 12.sp)
-                            Text(release.versionName.ifBlank { "CastDoo" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Latest version", color = muted, fontSize = 12.sp)
+                            Text(release.versionName.ifBlank { "CastDoo" }, color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("Version code", color = CastDooMuted, fontSize = 12.sp)
-                            Text(release.latestVersionCode.toString(), color = CastDooCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Version code", color = muted, fontSize = 12.sp)
+                            Text(release.latestVersionCode.toString(), color = blue, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    HorizontalDivider(color = CastDooPalette.Surface)
-                    Text("WHAT'S NEW", color = CastDooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    HorizontalDivider(color = line)
+                    Text("WHAT'S NEW", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text(
                         release.releaseNotes.ifBlank { "Performance improvements, stability updates and refinements." },
-                        color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 21.sp
+                        color = ink, fontSize = 14.sp, lineHeight = 21.sp
                     )
-                    Text("Installed version code: $installedCode", color = CastDooMuted, fontSize = 11.sp)
+                    Text("Installed version code: $installedCode", color = muted, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -262,25 +272,33 @@ private fun CastDooUpdateScreen(
                 onClick = onUpdate,
                 enabled = updateEnabled,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = CastDooPalette.LightSurface)
+                shape = RoundedCornerShape(15.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = blue,
+                    contentColor = white,
+                    disabledContainerColor = Color(0xFFB9CBE7),
+                    disabledContentColor = white
+                )
             ) {
                 Text("Download update", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             if (!updateEnabled) {
                 Spacer(Modifier.height(8.dp))
-                Text("The update link is not available yet. Please contact support.", color = CastDooPalette.Warning, fontSize = 12.sp)
+                Text("The update link is not available yet. Please contact support.", color = Color(0xFFB5474D), fontSize = 12.sp)
             }
             if (!mandatory && onContinue != null) {
                 Spacer(Modifier.height(10.dp))
                 TextButton(onClick = onContinue, modifier = Modifier.fillMaxWidth()) {
-                    Text("Continue without updating", color = CastDooMuted)
+                    Text("Continue without updating", color = muted)
                 }
             } else {
                 Spacer(Modifier.height(8.dp))
-                Text("Updating is required. You cannot skip this version.", color = CastDooMuted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+                Text(
+                    "Updating is required. You cannot skip this version.",
+                    color = muted, fontSize = 11.sp,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
             }
         }
     }
-}
 }
