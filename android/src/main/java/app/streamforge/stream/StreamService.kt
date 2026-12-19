@@ -291,10 +291,10 @@ class StreamService : Service(), ConnectChecker {
             overlayAudioMeters.getOrNull(0)?.level = micLevel
             overlayAudioMeters.getOrNull(1)?.level = deviceLevel
             val voice = PartyVoiceService.state.value
-            val localId = voice.participants.firstOrNull()?.id
-            val remoteSpeaking = voice.speaking.any { it != localId }
-            // Party uses the remote member's live speaking activity signal, not the local mic.
-            overlayAudioMeters.getOrNull(2)?.level = if (remoteSpeaking && voice.speakerEnabled) 0.72f else 0f
+            val remoteRms = voice.remoteLevel.coerceIn(0f, 1f)
+            val remoteDb = if (remoteRms < 0.0008f) -60f else 20f * kotlin.math.log10(remoteRms)
+            val partyMeter = ((remoteDb + 60f) / 60f).coerceIn(0f, 1f)
+            overlayAudioMeters.getOrNull(2)?.level = if (voice.speakerEnabled) partyMeter else 0f
             overlayHandler.postDelayed(this, 75L)
         }
     }
