@@ -86,9 +86,6 @@ class StreamService : Service(), ConnectChecker {
         const val ACTION_CHANGE_CAPTURE_SOURCE = "app.streamforge.CHANGE_CAPTURE_SOURCE"
         const val EXTRA_PREVIEW_GENERATION = "preview_surface_generation"
         @Volatile var previewSurfaceGeneration = 0
-        // Increment for each new live session so Compose creates a fresh TextureView/Surface.
-        // Recording does not read or modify this value.
-        @Volatile var streamPreviewSession = 0
         const val ACTION_TOGGLE_MIC = "app.streamforge.TOGGLE_MIC"
         const val ACTION_SET_LIVE_BITRATE = "app.streamforge.SET_LIVE_BITRATE"
         const val ACTION_UPDATE_AUDIO_MIX = "app.streamforge.UPDATE_AUDIO_MIX"
@@ -291,35 +288,6 @@ class StreamService : Service(), ConnectChecker {
         }
     }
 
-    /**
-     * Discard the previous live GL/encoder graph before starting another broadcast.
-     * The selected scene/layers live in preferences and are reapplied after preparation.
-     * A prepared MediaProjection may be retained, but its old ScreenSource/VirtualDisplay
-     * is always detached and recreated on the new encoder graph.
-     */
-    private fun resetStreamEngineForNewLiveSession(keepProjection: Boolean) {
-        val preparedProjection = if (keepProjection) projection else null
-        previewSurfaceGeneration++
-        previewAttachedView = null
-        val oldStream = stream
-        if (oldStream != null) {
-            runCatching { if (oldStream.isStreaming) oldStream.stopStream() }
-            runCatching { if (oldStream.isOnPreview) oldStream.stopPreview() }
-            runCatching { oldStream.release() }
-        }
-        stream = null
-        mixedAudioSource = null
-        colorGradingFilter = null
-        activeScreenSource = null
-        if (!keepProjection) {
-            runCatching { projection?.stop() }
-            projection = null
-        } else {
-            projection = preparedProjection
-        }
-        createStreamEngine()
-    }
-
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_STREAM -> startScreenStream(intent)
@@ -511,7 +479,6 @@ class StreamService : Service(), ConnectChecker {
     }
 
     private fun startScreenStream(intent: Intent) {
-        streamPreviewSession++
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
@@ -539,10 +506,9 @@ class StreamService : Service(), ConnectChecker {
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         )
         try {
-            // Every broadcast receives a fresh screen-capture grant after the
-            // previous Studio standby service has been stopped by MainActivity.
-            // Rebuild the encoder/GL graph and MediaProjection from that new grant.
-            resetStreamEngineForNewLiveSession(keepProjection = false)
+            // Match the local-recording capture lifecycle: StreamService creates one
+            // GenericStream in onCreate(), then this session prepares that same engine
+            // with its fresh MediaProjection. Do not release/recreate the GL graph here.
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, projectionData)
                 ?: throw IllegalStateException("Screen capture permission was not granted")
