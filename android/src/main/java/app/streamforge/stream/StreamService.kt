@@ -2250,14 +2250,6 @@ class StreamService : Service(), ConnectChecker {
             gravity = Gravity.START
         }
         chatPage.addView(chatStatus, LinearLayout.LayoutParams(-1, dp(28)))
-        val chatActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        chatActions.addView(tile("×", "Reset link", 0xFFFBE1EC.toInt()) {
-            getSharedPreferences("streamforge_chat", MODE_PRIVATE).edit().remove("youtube_video_id").apply()
-            chatWebView.stopLoading()
-            chatWebView.loadUrl("about:blank")
-            chatStatus.text = "Saved YouTube LIVE link cleared."
-        }, LinearLayout.LayoutParams(-1, dp(40)))
-        chatPage.addView(chatActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(5) })
         chatPage.post {
             val savedLink = getSharedPreferences("streamforge_chat", MODE_PRIVATE).getString("youtube_video_id", "").orEmpty()
             val target = YouTubeLiveChatUrl.toChatUrl(savedLink)
