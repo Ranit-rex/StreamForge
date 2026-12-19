@@ -458,10 +458,11 @@ fun StreamForgeApp(
                         val pageHeading = when (selectedTab) { 2 -> "Scene"; 3 -> "Recordings"; 4 -> "Settings"; else -> "Party" }
                         Text(pageHeading, color = AppText, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp))
                     }
-                    if (selectedTab == 0 || selectedTab == 2) {
+                    if (selectedTab == 0 || selectedTab == 2 || selectedTab == 6) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             FilterChip(selected = selectedTab == 0, onClick = { selectedTab = 0 }, label = { Text("Studio", fontSize = 11.sp) }, modifier = Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(10.dp))
                             FilterChip(selected = selectedTab == 2, onClick = { selectedTab = 2 }, label = { Text("Scene", fontSize = 11.sp) }, modifier = Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(10.dp))
+                            FilterChip(selected = selectedTab == 6, onClick = { selectedTab = 6 }, label = { Text("Chat", fontSize = 11.sp) }, modifier = Modifier.weight(1f).height(32.dp), shape = RoundedCornerShape(10.dp))
                         }
                     }
                     if (isRecording && selectedTab != 5) RecordingDashboard(
@@ -524,7 +525,7 @@ fun StreamForgeApp(
                             onBack = { selectedTab = previousAiTab },
                             appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
                         ) else Box(Modifier.fillMaxSize())
-                        6 -> LiveChatPanel(onConfigure = { selectedTab = 10 })
+                        6 -> LiveChatPanel()
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel(Modifier.weight(1f))
