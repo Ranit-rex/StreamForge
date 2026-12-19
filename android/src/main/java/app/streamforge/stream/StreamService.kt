@@ -187,6 +187,12 @@ class StreamService : Service(), ConnectChecker {
 
     private var microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
+    // Read-only taps into RootEncoder 2.8.1's separate pre-mix PCM buffers.
+    // These fields are kept by the existing com.pedro R8 rule; audio bytes are never modified.
+    @Volatile private var audioMeterManager: Any? = null
+    private var audioMeterMicBufferField: java.lang.reflect.Field? = null
+    private var audioMeterDeviceBufferField: java.lang.reflect.Field? = null
+    private val overlayAudioMeters = ArrayList<OverlayAudioMeter>()
     private var colorGradingFilter: ColorGradingFilterRender? = null
     private var projection: MediaProjection? = null
     private var activeScreenSource: ScreenSource? = null
@@ -278,6 +284,20 @@ class StreamService : Service(), ConnectChecker {
     private var overlayBubbleTimer: TextView? = null
     private var overlayBubbleMode: TextView? = null
     private val overlayHandler = Handler(Looper.getMainLooper())
+    private val audioMeterTicker = object : Runnable {
+        override fun run() {
+            if (overlayRoot == null) return
+            val (micLevel, deviceLevel) = readMixAudioLevels()
+            overlayAudioMeters.getOrNull(0)?.level = micLevel
+            overlayAudioMeters.getOrNull(1)?.level = deviceLevel
+            val voice = PartyVoiceService.state.value
+            val localId = voice.participants.firstOrNull()?.id
+            val remoteSpeaking = voice.speaking.any { it != localId }
+            // Party uses the remote member's live speaking activity signal, not the local mic.
+            overlayAudioMeters.getOrNull(2)?.level = if (remoteSpeaking && voice.speakerEnabled) 0.72f else 0f
+            overlayHandler.postDelayed(this, 75L)
+        }
+    }
     private val overlayTicker = object : Runnable {
         override fun run() {
             if (overlayRoot == null) return
@@ -1553,6 +1573,51 @@ class StreamService : Service(), ConnectChecker {
     }
 
 
+    private fun bindAudioMeterSource(mix: MixAudioSource?) {
+        audioMeterManager = null
+        audioMeterMicBufferField = null
+        audioMeterDeviceBufferField = null
+        if (mix == null) return
+        runCatching {
+            // RootEncoder 2.8.1 keeps the mic and playback-capture PCM buffers separate
+            // inside MixAudioSource's MicrophoneManager. Only read these buffers for metering.
+            val managerField = mix.javaClass.getDeclaredField("microphone").apply { isAccessible = true }
+            val manager = managerField.get(mix) ?: return@runCatching
+            val micField = manager.javaClass.getDeclaredField("pcmBuffer").apply { isAccessible = true }
+            val deviceField = manager.javaClass.getDeclaredField("pcmBufferDevice").apply { isAccessible = true }
+            audioMeterManager = manager
+            audioMeterMicBufferField = micField
+            audioMeterDeviceBufferField = deviceField
+        }.onFailure {
+            status.value = "Audio meters unavailable: ${it.message ?: "PCM tap not found"}"
+        }
+    }
+
+    private fun pcmBufferLevel(field: java.lang.reflect.Field?): Float {
+        val bytes = runCatching { field?.get(audioMeterManager) as? ByteArray }.getOrNull() ?: return 0f
+        if (bytes.size < 2) return 0f
+        var sum = 0.0
+        var samples = 0
+        var index = 0
+        while (index + 1 < bytes.size) {
+            val raw = ((bytes[index + 1].toInt() shl 8) or (bytes[index].toInt() and 0xff)).toShort().toInt()
+            val normalized = raw / 32768.0
+            sum += normalized * normalized
+            samples++
+            index += 2
+        }
+        if (samples == 0) return 0f
+        val rms = kotlin.math.sqrt(sum / samples).toFloat()
+        if (rms < 0.0008f) return 0f
+        val db = 20f * kotlin.math.log10(rms)
+        return ((db + 60f) / 60f).coerceIn(0f, 1f)
+    }
+
+    private fun readMixAudioLevels(): Pair<Float, Float> {
+        if (mixedAudioSource == null) return 0f to 0f
+        return pcmBufferLevel(audioMeterMicBufferField) to pcmBufferLevel(audioMeterDeviceBufferField)
+    }
+
     private fun configureAudioMix(recordingMode: Boolean = false) {
         val activeStream = stream ?: return
         val activeProjection = projection
@@ -1569,16 +1634,19 @@ class StreamService : Service(), ConnectChecker {
                 mix.microphoneVolume = if (microphoneMuted.value && !recordingMode) 0f else mic
                 mix.internalVolume = game
                 mixedAudioSource = mix
+                bindAudioMeterSource(mix)
                 microphoneGain.value = mic
                 gameAudioGain.value = game
                 gameAudioAvailable.value = true
             }.onFailure {
                 mixedAudioSource = null
+                bindAudioMeterSource(null)
                 gameAudioAvailable.value = false
                 status.value = "Game audio unavailable · microphone remains active"
             }
         } else {
             mixedAudioSource = null
+            bindAudioMeterSource(null)
             gameAudioAvailable.value = false
             activeStream.changeAudioSource(microphoneSource)
         }
@@ -1999,7 +2067,7 @@ class StreamService : Service(), ConnectChecker {
             PartyVoiceService.state.value.participants.forEach { PartyVoiceService.setRemoteVolume(this, it.id, teammateVolume) }
         }
         val levelBars = ArrayList<Triple<android.widget.SeekBar, () -> Float, Int>>()
-        val audioMeters = ArrayList<OverlayAudioMeter>()
+        overlayAudioMeters.clear()
         fun levelRow(caption: String, getter: () -> Float, maxPct: Int, onChange: (Float) -> Unit): LinearLayout = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -2021,7 +2089,7 @@ class StreamService : Service(), ConnectChecker {
         fun soundCard(): LinearLayout = glassCard().apply {
             fun addMeter() {
                 val meter = OverlayAudioMeter(this@StreamService)
-                audioMeters.add(meter)
+                overlayAudioMeters.add(meter)
                 addView(meter, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(2); bottomMargin = dp(1) })
             }
             addMeter()
@@ -2762,7 +2830,9 @@ class StreamService : Service(), ConnectChecker {
             overlayRoot = bubble
             panelRoot.visibility = View.GONE
             overlayHandler.removeCallbacks(overlayTicker)
+            overlayHandler.removeCallbacks(audioMeterTicker)
             overlayHandler.post(overlayTicker)
+            overlayHandler.post(audioMeterTicker)
         }.onFailure {
             runCatching { manager.removeView(bubble) }
             runCatching { manager.removeView(panelRoot) }
@@ -2849,6 +2919,8 @@ class StreamService : Service(), ConnectChecker {
         val root = overlayRoot ?: return
         val manager = getSystemService(WINDOW_SERVICE) as WindowManager
         overlayHandler.removeCallbacks(overlayTicker)
+        overlayHandler.removeCallbacks(audioMeterTicker)
+        overlayAudioMeters.clear()
         runCatching { manager.removeView(root) }
         overlayPanel?.let { panel -> runCatching { manager.removeView(panel) } }
         overlayPanel = null
