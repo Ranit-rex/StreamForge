@@ -628,7 +628,8 @@ fun StreamForgeApp(
                                 onPrepare = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 onStop = onStopStudioPreview,
                                 onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
-                                sourceMonitorOnly = true
+                                sourceMonitorOnly = true,
+                                previewSessionKey = if (isStreaming) StreamService.streamPreviewSession else 0
                             )
                             Text(
                                 if (isStreaming) "Live · $liveResolution · $liveFps fps · " + (if (bitrate > 0) "$bitrate kbps" else "starting")
@@ -1190,7 +1191,8 @@ fun StudioPreviewSurface(
     onStop: () -> Unit,
     onChangeSource: () -> Unit,
     compact: Boolean = false,
-    sourceMonitorOnly: Boolean = false
+    sourceMonitorOnly: Boolean = false,
+    previewSessionKey: Int = 0
 ) {
     // One fixed 16:9 slot; the rounded frame itself shrinks to the chosen output aspect,
     // so there is no empty black area around a portrait or ultra-wide picture.
@@ -1211,8 +1213,9 @@ fun StudioPreviewSurface(
         ) {
             Box(Modifier.fillMaxSize()) {
             if (isStreaming || (sourceMonitorOnly && previewReady)) {
-                AndroidView(
-                    factory = { viewContext ->
+                key(previewSessionKey) {
+                    AndroidView(
+                        factory = { viewContext ->
                         TextureView(viewContext).also { view ->
                             StreamService.previewView = view
                             view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -1251,13 +1254,14 @@ fun StudioPreviewSurface(
                             }
                         }
                     },
-                    update = {
+                        update = {
                         // Keep the TextureView at its natural layout size. GL preview
                         // fill/crop is configured in StreamService, not by scaling this view.
                         StreamService.previewView = it
                     },
-                    modifier = Modifier.fillMaxSize()
-                )
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Surface(color = Panel.copy(alpha = 0.88f), shape = RoundedCornerShape(7.dp), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
                     Text(if (StreamService.streaming.value) "● LIVE OUTPUT" else if (StreamService.recording.value) "● REC OUTPUT" else "● SOURCE PREVIEW", color = if (StreamService.streaming.value || StreamService.recording.value) LiveRed else Accent, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), fontSize = 9.sp, fontWeight = FontWeight.Black)
                 }
