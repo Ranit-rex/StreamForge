@@ -263,7 +263,13 @@ fun StreamForgeApp(
     val effectiveThemeMode = if (uiThemeMode == "system") {
         if (androidx.compose.foundation.isSystemInDarkTheme()) "black" else "white"
     } else uiThemeMode
-    var uiAccent by remember { mutableStateOf(prefs.getString("ui_accent", "#8065D8") ?: "#8065D8") }
+    var uiAccent by remember {
+        val savedAccent = prefs.getString("ui_accent", null)
+        mutableStateOf(
+            if (savedAccent.isNullOrBlank() || savedAccent.equals("#8065D8", ignoreCase = true)) "#246FE5"
+            else savedAccent
+        )
+    }
     var showQuickMenu by remember { mutableStateOf(false) }
     SideEffect {
         val window = (systemBarView.context as? Activity)?.window
