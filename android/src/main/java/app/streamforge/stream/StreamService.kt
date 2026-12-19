@@ -1656,7 +1656,7 @@ class StreamService : Service(), ConnectChecker {
         // Heavier animation only on strong phones (8 GB+ RAM, 8+ cores, high clocks).
         val fancy = app.streamforge.ui.CastDooPerformance.animationsEnabled(this)
         // The whole console is drawn at this fraction of its design size.
-        val uiScale = 0.82f
+        val uiScale = 0.68f
         fun glass(color: Int, radius: Int, stroke: Int = 0x80AEB8CC.toInt()) = GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
@@ -1745,7 +1745,7 @@ class StreamService : Service(), ConnectChecker {
             elevation = dp(26).toFloat()
         }
         val panelRoot = android.widget.FrameLayout(this).apply { visibility = View.GONE }
-        panelRoot.addView(panel, android.widget.FrameLayout.LayoutParams(dp(340), dp(520)))
+        panelRoot.addView(panel, android.widget.FrameLayout.LayoutParams(dp(300), dp(450)))
         panel.pivotX = 0f
         panel.pivotY = 0f
         overlayPanel = panelRoot
@@ -1756,7 +1756,7 @@ class StreamService : Service(), ConnectChecker {
             background = glass(0xB0DDE1EA.toInt(), 19, 0x55AEB8CC.toInt())
             setPadding(dp(3), dp(6), dp(3), dp(6))
         }
-        panel.addView(sidebar, LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+        panel.addView(sidebar, LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.MATCH_PARENT).apply {
             marginEnd = dp(9)
         })
 
@@ -1818,7 +1818,7 @@ class StreamService : Service(), ConnectChecker {
         ).apply { topMargin = dp(5) })
 
         val pageNames = listOf("Status", "Scenes", "Graphics", "Party", "Audio", "Chat", "Settings", "More")
-        val pageIcons = listOf("◉", "▦", "◐", "☻", "♪", "✉", "⚙", "⋯")
+        val pageIcons = listOf("📊", "🎬", "🎨", "👥", "🎙️", "💬", "⚙️", "☰")
         val pages = linkedMapOf<String, View>()
         val navButtons = linkedMapOf<String, TextView>()
         var activePage = "Status"
@@ -1890,9 +1890,9 @@ class StreamService : Service(), ConnectChecker {
         sidebar.addView(label("CD", 17f, 0xFFFFFFFF.toInt(), true).apply {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFD6598F.toInt(), 0xFF3D7BE8.toInt())).apply { cornerRadius = dp(15).toFloat() }
             elevation = dp(3).toFloat()
-        }, LinearLayout.LayoutParams(dp(32), dp(32)).apply { bottomMargin = dp(6) })
+        }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { bottomMargin = dp(5) })
         pageNames.forEachIndexed { index, name ->
-            val nav = label(pageIcons[index], 15f, 0xFF666D82.toInt(), true).apply {
+            val nav = label("${pageIcons[index]}\n$name", 8f, 0xFF666D82.toInt(), true).apply {
                 background = glass(0xFFEEF0F5.toInt(), 11, 0)
                 contentDescription = name
                 isClickable = true
@@ -1903,7 +1903,7 @@ class StreamService : Service(), ConnectChecker {
                 }
             }
             navButtons[name] = nav
-            sidebar.addView(nav, LinearLayout.LayoutParams(dp(32), dp(32)).apply { bottomMargin = dp(4) })
+            sidebar.addView(nav, LinearLayout.LayoutParams(dp(44), dp(40)).apply { bottomMargin = dp(4) })
         }
         sidebar.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         sidebar.addView(label("●", 12f, if (recording.value) accent else 0xFFD6598F.toInt(), true))
@@ -2209,7 +2209,7 @@ class StreamService : Service(), ConnectChecker {
             }
         }
         chatPage.addView(heading("YouTube live chat"))
-        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(338)))
+        chatPage.addView(chatWebView, LinearLayout.LayoutParams(-1, dp(292)))
         val chatStatus = label("Paste a YouTube LIVE link in Studio → Chat.", 10f, 0xFF596174.toInt()).apply {
             gravity = Gravity.START
         }
@@ -2525,11 +2525,11 @@ class StreamService : Service(), ConnectChecker {
         fun currentPanelWidth(): Int = if (isLandscape) {
             (screenWidthDp * 0.70f).toInt().coerceAtMost(screenWidthDp - 24).coerceAtLeast(240)
         } else {
-            (screenWidthDp - 28).coerceIn(300, 500)
+            300.coerceAtMost(screenWidthDp - 24).coerceAtLeast(260)
         }
         var panelWidth = currentPanelWidth()
         // Preserve the existing fixed height; landscape changes width only.
-        val panelHeight = 520
+        val panelHeight = 450
         val panelParams = WindowManager.LayoutParams(
             (dp(panelWidth) * uiScale).toInt(), (dp(panelHeight) * uiScale).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
