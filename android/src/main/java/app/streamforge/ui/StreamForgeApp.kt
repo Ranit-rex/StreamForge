@@ -82,6 +82,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.streamforge.stream.StreamService
+import app.streamforge.stream.CastDooDebugLog
 import kotlinx.coroutines.delay
 
 private var Background by mutableStateOf(CastDooPalette.LightBackground)
@@ -1221,6 +1222,7 @@ fun StudioPreviewSurface(
                             StreamService.previewView = view
                             view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                 override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
+                                    CastDooDebugLog.event(viewContext, "TEXTURE_AVAILABLE", "size=" + width + "x" + height)
                                     val generation = ++StreamService.previewSurfaceGeneration
                                     if (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value) {
                                         viewContext.startService(Intent(viewContext, StreamService::class.java)
@@ -1232,6 +1234,7 @@ fun StudioPreviewSurface(
                                     // TextureView can be measured again after its SurfaceTexture becomes available
                                     // (for example during the first live layout pass). Rebind the GL preview to
                                     // the final surface size so it cannot remain rendered in a stale, tiny viewport.
+                                    CastDooDebugLog.event(viewContext, "TEXTURE_SIZE_CHANGED", "size=" + width + "x" + height)
                                     if (width > 0 && height > 0 && StreamService.previewView === view &&
                                         (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value)
                                     ) {
@@ -1243,6 +1246,7 @@ fun StudioPreviewSurface(
                                 }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                                    CastDooDebugLog.event(viewContext, "TEXTURE_DESTROYED", "view=" + view.width + "x" + view.height + " current=" + (StreamService.previewView === view))
                                     // Compose may destroy the previous session's TextureView after
                                     // the next session has already installed its replacement.
                                     // A stale view must never invalidate or stop the new preview.
@@ -1280,6 +1284,65 @@ fun StudioPreviewSurface(
                 }
             }
         }
+        }
+    }
+    if (!compact) CastDooDebugPanel()
+}
+
+@Composable
+private fun CastDooDebugPanel() {
+    val context = LocalContext.current
+    if (!castDooIsPrimaryOwner(context)) return
+    val snapshot by StreamService.debugSnapshot.collectAsState()
+    var message by remember { mutableStateOf("Ready to collect a diagnostic trace.") }
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) {
+            val ok = CastDooDebugLog.export(context, uri)
+            message = if (ok) "Diagnostic log exported." else "Could not export the log. Try again."
+        }
+    }
+    Surface(
+        color = Panel,
+        shape = CardShape,
+        border = CardBorder,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Debug monitor", color = AppText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Primary owner · detailed session trace", color = Muted, fontSize = 10.sp)
+                }
+                Text("LIVE LOG", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(snapshot.take(1100), color = Muted, fontSize = 9.sp, fontFamily = FontFamily.Monospace, maxLines = 5)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Button(
+                    onClick = {
+                        CastDooDebugLog.mark(context, "TICK_GOOD", StreamService.debugSnapshot.value)
+                        message = "Marked correct. State saved to log."
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp)
+                ) { Text("✓ Correct", fontSize = 11.sp) }
+                OutlinedButton(
+                    onClick = {
+                        CastDooDebugLog.mark(context, "CROSS_WRONG", StreamService.debugSnapshot.value)
+                        message = "Marked incorrect. State saved to log."
+                    },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 7.dp)
+                ) { Text("✕ Wrong", fontSize = 11.sp) }
+            }
+            OutlinedButton(
+                onClick = {
+                    CastDooDebugLog.event(context, "OWNER_REQUESTED_LOG_EXPORT", StreamService.debugSnapshot.value)
+                    exportLauncher.launch("CastDoo_Debug_Log.txt")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)
+            ) { Text("↓ Download diagnostic log (.txt)", fontSize = 11.sp) }
+            Text(message, color = Muted, fontSize = 10.sp)
         }
     }
 }
