@@ -1890,7 +1890,7 @@ class StreamService : Service(), ConnectChecker {
         openSettingsPage = {
             if (activePage == "Chat") {
                 getSharedPreferences("streamforge_studio", MODE_PRIVATE).edit().putBoolean("open_chat_tab", true).apply()
-                startActivity(Intent(this, app.streamforge.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                startActivity(Intent(this, app.streamforge.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             } else showPage("Settings")
         }
 
