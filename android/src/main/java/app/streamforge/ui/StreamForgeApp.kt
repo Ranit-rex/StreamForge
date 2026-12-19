@@ -1242,13 +1242,18 @@ fun StudioPreviewSurface(
                                 }
                                 override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {}
                                 override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-                                    val generation = ++StreamService.previewSurfaceGeneration
-                                    if (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value) {
-                                        viewContext.startService(Intent(viewContext, StreamService::class.java)
-                                            .setAction(StreamService.ACTION_STOP_PREVIEW)
-                                            .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
+                                    // Compose may destroy the previous session's TextureView after
+                                    // the next session has already installed its replacement.
+                                    // A stale view must never invalidate or stop the new preview.
+                                    if (StreamService.previewView === view) {
+                                        val generation = ++StreamService.previewSurfaceGeneration
+                                        if (StreamService.streaming.value || StreamService.recording.value || StreamService.studioPreviewReady.value) {
+                                            viewContext.startService(Intent(viewContext, StreamService::class.java)
+                                                .setAction(StreamService.ACTION_STOP_PREVIEW)
+                                                .putExtra(StreamService.EXTRA_PREVIEW_GENERATION, generation))
+                                        }
+                                        StreamService.previewView = null
                                     }
-                                    if (StreamService.previewView === view) StreamService.previewView = null
                                     return true
                                 }
                             }
