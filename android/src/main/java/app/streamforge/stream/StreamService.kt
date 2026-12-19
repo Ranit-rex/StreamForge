@@ -2546,11 +2546,7 @@ class StreamService : Service(), ConnectChecker {
                 val sceneSignature = "${activeSceneIndex}|${getSharedPreferences("streamforge_studio", 0).getString("scenes", "").orEmpty().hashCode()}"
                 if (sceneSignature != lastSceneSignature) { lastSceneSignature = sceneSignature; renderScenes() }
             }
-            if (audioMeters.size >= 3) {
-                audioMeters[0].level = if (voice.micEnabled) voice.localLevel.coerceIn(0f, 1f) else 0f
-                audioMeters[1].level = if (gameAudioAvailable.value) 0.35f else 0f
-                audioMeters[2].level = if (inParty && voice.speaking.isNotEmpty()) 0.82f else 0f
-            }
+            // Audio levels are refreshed by audioMeterTicker from the live PCM taps.
             if (activePage != "Party") return@refresh
             val signature = "$activePage|$partyMode|$inParty|${voice.participants.joinToString { it.id + it.muted }}|${if (inParty) voice.speaking.toString() else ""}|${voice.micEnabled}|${voice.speakerEnabled}|${voice.mediaConnected}|${voice.status}"
             if (signature != lastPartySignature) { lastPartySignature = signature; rerenderParty() }
