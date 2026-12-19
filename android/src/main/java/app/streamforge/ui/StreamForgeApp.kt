@@ -312,6 +312,12 @@ fun StreamForgeApp(
     var audioEnhancements by remember { mutableStateOf(prefs.getBoolean("audio_enhancements", true)) }
     var microphoneGain by remember { mutableFloatStateOf(prefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)) }
     var gameGain by remember { mutableFloatStateOf(prefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)) }
+
+    // Keep the Studio mixer UI in sync with changes made from the floating popup.
+    LaunchedEffect(Unit) {
+        launch { StreamService.microphoneGain.collect { microphoneGain = it.coerceIn(0f, 2f) } }
+        launch { StreamService.gameAudioGain.collect { gameGain = it.coerceIn(0f, 2f) } }
+    }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
     var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", if (lowRamDevice) 6 else 0)) { qualityOptions[if (lowRamDevice) 6 else 0] }) }
     var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", if (lowRamDevice) 1.5f else 18f).coerceIn(1f, 25f)) }
