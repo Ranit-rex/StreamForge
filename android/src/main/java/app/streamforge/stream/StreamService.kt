@@ -1449,9 +1449,9 @@ class StreamService : Service(), ConnectChecker {
         gifFrameHandler.removeCallbacks(gifFrameRunnable)
         hideFloatingControls()
         YouTubeLiveChat.stop()
-        runCatching { projection?.stop() }
-        projection = null
-        activeScreenSource = null
+        // Keep MediaProjection and its ScreenSource alive until onDestroy releases
+        // RootEncoder/GL. Stopping projection here can invalidate the producer surface
+        // while the GL preview is still asynchronously shutting down.
         colorGradingFilter = null
         status.value = finalStatus
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
