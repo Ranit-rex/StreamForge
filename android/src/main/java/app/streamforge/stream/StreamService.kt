@@ -424,6 +424,7 @@ class StreamService : Service(), ConnectChecker {
         var callbackSource: ScreenSource? = null
         val callback = object : MediaProjection.Callback() {
             override fun onCapturedContentResize(width: Int, height: Int) {
+                debug("MEDIA_PROJECTION_CONTENT_RESIZE", "width=" + width + " height=" + height)
                 if (width <= 0 || height <= 0) return
                 val source = callbackSource ?: return
                 if (projection !== activeProjection || activeScreenSource !== source) return
@@ -443,13 +444,14 @@ class StreamService : Service(), ConnectChecker {
                 }
                 if (projection === activeProjection && activeScreenSource === source) {
                     status.value = update.fold(
-                        onSuccess = { "Captured app · ${width}×${height}" },
+                        onSuccess = { debug("MEDIA_PROJECTION_RESIZE_APPLIED", "source=" + width + "x" + height); "Captured app · ${width}×${height}" },
                         onFailure = { "Capture orientation update failed: ${it.message ?: "unknown"}" }
                     )
                 }
             }
 
             override fun onCapturedContentVisibilityChanged(isVisible: Boolean) {
+                debug("MEDIA_PROJECTION_VISIBILITY", "visible=" + isVisible)
                 val source = callbackSource ?: return
                 if (projection !== activeProjection || activeScreenSource !== source) return
                 status.value = if (isVisible) {
