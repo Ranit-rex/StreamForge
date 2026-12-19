@@ -1756,7 +1756,7 @@ class StreamService : Service(), ConnectChecker {
             background = glass(0xB0DDE1EA.toInt(), 19, 0x55AEB8CC.toInt())
             setPadding(dp(3), dp(6), dp(3), dp(6))
         }
-        panel.addView(sidebar, LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.MATCH_PARENT).apply {
+        panel.addView(sidebar, LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.MATCH_PARENT).apply {
             marginEnd = dp(9)
         })
 
@@ -2525,7 +2525,7 @@ class StreamService : Service(), ConnectChecker {
         fun currentPanelWidth(): Int = if (isLandscape) {
             (screenWidthDp * 0.70f).toInt().coerceAtMost(screenWidthDp - 24).coerceAtLeast(240)
         } else {
-            300.coerceAtMost(screenWidthDp - 24).coerceAtLeast(260)
+            (screenWidthDp - 28).coerceIn(300, 500)
         }
         var panelWidth = currentPanelWidth()
         // Preserve the existing fixed height; landscape changes width only.
