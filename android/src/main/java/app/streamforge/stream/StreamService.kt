@@ -132,7 +132,7 @@ class StreamService : Service(), ConnectChecker {
 
     private var stream: GenericStream? = null
     @Volatile private var previewAttachedView: TextureView? = null
-    private val microphoneSource = MicrophoneSource()
+    private var microphoneSource = MicrophoneSource()
     private var mixedAudioSource: MixAudioSource? = null
     private var colorGradingFilter: ColorGradingFilterRender? = null
     private var projection: MediaProjection? = null
@@ -270,11 +270,17 @@ class StreamService : Service(), ConnectChecker {
                 powerManager.addThermalStatusListener({ command -> Handler(Looper.getMainLooper()).post(command) }, thermalListener)
             }
         }
+        createStreamEngine()
+    }
+
+    /** Build a fresh RootEncoder/GL/audio graph. Used for app startup and each new live session. */
+    private fun createStreamEngine() {
         val studioPrefs = getSharedPreferences("streamforge_studio", 0)
         val audioBitrate = studioPrefs.getInt("audio_bitrate_kbps", 128).coerceIn(64, 320) * 1_000
         val audioEnhancements = studioPrefs.getBoolean("audio_enhancements", true)
         microphoneGain.value = studioPrefs.getFloat("audio_mic_gain", 1f).coerceIn(0f, 2f)
         gameAudioGain.value = studioPrefs.getFloat("audio_game_gain", 1f).coerceIn(0f, 2f)
+        microphoneSource = MicrophoneSource()
         stream = GenericStream(this, this, NoVideoSource(), microphoneSource).apply {
             // Low-RAM devices render at a capped cadence to reduce CPU/GPU heat.
             getGlInterface().setForceRender(true, 33)
@@ -283,6 +289,35 @@ class StreamService : Service(), ConnectChecker {
             getStreamClient().resizeCache(200)
             getStreamClient().setReTries(5)
         }
+    }
+
+    /**
+     * Discard the previous live GL/encoder graph before starting another broadcast.
+     * The selected scene/layers live in preferences and are reapplied after preparation.
+     * A prepared MediaProjection may be retained, but its old ScreenSource/VirtualDisplay
+     * is always detached and recreated on the new encoder graph.
+     */
+    private fun resetStreamEngineForNewLiveSession(keepProjection: Boolean) {
+        val preparedProjection = if (keepProjection) projection else null
+        previewSurfaceGeneration++
+        previewAttachedView = null
+        val oldStream = stream
+        if (oldStream != null) {
+            runCatching { if (oldStream.isStreaming) oldStream.stopStream() }
+            runCatching { if (oldStream.isOnPreview) oldStream.stopPreview() }
+            runCatching { oldStream.release() }
+        }
+        stream = null
+        mixedAudioSource = null
+        colorGradingFilter = null
+        activeScreenSource = null
+        if (!keepProjection) {
+            runCatching { projection?.stop() }
+            projection = null
+        } else {
+            projection = preparedProjection
+        }
+        createStreamEngine()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -496,46 +531,56 @@ class StreamService : Service(), ConnectChecker {
             stopSelf()
             return
         }
+        if (recording.value) {
+            status.value = "Stop local recording before starting a new live stream"
+            return
+        }
         ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, buildNotification("Preparing stream…"),
+            this, NOTIFICATION_ID, buildNotification("Resetting live preview…"),
             if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         )
         try {
+            // Do not reuse the previous session's GL surface, encoder, filters or
+            // RootEncoder instance. Keep only the permission token when Studio had
+            // already prepared a preview; the ScreenSource itself is recreated below.
+            resetStreamEngineForNewLiveSession(keepProjection = usePreparedPreview)
             if (!usePreparedPreview) {
                 val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 projection = manager.getMediaProjection(resultCode, projectionData!!)
                     ?: throw IllegalStateException("Screen capture permission was not granted")
-                val profile = resolveEncoderProfile(width, height, fps)
-                val encoderBitrate = bitrate.coerceIn(profile.minBitrate, profile.maxBitrate)
-                requestedVideoBitrate = encoderBitrate
-                activeVideoBitrate = encoderBitrate
-                adaptiveBitrateEnabled = getSharedPreferences("streamforge_studio", 0).getBoolean("adaptive_bitrate", true)
-                lastBitrateAdjustmentAt = 0L
-                stableNetworkSince = 0L
-                networkHealth.value = if (profile.width != width || profile.height != height || profile.fps != fps || encoderBitrate != bitrate) {
-                    "Device encoder limit · ${profile.width}×${profile.height} @ ${profile.fps} FPS · ${encoderBitrate / 1_000_000f} Mbps"
-                } else "Network monitoring"
-                streamResolution.value = "${profile.width} × ${profile.height}"
-                streamFps.value = profile.fps
-                activeStreamWidth = profile.width
-                activeStreamHeight = profile.height
-                bitrateKbps.value = 0L
-                stream?.forceBt709Color(true)
-                val prepared = stream?.prepareVideo(profile.width, profile.height, encoderBitrate, profile.fps, rotation = 0, recordWidth = profile.width, recordHeight = profile.height) == true
-                if (!prepared) throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
-                applyOutputOrientation(profile.width, profile.height)
-                val screenSource = createScreenSource(projection!!)
-                stream?.changeVideoSource(screenSource)
-                applyOutputOrientation(profile.width, profile.height)
-                configureAudioMix()
-                installColorFilters()
-            } else {
-                requestedVideoBitrate = bitrate
-                activeVideoBitrate = bitrate
-                adaptiveBitrateEnabled = getSharedPreferences("streamforge_studio", 0).getBoolean("adaptive_bitrate", true)
-                lastBitrateAdjustmentAt = 0L
-                stableNetworkSince = 0L
             }
+            val activeProjection = projection
+                ?: throw IllegalStateException("Screen capture permission expired · choose the screen again")
+            val profile = resolveEncoderProfile(width, height, fps)
+            val encoderBitrate = bitrate.coerceIn(profile.minBitrate, profile.maxBitrate)
+            requestedVideoBitrate = encoderBitrate
+            activeVideoBitrate = encoderBitrate
+            adaptiveBitrateEnabled = getSharedPreferences("streamforge_studio", 0).getBoolean("adaptive_bitrate", true)
+            lastBitrateAdjustmentAt = 0L
+            stableNetworkSince = 0L
+            networkHealth.value = if (profile.width != width || profile.height != height || profile.fps != fps || encoderBitrate != bitrate) {
+                "Device encoder limit · ${profile.width}×${profile.height} @ ${profile.fps} FPS · ${encoderBitrate / 1_000_000f} Mbps"
+            } else "Network monitoring"
+            streamResolution.value = "${profile.width} × ${profile.height}"
+            streamFps.value = profile.fps
+            activeStreamWidth = profile.width
+            activeStreamHeight = profile.height
+            bitrateKbps.value = 0L
+
+            stream?.forceBt709Color(true)
+            val prepared = stream?.prepareVideo(
+                profile.width, profile.height, encoderBitrate, profile.fps,
+                rotation = 0, recordWidth = profile.width, recordHeight = profile.height
+            ) == true
+            if (!prepared) {
+                throw IllegalStateException("The device rejected ${profile.width}×${profile.height} @ ${profile.fps} FPS. Choose a lower preset.")
+            }
+            applyOutputOrientation(profile.width, profile.height)
+            stream?.changeVideoSource(createScreenSource(activeProjection))
+            applyOutputOrientation(profile.width, profile.height)
+            configureAudioMix()
+            installColorFilters()
+
             stream?.startStream(endpoint)
             status.value = "Connecting…"
             startPreviewIfAvailable()
