@@ -102,6 +102,7 @@ fun LiveChatPanel() {
                                 }
                             }
                             webView = this
+                            tag = loadedUrl
                             loadUrl(loadedUrl!!)
                         }
                     },
