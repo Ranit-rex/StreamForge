@@ -346,6 +346,17 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                         if (it) CastDooFeedback.perform(context, CastDooCue.Success)
                     }
                 }
+
+                if (user?.providerData?.any { it.providerId == "password" } == true && accountEmail.isNotBlank()) {
+                    AccountProfileGroup("Account security") {
+                        AccountProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "Reset password", "Send a secure reset link to $accountEmail") {
+                            message = "Sending password reset email…"
+                            requestCastDooAuthEmail("reset", accountEmail) { sent, detail ->
+                                message = if (sent) "If this email is registered, a password reset link has been sent. Check your inbox and spam folders." else detail
+                            }
+                        }
+                    }
+                }
                 AccountProfileGroup("Account") {
                     AccountProfileRow(Icons.Outlined.Delete, CastDooPalette.PinkTint, "Request account deletion", "Open the CastDoo deletion request page") {
                         openWebsite(ACCOUNT_CASTDOO_ACCOUNT_DELETION_URL)
