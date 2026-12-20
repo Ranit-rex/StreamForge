@@ -16,7 +16,64 @@ async function firebaseClaims(req,env){
   return p;
  }catch{return null;}
 }
-async function admin(req,env){const p=await firebaseClaims(req,env);return p?.admin===true;}
+async function sha256Hex(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value)));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+}
+function secureEqual(a,b){
+ const x=new TextEncoder().encode(String(a)),y=new TextEncoder().encode(String(b));
+ if(x.length!==y.length)return false;
+ let diff=0;for(let i=0;i<x.length;i++)diff|=x[i]^y[i];
+ return diff===0;
+}
+function newAdminToken(){
+ const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
+ return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
+}
+async function admin(req,env){
+ const claims=await firebaseClaims(req,env);
+ if(claims?.admin===true)return true;
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ if(!token||token.length<40||token.length>256)return false;
+ const hash=await sha256Hex(token),now=Date.now();
+ const row=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
+ if(!row)return false;
+ await env.DB.prepare("UPDATE admin_devices SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
+ return true;
+}
+async function pairAdminDevice(req,env){
+ const expected=String(env.CASTDOO_ADMIN_PAIRING_CODE||"");
+ if(!expected)return out({error:"Admin device pairing is not configured on Cloudflare."},503);
+ const ip=String(req.headers.get("cf-connecting-ip")||"unknown");
+ const ipHash=await sha256Hex(ip),now=Date.now(),windowMs=10*60*1000;
+ const previous=await env.DB.prepare("SELECT attempt_count,window_started_at,blocked_until FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).first();
+ if(previous&&Number(previous.blocked_until||0)>now)return out({error:"Too many pairing attempts. Try again later."},429);
+ const within=previous&&now-Number(previous.window_started_at||0)<windowMs;
+ const count=within?Number(previous.attempt_count||0):0;
+ if(count>=8){
+  await env.DB.prepare("UPDATE admin_pair_attempts SET blocked_until=? WHERE ip_hash=?").bind(now+windowMs,ipHash).run();
+  return out({error:"Too many pairing attempts. Try again in 10 minutes."},429);
+ }
+ let input;try{if(Number(req.headers.get("content-length")||0)>4096)return out({error:"Request too large"},413);input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
+ const supplied=String(input.code||"").trim();
+ if(!supplied||!secureEqual(supplied,expected)){
+  const next=count+1,blocked=next>=8?now+windowMs:0;
+  await env.DB.prepare("INSERT INTO admin_pair_attempts(ip_hash,attempt_count,window_started_at,blocked_until) VALUES(?,?,?,?) ON CONFLICT(ip_hash) DO UPDATE SET attempt_count=excluded.attempt_count,window_started_at=excluded.window_started_at,blocked_until=excluded.blocked_until").bind(ipHash,next,within?Number(previous.window_started_at):now,blocked).run();
+  return out({error:"Invalid pairing code"},401);
+ }
+ await env.DB.prepare("DELETE FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).run();
+ const token=newAdminToken(),hash=await sha256Hex(token);
+ await env.DB.prepare("INSERT INTO admin_devices(token_hash,label,created_at,last_seen_at,revoked_at) VALUES(?,?,?,?,NULL)").bind(hash,String(input.label||"CastDoo Admin Android").slice(0,80),now,now).run();
+ return out({paired:true,token});
+}
+async function unpairAdminDevice(req,env){
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ if(!token)return out({error:"Admin device session required"},401);
+ const hash=await sha256Hex(token),now=Date.now();
+ const result=await env.DB.prepare("UPDATE admin_devices SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
+ if(!Number(result.meta?.changes||0))return out({error:"Admin device session is not active"},401);
+ return out({unpaired:true});
+}
 const supabaseConfig=env=>({url:String(env.SUPABASE_URL||"").replace(/\/+$/,""),key:String(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_SERVICE_KEY||"")});
 async function supabaseRest(env,table,params={},method="GET",payload=null){
  const {url,key}=supabaseConfig(env);if(!url||!key)throw Object.assign(new Error("Supabase service credentials are not configured on Cloudflare Worker"),{status:503});
@@ -62,6 +119,8 @@ async function collect(db){
 async function cleanup(db){const n=Date.now();return db.batch([db.prepare("DELETE FROM infra_status_history WHERE expires_at<=?").bind(n),db.prepare("DELETE FROM infra_status_daily WHERE expires_at<=?").bind(n)]);}
 async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
+ if(req.method==="POST"&&u.pathname==="/api/admin/pair")return await pairAdminDevice(req,env);
+ if(req.method==="POST"&&u.pathname==="/api/admin/unpair")return await unpairAdminDevice(req,env);
  if(u.pathname==="/health"){
   const last=await env.DB.prepare("SELECT MAX(checked_at) AS checked_at FROM infra_status_current").first();
   if(!last?.checked_at||Date.now()-Number(last.checked_at)>60000)await collect(env.DB);
