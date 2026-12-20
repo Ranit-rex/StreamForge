@@ -209,7 +209,7 @@ service cloud.firestore {
         && resource.data.status == 'accepted';
     }
 
-    // Creator membership entitlements are written only by trusted server code.
+    // Google Play subscription entitlements are written only by trusted server code.\n    match /userSubscriptions/{uid} {\n      allow get: if isOwner(uid);\n      allow list, create, update, delete: if false;\n    }\n\n    match /playSubscriptionPurchases/{purchaseId} {\n      allow read, write: if false;\n    }\n\n    // Creator membership entitlements are written only by trusted server code.
     // Clients may read their own entitlement to remove the live watermark.
     match /creator_entitlements/{uid} {
       allow get: if isOwner(uid);
