@@ -105,11 +105,30 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var showEdit by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }\n    var showResetEmailPage by remember { mutableStateOf(false) }\n    var resetEmailBusy by remember { mutableStateOf(false) }
 
     fun openWebsite(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { message = "Could not open the website. Please try again." }
+    }
+
+    if (showResetEmailPage) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showResetEmailPage = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CastDooMailActionScreen(
+                kind = "reset", email = accountEmail, isSending = resetEmailBusy, status = message,
+                onResend = {
+                    resetEmailBusy = true
+                    requestCastDooAuthEmail("reset", accountEmail) { sent, detail ->
+                        resetEmailBusy = false
+                        message = if (sent) "A fresh reset email has been requested." else detail
+                    }
+                },
+                onBack = { showResetEmailPage = false }
+            )
+        }
     }
 
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
@@ -350,9 +369,11 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                 if (user?.providerData?.any { it.providerId == "password" } == true && accountEmail.isNotBlank()) {
                     AccountProfileGroup("Account security") {
                         AccountProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "Reset password", "Send a secure reset link to $accountEmail") {
-                            message = "Sending password reset email…"
+                            resetEmailBusy = true
+                            message = ""
                             requestCastDooAuthEmail("reset", accountEmail) { sent, detail ->
-                                message = if (sent) "If this email is registered, a password reset link has been sent. Check your inbox and spam folders." else detail
+                                resetEmailBusy = false
+                                if (sent) showResetEmailPage = true else message = detail
                             }
                         }
                     }
