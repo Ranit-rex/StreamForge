@@ -47,6 +47,7 @@ class SupportVoiceEngine(
     @Volatile private var peer: PeerConnection? = null
 
     companion object {
+        // Admin support signalling uses the same Cloudflare Worker as the main Admin API.
         private const val API = "https://castdoo-admin-api.gameyt444.workers.dev"
         @Volatile private var initialized = false
         private fun initializeWebRtc(context: Context) {
