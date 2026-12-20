@@ -384,7 +384,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             }
             
 
-            if (onBack != null) BlackPill("Maybe later", onBack)
+            if (onBack != null && selectedTier == 1) BlackPill("Maybe later", onBack)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
