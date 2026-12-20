@@ -478,7 +478,7 @@ fun StreamForgeApp(
             Box(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
                     Modifier.fillMaxSize().fillMaxWidth()
-                        .then(if (selectedTab == 17) Modifier.background(CastDooSubscriptionBackground) else Modifier)
+                        .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
                         .statusBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 6 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
