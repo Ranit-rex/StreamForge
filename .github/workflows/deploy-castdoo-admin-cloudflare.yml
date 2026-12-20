@@ -53,6 +53,9 @@ jobs:
           printf '%s' "$CASTDOO_ADMIN_PAIRING_CODE" | npx --yes wrangler@latest secret put CASTDOO_ADMIN_PAIRING_CODE --config wrangler.castdoo-admin-api.jsonc
       - name: Deploy native Cloudflare Worker
         run: npx --yes wrangler@latest deploy --config wrangler.castdoo-admin-api.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
       - name: Smoke test deployed Worker and D1 binding
         run: |
           curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
