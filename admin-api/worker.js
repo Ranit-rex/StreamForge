@@ -1,3 +1,4 @@
+import { MongoClient } from "mongodb";
 const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"content-type,authorization,x-admin-key","access-control-allow-methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS"};
 const DAY=86400000; let keys={items:[],until:0};
 const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:H});
@@ -30,18 +31,19 @@ function newAdminToken(){
  const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
  return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 }
-async function admin(req,env){
+async function admin(req,env,mongoDb){
  const claims=await firebaseClaims(req,env);
  if(claims?.admin===true)return true;
  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256)return false;
  const hash=await sha256Hex(token),now=Date.now();
+ if(mongoDb){const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(row){await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});return true;}}
  const row=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
  if(!row)return false;
  await env.DB.prepare("UPDATE admin_devices SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
  return true;
 }
-async function pairAdminDevice(req,env){
+async function pairAdminDevice(req,env,mongoDb){
  const expected=String(env.CASTDOO_ADMIN_PAIRING_CODE||"");
  if(!expected)return out({error:"Admin device pairing is not configured on Cloudflare."},503);
  const ip=String(req.headers.get("cf-connecting-ip")||"unknown");
@@ -63,15 +65,18 @@ async function pairAdminDevice(req,env){
  }
  await env.DB.prepare("DELETE FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).run();
  const token=newAdminToken(),hash=await sha256Hex(token);
- await env.DB.prepare("INSERT INTO admin_devices(token_hash,label,created_at,last_seen_at,revoked_at) VALUES(?,?,?,?,NULL)").bind(hash,String(input.label||"CastDoo Admin Android").slice(0,80),now,now).run();
+ if(!mongoDb)return out({error:"MongoDB connection is not configured on Cloudflare."},503);
+ await mongoDb.collection("admin_devices").insertOne({tokenHash:hash,label:String(input.label||"CastDoo Admin Android").slice(0,80),supportCallsEnabled:false,createdAt:new Date(now),lastSeenAt:new Date(now),revokedAt:null});
  return out({paired:true,token});
 }
-async function unpairAdminDevice(req,env){
+async function unpairAdminDevice(req,env,mongoDb){
  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token)return out({error:"Admin device session required"},401);
  const hash=await sha256Hex(token),now=Date.now();
- const result=await env.DB.prepare("UPDATE admin_devices SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
- if(!Number(result.meta?.changes||0))return out({error:"Admin device session is not active"},401);
+ let changed=0;
+ if(mongoDb){const result=await mongoDb.collection("admin_devices").updateOne({tokenHash:hash,revokedAt:null},{$set:{revokedAt:new Date(now),lastSeenAt:new Date(now)}});changed=result.modifiedCount;}
+ if(!changed){const legacy=await env.DB.prepare("UPDATE admin_devices SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();changed=Number(legacy.meta?.changes||0);}
+ if(!changed)return out({error:"Admin device session is not active"},401);
  return out({unpaired:true});
 }
 const supabaseConfig=env=>({url:String(env.SUPABASE_URL||"").replace(/\/+$/,""),key:String(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_SERVICE_KEY||"")});
@@ -119,8 +124,17 @@ async function collect(db){
 async function cleanup(db){const n=Date.now();return db.batch([db.prepare("DELETE FROM infra_status_history WHERE expires_at<=?").bind(n),db.prepare("DELETE FROM infra_status_daily WHERE expires_at<=?").bind(n)]);}
 async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
- if(req.method==="POST"&&u.pathname==="/api/admin/pair")return await pairAdminDevice(req,env);
- if(req.method==="POST"&&u.pathname==="/api/admin/unpair")return await unpairAdminDevice(req,env);
+ let mongoClient=null,mongoDb=null;
+ const needsMongo=(u.pathname==="/health/mongodb"||u.pathname==="/api/admin/pair"||u.pathname==="/api/admin/unpair"||(u.pathname.startsWith("/api/admin/")&&!u.pathname.startsWith("/api/admin/infrastructure/")&&!u.pathname.startsWith("/api/admin/discovery")));
+ if(needsMongo&&env.MONGODB_URI){mongoClient=new MongoClient(env.MONGODB_URI,{serverSelectionTimeoutMS:8000,maxPoolSize:5,minPoolSize:0});await mongoClient.connect();mongoDb=mongoClient.db(env.MONGODB_DATABASE||"streamforge");}
+ try{
+ if(u.pathname==="/health/mongodb"){
+  if(!mongoDb)return out({ok:false,mongodb:false,error:"MongoDB connection is not configured"},503);
+  await mongoDb.command({ping:1});
+  return out({ok:true,mongodb:true,service:"castdoo-admin-api",database:"streamforge"});
+ }
+ if(req.method==="POST"&&u.pathname==="/api/admin/pair")return await pairAdminDevice(req,env,mongoDb);
+ if(req.method==="POST"&&u.pathname==="/api/admin/unpair")return await unpairAdminDevice(req,env,mongoDb);
  if(u.pathname==="/health"){
   const last=await env.DB.prepare("SELECT MAX(checked_at) AS checked_at FROM infra_status_current").first();
   if(!last?.checked_at||Date.now()-Number(last.checked_at)>60000)await collect(env.DB);
@@ -138,7 +152,7 @@ async function route(req,env){
   try{await supabaseRest(env,"castdoo_infra_telemetry_batches",{},"POST",{source:"android",actor_id:identity.id,identity_provider:identity.provider,app_version:String(input.appVersion||"").slice(0,40)||null,provider:String(input.provider||"").slice(0,40)||null,server_id:String(input.serverId||"").slice(0,120)||null,active_rooms:activeRooms,room_poll_count:roomPollCount,poll_window_seconds:pollWindowSeconds,request_count:requestCount,error_count:errorCount,latency_p50_ms:latencyP50,latency_p95_ms:latencyP95,stream_bytes:streamBytes,metadata:input.metadata&&typeof input.metadata==="object"&&!Array.isArray(input.metadata)?input.metadata:{}});return out({accepted:true},202);}catch(e){return out({error:e.status?e.message:"Infrastructure telemetry storage failed"},e.status||500);}
  }
  if(u.pathname.startsWith("/api/admin/discovery")){
-  if(!await admin(req,env))return out({error:"Admin access required"},401);
+  if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/discovery"){
     const [settings,emails]=await Promise.all([supabaseRest(env,"discovery_settings",{select:"access_mode,updated_at",id:"eq.true",limit:"1"}),supabaseRest(env,"discovery_allowed_emails",{select:"email,added_at,added_by",order:"added_at.desc",limit:"500"})]);
@@ -185,6 +199,7 @@ async function route(req,env){
   return new Response("\uFEFF"+csv+"\r\n",{headers:{...H,"content-type":"text/csv; charset=utf-8","content-disposition":'attachment; filename="castdoo-status-'+day+'.csv"'}});
  }
  return out({error:"Route not found"},404);
+ }finally{if(mongoClient)await mongoClient.close().catch(()=>{});}
 }
 export default {
  async fetch(req,env){try{return await route(req,env);}catch(e){console.error("castdoo_admin_worker_error",e?.message||e);return out({error:"Admin API request failed"},500);}},
