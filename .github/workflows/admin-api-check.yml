@@ -22,11 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Validate Admin API JavaScript syntax
+      - name: Validate existing Node API and native Worker syntax
         run: |
           node --check admin-api/server.js
           node --check admin-api/party-s4.js
-          node --check admin-api/cloudflare-worker.js
+          node --check admin-api/worker.js
           node -e "JSON.parse(require('fs').readFileSync('wrangler.castdoo-admin-api.jsonc','utf8')); console.log('Wrangler config JSON valid')"
-      - name: Build Admin API container image
-        run: docker build --platform linux/amd64 -f admin-api/Dockerfile -t castdoo-admin-api:ci .
