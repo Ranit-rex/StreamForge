@@ -43,3 +43,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
           CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
+      - name: Smoke test deployed Worker and D1 binding
+        run: |
+          curl --retry 5 --retry-delay 2 --retry-all-errors --fail --silent --show-error \
+            https://castdoo-admin-api.gameyt444.workers.dev/health
