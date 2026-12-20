@@ -1,13 +1,13 @@
-const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"content-type,authorization","access-control-allow-methods":"GET,OPTIONS"};
+const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"content-type,authorization,x-admin-key","access-control-allow-methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS"};
 const DAY=86400000; let keys={items:[],until:0};
 const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:H});
 const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
-async function admin(req){
+async function admin(req,env){
  try{
   const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]; if(!token)return false;
   const [a,b,c]=token.split("."); if(!c)return false;
   const h=JSON.parse(new TextDecoder().decode(decode(a))), p=JSON.parse(new TextDecoder().decode(decode(b))), now=Date.now()/1000;
-  if(h.alg!=="RS256"||p.aud!=="castdoo"||p.iss!=="https://securetoken.google.com/castdoo"||!p.sub||p.exp<=now||p.admin!==true)return false;
+  const project=String(env.FIREBASE_PROJECT_ID||"castdoo");\n  if(h.alg!=="RS256"||p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||!Number.isFinite(p.exp)||p.iat>now+60||p.auth_time>now+60||p.exp<=now||p.auth_time>p.exp||p.admin!==true)return false;
   if(keys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return false;keys={items:(await r.json()).keys||[],until:Date.now()+3600000};}
   const jwk=keys.items.find(x=>x.kid===h.kid);if(!jwk)return false;
   const k=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
@@ -50,7 +50,7 @@ async function route(req,env){
   return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
  }
  if(!u.pathname.startsWith("/api/admin/infrastructure/"))return out({error:"Route not found"},404);
- if(!await admin(req))return out({error:"Admin access required"},401);
+ if(!await admin(req,env))return out({error:"Admin access required"},401);
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/overview"){
   await collect(env.DB);
   const [ss,cs]=await Promise.all([servers(env.DB),env.DB.prepare("SELECT * FROM infra_status_current").all()]);
