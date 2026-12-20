@@ -7,7 +7,8 @@ async function admin(req,env){
   const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]; if(!token)return false;
   const [a,b,c]=token.split("."); if(!c)return false;
   const h=JSON.parse(new TextDecoder().decode(decode(a))), p=JSON.parse(new TextDecoder().decode(decode(b))), now=Date.now()/1000;
-  const project=String(env.FIREBASE_PROJECT_ID||"castdoo");\n  if(h.alg!=="RS256"||p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||!Number.isFinite(p.exp)||p.iat>now+60||p.auth_time>now+60||p.exp<=now||p.auth_time>p.exp||p.admin!==true)return false;
+  const project=String(env.FIREBASE_PROJECT_ID||"castdoo");
+  if(h.alg!=="RS256"||p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||!Number.isFinite(p.exp)||p.iat>now+60||p.auth_time>now+60||p.exp<=now||p.auth_time>p.exp||p.admin!==true)return false;
   if(keys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return false;keys={items:(await r.json()).keys||[],until:Date.now()+3600000};}
   const jwk=keys.items.find(x=>x.kid===h.kid);if(!jwk)return false;
   const k=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
