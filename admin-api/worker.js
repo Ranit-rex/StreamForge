@@ -22,7 +22,7 @@ async function probe(s){
  const path=s.health_path||"/health";if(!path.startsWith("/")||path.startsWith("//"))return {id:s.id,health:"unknown",error:"Invalid health path",at};
  const start=Date.now();
  try{
-  const r=await fetch(new URL(path,u.origin),{headers:{accept:"application/json"},signal:AbortSignal.timeout(5000),redirect:"error"});
+  const r=await fetch(new URL(path,u.origin),{headers:{accept:"application/json"},signal:AbortSignal.timeout(5000),redirect:"manual"});
   const p=await r.json().catch(()=>({})),bad=s.id==="firebase-party-s4"&&p.partyS4Configured===false;
   return {id:s.id,health:r.ok&&p.ok!==false&&!bad?"healthy":"unhealthy",http:r.status,latency:Date.now()-start,error:bad?"Party S4 credentials are not configured":(!r.ok?"HTTP "+r.status:(p.ok===false?"Health check not OK":null)),at,payload:{ok:p.ok??null,service:p.service??null}};
  }catch(e){return {id:s.id,health:"unhealthy",http:null,latency:Date.now()-start,error:(e.name==="TimeoutError"?"Health probe timed out":String(e.message||"Probe failed")).slice(0,160),at,payload:{}};}
