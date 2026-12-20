@@ -261,6 +261,23 @@ private fun AdminRoot(
     saveTestingPassword: (String) -> Unit
 ) {
     var token by remember { mutableStateOf(savedToken) }
+    var sessionVerified by remember { mutableStateOf(savedToken.isBlank()) }
+    LaunchedEffect(token) {
+        if (token.isBlank()) {
+            sessionVerified = true
+        } else {
+            sessionVerified = false
+            adminRequest(token, "GET", "/api/overview", JSONObject()) { ok, _ ->
+                if (ok) {
+                    sessionVerified = true
+                } else {
+                    clearToken()
+                    token = ""
+                    sessionVerified = true
+                }
+            }
+        }
+    }
     var section by remember { mutableStateOf("overview") }
     var showTestingLogin by remember { mutableStateOf(false) }
     var loginEmail by remember { mutableStateOf("") }
@@ -268,7 +285,13 @@ private fun AdminRoot(
     var loginStatus by remember { mutableStateOf("") }
     var loginBusy by remember { mutableStateOf(false) }
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
-        if (token.isBlank() && showTestingLogin) {
+        if (token.isNotBlank() && !sessionVerified) {
+            Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Color(0xFF246FE5))
+                Spacer(Modifier.height(12.dp))
+                Text("Verifying Admin access…", color = Color(0xFF53566A), fontSize = 13.sp)
+            }
+        } else if (token.isBlank() && showTestingLogin) {
             AdminTesting(
                 savedPassword = savedTestingPassword,
                 savePassword = saveTestingPassword,
