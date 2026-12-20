@@ -134,8 +134,18 @@ export const verifyCastDooSubscription = onCall(
       const tokenHash = createHash("sha256").update(purchaseToken).digest("hex");
       const tokenRef = db.collection("playSubscriptionPurchases").doc(tokenHash);
       const entitlementRef = db.collection("userSubscriptions").doc(request.auth.uid);
+      const expectedObfuscatedAccountId = createHash("sha256").update(request.auth.uid).digest("hex");
+      const observedObfuscatedAccountId = (subscription as { externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string } })
+        .externalAccountIdentifiers?.obfuscatedExternalAccountId;
+      if (observedObfuscatedAccountId && observedObfuscatedAccountId !== expectedObfuscatedAccountId) {
+        throw new HttpsError("permission-denied", "This Google Play purchase belongs to a different CastDoo account.");
+      }
+
       await db.runTransaction(async (transaction) => {
-        const existing = await transaction.get(tokenRef);
+        const [existing, currentEntitlement] = await Promise.all([
+          transaction.get(tokenRef),
+          transaction.get(entitlementRef),
+        ]);
         const existingUid = existing.get("uid");
         if (existing.exists && existingUid !== request.auth!.uid) {
           throw new HttpsError("permission-denied", "This purchase is already linked to another CastDoo account.");
@@ -149,16 +159,21 @@ export const verifyCastDooSubscription = onCall(
           expiryTime: new Date(expiryMillis),
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
-        transaction.set(entitlementRef, {
-          tier: entitled ? "plus" : "free",
-          active: entitled,
-          productId: CASTDOO_PLUS_PRODUCT,
-          basePlanId,
-          subscriptionState: state,
-          expiryTime: new Date(expiryMillis),
-          purchaseTokenHash: tokenHash,
-          verifiedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
+
+        const currentExpiryMillis = currentEntitlement.get("expiryTime")?.toMillis?.() ?? 0;
+        const samePurchase = currentEntitlement.get("purchaseTokenHash") === tokenHash;
+        if (currentExpiryMillis <= expiryMillis || samePurchase) {
+          transaction.set(entitlementRef, {
+            tier: entitled ? "plus" : "free",
+            active: entitled,
+            productId: CASTDOO_PLUS_PRODUCT,
+            basePlanId,
+            subscriptionState: state,
+            expiryTime: new Date(expiryMillis),
+            purchaseTokenHash: tokenHash,
+            verifiedAt: FieldValue.serverTimestamp(),
+          }, { merge: true });
+        }
       });
 
       // Acknowledge only after Google has confirmed the subscription.
