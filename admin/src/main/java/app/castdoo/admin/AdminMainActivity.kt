@@ -56,7 +56,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-private const val ADMIN_API = "https://streamforge-admin-api-y6ie.onrender.com"
+private const val ADMIN_API = "https://castdoo-admin-api.gameyt444.workers.dev"
 private val PRIVATE_ADMIN_PAIRING_CODE: String get() = BuildConfig.PRIVATE_ADMIN_PAIRING_CODE
 private const val VERSION_API = "https://castdoo-version-api.mranit66.workers.dev"
 private const val PREFS_NAME = "castdoo_admin_secure"
