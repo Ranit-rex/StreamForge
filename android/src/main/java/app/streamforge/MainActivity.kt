@@ -267,12 +267,24 @@ class MainActivity : ComponentActivity() {
                 onStopStream = { sendServiceAction(StreamService.ACTION_STOP_STREAM) },
                 onStartRecording = { width, height, fps, bitrate ->
                     sendTestingAnalyticsEvent("recording_start", 0)
-                    if (StreamService.streaming.value || StreamService.studioPreviewReady.value) {
+                    if (StreamService.streaming.value) {
+                        // Recording during LIVE deliberately follows the live encoder profile.
                         startRecordingWithCountdown {
                             sendServiceAction(StreamService.ACTION_START_RECORDING)
                         }
                     } else {
-                        beginStandaloneRecording(width, height, fps, bitrate)
+                        // A preview uses the stream profile. Stop it before preparing the
+                        // dedicated local recorder with the resolution/FPS chosen in the
+                        // recording setup, leaving the live pipeline untouched.
+                        if (StreamService.studioPreviewReady.value) {
+                            sendServiceAction(StreamService.ACTION_STOP_STUDIO_PREVIEW)
+                            lifecycleScope.launch {
+                                kotlinx.coroutines.delay(350)
+                                beginStandaloneRecording(width, height, fps, bitrate)
+                            }
+                        } else {
+                            beginStandaloneRecording(width, height, fps, bitrate)
+                        }
                     }
                 },
                 onStopRecording = { sendServiceAction(StreamService.ACTION_STOP_RECORDING) },
