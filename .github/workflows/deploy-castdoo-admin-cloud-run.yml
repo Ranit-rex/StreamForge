@@ -1,0 +1,117 @@
+name: Deploy CastDoo Admin API to Cloud Run
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "admin-api/**"
+      - ".github/workflows/deploy-castdoo-admin-cloud-run.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castdoo-admin-api-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate deployment configuration
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          FIREBASE_SERVICE_ACCOUNT_CASTDOO: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO }}
+          CASTDOO_ADMIN_PAIRING_CODE: ${{ secrets.CASTDOO_ADMIN_PAIRING_CODE }}
+        run: |
+          set -euo pipefail
+          for key in GCP_PROJECT_ID GCP_SA_KEY MONGODB_URI FIREBASE_SERVICE_ACCOUNT_CASTDOO CASTDOO_ADMIN_PAIRING_CODE; do
+            if [ -z "${!key}" ]; then
+              echo "::error::Missing GitHub Actions secret: $key"
+              exit 1
+            fi
+          done
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Prepare Cloud Run environment file
+        env:
+          ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
+          AI_KEY_ENCRYPTION_SECRET: ${{ secrets.AI_KEY_ENCRYPTION_SECRET }}
+          CASTDOO_ADMIN_CONTROL_TOKEN: ${{ secrets.CASTDOO_ADMIN_CONTROL_TOKEN }}
+          CASTDOO_ADMIN_PAIRING_CODE: ${{ secrets.CASTDOO_ADMIN_PAIRING_CODE }}
+          CLOUDFLARE_API_TOKEN_1: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          CLOUDFLARE_API_TOKEN_2: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
+          CLOUDFLARE_API_TOKEN_3: ${{ secrets.CLOUDFLARE_API_TOKEN_3 }}
+          FIREBASE_SERVICE_ACCOUNT_CASTDOO: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO }}
+          FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4 }}
+          MONGODB_DATABASE: ${{ secrets.MONGODB_DATABASE }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          WEB_PUSH_PRIVATE_KEY: ${{ secrets.WEB_PUSH_PRIVATE_KEY }}
+          WEB_PUSH_PUBLIC_KEY: ${{ secrets.WEB_PUSH_PUBLIC_KEY }}
+          WEB_PUSH_SUBJECT: ${{ secrets.WEB_PUSH_SUBJECT }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          keys = [
+              "ADMIN_API_KEY", "AI_KEY_ENCRYPTION_SECRET",
+              "CASTDOO_ADMIN_CONTROL_TOKEN", "CASTDOO_ADMIN_PAIRING_CODE",
+              "CLOUDFLARE_API_TOKEN_1", "CLOUDFLARE_API_TOKEN_2", "CLOUDFLARE_API_TOKEN_3",
+              "FIREBASE_SERVICE_ACCOUNT_CASTDOO", "FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4",
+              "MONGODB_DATABASE", "MONGODB_URI", "NEON_DATABASE_URL", "RENDER_API_KEY",
+              "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_URL",
+              "WEB_PUSH_PRIVATE_KEY", "WEB_PUSH_PUBLIC_KEY", "WEB_PUSH_SUBJECT"
+          ]
+          with open("/tmp/castdoo-admin-api-env.yaml", "w", encoding="utf-8") as f:
+              for key in keys:
+                  value = os.environ.get(key, "")
+                  if value:
+                      f.write(f"{key}: {json.dumps(value)}\n")
+          PY
+
+      - name: Deploy Admin API to Cloud Run (Mumbai)
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          gcloud run deploy castdoo-admin-api \
+            --project "$GCP_PROJECT_ID" \
+            --region asia-south1 \
+            --source ./admin-api \
+            --platform managed \
+            --allow-unauthenticated \
+            --port 8080 \
+            --memory 1Gi \
+            --cpu 1 \
+            --min 0 \
+            --max 10 \
+            --timeout 3600 \
+            --env-vars-file /tmp/castdoo-admin-api-env.yaml \
+            --quiet
+
+      - name: Verify Cloud Run health endpoint
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          URL="$(gcloud run services describe castdoo-admin-api --project "$GCP_PROJECT_ID" --region asia-south1 --format='value(status.url)')"
+          test -n "$URL"
+          echo "Cloud Run URL: $URL"
+          curl --fail --silent --show-error "$URL/health"
