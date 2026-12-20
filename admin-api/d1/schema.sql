@@ -42,3 +42,20 @@ INSERT INTO infra_servers VALUES
 ('render-signal-e','Render Signal E','render','render','party-signaling','https://streamforge-signal-e.onrender.com','/health',1,0,0,0,'{"group":"render-signal","renderServiceId":"srv-dc3u7gmc6qcc73bunlb0"}',1797760000000),
 ('render-signal-f','Render Signal F','render','render','party-signaling','https://streamforge-signal-f.onrender.com','/health',1,0,0,0,'{"group":"render-signal","renderServiceId":"srv-dc3u7ic9v7es73da8dh0"}',1797760000000)
 ON CONFLICT(id) DO NOTHING;
+
+
+-- Admin APK paired-device sessions. Only token hashes are stored.
+CREATE TABLE IF NOT EXISTS admin_devices (
+ token_hash TEXT PRIMARY KEY,
+ label TEXT NOT NULL DEFAULT 'CastDoo Admin Android',
+ created_at INTEGER NOT NULL,
+ last_seen_at INTEGER NOT NULL,
+ revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_admin_devices_active ON admin_devices(revoked_at,last_seen_at);
+CREATE TABLE IF NOT EXISTS admin_pair_attempts (
+ ip_hash TEXT PRIMARY KEY,
+ attempt_count INTEGER NOT NULL DEFAULT 0,
+ window_started_at INTEGER NOT NULL,
+ blocked_until INTEGER NOT NULL DEFAULT 0
+);
