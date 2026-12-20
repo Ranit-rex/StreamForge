@@ -431,7 +431,7 @@ class StreamService : Service(), ConnectChecker {
             info.isEncoder && info.supportedTypes.any { it.equals("video/avc", ignoreCase = true) }
         }
         for ((width, height) in sizes) {
-            val fpsOptions = if (lowRamDevice) listOf(30, 24) else listOf(requestedFps, 30, 24).distinct()
+            val fpsOptions = if (lowRamDevice) listOf(requestedFps, 30, 24, 15).distinct() else listOf(requestedFps, 30, 24, 15).distinct()
             for (fps in fpsOptions) {
                 val caps = encoders.firstNotNullOfOrNull { info ->
                     runCatching {
@@ -514,7 +514,7 @@ class StreamService : Service(), ConnectChecker {
         }
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
-        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
+        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 90)
         if (projectionData == null) {
             status.value = "Screen permission was not granted"
             stopSelf()
@@ -576,7 +576,7 @@ class StreamService : Service(), ConnectChecker {
         val endpoint = intent.getStringExtra(EXTRA_ENDPOINT).orEmpty()
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
-        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
+        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 90)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(800_000, 35_000_000)
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val projectionData: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -1286,7 +1286,7 @@ class StreamService : Service(), ConnectChecker {
         }
         val width = intent.getIntExtra(EXTRA_WIDTH, 1280).coerceIn(320, 3840)
         val height = intent.getIntExtra(EXTRA_HEIGHT, 720).coerceIn(320, 3840)
-        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(24, 60)
+        val fps = intent.getIntExtra(EXTRA_FPS, 30).coerceIn(15, 90)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE, 4_500_000).coerceIn(1_000_000, 25_000_000)
         if (resultCode != android.app.Activity.RESULT_OK || projectionData == null) {
             status.value = "Screen recording permission was not granted"
