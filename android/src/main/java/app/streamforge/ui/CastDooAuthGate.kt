@@ -136,29 +136,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             val user = firebaseAuth.currentUser
             val provider = authStatePrefs.getString("active_provider", "").orEmpty()
             if (user == null) {
-                if (provider == "google") {
-                    authenticated = false
-                    checking = false
-                } else {
-                    checking = true
-                    val signOutVersion = authStatePrefs.getLong("signed_out_at", 0L)
-                    Thread {
-                        val restored = restoreSupabaseSession(context)
-                        Handler(Looper.getMainLooper()).post {
-                            val signedOutDuringRestore =
-                                authStatePrefs.getLong("signed_out_at", 0L) != signOutVersion
-                            authenticated = restored && !signedOutDuringRestore
-                            if (authenticated) setCastDooAuthProvider(context, "supabase")
-                            checking = false
-                        }
-                    }.start()
-                }
-            } else if (provider == "supabase") {
-                // Supabase is the selected identity; never leave an old Firebase
-                // Google user active alongside it.
-                firebaseAuth.signOut()
+                // Firebase is the only sign-in provider in this app version.
+                // Clear any cached legacy Supabase session instead of restoring it.
+                if (provider == "supabase") clearCastDooSupabaseSession(context)
+                authenticated = false
+                checking = false
             } else {
-                if (provider.isBlank()) setCastDooAuthProvider(context, "google")
+                // Google and email/password both use Firebase ID tokens.
+                if (provider != "google") setCastDooAuthProvider(context, "google")
                 checking = true
                 db.collection("users").document(user.uid).get()
                     .addOnSuccessListener { snapshot ->
@@ -168,7 +153,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     .addOnFailureListener {
                         authenticated = false
                         checking = false
-                        errorText = "Could not verify your Google account. Check your internet and try again."
+                        errorText = "Could not verify your Firebase account. Check your internet and try again."
                     }
             }
         }
@@ -290,7 +275,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                             if (authMode == "signup")
                                 "Set up your CastDoo account to save your studio and connect with friends."
                             else
-                                "Use your email or username and password to continue.",
+                                "Use your Firebase email and password to continue.",
                             color = CastDooPalette.Muted, fontSize = 14.sp, lineHeight = 21.sp
                         )
                     }
@@ -327,7 +312,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                             AuthField("Username", username, { username = it.take(24) }, "Choose a unique username")
                             AuthField("Email", email, { email = it.trim().take(254) }, "Your email address", KeyboardType.Email)
                         } else {
-                            AuthField("Email or username", identifier, { identifier = it.trim().take(254) }, "Enter your email or username")
+                            AuthField("Email", identifier, { identifier = it.trim().take(254) }, "Enter your email address", KeyboardType.Email)
                         }
 
                         OutlinedTextField(
@@ -378,68 +363,102 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
                     Button(
                         onClick = {
-                            if (authMode == "signup" && !acceptedTerms) {
+                            val isSignup = authMode == "signup"
+                            val cleanEmail = (if (isSignup) email else identifier).trim().lowercase()
+                            val cleanUsername = username.trim()
+                            if (isSignup && !acceptedTerms) {
                                 shakeTick++
                                 CastDooFeedback.perform(context, CastDooCue.Warning)
                                 errorText = "Please accept the Terms & Conditions and Privacy Policy to create your account."
-                            } else if (authMode == "signup" && !passwordIsValid(password)) {
+                            } else if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                                errorText = "Enter a valid email address."
+                            } else if (isSignup && !cleanUsername.matches(Regex("^[A-Za-z0-9_.]{3,24}$"))) {
+                                errorText = "Username must be 3–24 letters, numbers, dots or underscores."
+                            } else if (isSignup && !passwordIsValid(password)) {
                                 errorText = "Password must have at least 8 characters, an uppercase letter, a lowercase letter and a number."
                             } else {
                                 interacted = true
                                 CastDooFeedback.perform(context, CastDooCue.Select)
                                 busy = true
                                 errorText = ""
-                                val isSignup = authMode == "signup"
-                                val payload = if (isSignup) {
-                                    JSONObject().put("action", "challenge")
-                                        .put("device_id", deviceId(context))
+                                if (isSignup) {
+                                    val cleanName = displayName.trim().ifBlank { cleanUsername }.take(60)
+                                    auth.createUserWithEmailAndPassword(cleanEmail, password)
+                                        .addOnSuccessListener { authResult ->
+                                            val newUser = authResult.user
+                                            if (newUser == null) {
+                                                busy = false
+                                                errorText = "Firebase could not create your account. Please try again."
+                                            } else {
+                                                newUser.updateProfile(
+                                                    com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                                                        .setDisplayName(cleanName)
+                                                        .build()
+                                                ).addOnCompleteListener {
+                                                    createCastDooProfile(
+                                                        db, newUser, providerId = "password",
+                                                        username = cleanUsername, displayName = cleanName
+                                                    ) { success, message ->
+                                                        if (success) {
+                                                            setCastDooAuthProvider(context, "google")
+                                                            busy = false
+                                                            authenticated = true
+                                                            checking = false
+                                                            errorText = ""
+                                                        } else {
+                                                            newUser.delete().addOnCompleteListener {
+                                                                auth.signOut()
+                                                                setCastDooAuthProvider(context, "")
+                                                                busy = false
+                                                                errorText = message.ifBlank { "Could not finish creating your CastDoo profile." }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .addOnFailureListener { error ->
+                                            busy = false
+                                            errorText = friendlyFirebaseAuthError(error)
+                                        }
                                 } else {
-                                    JSONObject().put("action", "login")
-                                        .put("identifier", identifier.trim())
-                                        .put("password", password)
+                                    auth.signInWithEmailAndPassword(cleanEmail, password)
+                                        .addOnSuccessListener { authResult ->
+                                            val signedInUser = authResult.user
+                                            if (signedInUser == null) {
+                                                auth.signOut()
+                                                busy = false
+                                                errorText = "Firebase could not load this account."
+                                            } else {
+                                                setCastDooAuthProvider(context, "google")
+                                                db.collection("users").document(signedInUser.uid).get()
+                                                    .addOnSuccessListener { profile ->
+                                                        busy = false
+                                                        if (profile.exists()) {
+                                                            authenticated = true
+                                                            errorText = ""
+                                                        } else {
+                                                            auth.signOut()
+                                                            setCastDooAuthProvider(context, "")
+                                                            errorText = "This Firebase account has no CastDoo profile. Please create a new account."
+                                                        }
+                                                    }
+                                                    .addOnFailureListener { error ->
+                                                        auth.signOut()
+                                                        setCastDooAuthProvider(context, "")
+                                                        busy = false
+                                                        errorText = error.localizedMessage ?: "Could not verify your CastDoo profile."
+                                                    }
+                                            }
+                                        }
+                                        .addOnFailureListener { error ->
+                                            busy = false
+                                            errorText = friendlyFirebaseAuthError(error)
+                                        }
                                 }
-                                Thread {
-                                    try {
-                                        if (isSignup) {
-                                            val challenge = callCastDooFunction(payload)
-                                            val nonce = challenge.getString("nonce")
-                                            val proof = solveProof(nonce, deviceId(context))
-                                            val body = JSONObject()
-                                                .put("action", "signup")
-                                                .put("email", email.trim())
-                                                .put("username", username.trim())
-                                                .put("display_name", displayName.trim().ifBlank { username.trim() })
-                                                .put("password", password)
-                                                .put("device_id", deviceId(context))
-                                                .put("challenge_nonce", nonce)
-                                                .put("proof", proof)
-                                            val response = callCastDooFunction(body)
-                                            saveSupabaseSession(context, response)
-                                        } else {
-                                            val response = callCastDooFunction(payload)
-                                            saveSupabaseSession(context, response)
-                                        }
-                                        Handler(Looper.getMainLooper()).post {
-                                            setCastDooAuthProvider(context, "supabase")
-                                            CastDooPushRegistration.register(context)
-                                            // Remove the previously signed-in Google identity before
-                                            // allowing the Supabase account into the app.
-                                            auth.signOut()
-                                            busy = false
-                                            authenticated = true
-                                            checking = false
-                                            errorText = ""
-                                        }
-                                    } catch (e: Exception) {
-                                        Handler(Looper.getMainLooper()).post {
-                                            busy = false
-                                            errorText = friendlyAuthError(e.message ?: "AUTH_FAILED")
-                                        }
-                                    }
-                                }.start()
                             }
                         },
-                        enabled = !busy,
+                        enabled = !busy && password.isNotBlank() && if (authMode == "signup") email.contains("@") && username.isNotBlank() else identifier.contains("@"),
                         modifier = Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -573,6 +592,8 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     }
                     if (authMode == "signup") {
                         Text("No email verification needed.", color = CastDooPalette.Muted, fontSize = 11.sp)
+                    } else {
+                        Text("Old Supabase email accounts need a new Firebase account. Their data is not transferred in this release.", color = CastDooPalette.Muted, fontSize = 11.sp, lineHeight = 16.sp)
                     }
                 }
             }
@@ -947,12 +968,30 @@ private fun friendlyAuthError(code: String): String = when (code) {
     else -> "Could not complete sign-in. Please check your details and connection."
 }
 
+private fun friendlyFirebaseAuthError(error: Exception): String {
+    val code = (error as? com.google.firebase.auth.FirebaseAuthException)?.errorCode.orEmpty()
+    return when (code) {
+        "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already exists with this email. Try signing in."
+        "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
+        "ERROR_WEAK_PASSWORD" -> "Use 8+ characters with uppercase, lowercase and a number."
+        "ERROR_USER_NOT_FOUND", "ERROR_INVALID_CREDENTIAL", "ERROR_WRONG_PASSWORD" ->
+            "Email/password did not match a Firebase account. If you used the old Supabase login, choose Create account."
+        "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait and try again."
+        else -> error.localizedMessage ?: "Could not complete Firebase sign-in. Please try again."
+    }
+}
+
 private fun createCastDooProfile(
     db: FirebaseFirestore,
     user: FirebaseUser,
+    providerId: String = "google.com",
+    username: String? = null,
+    displayName: String? = null,
     onComplete: (Boolean, String) -> Unit
 ) {
     val userRef = db.collection("users").document(user.uid)
+    val normalizedUsername = username?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    val usernameRef = normalizedUsername?.let { db.collection("usernames").document(it) }
     val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
     db.runTransaction { transaction ->
         val existing = transaction.get(userRef)
@@ -961,27 +1000,36 @@ private fun createCastDooProfile(
             repeat(6) { append(alphabet[Random.nextInt(alphabet.length)]) }
         }
         val publicIdRef = db.collection("publicIds").document(publicId)
-        val claimed = transaction.get(publicIdRef)
-        if (claimed.exists()) throw IllegalStateException("A user ID collision occurred. Please try signing in again.")
+        val claimedPublicId = transaction.get(publicIdRef)
+        val claimedUsername = usernameRef?.let { transaction.get(it) }
+        if (claimedPublicId.exists()) throw IllegalStateException("A user ID collision occurred. Please try signing in again.")
+        if (claimedUsername?.exists() == true) throw IllegalStateException("USERNAME_TAKEN")
         val now = FieldValue.serverTimestamp()
         val profile = hashMapOf<String, Any?>(
             "uid" to user.uid,
             "publicId" to publicId,
-            "displayName" to (user.displayName?.take(60) ?: "CastDoo User"),
+            "displayName" to (displayName?.takeIf { it.isNotBlank() } ?: user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore("@") ?: "CastDoo User").take(60),
             "email" to user.email,
             "photoUrl" to user.photoUrl?.toString(),
             "createdAt" to now,
             "updatedAt" to now,
-            "termsAcceptedAt" to FieldValue.serverTimestamp(),
+            "termsAcceptedAt" to now,
             "termsVersion" to CASTDOO_TERMS_VERSION,
-            "provider" to "google.com",
+            "provider" to providerId,
             "accountStatus" to "active"
         )
+        if (normalizedUsername != null) {
+            profile["username"] = username!!.trim()
+            profile["usernameLower"] = normalizedUsername
+        }
         transaction.set(publicIdRef, mapOf("uid" to user.uid, "createdAt" to FieldValue.serverTimestamp()))
+        if (usernameRef != null) {
+            transaction.set(usernameRef, mapOf("uid" to user.uid, "createdAt" to FieldValue.serverTimestamp()))
+        }
         transaction.set(userRef, profile, SetOptions.merge())
         true
     }.addOnSuccessListener { onComplete(true, "") }
         .addOnFailureListener { error ->
-            onComplete(false, error.localizedMessage ?: "Could not create your CastDoo profile.")
+            onComplete(false, if (error.message == "USERNAME_TAKEN") "That username is already taken. Try another." else error.localizedMessage ?: "Could not create your CastDoo profile.")
         }
 }
