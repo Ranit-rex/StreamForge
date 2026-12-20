@@ -42,7 +42,12 @@ async function collect(db){
 async function cleanup(db){const n=Date.now();return db.batch([db.prepare("DELETE FROM infra_status_history WHERE expires_at<=?").bind(n),db.prepare("DELETE FROM infra_status_daily WHERE expires_at<=?").bind(n)]);}
 async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
- if(u.pathname==="/health"){const x=await env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first();return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,region:"APAC"});}
+ if(u.pathname==="/health"){
+  const last=await env.DB.prepare("SELECT MAX(checked_at) AS checked_at FROM infra_status_current").first();
+  if(!last?.checked_at||Date.now()-Number(last.checked_at)>60000)await collect(env.DB);
+  const [x,s]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first(),env.DB.prepare("SELECT COUNT(*) n FROM infra_status_current").first()]);
+  return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
+ }
  if(!u.pathname.startsWith("/api/admin/infrastructure/"))return out({error:"Route not found"},404);
  if(!await admin(req))return out({error:"Admin access required"},401);
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/overview"){
