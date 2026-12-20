@@ -727,7 +727,7 @@ private fun PushComposer(token: String) {
                     registeredDevices = data.optInt("registeredDevices", 0)
                     pushConfigured = data.optBoolean("configured", false)
                     val firebaseReady = data.optBoolean("firebaseAdminConfigured")
-                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Devices: $registeredDevices · FCM: ${data.optInt("fcmDevices", 0)} · UnifiedPush: ${data.optInt("unifiedPushDevices", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
+                    statusMessage = "App users: ${data.opt("totalUsers").let { if (it == JSONObject.NULL) "not synced" else it.toString() }} (${data.optString("totalUsersSource", "observed sessions")}) · Push users: ${data.optInt("registeredUsers", 0)} · Devices: $registeredDevices · FCM: ${data.optInt("fcmDevices", 0)} · Firebase: ${if (firebaseReady) "ready" else "NOT CONFIGURED"} · ${if (pushConfigured) "delivery ready" else "delivery not configured"}"
                 } else statusMessage = data.optString("error", "Could not check push status")
             }
             delay(20_000)
@@ -736,7 +736,7 @@ private fun PushComposer(token: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Send push notification", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(statusMessage, color = if (pushConfigured && registeredDevices > 0) Color(0xFF1F7157) else Color(0xFF93551F), fontSize = 12.sp)
-        Text("Broadcast mode: all registered CastDoo installs via Firebase Cloud Messaging, plus legacy UnifiedPush devices. New app builds register automatically.", color = Color(0xFF53566A), fontSize = 11.sp)
+        Text("Broadcast mode: Firebase Cloud Messaging only. Legacy UnifiedPush registrations are not sent. New app builds register automatically.", color = Color(0xFF53566A), fontSize = 11.sp)
         OutlinedTextField(title, { title = it }, label = { Text("Notification title") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
         OutlinedTextField(body, { body = it }, label = { Text("Message") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
