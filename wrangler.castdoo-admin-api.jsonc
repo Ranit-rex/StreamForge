@@ -5,7 +5,7 @@
   "compatibility_date": "2026-12-20",
   "workers_dev": true,
   "compatibility_flags": ["nodejs_compat"],
-  "vars": { "MONGODB_DATABASE": "streamforge", "FIREBASE_PROJECT_ID": "castdoo" },
+  "vars": { "MONGODB_DATABASE": "streamforge", "FIREBASE_PROJECT_ID": "castdoo", "LEGACY_ADMIN_API": "https://streamforge-admin-api-y6ie.onrender.com" },
   "observability": { "enabled": true },
   "d1_databases": [
     {
