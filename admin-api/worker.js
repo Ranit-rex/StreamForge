@@ -20,7 +20,7 @@ async function admin(req,env){const p=await firebaseClaims(req,env);return p?.ad
 const supabaseConfig=env=>({url:String(env.SUPABASE_URL||"").replace(/\/+$/,""),key:String(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_SERVICE_KEY||"")});
 async function supabaseRest(env,table,params={},method="GET",payload=null){
  const {url,key}=supabaseConfig(env);if(!url||!key)throw Object.assign(new Error("Supabase service credentials are not configured on Cloudflare Worker"),{status:503});
- const q=new URLSearchParams(params),headers={apikey:key,Authorization:"Bearer "+key,Accept:"application/json"};
+ const q=new URLSearchParams(params),headers={apikey:key,Accept:"application/json"};if(!key.startsWith("sb_secret_"))headers.Authorization="Bearer "+key;
  if(payload!==null){headers["Content-Type"]="application/json";headers.Prefer="return=representation";}
  const r=await fetch(url+"/rest/v1/"+table+(q.size?"?"+q.toString():""),{method,headers,...(payload!==null?{body:JSON.stringify(payload)}:{})});
  const raw=await r.text();if(!r.ok)throw Object.assign(new Error("Supabase "+table+" request failed ("+r.status+"): "+raw.slice(0,200)),{status:502});
