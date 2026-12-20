@@ -101,7 +101,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var authenticated by remember { mutableStateOf(false) }
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf("") }\n    var showVerificationPage by remember { mutableStateOf(false) }\n    var showResetPage by remember { mutableStateOf(false) }\n    var authMailAddress by remember { mutableStateOf("") }\n    var authMailStatus by remember { mutableStateOf("") }
 
     fun openLegalPage(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -256,7 +256,39 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
 
-    if (checking) {
+    if (showVerificationPage) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showVerificationPage = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            CastDooMailActionScreen(
+                kind = "verify", email = authMailAddress, isSending = busy, status = authMailStatus,
+                onResend = {
+                    val resendUser = FirebaseAuth.getInstance().currentUser?.takeIf { it.email.equals(authMailAddress, true) }
+                    if (resendUser == null) authMailStatus = "Return to login and sign in with this email to request another verification link."
+                    else {
+                        busy = true
+                        resendUser.sendEmailVerification().addOnCompleteListener { task ->
+                            busy = false
+                            authMailStatus = if (task.isSuccessful) "A fresh verification email has been sent." else (task.exception?.localizedMessage ?: "Could not resend the email.")
+                        }
+                    }
+                },
+                onBack = { showVerificationPage = false; showEmailForm = true; authMode = "login"; identifier = authMailAddress; password = ""; errorText = "Verify your email, then sign in here." }
+            )
+        }
+    } else if (showResetPage) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showResetPage = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            CastDooMailActionScreen(
+                kind = "reset", email = authMailAddress, isSending = busy, status = authMailStatus,
+                onResend = {
+                    busy = true
+                    auth.sendPasswordResetEmail(authMailAddress).addOnCompleteListener { task ->
+                        busy = false
+                        authMailStatus = if (task.isSuccessful) "A fresh password reset email has been sent." else (task.exception?.localizedMessage ?: "Could not resend the email.")
+                    }
+                },
+                onBack = { showResetPage = false; showEmailForm = true; authMode = "login"; identifier = authMailAddress; password = "" }
+            )
+        }
+    } else if (checking) {
         CastDooBackdrop(base = CastDooPalette.LightBackground) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -416,20 +448,23 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                     ) { success, message ->
                                                         if (success) {
                                                             setCastDooAuthProvider(context, "google")
+                                                            authMailAddress = cleanEmail
+                                                            authMailStatus = ""
                                                             newUser.sendEmailVerification()
                                                                 .addOnSuccessListener {
                                                                     busy = false
                                                                     authenticated = false
                                                                     checking = false
                                                                     auth.signOut()
-                                                                    errorText = "Verification email sent to $cleanEmail. Open the link in that email, then sign in. Verification is required only once."
+                                                                    showVerificationPage = true
                                                                 }
                                                                 .addOnFailureListener { verifyError ->
                                                                     busy = false
                                                                     authenticated = false
                                                                     checking = false
                                                                     auth.signOut()
-                                                                    errorText = "Account created, but verification email could not be sent: ${verifyError.localizedMessage ?: "Please try signing in to resend it."}"
+                                                                    authMailStatus = "We could not send the verification email: ${verifyError.localizedMessage ?: "Please try again."}"
+                                                                    showVerificationPage = true
                                                                 }
                                                         } else {
                                                             newUser.delete().addOnCompleteListener {
@@ -524,7 +559,9 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                     auth.sendPasswordResetEmail(resetEmail)
                                         .addOnSuccessListener {
                                             busy = false
-                                            errorText = "Password reset email sent to $resetEmail. Open the link to set a new password."
+                                            authMailAddress = resetEmail
+                                            authMailStatus = ""
+                                            showResetPage = true
                                         }
                                         .addOnFailureListener { error ->
                                             busy = false
