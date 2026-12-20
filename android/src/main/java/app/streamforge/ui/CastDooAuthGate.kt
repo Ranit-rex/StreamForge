@@ -264,53 +264,49 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
 
     if (showVerificationNotice) {
-        AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showVerificationNotice = false },
-            icon = { Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(16.dp)) { Text("✉", Modifier.padding(12.dp), color = CastDooPalette.Accent, fontSize = 26.sp) } },
-            title = { Text("Check your email", color = CastDooPalette.Text, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("We sent a confirmation link to $verificationEmail. Open the email and tap Verify email to activate your CastDoo account.", color = CastDooPalette.Muted)
-                    Text("Check Inbox, Spam or Junk, Promotions, Social, Updates, All Mail and Trash. Also check blocked senders and email filters.", color = CastDooPalette.Muted)
-                    Text("Search your mailbox for CastDoo. If it is not there yet, wait a minute and refresh your inbox.", color = CastDooPalette.Muted)
-                    if (verificationSendError.isNotBlank()) Text("Email could not be sent: $verificationSendError", color = CastDooPalette.Danger)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CastDooMailActionScreen(
+                kind = "verify", email = verificationEmail, isSending = busy,
+                status = verificationSendError,
+                onResend = {
+                    busy = true
+                    verificationSendError = ""
+                    requestCastDooAuthEmail("verify", verificationEmail) { sent, detail ->
+                        busy = false
+                        verificationSendError = if (sent) "A fresh verification email has been requested." else detail
+                    }
+                },
+                onBack = {
                     showVerificationNotice = false
                     showEmailForm = true
                     authMode = "login"
                     identifier = verificationEmail
                     password = ""
                     errorText = "After confirming your email, sign in here."
-                }) { Text("Go to login", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    requestCastDooAuthEmail("verify", verificationEmail) { sent, detail ->
-                        verificationSendError = if (sent) "A new verification email was requested. Check your mailbox." else detail
-                    }
-                }) { Text("Resend email", color = CastDooPalette.Accent) }
-            },
-            containerColor = CastDooPalette.Surface
-        )
+                }
+            )
+        }
     }
     if (showResetNotice) {
-        AlertDialog(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = { showResetNotice = false },
-            icon = { Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(16.dp)) { Text("↻", Modifier.padding(12.dp), color = CastDooPalette.Accent, fontSize = 26.sp) } },
-            title = { Text("Check your email", color = CastDooPalette.Text, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("If an email and password account exists for $resetEmail, a secure password reset link is on its way.", color = CastDooPalette.Muted)
-                    Text("Check Inbox, Spam or Junk, Promotions, Social, Updates and All Mail. Search for CastDoo and check blocked senders or filters too.", color = CastDooPalette.Muted)
-                    Text("Open the link to choose a new password, then return to CastDoo and sign in.", color = CastDooPalette.Muted)
-                }
-            },
-            confirmButton = { TextButton(onClick = { showResetNotice = false }) { Text("Back to login", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold) } },
-            containerColor = CastDooPalette.Surface
-        )
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CastDooMailActionScreen(
+                kind = "reset", email = resetEmail, isSending = busy, status = verificationSendError,
+                onResend = {
+                    busy = true
+                    requestCastDooAuthEmail("reset", resetEmail) { sent, detail ->
+                        busy = false
+                        verificationSendError = if (sent) "A new password reset email has been requested." else detail
+                    }
+                },
+                onBack = { showResetNotice = false }
+            )
+        }
     }
 
     if (checking) {
