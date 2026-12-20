@@ -344,6 +344,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     PlanStackCard(
                         plan = plan, index = index, selected = index == chosenIndex, isLast = index == stack.lastIndex, narrow = narrow,
                         onSelect = { selectedPlan = index },
+                        buttonLabel = if (selectedTier == 0) { if (index == chosenIndex) "Subscribe" else "Select plan" } else "Preview",
                         onChoose = {
                             if (index != chosenIndex) {
                                 selectedPlan = index
@@ -502,6 +503,7 @@ private fun PlanStackCard(
     selected: Boolean,
     isLast: Boolean,
     narrow: Boolean,
+    buttonLabel: String,
     onSelect: () -> Unit,
     onChoose: () -> Unit
 ) {
@@ -546,7 +548,7 @@ private fun PlanStackCard(
                 }
             }
         }
-        ChooseButton(if (selectedTier == 0) { if (selected) "Subscribe" else "Select plan" } else "Preview", pillColor, pillWidth, onChoose)
+        ChooseButton(buttonLabel, pillColor, pillWidth, onChoose)
     }
 }
 
