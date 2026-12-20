@@ -31,15 +31,41 @@ function newAdminToken(){
  const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);
  return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 }
+const ROLE_PERMISSIONS=["dashboard.read","analytics.read","users.read","users.manage","reports.read","reports.manage","push.read","push.send","announcements.read","announcements.manage","settings.read","settings.manage","audit.read","support.read","support.manage","support.calls","community.read","infrastructure.read","infrastructure.manage","operations.read","operations.manage","ai.manage","roles.read","roles.manage"];
+const DEFAULT_ROLES=[
+ {name:"viewer",permissions:["dashboard.read","analytics.read","users.read","reports.read","push.read","announcements.read","settings.read","audit.read"]},
+ {name:"support",permissions:["dashboard.read","reports.read","reports.manage","support.read","support.manage","support.calls"]},
+ {name:"moderator",permissions:["dashboard.read","users.read","users.manage","reports.read","reports.manage","support.read"]},
+ {name:"operations",permissions:["dashboard.read","infrastructure.read","infrastructure.manage","operations.read","operations.manage","community.read"]},
+ {name:"developer",permissions:["dashboard.read","analytics.read","ai.manage","settings.read","settings.manage","infrastructure.read"]}
+];
+function requiredPermission(req){
+ const p=new URL(req.url).pathname,m=req.method;
+ if(p.startsWith("/api/admin/users"))return m==="GET"?"users.read":"users.manage";
+ if(p.startsWith("/api/admin/reports"))return m==="GET"?"reports.read":"reports.manage";
+ if(p.startsWith("/api/admin/support"))return m==="GET"?"support.read":(p.includes("/calls")?"support.calls":"support.manage");
+ if(p.startsWith("/api/admin/community"))return "community.read";
+ if(p.startsWith("/api/admin/infrastructure"))return m==="GET"?"infrastructure.read":"infrastructure.manage";
+ if(p.startsWith("/api/admin/operations"))return m==="GET"?"operations.read":"operations.manage";
+ if(p.startsWith("/api/admin/roles"))return m==="GET"?"roles.read":"roles.manage";
+ if(p.startsWith("/api/analytics"))return "analytics.read";
+ if(p==="/api/push/status"||p==="/api/admin/devices"||p==="/api/admin/campaigns")return "push.read";
+ if(p==="/api/push/send")return "push.send";
+ if(p.includes("announcements"))return m==="GET"?"announcements.read":"announcements.manage";
+ if(p==="/api/config"||p.startsWith("/api/releases/"))return m==="GET"?"settings.read":"settings.manage";
+ if(p.startsWith("/api/ai/"))return "ai.manage";
+ if(p==="/api/admin/audit")return "audit.read";
+ return "dashboard.read";
+}
 async function admin(req,env,mongoDb){
  const claims=await firebaseClaims(req,env);
  if(claims?.admin===true)return true;
- const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256)return false;
  const hash=await sha256Hex(token),now=Date.now();
- if(mongoDb){const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(row){await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});return true;}}
- const row=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
- if(!row)return false;
+ if(mongoDb){const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(row){await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});if(!row.role||row.role==="owner")return true;const role=await mongoDb.collection("admin_roles").findOne({name:row.role});const perms=new Set(Array.isArray(role?.permissions)?role.permissions:[]);return perms.has("*")||perms.has(requiredPermission(req));}}
+ const legacy=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
+ if(!legacy)return false;
  await env.DB.prepare("UPDATE admin_devices SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
  return true;
 }
