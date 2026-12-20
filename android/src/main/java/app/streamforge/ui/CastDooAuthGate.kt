@@ -101,7 +101,11 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var authenticated by remember { mutableStateOf(false) }
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf("") }\n    var showVerificationPage by remember { mutableStateOf(false) }\n    var showResetPage by remember { mutableStateOf(false) }\n    var authMailAddress by remember { mutableStateOf("") }\n    var authMailStatus by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf("") }
+    var showVerificationPage by remember { mutableStateOf(false) }
+    var showResetPage by remember { mutableStateOf(false) }
+    var authMailAddress by remember { mutableStateOf("") }
+    var authMailStatus by remember { mutableStateOf("") }
 
     fun openLegalPage(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
