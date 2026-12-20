@@ -1,0 +1,17 @@
+name = "castdoo-admin-api"
+main = "worker.js"
+compatibility_date = "2026-12-20"
+compatibility_flags = ["nodejs_compat"]
+account_id = "abccb1ad04b3f18db45739c44a693d61"
+
+[vars]
+MONGODB_DATABASE = "streamforge"
+FIREBASE_PROJECT_ID = "castdoo"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "castdoo-admin-api"
+database_id = "c0e1ce3a-d90c-4584-861e-c84a5ea3f947"
+
+[triggers]
+crons = ["* * * * *"]
