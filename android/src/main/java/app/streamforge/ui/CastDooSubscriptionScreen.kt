@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
@@ -178,7 +179,9 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 340.dp
-        val metrics = if (LocalConfiguration.current.screenHeightDp < 720) TightMetrics else RoomyMetrics
+        val screenHeight = LocalConfiguration.current.screenHeightDp
+        val metrics = when { screenHeight >= 800 -> RoomyMetrics; screenHeight >= 720 -> MediumMetrics; else -> TightMetrics }
+        val big = screenHeight >= 800
         val plusPlansForStack = plusPlanCards.map { plan ->
             val phase = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == plan.basePlanId }?.pricingPhases?.pricingPhaseList?.lastOrNull()
             val monthlyMicros = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == "monthly" }?.pricingPhases?.pricingPhaseList?.lastOrNull()?.priceAmountMicros
@@ -211,36 +214,36 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         val stack = if (selectedTier == 0) plusPlansForStack else maxPlansForStack
         val chosenIndex = selectedPlan.coerceIn(0, stack.lastIndex)
 
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (big) 11.dp else 9.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Choose your CastDoo", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("One membership. More ways to create.", color = CastDooPalette.Muted, fontSize = 12.sp)
+                    Text("Choose your CastDoo", color = CastDooPalette.Text, fontSize = if (big) 23.sp else 21.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("One membership. More ways to create.", color = CastDooPalette.Muted, fontSize = 12.5.sp)
                 }
                 if (onBack != null) {
                     Box(
-                        Modifier.size(34.dp).clip(CircleShape).background(CastDooPalette.SurfaceRaised).clickable(onClick = onBack),
+                        Modifier.size(36.dp).clip(CircleShape).background(CastDooPalette.SurfaceRaised).clickable(onClick = onBack),
                         contentAlignment = Alignment.Center
                     ) { Icon(Icons.Outlined.Close, contentDescription = "Close", tint = CastDooPalette.Text, modifier = Modifier.size(18.dp)) }
                 }
             }
 
-            Row(Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised).padding(3.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (big) 42.dp else 40.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised).padding(3.dp)) {
                 listOf("Plus", "Max · Preview").forEachIndexed { index, label ->
                     val selected = selectedTier == index
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
-                            .background(if (selected) CastDooPalette.Accent else Color.Transparent)
+                            .then(if (selected) Modifier.background(Brush.horizontalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink))) else Modifier)
                             .clickable { selectedTier = index },
                         contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (selected) Color.White else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text(label, color = if (selected) Color.White else CastDooPalette.Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                 }
             }
 
             Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 stack.forEachIndexed { index, plan ->
                     PlanStackCard(
-                        plan = plan, index = index, selected = index == chosenIndex, isLast = index == stack.lastIndex,
+                        plan = plan, index = index, count = stack.size, selected = index == chosenIndex, isLast = index == stack.lastIndex,
                         narrow = narrow, metrics = metrics,
                         onSelect = { selectedPlan = index },
                         onChoose = {
@@ -261,15 +264,15 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             Text(
                 legalMessage.ifBlank { billingNote },
                 color = if (legalMessage.isBlank() && selectedTier == 0 && (plusProduct == null || offer == null)) CastDooPalette.Warning else CastDooPalette.Muted,
-                fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
 
-            Row(Modifier.fillMaxWidth().height(46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(if (big) 52.dp else 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1.45f).fillMaxHeight().clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised).padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (selectedTier == 0) "Price per month" else "Not on sale yet", color = CastDooPalette.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(if (selectedTier == 0) "Price per month" else "Not on sale yet", color = CastDooPalette.Text, fontSize = 14.sp, modifier = Modifier.weight(1f), maxLines = 1)
                     if (selectedTier == 0) {
                         Switch(
                             checked = perMonth, onCheckedChange = { perMonth = it },
@@ -281,14 +284,14 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50)).border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)).clickable(onClick = onBack),
                         contentAlignment = Alignment.Center
-                    ) { Text("Maybe later", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    ) { Text("Maybe later", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
                 }
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
-                    if (index > 0) Text("·", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                    Text(label, color = CastDooPalette.Accent, fontSize = 11.sp, modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
+                    if (index > 0) Text("·", color = CastDooPalette.Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                    Text(label, color = CastDooPalette.Accent, fontSize = 12.sp, modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
                 }
             }
         }
@@ -300,13 +303,14 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
 // that dips into the card below, the chosen plan opens up in the blue-to-pink brand gradient, and the
 // rest alternate the blue and pink tints. Everything is sized to fit one screen without scrolling.
 
-/** Sizes for one stack. The tight set is for short screens. */
+/** Sizes for one stack: roomy for tall phones, tight for short ones. */
 private class StackMetrics(
     val minHeight: Dp, val overlap: Dp, val drop: Dp, val corner: Dp,
     val pillTop: Dp, val pillHeight: Dp, val pillWidth: Dp, val priceSp: Int
 )
 
-private val RoomyMetrics = StackMetrics(98.dp, 30.dp, 26.dp, 24.dp, 42.dp, 38.dp, 96.dp, 26)
+private val RoomyMetrics = StackMetrics(110.dp, 32.dp, 28.dp, 26.dp, 46.dp, 40.dp, 100.dp, 30)
+private val MediumMetrics = StackMetrics(100.dp, 30.dp, 26.dp, 24.dp, 42.dp, 38.dp, 96.dp, 27)
 private val TightMetrics = StackMetrics(88.dp, 26.dp, 22.dp, 22.dp, 36.dp, 34.dp, 88.dp, 22)
 
 /** A card with a raised tab at the top left that steps down, along a smooth S-curve, to the right-hand side. */
@@ -370,6 +374,7 @@ private class StackPlan(
 private fun PlanStackCard(
     plan: StackPlan,
     index: Int,
+    count: Int,
     selected: Boolean,
     isLast: Boolean,
     narrow: Boolean,
@@ -379,6 +384,8 @@ private fun PlanStackCard(
 ) {
     val brand = Brush.linearGradient(listOf(CastDooPalette.Accent, lerp(CastDooPalette.Accent, CastDooPalette.AccentPink, .55f), CastDooPalette.AccentPink))
     val shape = PlanCardShape(metrics.drop, metrics.corner)
+    // The stack runs from the app's blue to its pink: Monthly is blue, Yearly is pink
+    val tone = lerp(CastDooPalette.Accent, CastDooPalette.AccentPink, if (count <= 1) 0f else index / (count - 1f))
     val text = if (selected) Color.White else CastDooPalette.Text
     val soft = if (selected) Color.White.copy(alpha = .78f) else CastDooPalette.Muted
     Box(
@@ -391,19 +398,22 @@ private fun PlanStackCard(
             .animateContentSize()
             .heightIn(min = metrics.minHeight)
             .clip(shape)
-            .then(if (selected) Modifier.background(brand) else Modifier.background(if (index % 2 == 0) CastDooPalette.BlueTint else CastDooPalette.PinkTint))
-            .then(if (selected) Modifier else Modifier.border(1.dp, CastDooPalette.Rule.copy(alpha = .55f), shape))
+            .then(if (selected) Modifier.background(brand) else Modifier.background(tone.copy(alpha = .17f).compositeOver(CastDooPalette.Surface)))
+            .then(if (selected) Modifier else Modifier.border(1.dp, tone.copy(alpha = .38f), shape))
             .clickable(onClick = onSelect)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 14.dp + if (isLast) 0.dp else metrics.overlap)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(plan.title, color = text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                if (!selected && plan.saving != null) {
+                Text(plan.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                val chip = if (plan.saving == null) null else if (isLast) "Best value" else plan.saving
+                if (chip != null) {
                     Text(
-                        plan.saving, color = CastDooPalette.AccentPink, fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(50)).background(CastDooPalette.AccentPink.copy(alpha = .16f)).padding(horizontal = 7.dp, vertical = 2.dp)
+                        chip, color = if (selected) Color.White else tone, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (selected) Color.White.copy(alpha = .24f) else tone.copy(alpha = .16f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -419,16 +429,16 @@ private fun PlanStackCard(
                     listOfNotNull(plan.saving, plan.cadence).joinToString("  ·  "),
                     color = soft, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     plan.features.chunked(2).forEach { column ->
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             column.forEach { feature ->
                                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(Modifier.padding(top = 1.dp).size(16.dp).clip(CircleShape).background(Color.White.copy(alpha = .24f)), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
+                                    Box(Modifier.padding(top = 1.dp).size(18.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
                                     }
-                                    Text(feature, color = text, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2)
+                                    Text(feature, color = text, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2)
                                 }
                             }
                         }
@@ -436,17 +446,17 @@ private fun PlanStackCard(
                 }
             }
         }
-        ChooseButton(plan.button, selected, metrics, onChoose)
+        ChooseButton(plan.button, selected, tone, metrics, onChoose)
     }
 }
 
 @Composable
-private fun BoxScope.ChooseButton(label: String, selected: Boolean, metrics: StackMetrics, onClick: () -> Unit) {
+private fun BoxScope.ChooseButton(label: String, selected: Boolean, tone: Color, metrics: StackMetrics, onClick: () -> Unit) {
     Box(
         Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = metrics.pillTop)
             .width(metrics.pillWidth).height(metrics.pillHeight).clip(RoundedCornerShape(50))
-            .background(if (selected) Color.White else CastDooPalette.Accent)
+            .background(if (selected) Color.White else tone)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (selected) CastDooPalette.Accent else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, color = if (selected) tone else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
 }
