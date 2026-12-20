@@ -71,7 +71,11 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     val supabaseProfile = if (activeProvider == "supabase" || (activeProvider.isBlank() && user == null)) storedSupabaseProfile else null
     val isSupabaseAccount = user == null && supabaseProfile != null
     val accountEmail = user?.email ?: supabaseProfile?.optString("email")?.takeIf { !it.isNullOrBlank() }.orEmpty()
-    val providerLabel = if (isSupabaseAccount) "email and password" else "Google"
+    val providerLabel = when {
+        isSupabaseAccount -> "email and password"
+        user?.providerData?.any { it.providerId == "password" } == true -> "email and password"
+        else -> "Google"
+    }
     val supabaseName = supabaseProfile?.optString("display_name")?.takeIf { !it.isNullOrBlank() }
         ?: supabaseProfile?.optString("displayName")?.takeIf { !it.isNullOrBlank() }
         ?: supabaseProfile?.optString("username")?.takeIf { !it.isNullOrBlank() }
