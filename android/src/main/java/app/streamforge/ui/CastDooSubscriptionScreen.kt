@@ -63,7 +63,11 @@ import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.PurchasesUpdatedListener
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.functions.FirebaseFunctions
 import com.android.billingclient.api.QueryProductDetailsParams
 import java.text.NumberFormat
 import java.util.Currency
@@ -106,15 +110,86 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     var legalMessage by remember { mutableStateOf("") }
     var perMonth by remember { mutableStateOf(false) }
 
+    fun verifyPurchase(purchase: Purchase) {
+        when (purchase.purchaseState) {
+            Purchase.PurchaseState.PENDING -> {
+                billingStatus = "Payment is pending. Plus will activate after Google Play confirms it."
+                return
+            }
+            Purchase.PurchaseState.PURCHASED -> Unit
+            else -> return
+        }
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            billingStatus = "Sign in to CastDoo before verifying this purchase."
+            return
+        }
+        val productId = purchase.products.firstOrNull()
+        if (productId != CASTDOO_PLUS_PRODUCT_ID) {
+            billingStatus = "This Google Play purchase is not a CastDoo Plus plan."
+            return
+        }
+        billingStatus = "Verifying your purchase securely with Google Play…"
+        FirebaseFunctions.getInstance("asia-south1")
+            .getHttpsCallable("verifyCastDooSubscription")
+            .call(mapOf("purchaseToken" to purchase.purchaseToken, "productId" to productId))
+            .addOnSuccessListener { result ->
+                val data = result.data as? Map<*, *>
+                if (data?.get("verified") == true && data["active"] == true) {
+                    val expiry = data["expiryTime"]?.toString().orEmpty()
+                    billingStatus = "CastDoo Plus is active. Your purchase is verified.\nRenews or expires: $expiry"
+                } else if (data?.get("verified") == true) {
+                    billingStatus = "Purchase verified, but this subscription is no longer active."
+                } else {
+                    billingStatus = "Google Play could not confirm an active CastDoo Plus subscription."
+                }
+            }
+            .addOnFailureListener { error ->
+                billingStatus = error.localizedMessage?.take(180)
+                    ?: "Purchase verification failed. Tap restore purchases to try again."
+            }
+    }
+
     val purchasesListener = remember {
         PurchasesUpdatedListener { result, purchases ->
             when {
                 result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED ->
                     billingStatus = "Checkout cancelled."
                 result.responseCode == BillingClient.BillingResponseCode.OK && !purchases.isNullOrEmpty() ->
-                    billingStatus = "Payment received by Google Play. Subscription access is not activated until secure server verification is configured."
+                    purchases.forEach(::verifyPurchase)
+                result.responseCode == BillingClient.BillingResponseCode.OK ->
+                    billingStatus = "Google Play completed the checkout. Checking purchase status…"
                 else -> billingStatus = "Google Play: ${result.debugMessage}"
             }
+        }
+    }
+
+    fun startPlusCheckout(plan: PlusPlanCard) {
+        val client = billingClient
+        val host = activity
+        val product = plusProduct
+        if (client == null || !client.isReady || host == null || product == null) {
+            billingStatus = "Google Play is not ready yet. Please try again in a moment."
+            return
+        }
+        val offer = product.subscriptionOfferDetails?.firstOrNull { it.basePlanId == plan.basePlanId }
+        if (offer == null) {
+            billingStatus = "This plan is not currently available in Google Play."
+            return
+        }
+        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(product)
+            .setOfferToken(offer.offerToken)
+            .build()
+        val flowParams = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(productParams))
+            .build()
+        val result = client.launchBillingFlow(host, flowParams)
+        if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+            billingStatus = "Could not start Google Play checkout: ${result.debugMessage}"
+        } else {
+            legalMessage = ""
+            billingStatus = "Complete your secure purchase in Google Play."
         }
     }
 
@@ -134,6 +209,14 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     "CastDoo Plus is not available in this Play Store account yet. Check that the subscription and base plans are active."
                 } else {
                     "Prices synced from Google Play."
+                }
+                client.queryPurchasesAsync(
+                    QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+                ) { purchasesResult, purchases ->
+                    if (purchasesResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                        purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                            .forEach(::verifyPurchase)
+                    }
                 }
             } else {
                 isLoading = false
@@ -247,9 +330,14 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                         narrow = narrow, metrics = metrics,
                         onSelect = { selectedPlan = index },
                         onChoose = {
-                            if (index != chosenIndex) selectedPlan = index
-                            else legalMessage = if (selectedTier == 0) "Google Play checkout will be enabled after secure purchase verification is configured."
-                            else "Max is a preview only. Sample prices are not offers and cannot be purchased."
+                            if (index != chosenIndex) {
+                                selectedPlan = index
+                                legalMessage = ""
+                            } else if (selectedTier == 0) {
+                                startPlusCheckout(plusPlanCards[index])
+                            } else {
+                                legalMessage = "Max is a preview only. Sample prices are not offers and cannot be purchased."
+                            }
                         }
                     )
                 }
