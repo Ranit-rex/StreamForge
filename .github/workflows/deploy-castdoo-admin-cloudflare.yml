@@ -2,6 +2,13 @@ name: Deploy CastDoo Admin API to Cloudflare Containers
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'admin-api/**'
+      - 'wrangler.castdoo-admin-api.jsonc'
+      - '.github/workflows/deploy-castdoo-admin-cloudflare.yml'
 
 permissions:
   contents: read
