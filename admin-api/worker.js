@@ -1,4 +1,5 @@
 import { MongoClient } from "mongodb";
+import { neon } from "@neondatabase/serverless";
 const H={"content-type":"application/json; charset=utf-8","cache-control":"no-store","access-control-allow-origin":"*","access-control-allow-headers":"content-type,authorization,x-admin-key","access-control-allow-methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS"};
 const DAY=86400000; let keys={items:[],until:0};
 const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:H});
@@ -246,7 +247,7 @@ async function route(req,env){
   return allowed.includes(hostname.toLowerCase());
  }
  async function callAiProvider(env,row,messages){
-  const apiKey=await decryptAiKey(env,row),base=String(row.baseUrl||"").replace(/\\/+$/,""),anthropic=row.provider==="anthropic";
+  const apiKey=await decryptAiKey(env,row),base=String(row.baseUrl||"").replace(/\/+$/,""),anthropic=row.provider==="anthropic";
   const endpoint=base+(anthropic?"/messages":"/chat/completions"),system=messages.filter(x=>x.role==="system").map(x=>x.content).join("\n");
   const chat=messages.filter(x=>x.role!=="system").slice(-16);
   const body=anthropic?{model:row.model,max_tokens:700,system,messages:chat.map(x=>({role:x.role,content:x.content}))}:{model:row.model,messages:[...(system?[{role:"system",content:system}]:[]),...chat],temperature:0.2,max_tokens:700};
@@ -271,7 +272,7 @@ async function route(req,env){
     if(!model||model.length>160)return out({error:"A valid model ID is required."},400);
     const existing=await configs.findOne({_id:provider});if(!apiKey&&!(input.keepExistingKey&&existing?.keyCipher))return out({error:"Enter an API key or keep the existing saved key."},400);
     let encrypted={};if(apiKey){if(apiKey.length>4096)return out({error:"API key is too long."},400);encrypted=await encryptAiKey(env,apiKey);}
-    const row={_id:provider,provider,baseUrl:parsed.toString().replace(/\\/+$/,""),model,...(apiKey?encrypted:{}),updatedAt:new Date()};
+    const row={_id:provider,provider,baseUrl:parsed.toString().replace(/\/+$/,""),model,...(apiKey?encrypted:{}),updatedAt:new Date()};
     await configs.updateOne({_id:provider},{$set:row},{upsert:true});await mongoDb.collection("admin_audit_logs").insertOne({action:"ai.provider.saved",targetId:provider,createdAt:new Date()});
     return out({provider,baseUrl:row.baseUrl,model,configured:true});
    }
@@ -302,6 +303,42 @@ async function route(req,env){
    catch(e){failed++;}
   }
   await mongoDb.collection("notification_campaigns").updateOne({campaignId},{$set:{status:"completed",sent,failed,completedAt:new Date()}});await mongoDb.collection("admin_audit_logs").insertOne({action:"push.sent",campaignId,sent,failed,createdAt:new Date()});return out({configured:true,transport:"Firebase Cloud Messaging",sent,failed,devices:rows.length,campaignId});
+ }
+ if(u.pathname.startsWith("/api/admin/community/servers")&&req.method==="GET"){
+  if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
+  if(!env.NEON_DATABASE_URL)return out({error:"Community registry database is not configured on this Worker."},503);
+  try{
+   const sql=neon(env.NEON_DATABASE_URL),cursorRaw=u.searchParams.get("cursor");let cursor=null;
+   if(cursorRaw){try{cursor=JSON.parse(new TextDecoder().decode(decode(cursorRaw)));}catch{cursor=null;}}
+   const limit=Math.min(100,Math.max(1,Number(u.searchParams.get("limit"))||50));
+   const memberMatch=u.pathname.match(/^\/api\/admin\/community\/servers\/([0-9a-f-]{36})\/members$/i);
+   const detailMatch=u.pathname.match(/^\/api\/admin\/community\/servers\/([0-9a-f-]{36})$/i);
+   if(u.pathname==="/api/admin/community/servers"){
+    const cursorDate=cursor?.createdAt&&!Number.isNaN(Date.parse(cursor.createdAt))?new Date(cursor.createdAt).toISOString():null,cursorId=cursorDate&&/^[0-9a-f-]{36}$/i.test(String(cursor.id||""))?String(cursor.id):null;
+    const rows=await sql.query("SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,s.member_count,s.created_at,s.updated_at,(SELECT count(*)::int FROM public.castdoo_registry_members m WHERE m.server_id=s.id) AS actual_member_count,(SELECT count(*)::int FROM public.castdoo_registry_categories c WHERE c.server_id=s.id) AS category_count,(SELECT count(*)::int FROM public.castdoo_registry_channels c WHERE c.server_id=s.id) AS channel_count,(SELECT count(*)::int FROM public.castdoo_registry_roles r WHERE r.server_id=s.id) AS role_count FROM public.castdoo_registry_servers s WHERE s.deleted_at IS NULL AND ($1::timestamptz IS NULL OR (s.created_at,s.id)<($1::timestamptz,$2::uuid)) ORDER BY s.created_at DESC,s.id DESC LIMIT $3",[cursorDate,cursorId,limit+1]);
+    const hasMore=rows.length>limit,page=rows.slice(0,limit),serversPage=page.map(row=>({...row,member_count:Number(row.actual_member_count??row.member_count??0),owner:null})),last=page[page.length-1];
+    const nextCursor=hasMore&&last?base64UrlBytes(new TextEncoder().encode(JSON.stringify({createdAt:last.created_at,id:last.id}))):null;
+    return out({servers:serversPage,nextCursor,pageSize:limit});
+   }
+   if(memberMatch){
+    const serverId=memberMatch[1],cursorDate=cursor?.joinedAt&&!Number.isNaN(Date.parse(cursor.joinedAt))?new Date(cursor.joinedAt).toISOString():null,cursorId=cursorDate?String(cursor.profileId||""):null;
+    const rows=await sql.query("SELECT m.profile_id::text AS profile_id,m.nickname,m.joined_at,NULL::timestamptz AS last_seen_at,NULL::timestamptz AS timed_out_until,m.role_id::text AS role_id,COALESCE(r.name,'Member') AS role_name,COALESCE(r.color,'#A7B0C0') AS role_color,COALESCE(r.permissions,'[]'::jsonb) AS permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.server_id=m.server_id AND r.id=m.role_id WHERE m.server_id=$1::uuid AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)<($2::timestamptz,$3::text)) ORDER BY m.joined_at DESC,m.profile_id DESC LIMIT $4",[serverId,cursorDate,cursorId,limit+1]);
+    const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1],countRows=await sql.query("SELECT count(*)::int AS total FROM public.castdoo_registry_members WHERE server_id=$1::uuid",[serverId]),members=page.map(row=>({...row,profile:null}));
+    const nextCursor=hasMore&&last?base64UrlBytes(new TextEncoder().encode(JSON.stringify({joinedAt:last.joined_at,profileId:last.profile_id}))):null;
+    return out({serverId,total:Number(countRows[0]?.total||0),members,nextCursor,pageSize:limit});
+   }
+   if(detailMatch){
+    const serverId=detailMatch[1],rows=await sql.query("SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,s.member_count,s.settings,s.created_at,s.updated_at,(SELECT count(*)::int FROM public.castdoo_registry_members m WHERE m.server_id=s.id) AS actual_member_count FROM public.castdoo_registry_servers s WHERE s.id=$1::uuid AND s.deleted_at IS NULL LIMIT 1",[serverId]);
+    if(!rows.length)return out({error:"Community server not found"},404);
+    const [categories,channels,roles]=await Promise.all([
+     sql.query("SELECT id::text AS id,name,position,created_at FROM public.castdoo_registry_categories WHERE server_id=$1::uuid ORDER BY position,name",[serverId]),
+     sql.query("SELECT id::text AS id,category_id::text AS category_id,name,topic,channel_type,position,read_only,slow_mode_seconds,created_at FROM public.castdoo_registry_channels WHERE server_id=$1::uuid ORDER BY position,name",[serverId]),
+     sql.query("SELECT id::text AS id,name,color,position,permissions,is_system,created_at FROM public.castdoo_registry_roles WHERE server_id=$1::uuid ORDER BY position DESC,name",[serverId])
+    ]);
+    return out({server:{...rows[0],member_count:Number(rows[0].actual_member_count??rows[0].member_count??0),owner:null,categories,channels,roles}});
+   }
+   return out({error:"Community route not found"},404);
+  }catch(e){return out({error:"Could not load CastDoo community directory"},502);}
  }
  const localMongoAdminRoute=(req.method==="GET"&&["/api/admin/reports","/api/admin/campaigns","/api/admin/audit","/api/admin/devices","/api/overview","/api/announcements","/api/config"].includes(u.pathname))||(req.method==="POST"&&["/api/announcements"].includes(u.pathname))||(req.method==="PATCH"&&u.pathname==="/api/config")||(req.method==="DELETE"&&/^\/api\/announcements\/[a-f0-9]{24}$/i.test(u.pathname))||(req.method==="POST"&&/^\/api\/releases\/(stable|beta|admin)$/.test(u.pathname));
  if(localMongoAdminRoute){
@@ -391,7 +428,7 @@ async function route(req,env){
   const assignments=fields.map(k=>k+"=?").join(","),values=fields.map(k=>patch[k]===true?1:patch[k]===false?0:patch[k]);const result=await env.DB.prepare("UPDATE infra_servers SET "+assignments+",updated_at=? WHERE id=?").bind(...values,Date.now(),id).run();if(!Number(result.meta?.changes||0))return out({error:"Server not found"},404);
   const server=await env.DB.prepare("SELECT id,name,enabled,paused,drain,weight FROM infra_servers WHERE id=?").bind(id).first();if(mongoDb)await mongoDb.collection("admin_audit_logs").insertOne({action:"server.policy.updated",targetId:id,details:patch,createdAt:new Date()});return out({server,note:"Server policy saved. New rooms follow it from now on."});
  }
- const infraDeleteMatch=u.pathname.match(/^\\/api\\/admin\\/infrastructure\\/servers\\/([^/]+)\\/data$/);
+ const infraDeleteMatch=u.pathname.match(/^\/api\/admin\/infrastructure\/servers\/([^/]+)\/data$/);
  if(req.method==="DELETE"&&infraDeleteMatch){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);const id=decodeURIComponent(infraDeleteMatch[1]);const server=await env.DB.prepare("SELECT id FROM infra_servers WHERE id=?").bind(id).first();if(!server)return out({error:"Server not found"},404);
   await env.DB.batch([env.DB.prepare("DELETE FROM infra_status_history WHERE server_id=?").bind(id),env.DB.prepare("DELETE FROM infra_status_daily WHERE server_id=?").bind(id),env.DB.prepare("DELETE FROM infra_status_current WHERE server_id=?").bind(id)]);
