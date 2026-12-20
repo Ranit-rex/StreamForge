@@ -52,6 +52,7 @@ import com.google.firebase.auth.FirebaseAuth
 import app.streamforge.notifications.CastDooPushRegistration
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
@@ -102,6 +103,11 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     var acceptedTerms by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
+    var showVerificationNotice by remember { mutableStateOf(false) }
+    var verificationEmail by remember { mutableStateOf("") }
+    var verificationSendError by remember { mutableStateOf("") }
+    var showResetNotice by remember { mutableStateOf(false) }
+    var resetEmail by remember { mutableStateOf("") }
 
     fun openLegalPage(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
@@ -256,6 +262,53 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
         }
     }
 
+
+    if (showVerificationNotice) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showVerificationNotice = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CastDooMailActionScreen(
+                kind = "verify", email = verificationEmail, isSending = busy,
+                status = verificationSendError,
+                onResend = {
+                    busy = true
+                    verificationSendError = ""
+                    requestCastDooAuthEmail("verify", verificationEmail) { sent, detail ->
+                        busy = false
+                        verificationSendError = if (sent) "A fresh verification email has been requested." else detail
+                    }
+                },
+                onBack = {
+                    showVerificationNotice = false
+                    showEmailForm = true
+                    authMode = "login"
+                    identifier = verificationEmail
+                    password = ""
+                    errorText = "After confirming your email, sign in here."
+                }
+            )
+        }
+    }
+    if (showResetNotice) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showResetNotice = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            CastDooMailActionScreen(
+                kind = "reset", email = resetEmail, isSending = busy, status = verificationSendError,
+                onResend = {
+                    busy = true
+                    requestCastDooAuthEmail("reset", resetEmail) { sent, detail ->
+                        busy = false
+                        verificationSendError = if (sent) "A new password reset email has been requested." else detail
+                    }
+                },
+                onBack = { showResetNotice = false }
+            )
+        }
+    }
+
     if (checking) {
         CastDooBackdrop(base = CastDooPalette.LightBackground) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -351,6 +404,29 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 focusedLabelColor = CastDooPalette.Accent
                             )
                         )
+
+                        if (authMode == "login") {
+                            TextButton(
+                                onClick = {
+                                    val targetEmail = identifier.trim().lowercase()
+                                    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(targetEmail).matches()) {
+                                        errorText = "Enter your email address above first."
+                                    } else {
+                                        busy = true
+                                        resetEmail = targetEmail
+                                        requestCastDooAuthEmail("reset", targetEmail) { sent, detail ->
+                                            busy = false
+                                            if (sent) {
+                                                showResetNotice = true
+                                                errorText = ""
+                                            } else errorText = detail
+                                        }
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.align(Alignment.End)
+                            ) { Text("Forgot password?", color = CastDooPalette.Accent, fontWeight = FontWeight.SemiBold) }
+                        }
                         if (authMode == "signup") {
                             PasswordRules(password)
                             Row(
@@ -416,21 +492,16 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                     ) { success, message ->
                                                         if (success) {
                                                             setCastDooAuthProvider(context, "google")
-                                                            newUser.sendEmailVerification()
-                                                                .addOnSuccessListener {
-                                                                    busy = false
-                                                                    authenticated = false
-                                                                    checking = false
-                                                                    auth.signOut()
-                                                                    errorText = "Verification email sent to $cleanEmail. Open the link in that email, then sign in. Verification is required only once."
-                                                                }
-                                                                .addOnFailureListener { verifyError ->
-                                                                    busy = false
-                                                                    authenticated = false
-                                                                    checking = false
-                                                                    auth.signOut()
-                                                                    errorText = "Account created, but verification email could not be sent: ${verifyError.localizedMessage ?: "Please try signing in to resend it."}"
-                                                                }
+                                                            auth.signOut()
+                                                            setCastDooAuthProvider(context, "")
+                                                            verificationEmail = cleanEmail
+                                                            requestCastDooAuthEmail("verify", cleanEmail) { sent, detail ->
+                                                                busy = false
+                                                                authenticated = false
+                                                                checking = false
+                                                                verificationSendError = if (sent) "" else detail
+                                                                showVerificationNotice = true
+                                                            }
                                                         } else {
                                                             newUser.delete().addOnCompleteListener {
                                                                 auth.signOut()
@@ -457,17 +528,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                 errorText = "Firebase could not load this account."
                                             } else {
                                                 if (signedInUser.providerData.none { it.providerId == "google.com" } && !signedInUser.isEmailVerified) {
-                                                    signedInUser.sendEmailVerification()
-                                                        .addOnCompleteListener { verifyTask ->
-                                                            auth.signOut()
-                                                            setCastDooAuthProvider(context, "")
-                                                            busy = false
-                                                            errorText = if (verifyTask.isSuccessful) {
-                                                                "Please verify $cleanEmail using the email link we just sent. Then sign in again. You only need to do this once."
-                                                            } else {
-                                                                "Your email is not verified. We could not resend the verification email: ${verifyTask.exception?.localizedMessage ?: "Please try again."}"
-                                                            }
-                                                        }
+                                                    auth.signOut()
+                                                    setCastDooAuthProvider(context, "")
+                                                    verificationEmail = cleanEmail
+                                                    requestCastDooAuthEmail("verify", cleanEmail) { sent, detail ->
+                                                        busy = false
+                                                        verificationSendError = if (sent) "" else detail
+                                                        showVerificationNotice = true
+                                                    }
                                                 } else {
                                                     setCastDooAuthProvider(context, "google")
                                                     db.collection("users").document(signedInUser.uid).get()
@@ -997,6 +1065,14 @@ internal fun readCastDooSupabaseProfile(context: Context): JSONObject? = runCatc
     )
     prefs.getString("profile", null)?.takeIf { it.isNotBlank() }?.let(::JSONObject)
 }.getOrNull()
+
+internal fun requestCastDooAuthEmail(type: String, email: String, onComplete: (Boolean, String) -> Unit) {
+    FirebaseFunctions.getInstance("asia-south1")
+        .getHttpsCallable("sendCastDooAuthEmail")
+        .call(mapOf("type" to type, "email" to email.trim().lowercase()))
+        .addOnSuccessListener { onComplete(true, "") }
+        .addOnFailureListener { error -> onComplete(false, error.localizedMessage ?: "Email delivery is temporarily unavailable.") }
+}
 
 internal fun setCastDooAuthProvider(context: Context, provider: String) {
     context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)

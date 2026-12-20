@@ -1,0 +1,34 @@
+name: CastDoo Auth Email Functions Check
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/castdoo-auth-email-check.yml"
+  push:
+    branches: [feature/castdoo-branded-auth-and-supabase-cutover]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/castdoo-auth-email-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  functions-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install Functions dependencies
+        working-directory: functions
+        run: npm install --no-audit --no-fund
+      - name: Compile Firebase Functions
+        working-directory: functions
+        run: npm run build
