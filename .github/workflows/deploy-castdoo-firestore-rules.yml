@@ -1,0 +1,48 @@
+name: Deploy CastDoo Firestore Rules
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "firestore.rules"
+      - "firebase.json"
+      - ".github/workflows/deploy-castdoo-firestore-rules.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castdoo-firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate CastDoo Firebase credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT_CASTDOO: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_CASTDOO" || {
+            echo "::error::Missing repository secret FIREBASE_SERVICE_ACCOUNT_CASTDOO"
+            exit 1
+          }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_CASTDOO" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
+          PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
+          test "$PROJECT_ID" = "castdoo" || {
+            echo "::error::Firebase service account must belong to project castdoo; received '$PROJECT_ID'"
+            exit 1
+          }
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/castdoo-firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Deploy Firestore security rules only
+        run: firebase deploy --only firestore:rules --project castdoo --non-interactive
