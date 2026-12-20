@@ -60,3 +60,5 @@ jobs:
             https://castdoo-admin-api.gameyt444.workers.dev/health
           curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
             https://castdoo-admin-api.gameyt444.workers.dev/health/mongodb
+          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
+            https://castdoo-admin-api.gameyt444.workers.dev/api/home-posters
