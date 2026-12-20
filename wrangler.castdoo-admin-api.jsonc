@@ -4,6 +4,8 @@
   "main": "admin-api/worker.js",
   "compatibility_date": "2026-12-20",
   "workers_dev": true,
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "MONGODB_DATABASE": "streamforge", "FIREBASE_PROJECT_ID": "castdoo" },
   "observability": { "enabled": true },
   "d1_databases": [
     {
