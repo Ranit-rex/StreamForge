@@ -155,8 +155,21 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     billingStatus = "Checkout cancelled."
                 result.responseCode == BillingClient.BillingResponseCode.OK && !purchases.isNullOrEmpty() ->
                     purchases.forEach(::verifyPurchase)
-                result.responseCode == BillingClient.BillingResponseCode.OK ->
-                    billingStatus = "Google Play completed the checkout. Checking purchase status…"
+                result.responseCode == BillingClient.BillingResponseCode.OK -> {
+                    billingStatus = "Google Play completed checkout. Refreshing subscription status…"
+                    val client = billingClient
+                    if (client != null && client.isReady) {
+                        client.queryPurchasesAsync(
+                            QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+                        ) { queryResult, owned ->
+                            if (queryResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                                val matching = owned.filter { it.products.contains(CASTDOO_PLUS_PRODUCT_ID) }
+                                if (matching.isNotEmpty()) matching.forEach(::verifyPurchase)
+                                else billingStatus = "Checkout returned, but no CastDoo Plus subscription is active on this Play account yet."
+                            } else billingStatus = "Could not refresh purchase status: ${queryResult.debugMessage}"
+                        }
+                    }
+                }
                 else -> billingStatus = "Google Play: ${result.debugMessage}"
             }
         }
@@ -315,7 +328,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             }
 
             Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
-                listOf("Plus" to "Plus").forEachIndexed { index, (_, label) ->
+                listOf("Plus" to "Plus", "Max" to "Max · Preview").forEachIndexed { index, (_, label) ->
                     val selected = selectedTier == index
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
@@ -370,6 +383,8 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
             
+
+            if (onBack != null) BlackPill("Maybe later", onBack)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
@@ -531,7 +546,7 @@ private fun PlanStackCard(
                 }
             }
         }
-        ChooseButton(if (selected) "Continue" else "Select", pillColor, pillWidth, onChoose)
+        ChooseButton(if (selectedTier == 0) { if (selected) "Subscribe" else "Select plan" } else "Preview", pillColor, pillWidth, onChoose)
     }
 }
 
