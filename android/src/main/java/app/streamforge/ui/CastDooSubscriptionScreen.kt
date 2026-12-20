@@ -214,11 +214,11 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         val stack = if (selectedTier == 0) plusPlansForStack else maxPlansForStack
         val chosenIndex = selectedPlan.coerceIn(0, stack.lastIndex)
 
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (big) 11.dp else 9.dp)) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (big) 8.dp else 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Choose your CastDoo", color = CastDooPalette.Text, fontSize = if (big) 23.sp else 21.sp, fontWeight = FontWeight.ExtraBold)
-                    Text("One membership. More ways to create.", color = CastDooPalette.Muted, fontSize = 12.5.sp)
+                    Text("Choose your CastDoo", color = CastDooPalette.Text, fontSize = if (big) 22.sp else 20.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("One membership. More ways to create.", color = CastDooPalette.Muted, fontSize = 12.sp)
                 }
                 if (onBack != null) {
                     Box(
@@ -228,7 +228,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth().height(if (big) 42.dp else 40.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised).padding(3.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (big) 38.dp else 36.dp).clip(RoundedCornerShape(50)).background(CastDooPalette.SurfaceRaised).padding(3.dp)) {
                 listOf("Plus", "Max · Preview").forEachIndexed { index, label ->
                     val selected = selectedTier == index
                     Box(
@@ -236,7 +236,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                             .then(if (selected) Modifier.background(Brush.horizontalGradient(listOf(CastDooPalette.Accent, CastDooPalette.AccentPink))) else Modifier)
                             .clickable { selectedTier = index },
                         contentAlignment = Alignment.Center
-                    ) { Text(label, color = if (selected) Color.White else CastDooPalette.Muted, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(label, color = if (selected) Color.White else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 }
             }
 
@@ -309,9 +309,9 @@ private class StackMetrics(
     val pillTop: Dp, val pillHeight: Dp, val pillWidth: Dp, val priceSp: Int
 )
 
-private val RoomyMetrics = StackMetrics(110.dp, 32.dp, 28.dp, 26.dp, 46.dp, 40.dp, 100.dp, 30)
-private val MediumMetrics = StackMetrics(100.dp, 30.dp, 26.dp, 24.dp, 42.dp, 38.dp, 96.dp, 27)
-private val TightMetrics = StackMetrics(88.dp, 26.dp, 22.dp, 22.dp, 36.dp, 34.dp, 88.dp, 22)
+private val RoomyMetrics = StackMetrics(98.dp, 27.dp, 24.dp, 22.dp, 39.dp, 34.dp, 92.dp, 27)
+private val MediumMetrics = StackMetrics(90.dp, 24.dp, 21.dp, 20.dp, 35.dp, 32.dp, 88.dp, 25)
+private val TightMetrics = StackMetrics(80.dp, 21.dp, 18.dp, 18.dp, 31.dp, 29.dp, 80.dp, 21)
 
 /** A card with a raised tab at the top left that steps down, along a smooth S-curve, to the right-hand side. */
 private class PlanCardShape(private val dropDp: Dp, private val cornerDp: Dp) : Shape {
@@ -382,10 +382,10 @@ private fun PlanStackCard(
     onSelect: () -> Unit,
     onChoose: () -> Unit
 ) {
-    val brand = Brush.linearGradient(listOf(CastDooPalette.Accent, lerp(CastDooPalette.Accent, CastDooPalette.AccentPink, .55f), CastDooPalette.AccentPink))
+    val indigo = Color(0xFF7779D8)\n    val brand = Brush.linearGradient(listOf(CastDooPalette.Accent, lerp(CastDooPalette.Accent, indigo, .42f), indigo))
     val shape = PlanCardShape(metrics.drop, metrics.corner)
     // The stack runs from the app's blue to its pink: Monthly is blue, Yearly is pink
-    val tone = lerp(CastDooPalette.Accent, CastDooPalette.AccentPink, if (count <= 1) 0f else index / (count - 1f))
+    val tone = lerp(CastDooPalette.Accent, Color(0xFF7779D8), if (count <= 1) 0f else index / (count - 1f))
     val text = if (selected) Color.White else CastDooPalette.Text
     val soft = if (selected) Color.White.copy(alpha = .78f) else CastDooPalette.Muted
     Box(
@@ -398,12 +398,12 @@ private fun PlanStackCard(
             .animateContentSize()
             .heightIn(min = metrics.minHeight)
             .clip(shape)
-            .then(if (selected) Modifier.background(brand) else Modifier.background(tone.copy(alpha = .17f).compositeOver(CastDooPalette.Surface)))
-            .then(if (selected) Modifier else Modifier.border(1.dp, tone.copy(alpha = .38f), shape))
+            .then(if (selected) Modifier.background(brand) else Modifier.background(tone.copy(alpha = .12f).compositeOver(CastDooPalette.Surface)))
+            .then(if (selected) Modifier else Modifier.border(1.dp, tone.copy(alpha = .28f), shape))
             .clickable(onClick = onSelect)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 14.dp + if (isLast) 0.dp else metrics.overlap)
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp + if (isLast) 0.dp else metrics.overlap)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(plan.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -427,18 +427,18 @@ private fun PlanStackCard(
             if (selected) {
                 Text(
                     listOfNotNull(plan.saving, plan.cadence).joinToString("  ·  "),
-                    color = soft, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                    color = soft, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     plan.features.chunked(2).forEach { column ->
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             column.forEach { feature ->
                                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Box(Modifier.padding(top = 1.dp).size(18.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                    Box(Modifier.padding(top = 1.dp).size(16.dp).clip(CircleShape).background(Color.White.copy(alpha = .26f)), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
                                     }
-                                    Text(feature, color = text, fontSize = 13.sp, lineHeight = 16.sp, maxLines = 2)
+                                    Text(feature, color = text, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 2)
                                 }
                             }
                         }
