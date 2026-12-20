@@ -478,7 +478,7 @@ fun StreamForgeApp(
             Box(Modifier.then(if (compactMode) Modifier.size(0.dp) else Modifier.fillMaxSize()).imePadding()) {
                 Column(
                     Modifier.fillMaxSize().fillMaxWidth()
-                        .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
+                        .then(if (selectedTab == 17) Modifier.background(CastDooSubscriptionBackground) else Modifier)
                         .statusBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 6 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
@@ -494,7 +494,7 @@ fun StreamForgeApp(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (selectedTab == 2 || selectedTab == 5) 0.dp else if (selectedTab == 17) 6.dp else 9.dp)
                 ) {
-                    if (selectedTab != 5) {
+                    if (selectedTab != 5 && selectedTab != 17) {
                         CastDooGlobalTopBar(onSubscription = { selectedTab = 17 })
                     }
                     if (selectedTab in setOf(2, 3, 4, 9)) {

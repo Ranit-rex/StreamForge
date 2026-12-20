@@ -1,33 +1,35 @@
 package app.streamforge.ui
 
 import android.app.Activity
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +37,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.billingclient.api.BillingClient
@@ -48,6 +62,9 @@ import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
+import java.text.NumberFormat
+import java.util.Currency
+import java.util.Locale
 
 private const val CASTDOO_PLUS_PRODUCT_ID = "castdoo_plus"
 private val CASTDOO_PLUS_BASE_PLANS = listOf("monthly", "quarterly", "half-yearly", "yearly")
@@ -84,6 +101,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     var billingStatus by remember { mutableStateOf("Connecting to Google Play…") }
     var isLoading by remember { mutableStateOf(true) }
     var legalMessage by remember { mutableStateOf("") }
+    var perMonth by remember { mutableStateOf(false) }
 
     val purchasesListener = remember {
         PurchasesUpdatedListener { result, purchases ->
@@ -157,204 +175,254 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val compact = maxHeight < 760.dp
-        Column(
-            Modifier.fillMaxWidth().animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp)
-        ) {
+        val narrow = maxWidth < 340.dp
+        val plusPlansForStack = plusPlanCards.map { plan ->
+            val phase = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == plan.basePlanId }?.pricingPhases?.pricingPhaseList?.lastOrNull()
+            val monthlyMicros = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == "monthly" }?.pricingPhases?.pricingPhaseList?.lastOrNull()?.priceAmountMicros
+            val micros = phase?.priceAmountMicros
+            val code = phase?.priceCurrencyCode.orEmpty()
+            val showMonthly = perMonth && micros != null && code.isNotEmpty()
+            val price = when {
+                showMonthly -> formatPlanPrice(perMonthMicros(micros!!, plan.months), code)
+                phase != null -> phase.formattedPrice
+                plusProduct == null -> "—"
+                else -> "Unavailable"
+            }
+            val saving = plusSavingPercent(monthlyMicros, micros, plan.months)
+            val reference = if (saving != null && monthlyMicros != null && code.isNotEmpty()) formatPlanPrice(monthlyMicros * plan.months, code) else null
+            StackPlan(
+                title = plan.title, price = price, suffix = if (showMonthly) "/mo" else "",
+                saving = saving?.let { "Save $it%" }, reference = reference, cadence = plan.cadence,
+                features = listOf("Full HD 1080p at 60 FPS", "Extended AI credits", "Advanced app controls", "Ad-free · No watermark"),
+                button = "Choose"
+            )
+        }
+        val maxPlansForStack = maxPlans.map { plan ->
+            StackPlan(
+                title = plan.title, price = plan.samplePrice, suffix = "", saving = null, reference = null,
+                cadence = "Preview price · not for sale",
+                features = listOf(plan.feature, "4K recording and advanced FPS controls", "Highest AI credit allowance", "Priority creator support"),
+                button = "Preview"
+            )
+        }
+        val stack = if (selectedTier == 0) plusPlansForStack else maxPlansForStack
+        val chosenIndex = selectedPlan.coerceIn(0, stack.lastIndex)
+
+        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Text("Choose your CastDoo", color = CastDooPalette.Text, fontSize = if (compact) 19.sp else 22.sp, fontWeight = FontWeight.Bold)
-                    Text("One membership. More ways to create.", color = CastDooPalette.Muted, fontSize = 10.sp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Choose your CastDoo", color = SubInk, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("One membership. More ways to create.", color = SubInk.copy(alpha = .66f), fontSize = 13.sp)
                 }
                 if (onBack != null) {
-                    Text("Close", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClick = onBack).padding(6.dp))
-                }
-            }
-
-            Surface(
-                color = CastDooPalette.SurfaceRaised,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    listOf("PLUS", "MAX").forEachIndexed { index, name ->
-                        val selected = selectedTier == index
-                        Surface(
-                            color = if (selected) CastDooPalette.Accent else androidx.compose.ui.graphics.Color.Transparent,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).clickable { selectedTier = index }
-                        ) {
-                            Column(Modifier.padding(vertical = if (compact) 7.dp else 9.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(name, color = if (selected) androidx.compose.ui.graphics.Color.White else CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text(if (index == 0) "Available plan" else "Preview · Coming soon", color = if (selected) androidx.compose.ui.graphics.Color.White.copy(alpha = .85f) else CastDooPalette.Muted, fontSize = 8.sp)
-                            }
-                        }
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close", tint = SubInk, modifier = Modifier.size(20.dp))
                     }
                 }
             }
 
-            if (selectedTier == 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("PLUS", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                        Text("For everyday creators looking to level up.", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(20.dp)) {
-                        Text("1080p · 60 FPS", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp))
-                    }
+            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
+                listOf("Plus" to "Plus", "Max" to "Max · Preview").forEachIndexed { index, (_, label) ->
+                    val selected = selectedTier == index
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
+                            .background(if (selected) SubInk else Color.Transparent)
+                            .clickable { selectedTier = index },
+                        contentAlignment = Alignment.Center
+                    ) { Text(label, color = if (selected) SubLimeSoft else SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    plusPlanCards.forEachIndexed { index, plan ->
-                        val selected = selectedPlan == index
-                        val livePrice = plusProduct?.subscriptionOfferDetails
-                            ?.firstOrNull { it.basePlanId == plan.basePlanId }
-                            ?.pricingPhases?.pricingPhaseList?.lastOrNull()?.formattedPrice
-                        val displayPrice = livePrice ?: if (plusProduct == null) "—" else "Unavailable"
-                        Surface(
-                            color = if (selected) CastDooPalette.Ink else CastDooPalette.Surface,
-                            shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 13.dp, bottomEnd = 13.dp),
-                            border = BorderStroke(1.dp, if (selected) CastDooPalette.Ink else CastDooPalette.Rule),
-                            modifier = Modifier.weight(1f).clickable { selectedPlan = index }
-                        ) {
-                            Column(Modifier.padding(horizontal = 5.dp, vertical = if (compact) 8.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(plan.title, color = if (selected) androidx.compose.ui.graphics.Color.White else CastDooPalette.Text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(displayPrice, color = if (selected) androidx.compose.ui.graphics.Color.White else CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                val saving = remember(plusProduct, plan.basePlanId) {
-                                    val monthly = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == "monthly" }?.pricingPhases?.pricingPhaseList?.lastOrNull()?.priceAmountMicros
-                                    val current = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == plan.basePlanId }?.pricingPhases?.pricingPhaseList?.lastOrNull()?.priceAmountMicros
-                                    if (monthly != null && current != null && plan.months > 1 && monthly * plan.months > 0) {
-                                        (((monthly * plan.months - current).toDouble() / (monthly * plan.months).toDouble()) * 100).toInt().coerceAtLeast(0)
-                                    } else null
-                                }
-                                Text(
-                                    if (saving != null && saving > 0) "Save $saving%" else if (index == 0) "Flexible" else "Plan",
-                                    color = if (selected) CastDooPalette.SuccessSurface else CastDooPalette.Accent,
-                                    fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
+            }
 
-                val chosen = plusPlanCards[selectedPlan]
-                val offer = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == chosen.basePlanId }
-                val pricePhase = offer?.pricingPhases?.pricingPhaseList?.lastOrNull()
-                val monthlyMicros = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == "monthly" }?.pricingPhases?.pricingPhaseList?.lastOrNull()?.priceAmountMicros
-                val currentMicros = pricePhase?.priceAmountMicros
-                val referenceMicros = monthlyMicros?.times(chosen.months.toLong())
-                val savingsMicros = if (referenceMicros != null && currentMicros != null && referenceMicros > currentMicros) referenceMicros - currentMicros else null
-                Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(if (compact) 10.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text("YOUR PLAN", color = CastDooPalette.Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                Text("CastDoo Plus · ${chosen.title}", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                Text(pricePhase?.formattedPrice ?: if (plusProduct == null) "—" else "Unavailable", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text(chosen.cadence, color = CastDooPalette.Muted, fontSize = 8.sp)
-                            }
+            Column(Modifier.fillMaxWidth()) {
+                stack.forEachIndexed { index, plan ->
+                    PlanStackCard(
+                        plan = plan, index = index, selected = index == chosenIndex, isLast = index == stack.lastIndex, narrow = narrow,
+                        onSelect = { selectedPlan = index },
+                        onChoose = {
+                            if (index != chosenIndex) selectedPlan = index
+                            else legalMessage = if (selectedTier == 0) "Google Play checkout will be enabled after secure purchase verification is configured."
+                            else "Max is a preview only. Sample prices are not offers and cannot be purchased."
                         }
-                        if (savingsMicros != null && referenceMicros != null) {
-                            val savingPercent = (savingsMicros.toDouble() / referenceMicros.toDouble() * 100).toInt()
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text("Reference: ${pricePhase?.priceCurrencyCode ?: ""} ${"%.2f".format(referenceMicros / 1_000_000.0)}", color = CastDooPalette.Muted, fontSize = 9.sp, textDecoration = TextDecoration.LineThrough)
-                                Text("Save $savingPercent%", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        val features = listOf(
-                            "Full HD 1080p at 60 FPS",
-                            "Extended AI credits",
-                            "Advanced app controls",
-                            "Ad-free · No watermark"
+                    )
+                }
+            }
+
+            val chosen = plusPlanCards[chosenIndex.coerceAtMost(plusPlanCards.lastIndex)]
+            val offer = plusProduct?.subscriptionOfferDetails?.firstOrNull { it.basePlanId == chosen.basePlanId }
+            val billingNote = if (selectedTier != 0) "Max is a preview only. Sample prices are not offers and cannot be purchased."
+            else if (plusProduct == null) billingStatus
+            else if (offer == null) "This billing period is not active in Google Play yet."
+            else billingStatus
+            Text(
+                legalMessage.ifBlank { billingNote },
+                color = if (legalMessage.isBlank() && selectedTier == 0 && (plusProduct == null || offer == null)) Color(0xFF8A5A00) else SubInk.copy(alpha = .7f),
+                fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3
+            )
+
+            Row(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(start = 22.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (selectedTier == 0) "Show price per month" else "Max is not on sale yet", color = SubInk, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                if (selectedTier == 0) {
+                    Switch(
+                        checked = perMonth, onCheckedChange = { perMonth = it },
+                        colors = SwitchDefaults.colors(
+                            checkedTrackColor = SubLime, checkedThumbColor = Color.White, checkedBorderColor = SubLime,
+                            uncheckedTrackColor = Color(0xFFE3E5DB), uncheckedThumbColor = Color.White, uncheckedBorderColor = Color.Transparent
                         )
-                        features.forEach { feature ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Outlined.Check, contentDescription = null, tint = CastDooPalette.Success, modifier = Modifier.size(13.dp))
-                                Text(feature, color = CastDooPalette.Text, fontSize = 9.sp, maxLines = 1)
-                            }
-                        }
-                    }
+                    )
                 }
-                Text(
-                    if (plusProduct == null) billingStatus else if (offer == null) "This billing period is not active in Google Play yet." else billingStatus,
-                    color = if (plusProduct == null || offer == null) CastDooPalette.Warning else CastDooPalette.Muted,
-                    fontSize = 8.sp, maxLines = 2
-                )
-                Button(
-                    onClick = { legalMessage = "Google Play checkout will be enabled after secure purchase verification is configured." },
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth().height(if (compact) 42.dp else 46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, disabledContainerColor = CastDooPalette.Accent.copy(alpha = .45f))
-                ) { Text("Subscribe · Coming Soon", color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-            } else {
-                Text("MAX", color = CastDooPalette.Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text("For creators who want the full production suite.", color = CastDooPalette.Text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    maxPlans.forEachIndexed { index, plan ->
-                        val selected = selectedPlan == index
-                        Surface(
-                            color = if (selected) CastDooPalette.Ink else CastDooPalette.Surface,
-                            shape = RoundedCornerShape(topStart = 17.dp, topEnd = 17.dp, bottomStart = 13.dp, bottomEnd = 13.dp),
-                            border = BorderStroke(1.dp, if (selected) CastDooPalette.Ink else CastDooPalette.Rule),
-                            modifier = Modifier.weight(1f).clickable { selectedPlan = index }
-                        ) {
-                            Column(Modifier.padding(horizontal = 5.dp, vertical = if (compact) 8.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(plan.title, color = if (selected) androidx.compose.ui.graphics.Color.White else CastDooPalette.Text, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                Text(plan.samplePrice, color = if (selected) androidx.compose.ui.graphics.Color.White else CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Preview", color = if (selected) CastDooPalette.SuccessSurface else CastDooPalette.Accent, fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-                val selectedMax = maxPlans[selectedPlan]
-                Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(15.dp), border = BorderStroke(1.dp, CastDooPalette.Rule), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(if (compact) 10.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("MAX PREVIEW", color = CastDooPalette.Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                Text("CastDoo Max · ${selectedMax.title}", color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Text(selectedMax.samplePrice, color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                        }
-                        listOf(
-                            selectedMax.feature,
-                            "4K recording and advanced FPS controls",
-                            "Highest AI credit allowance",
-                            "Priority creator support"
-                        ).forEach { feature ->
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Outlined.Check, contentDescription = null, tint = CastDooPalette.Success, modifier = Modifier.size(13.dp))
-                                Text(feature, color = CastDooPalette.Text, fontSize = 9.sp, maxLines = 1)
-                            }
-                        }
-                        Text("Illustrative features and prices only. Max is not available for purchase yet.", color = CastDooPalette.Warning, fontSize = 8.sp)
-                    }
-                }
-                Button(
-                    onClick = { },
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth().height(if (compact) 42.dp else 46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, disabledContainerColor = CastDooPalette.Accent.copy(alpha = .45f))
-                ) { Text("MAX · Coming Soon", color = androidx.compose.ui.graphics.Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
             }
+            if (onBack != null) BlackPill("Maybe later", onBack)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
-                    if (index > 0) {
-                        Text("·", color = CastDooPalette.Muted, fontSize = 9.sp, modifier = Modifier.padding(horizontal = 6.dp))
-                    }
-                    Text(label, color = CastDooPalette.Accent, fontSize = 8.sp, modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
+                    if (index > 0) Text("·", color = SubInk.copy(alpha = .5f), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 7.dp))
+                    Text(label, color = SubInk.copy(alpha = .75f), fontSize = 12.sp, textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
                 }
             }
-            Text(
-                legalMessage.ifBlank { if (selectedTier == 0) "Prices are supplied by Google Play where available. Renewal and cancellation are managed in Google Play." else "Max is a preview only. Sample prices are not offers and cannot be purchased." },
-                color = CastDooPalette.Muted, fontSize = 8.sp, lineHeight = 11.sp, maxLines = 2
-            )
         }
+    }
+}
+
+// ───────────────────────── Look ─────────────────────────
+// Stacked plan cards: each card has a raised tab at the top left that dips into the card below it,
+// the selected card opens up and turns black, and the rest alternate lime and paper.
+
+private val SubLime = Color(0xFFB6E94A)
+private val SubLimeSoft = Color(0xFFDDF77D)
+private val SubPaper = Color(0xFFF4F4F2)
+private val SubInk = Color(0xFF1B1B1B)
+
+/** The soft white-to-lime wash behind the whole page. Drawn by the app shell so it also fills the status bar. */
+internal val CastDooSubscriptionBackground: Brush = Brush.verticalGradient(listOf(Color(0xFFFCFEF6), Color(0xFFEBF7C8), Color(0xFFDDF08F)))
+
+private val CardMinHeight = 125.dp
+private val CardOverlap = 34.dp
+
+/** A card with a raised tab at the top left that steps down, along a smooth S-curve, to the right-hand side. */
+private class PlanCardShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val r = with(density) { 28.dp.toPx() }
+        val bottomR = with(density) { 32.dp.toPx() }
+        val drop = with(density) { 35.dp.toPx() }
+        val w = size.width
+        val h = size.height
+        val tabEnd = w * 0.46f
+        val half = drop * 1.4f
+        val path = Path().apply {
+            moveTo(0f, r)
+            quadraticBezierTo(0f, 0f, r, 0f)
+            lineTo(tabEnd - half, 0f)
+            cubicTo(tabEnd, 0f, tabEnd, drop, tabEnd + half, drop)
+            lineTo(w - r, drop)
+            quadraticBezierTo(w, drop, w, drop + r)
+            lineTo(w, h - bottomR)
+            quadraticBezierTo(w, h, w - bottomR, h)
+            lineTo(bottomR, h)
+            quadraticBezierTo(0f, h, 0f, h - bottomR)
+            close()
+        }
+        return Outline.Generic(path)
+    }
+}
+
+/** How much cheaper a plan is than paying the monthly price for the same months. Null when it isn't cheaper or the prices aren't known. */
+internal fun plusSavingPercent(monthlyMicros: Long?, currentMicros: Long?, months: Int): Int? {
+    if (monthlyMicros == null || currentMicros == null || months <= 1) return null
+    val reference = monthlyMicros * months
+    if (reference <= 0) return null
+    val percent = (((reference - currentMicros).toDouble() / reference.toDouble()) * 100).toInt().coerceAtLeast(0)
+    return if (percent > 0) percent else null
+}
+
+/** The price of one month of a plan, in micros. */
+internal fun perMonthMicros(totalMicros: Long, months: Int): Long = if (months <= 1) totalMicros else totalMicros / months
+
+private fun formatPlanPrice(micros: Long, currencyCode: String): String {
+    val amount = micros / 1_000_000.0
+    return runCatching {
+        NumberFormat.getCurrencyInstance(Locale.getDefault()).apply { currency = Currency.getInstance(currencyCode) }.format(amount)
+    }.getOrElse { "$currencyCode ${"%.2f".format(amount)}" }
+}
+
+private class StackPlan(
+    val title: String,
+    val price: String,
+    val suffix: String,
+    val saving: String?,
+    val reference: String?,
+    val cadence: String,
+    val features: List<String>,
+    val button: String
+)
+
+@Composable
+private fun PlanStackCard(
+    plan: StackPlan,
+    index: Int,
+    selected: Boolean,
+    isLast: Boolean,
+    narrow: Boolean,
+    onSelect: () -> Unit,
+    onChoose: () -> Unit
+) {
+    val bg by animateColorAsState(if (selected) SubInk else if (index % 2 == 0) SubLime else SubPaper, label = "planCard")
+    val text = if (selected) Color.White else SubInk
+    val soft = if (selected) Color.White.copy(alpha = .62f) else SubInk.copy(alpha = .62f)
+    val pillColor = if (selected) SubLimeSoft else Color.White
+    val pillWidth = if (narrow) 92.dp else 108.dp
+    Box(
+        Modifier.fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val hidden = if (isLast) 0 else CardOverlap.roundToPx()
+                layout(placeable.width, (placeable.height - hidden).coerceAtLeast(0)) { placeable.place(0, 0) }
+            }
+            .animateContentSize()
+            .heightIn(min = CardMinHeight)
+            .clip(PlanCardShape())
+            .background(bg)
+            .clickable(onClick = onSelect)
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, top = 17.dp, bottom = 22.dp + if (isLast) 0.dp else CardOverlap)
+        ) {
+            Text(plan.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(plan.price, color = text, fontSize = if (narrow) 24.sp else 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+                if (plan.suffix.isNotEmpty()) Text(plan.suffix, color = soft, fontSize = 13.sp, modifier = Modifier.padding(start = 3.dp, bottom = 5.dp))
+            }
+            if (selected) {
+                if (plan.saving != null) Text(plan.saving, color = SubLimeSoft, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                if (plan.reference != null) Text(plan.reference, color = soft, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
+                Text(plan.cadence, color = soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(16.dp))
+                plan.features.forEach { feature ->
+                    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(24.dp).clip(CircleShape).background(SubLimeSoft), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = SubInk, modifier = Modifier.size(15.dp))
+                        }
+                        Text(feature, color = text, fontSize = 15.sp, lineHeight = 20.sp)
+                    }
+                }
+            }
+        }
+        ChooseButton(plan.button, pillColor, pillWidth, onChoose)
+    }
+}
+
+@Composable
+private fun BoxScope.ChooseButton(label: String, color: Color, width: Dp, onClick: () -> Unit) {
+    Box(
+        Modifier.align(Alignment.TopEnd).padding(end = 18.dp, top = 54.dp)
+            .width(width).height(46.dp).clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = SubInk, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+}
+
+@Composable
+private fun BlackPill(label: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(50)).background(SubInk).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
     }
 }
