@@ -10,10 +10,11 @@
     {
       "class_name": "CastDooAdminContainer",
       "scheduling_policy": "durable_object",
-      "max_instances": 1,
-      "instances": 1,
       "images": {
-        "base": { "dockerfile": "admin-api/Dockerfile" }
+        "base": {
+          "dockerfile": "admin-api/Dockerfile",
+          "build_context": "."
+        }
       }
     }
   ],
