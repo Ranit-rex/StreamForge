@@ -126,8 +126,8 @@ async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
  let mongoClient=null,mongoDb=null;
  const needsMongo=(u.pathname==="/health/mongodb"||u.pathname==="/api/admin/pair"||u.pathname==="/api/admin/unpair"||(u.pathname.startsWith("/api/")&&!u.pathname.startsWith("/api/infra/telemetry")&&!u.pathname.startsWith("/api/admin/infrastructure/")&&!u.pathname.startsWith("/api/admin/discovery")));
- if(needsMongo&&env.MONGODB_URI){mongoClient=new MongoClient(env.MONGODB_URI,{serverSelectionTimeoutMS:8000,maxPoolSize:5,minPoolSize:0});await mongoClient.connect();mongoDb=mongoClient.db(env.MONGODB_DATABASE||"streamforge");}
  try{
+ if(needsMongo&&env.MONGODB_URI){mongoClient=new MongoClient(env.MONGODB_URI,{serverSelectionTimeoutMS:8000,maxPoolSize:5,minPoolSize:0});await mongoClient.connect();mongoDb=mongoClient.db(env.MONGODB_DATABASE||"streamforge");}
  if(u.pathname==="/health/mongodb"){
   if(!mongoDb)return out({ok:false,mongodb:false,error:"MongoDB connection is not configured"},503);
   await mongoDb.command({ping:1});
@@ -141,6 +141,8 @@ async function route(req,env){
   const [x,s]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first(),env.DB.prepare("SELECT COUNT(*) n FROM infra_status_current").first()]);
   return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
  }
+ const publicRelease=u.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
+ if(req.method==="GET"&&publicRelease){if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);const release=await mongoDb.collection("app_releases").findOne({_id:publicRelease[1]});return out(release||{track:publicRelease[1],versionName:"1.0.0",versionCode:1,minimumVersionCode:1,forceUpdate:false,updateUrl:"",releaseNotes:""});}
  if(req.method==="POST"&&u.pathname==="/api/infra/telemetry"){
   const identity=await appIdentity(req,env);if(!identity)return out({error:"Sign in required"},401);
   let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
