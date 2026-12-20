@@ -19,3 +19,6 @@ local.properties
 **/build/
 *.apk
 *.aab
+
+# Firebase Functions local sender configuration
+functions/.env.castdoo
