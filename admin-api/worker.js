@@ -106,6 +106,26 @@ async function unpairAdminDevice(req,env,mongoDb){
  return out({unpaired:true});
 }
 async function appIdentity(req,env){const claims=await firebaseClaims(req,env);return claims?.sub?{id:claims.sub,provider:"firebase",email:String(claims.email||"").trim().toLowerCase()}:null;}
+let firebaseAdminToken={value:"",expiresAt:0};
+function base64UrlBytes(bytes){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replaceAll("=","").replaceAll("+","-").replaceAll("/","_");}
+function base64UrlText(value){return base64UrlBytes(new TextEncoder().encode(value));}
+function pemBytes(pem){const raw=String(pem||"").replace("-----BEGIN PRIVATE KEY-----","").replace("-----END PRIVATE KEY-----","").replaceAll("\\n","").replaceAll("\\r","").replaceAll(" ","");return Uint8Array.from(atob(raw),c=>c.charCodeAt(0));}
+async function firebaseAdminAccessToken(env){
+ if(firebaseAdminToken.value&&firebaseAdminToken.expiresAt>Date.now()+60000)return firebaseAdminToken.value;
+ let sa;try{sa=JSON.parse(String(env.FIREBASE_SERVICE_ACCOUNT_CASTDOO||""));}catch{throw Object.assign(new Error("Firebase Admin service-account secret is missing or invalid."),{status:503});}
+ if(!sa?.client_email||!sa?.private_key||sa.project_id!==String(env.FIREBASE_PROJECT_ID||"castdoo"))throw Object.assign(new Error("Firebase Admin service account must belong to the CastDoo project."),{status:503});
+ const now=Math.floor(Date.now()/1000),header=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),claim=base64UrlText(JSON.stringify({iss:sa.client_email,scope:"https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),unsigned=header+"."+claim;
+ const key=await crypto.subtle.importKey("pkcs8",pemBytes(sa.private_key),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+ const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned)),assertion=unsigned+"."+base64UrlBytes(new Uint8Array(signature));
+ const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})});
+ const payload=await response.json().catch(()=>({}));if(!response.ok||!payload.access_token)throw Object.assign(new Error("Could not obtain Firebase Admin API access token."),{status:503});
+ firebaseAdminToken={value:payload.access_token,expiresAt:Date.now()+Number(payload.expires_in||3600)*1000};return firebaseAdminToken.value;
+}
+async function firebaseAdminRequest(env,method,endpoint,payload){
+ const token=await firebaseAdminAccessToken(env),url="https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(String(env.FIREBASE_PROJECT_ID||"castdoo"))+"/"+endpoint;
+ const response=await fetch(url,{method,headers:{authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
+ const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firebase Auth Admin API returned HTTP "+response.status),{status:response.status});return data;
+}
 async function servers(db){const r=await db.prepare("SELECT * FROM infra_servers ORDER BY provider,id").all();return r.results||[];}
 async function probe(s){
  const at=Date.now();if(!s.enabled)return {id:s.id,health:"disabled",at};
@@ -182,15 +202,15 @@ async function route(req,env){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   const eligible=(await servers(env.DB)).filter(s=>["party-signaling","chat-api","party-rooms"].includes(String(s.role||"")));
   if(!env.CASTDOO_ADMIN_CONTROL_TOKEN){const unavailable=eligible.map(s=>({serverId:s.id,serverName:s.name,provider:s.provider,available:false,error:"Admin API control token is not configured.",rooms:[]}));return out({rooms:[],servers:unavailable,availableServers:0,unavailableServers:unavailable.length,canManage:false});}
-  const results=await Promise.all(eligible.map(async s=>{try{const r=await fetch(String(s.endpoint||"").replace(/\\/+$/,"")+"/api/voice/admin/rooms",{headers:{authorization:"Bearer "+env.CASTDOO_ADMIN_CONTROL_TOKEN,accept:"application/json"},signal:AbortSignal.timeout(8000)}),data=await r.json().catch(()=>({}));if(!r.ok)return {serverId:s.id,serverName:s.name,provider:s.provider,available:false,status:r.status,error:r.status===404?"Room control endpoint is not deployed on this server.":r.status===401?"Admin control token is missing or mismatched.":"Server returned HTTP "+r.status,rooms:[]};return {serverId:s.id,serverName:s.name,provider:s.provider,available:true,rooms:Array.isArray(data.rooms)?data.rooms:[]};}catch(e){return {serverId:s.id,serverName:s.name,provider:s.provider,available:false,error:String(e.message||"Server unavailable").slice(0,120),rooms:[]};}}));
+  const results=await Promise.all(eligible.map(async s=>{try{const r=await fetch(String(s.endpoint||"").replace(/\/+$/,"")+"/api/voice/admin/rooms",{headers:{authorization:"Bearer "+env.CASTDOO_ADMIN_CONTROL_TOKEN,accept:"application/json"},signal:AbortSignal.timeout(8000)}),data=await r.json().catch(()=>({}));if(!r.ok)return {serverId:s.id,serverName:s.name,provider:s.provider,available:false,status:r.status,error:r.status===404?"Room control endpoint is not deployed on this server.":r.status===401?"Admin control token is missing or mismatched.":"Server returned HTTP "+r.status,rooms:[]};return {serverId:s.id,serverName:s.name,provider:s.provider,available:true,rooms:Array.isArray(data.rooms)?data.rooms:[]};}catch(e){return {serverId:s.id,serverName:s.name,provider:s.provider,available:false,error:String(e.message||"Server unavailable").slice(0,120),rooms:[]};}}));
   const rooms=results.flatMap(s=>s.rooms.map(room=>({...room,serverId:s.serverId,serverName:s.serverName,provider:s.provider})));return out({rooms,servers:results,availableServers:results.filter(s=>s.available).length,unavailableServers:results.filter(s=>!s.available).length,canManage:true});
  }
- const opMatch=u.pathname.match(/^\\/api\\/admin\\/operations\\/rooms\\/([a-zA-Z0-9_-]+)\\/([0-9]{5,6})\\/(stop|delete)$/);
+ const opMatch=u.pathname.match(/^\/api\/admin\/operations\/rooms\/([a-zA-Z0-9_-]+)\/([0-9]{5,6})\/(stop|delete)$/);
  if(req.method==="POST"&&opMatch){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   if(!env.CASTDOO_ADMIN_CONTROL_TOKEN)return out({error:"Admin API control token is not configured."},503);
   const [,serverId,roomId,action]=opMatch,server=await env.DB.prepare("SELECT id,name,provider,endpoint FROM infra_servers WHERE id=?").bind(serverId).first();if(!server)return out({error:"Party server not found."},404);
-  try{const r=await fetch(String(server.endpoint||"").replace(/\\/+$/,"")+"/api/voice/admin/rooms/"+encodeURIComponent(roomId)+"/"+action,{method:"POST",headers:{authorization:"Bearer "+env.CASTDOO_ADMIN_CONTROL_TOKEN,accept:"application/json"},signal:AbortSignal.timeout(10000)}),data=await r.json().catch(()=>({}));if(!r.ok)return out({error:data.error||"Room control action failed."},r.status);if(mongoDb)await mongoDb.collection("admin_audit_logs").insertOne({action:"party_room."+action,serverId,roomId,provider:server.provider,createdAt:new Date()});return out({ok:true,serverId,roomId,action,...data});}catch(e){return out({error:"Room control action failed."},502);}
+  try{const r=await fetch(String(server.endpoint||"").replace(/\/+$/,"")+"/api/voice/admin/rooms/"+encodeURIComponent(roomId)+"/"+action,{method:"POST",headers:{authorization:"Bearer "+env.CASTDOO_ADMIN_CONTROL_TOKEN,accept:"application/json"},signal:AbortSignal.timeout(10000)}),data=await r.json().catch(()=>({}));if(!r.ok)return out({error:data.error||"Room control action failed."},r.status);if(mongoDb)await mongoDb.collection("admin_audit_logs").insertOne({action:"party_room."+action,serverId,roomId,provider:server.provider,createdAt:new Date()});return out({ok:true,serverId,roomId,action,...data});}catch(e){return out({error:"Room control action failed."},502);}
  }
  const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/api/admin/users/")&&req.method==="PATCH");
  if(adminUsersPath){
