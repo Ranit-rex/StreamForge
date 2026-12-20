@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'admin-api/worker.js'
+      - 'admin-api/package.json'
       - 'admin-api/d1/**'
       - 'wrangler.castdoo-admin-api.jsonc'
       - '.github/workflows/deploy-castdoo-admin-cloudflare.yml'
@@ -38,11 +39,8 @@ jobs:
             echo "::error::Missing CLOUDFLARE_API_TOKEN_1 repository secret."
             exit 1
           fi
-      - name: Apply idempotent D1 schema
-        run: npx --yes wrangler@latest d1 execute castdoo-admin-status --remote --file admin-api/d1/schema.sql --config wrangler.castdoo-admin-api.jsonc
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
-          CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
+      - name: Install Worker dependencies
+        run: npm install --prefix admin-api --no-audit --no-fund
       - name: Sync private Admin pairing secret
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
@@ -60,3 +58,5 @@ jobs:
         run: |
           curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
             https://castdoo-admin-api.gameyt444.workers.dev/health
+          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
+            https://castdoo-admin-api.gameyt444.workers.dev/health/mongodb
