@@ -4,7 +4,7 @@ const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:H
 const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
 async function firebaseClaims(req,env){
  try{
-  const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1]; if(!token)return null;
+  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]; if(!token)return null;
   const [a,b,c]=token.split("."); if(!c)return null;
   const h=JSON.parse(new TextDecoder().decode(decode(a))), p=JSON.parse(new TextDecoder().decode(decode(b))), now=Date.now()/1000;
   const project=String(env.FIREBASE_PROJECT_ID||"castdoo");
@@ -29,7 +29,7 @@ async function supabaseRest(env,table,params={},method="GET",payload=null){
 async function appIdentity(req,env){
  const firebase=await firebaseClaims(req,env);
  if(firebase?.sub)return {id:firebase.sub,provider:"firebase",email:String(firebase.email||"").trim().toLowerCase()};
- const bearer=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const bearer=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  const {url,key}=supabaseConfig(env);if(!bearer||!url||!key)return null;
  try{const r=await fetch(url+"/auth/v1/user",{headers:{apikey:key,Authorization:"Bearer "+bearer},signal:AbortSignal.timeout(7000)});if(!r.ok)return null;const u=await r.json();return u?.id?{id:u.id,provider:"supabase",email:String(u.email||"").trim().toLowerCase()}:null;}catch{return null;}
 }
@@ -92,7 +92,7 @@ async function route(req,env){
     return out({access_mode:rows[0]?.access_mode||mode});
    }
    if(req.method==="POST"&&u.pathname==="/api/admin/discovery/allowlist"){
-    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const email=String(input.email||"").trim().toLowerCase();if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return out({error:"Enter a valid email address."},400);
+    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const email=String(input.email||"").trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return out({error:"Enter a valid email address."},400);
     const existing=await supabaseRest(env,"discovery_allowed_emails",{email:"eq."+email,select:"email",limit:"1"}),rows=existing.length?existing:await supabaseRest(env,"discovery_allowed_emails",{select:"email,added_at,added_by"},"POST",{email,added_by:"admin"});
     await supabaseRest(env,"castdoo_infra_audit_logs",{},"POST",{actor:"admin",action:"discovery.email.added",target_id:email,details:{}});return out({email:rows[0]?.email||email});
    }
