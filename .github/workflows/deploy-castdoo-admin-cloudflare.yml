@@ -1,0 +1,32 @@
+name: Deploy CastDoo Admin API to Cloudflare Containers
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castdoo-admin-api-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Admin API and Worker syntax
+        run: |
+          node --check admin-api/server.js
+          node --check admin-api/party-s4.js
+          node --check admin-api/cloudflare-worker.js
+      - name: Verify Docker
+        run: docker info
+      - name: Deploy Worker and Container image
+        run: npx --yes wrangler@latest deploy --config wrangler.castdoo-admin-api.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
