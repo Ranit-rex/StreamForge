@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "castdoo-admin-api",
+  "main": "admin-api/cloudflare-worker.js",
+  "compatibility_date": "2026-12-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "CastDooAdminContainer",
+      "scheduling_policy": "durable_object",
+      "max_instances": 1,
+      "instances": 1,
+      "images": {
+        "base": { "dockerfile": "admin-api/Dockerfile" }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "CASTDOO_ADMIN_API", "class_name": "CastDooAdminContainer" }
+    ]
+  },
+  "exports": {
+    "CastDooAdminContainer": { "type": "durable-object", "storage": "sqlite" }
+  }
+}
