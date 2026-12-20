@@ -1,6 +1,10 @@
 import { initializeApp } from "firebase-admin/app";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { GoogleAuth } from "google-auth-library";
+import { createHash } from "node:crypto";
+import { defineJsonSecret } from "firebase-functions/params";
+import * as logger from "firebase-functions/logger";
 
 initializeApp();
 const db = getFirestore();
@@ -43,11 +47,6 @@ export const publishAppRelease = onCall(
 
 // Google Play subscription verification. The service-account JSON is stored only
 // in Firebase Secret Manager; it is never shipped in the Android application.
-import { GoogleAuth } from "google-auth-library";
-import { createHash } from "node:crypto";
-import { defineJsonSecret } from "firebase-functions/params";
-import * as logger from "firebase-functions/logger";
-
 const CASTDOO_PLAY_SERVICE_ACCOUNT = defineJsonSecret<{
   client_email: string;
   private_key: string;
