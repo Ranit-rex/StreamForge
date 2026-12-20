@@ -201,7 +201,7 @@ async function route(req,env){
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/users"){
     const users=[];let pageToken=null;
-    do{const page=await firebaseAdminRequest(env,"POST","accounts:query",{maxResults:1000,...(pageToken?{nextPageToken:pageToken}:{})});for(const user of page.users||[])users.push(user);pageToken=page.nextPageToken||null;}while(pageToken&&users.length<10000);
+    do{const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");const page=await firebaseAdminRequest(env,"GET",endpoint,null);for(const user of page.users||[])users.push(user);pageToken=page.nextPageToken||null;}while(pageToken&&users.length<10000);
     const profiles=await mongoDb.collection("app_users").find({uid:{$in:users.map(x=>x.localId)}}).limit(10000).toArray(),byUid=new Map(profiles.map(x=>[String(x.uid),x]));
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
     const rows=users.map(user=>{const p=byUid.get(String(user.localId))||{};return {id:String(user.localId),uid:String(user.localId),firebaseUid:String(user.localId),authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(user.photoUrl||p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline||false),isOnline:Boolean(p.online||p.isOnline||false),disabled:user.disabled===true,createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:p.lastSeenAt||""};}).filter(x=>!q||[x.uid,x.email,x.displayName,x.username].some(v=>String(v).toLowerCase().includes(q))).slice(0,1000);
