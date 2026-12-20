@@ -9,7 +9,7 @@ Updated: 2026-12-20
 - D1 stores infrastructure status history, telemetry batches, server policies, and pairing-attempt rate limits.
 - MongoDB connectivity is verified by the deployed `/health/mongodb` ping.
 - Render proxy and `LEGACY_ADMIN_API` Worker binding have been removed. Admin APK routes use the Cloudflare Worker; any truly unsupported route returns HTTP 501 instead of silently falling back to Render.
-- Owner device pairing/unpairing and Firebase email/password Owner sign-in are implemented.
+- Firebase email/password Admin sign-in and role assignment are implemented. Shared-code pairing was retired; the old pairing route is no longer served.
 - Mongo-backed Admin routes migrated: reports read/update, campaigns, audit, device inventory, announcements, app config, release metadata, home posters, analytics summary/trends, actions summary, support conversations/calling, and email-based role assignments.
 - Infrastructure overview/metrics/history/export, server policy updates, and per-server history cleanup run on D1.
 - Worker deployment workflow runs syntax/config validation and smoke tests for health, MongoDB, public posters, and anonymous rejection on protected Admin endpoints.
@@ -34,6 +34,6 @@ The Admin API has no Supabase dependency. Firebase Auth is the only identity pro
 - `MONGODB_URI` (existing MongoDB Atlas database).
 - `NEON_DATABASE_URL` (existing community registry only; not an auth provider).
 - `CASTDOO_ADMIN_CONTROL_TOKEN` (Party room control calls).
-- `AI_PROVIDER_ENCRYPTION_KEY` (still needs to be added as a Cloudflare Secret before saving AI provider keys).
+- `AI_PROVIDER_ENCRYPTION_KEY` (configured as a Cloudflare Secret for encrypted provider-key storage).
 
 Do not put secret values in Git. MongoDB and Neon data are not being migrated or copied. Do not stop Render dependencies for any other production app paths until the remaining Party S4 and user-side support call flows pass their own contract and end-to-end tests.
