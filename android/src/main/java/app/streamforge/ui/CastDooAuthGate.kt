@@ -447,7 +447,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                         username = cleanUsername, displayName = cleanName
                                                     ) { success, message ->
                                                         if (success) {
-                                                            setCastDooAuthProvider(context, "google")
                                                             authMailAddress = cleanEmail
                                                             authMailStatus = ""
                                                             newUser.sendEmailVerification()
@@ -461,7 +460,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                                     busy = false
                                                                     authenticated = false
                                                                     checking = false
-                                                                    auth.signOut()
                                                                     authMailStatus = "We could not send the verification email: ${verifyError.localizedMessage ?: "Please try again."}"
                                                                     showVerificationPage = true
                                                                 }
