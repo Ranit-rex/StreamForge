@@ -105,7 +105,9 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var showEdit by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }\n    var showResetEmailPage by remember { mutableStateOf(false) }\n    var resetEmailBusy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    var showResetEmailPage by remember { mutableStateOf(false) }
+    var resetEmailBusy by remember { mutableStateOf(false) }
 
     fun openWebsite(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
