@@ -301,11 +301,11 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         val stack = if (selectedTier == 0) plusPlansForStack else maxPlansForStack
         val chosenIndex = selectedPlan.coerceIn(0, stack.lastIndex)
 
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Choose your CastDoo", color = SubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("One membership. More ways to create.", color = SubInk.copy(alpha = .66f), fontSize = 13.sp)
+                    Text("Choose your CastDoo", color = SubInk, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Text("One membership. More ways to create.", color = SubInk.copy(alpha = .66f), fontSize = 12.sp)
                 }
                 if (onBack != null) {
                     Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
@@ -314,8 +314,8 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
 
-            Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
-                listOf("Plus" to "Plus", "Max" to "Max · Preview").forEachIndexed { index, (_, label) ->
+            Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
+                listOf("Plus" to "Plus").forEachIndexed { index, (_, label) ->
                     val selected = selectedTier == index
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
@@ -369,7 +369,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     )
                 }
             }
-            if (onBack != null) BlackPill("Maybe later", onBack)
+            
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
@@ -420,8 +420,8 @@ private val SubInk = Color(0xFF1B1B1B)
 /** The soft white-to-lime wash behind the whole page. Drawn by the app shell so it also fills the status bar. */
 internal val CastDooSubscriptionBackground: Brush = Brush.verticalGradient(listOf(Color(0xFFFCFEF6), Color(0xFFEBF7C8), Color(0xFFDDF08F)))
 
-private val CardMinHeight = 112.dp
-private val CardOverlap = 28.dp
+private val CardMinHeight = 100.dp
+private val CardOverlap = 24.dp
 
 /** A card with a raised tab at the top left that steps down, along a smooth S-curve, to the right-hand side. */
 private class PlanCardShape : Shape {
@@ -509,7 +509,7 @@ private fun PlanStackCard(
             .clickable(onClick = onSelect)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 18.dp + if (isLast) 0.dp else CardOverlap)
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 11.dp, bottom = 14.dp + if (isLast) 0.dp else CardOverlap)
         ) {
             Text(plan.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.Bottom) {
@@ -520,26 +520,26 @@ private fun PlanStackCard(
                 if (plan.saving != null) Text(plan.saving, color = SubLimeSoft, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                 if (plan.reference != null) Text(plan.reference, color = soft, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
                 Text(plan.cadence, color = soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(7.dp))
                 plan.features.forEach { feature ->
-                    Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(24.dp).clip(CircleShape).background(SubLimeSoft), contentAlignment = Alignment.Center) {
+                    Row(Modifier.padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(SubLimeSoft), contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Check, contentDescription = null, tint = SubInk, modifier = Modifier.size(13.dp))
                         }
-                        Text(feature, color = text, fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(feature, color = text, fontSize = 13.sp, lineHeight = 16.sp)
                     }
                 }
             }
         }
-        ChooseButton(plan.button, pillColor, pillWidth, onChoose)
+        ChooseButton(if (selected) "Continue" else "Select", pillColor, pillWidth, onChoose)
     }
 }
 
 @Composable
 private fun BoxScope.ChooseButton(label: String, color: Color, width: Dp, onClick: () -> Unit) {
     Box(
-        Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 48.dp)
-            .width(width).height(40.dp).clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick),
+        Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = 42.dp)
+            .width(width).height(34.dp).clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { Text(label, color = SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }
