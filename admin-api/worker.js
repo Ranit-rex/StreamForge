@@ -2,18 +2,36 @@ const H={"content-type":"application/json; charset=utf-8","cache-control":"no-st
 const DAY=86400000; let keys={items:[],until:0};
 const out=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:H});
 const decode=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
-async function admin(req,env){
+async function firebaseClaims(req,env){
  try{
-  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]; if(!token)return false;
-  const [a,b,c]=token.split("."); if(!c)return false;
+  const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1]; if(!token)return null;
+  const [a,b,c]=token.split("."); if(!c)return null;
   const h=JSON.parse(new TextDecoder().decode(decode(a))), p=JSON.parse(new TextDecoder().decode(decode(b))), now=Date.now()/1000;
   const project=String(env.FIREBASE_PROJECT_ID||"castdoo");
-  if(h.alg!=="RS256"||p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||!Number.isFinite(p.exp)||p.iat>now+60||p.auth_time>now+60||p.exp<=now||p.auth_time>p.exp||p.admin!==true)return false;
-  if(keys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return false;keys={items:(await r.json()).keys||[],until:Date.now()+3600000};}
-  const jwk=keys.items.find(x=>x.kid===h.kid);if(!jwk)return false;
+  if(h.alg!=="RS256"||p.aud!==project||p.iss!=="https://securetoken.google.com/"+project||typeof p.sub!=="string"||!p.sub||p.sub.length>128||!Number.isFinite(p.iat)||!Number.isFinite(p.auth_time)||!Number.isFinite(p.exp)||p.iat>now+60||p.auth_time>now+60||p.exp<=now||p.auth_time>p.exp)return null;
+  if(keys.until<Date.now()){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)return null;keys={items:(await r.json()).keys||[],until:Date.now()+3600000};}
+  const jwk=keys.items.find(x=>x.kid===h.kid);if(!jwk)return null;
   const k=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  return crypto.subtle.verify("RSASSA-PKCS1-v1_5",k,decode(c),new TextEncoder().encode(a+"."+b));
- }catch{return false;}
+  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",k,decode(c),new TextEncoder().encode(a+"."+b)))return null;
+  return p;
+ }catch{return null;}
+}
+async function admin(req,env){const p=await firebaseClaims(req,env);return p?.admin===true;}
+const supabaseConfig=env=>({url:String(env.SUPABASE_URL||"").replace(/\\/+$/,""),key:String(env.SUPABASE_SERVICE_ROLE_KEY||env.SUPABASE_SERVICE_KEY||"")});
+async function supabaseRest(env,table,params={},method="GET",payload=null){
+ const {url,key}=supabaseConfig(env);if(!url||!key)throw Object.assign(new Error("Supabase service credentials are not configured on Cloudflare Worker"),{status:503});
+ const q=new URLSearchParams(params),headers={apikey:key,Authorization:"Bearer "+key,Accept:"application/json"};
+ if(payload!==null){headers["Content-Type"]="application/json";headers.Prefer="return=representation";}
+ const r=await fetch(url+"/rest/v1/"+table+(q.size?"?"+q.toString():""),{method,headers,...(payload!==null?{body:JSON.stringify(payload)}:{})});
+ const raw=await r.text();if(!r.ok)throw Object.assign(new Error("Supabase "+table+" request failed ("+r.status+"): "+raw.slice(0,200)),{status:502});
+ return raw?JSON.parse(raw):[];
+}
+async function appIdentity(req,env){
+ const firebase=await firebaseClaims(req,env);
+ if(firebase?.sub)return {id:firebase.sub,provider:"firebase",email:String(firebase.email||"").trim().toLowerCase()};
+ const bearer=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const {url,key}=supabaseConfig(env);if(!bearer||!url||!key)return null;
+ try{const r=await fetch(url+"/auth/v1/user",{headers:{apikey:key,Authorization:"Bearer "+bearer},signal:AbortSignal.timeout(7000)});if(!r.ok)return null;const u=await r.json();return u?.id?{id:u.id,provider:"supabase",email:String(u.email||"").trim().toLowerCase()}:null;}catch{return null;}
 }
 async function servers(db){const r=await db.prepare("SELECT * FROM infra_servers ORDER BY provider,id").all();return r.results||[];}
 async function probe(s){
@@ -49,6 +67,40 @@ async function route(req,env){
   if(!last?.checked_at||Date.now()-Number(last.checked_at)>60000)await collect(env.DB);
   const [x,s]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first(),env.DB.prepare("SELECT COUNT(*) n FROM infra_status_current").first()]);
   return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
+ }
+ if(req.method==="POST"&&u.pathname==="/api/infra/telemetry"){
+  const identity=await appIdentity(req,env);if(!identity)return out({error:"Sign in required"},401);
+  let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
+  const integer=(v,max=1000000000)=>Number.isSafeInteger(Number(v))&&Number(v)>=0&&Number(v)<=max?Number(v):null;
+  const activeRooms=integer(input.activeRooms,1000000),roomPollCount=integer(input.roomPollCount,100000000),pollWindowSeconds=integer(input.pollWindowSeconds,3600),requestCount=integer(input.requestCount,100000000),errorCount=integer(input.errorCount,100000000),streamBytes=integer(input.streamBytes,Number.MAX_SAFE_INTEGER);
+  if([activeRooms,roomPollCount,pollWindowSeconds,requestCount,errorCount,streamBytes].some(v=>v===null)||pollWindowSeconds<1||errorCount>requestCount)return out({error:"Invalid telemetry batch"},400);
+  const latencyP50=input.latencyP50Ms==null?null:integer(input.latencyP50Ms,600000),latencyP95=input.latencyP95Ms==null?null:integer(input.latencyP95Ms,600000);
+  if((input.latencyP50Ms!=null&&latencyP50===null)||(input.latencyP95Ms!=null&&latencyP95===null))return out({error:"Invalid latency values"},400);
+  try{await supabaseRest(env,"castdoo_infra_telemetry_batches",{},"POST",{source:"android",actor_id:identity.id,identity_provider:identity.provider,app_version:String(input.appVersion||"").slice(0,40)||null,provider:String(input.provider||"").slice(0,40)||null,server_id:String(input.serverId||"").slice(0,120)||null,active_rooms:activeRooms,room_poll_count:roomPollCount,poll_window_seconds:pollWindowSeconds,request_count:requestCount,error_count:errorCount,latency_p50_ms:latencyP50,latency_p95_ms:latencyP95,stream_bytes:streamBytes,metadata:input.metadata&&typeof input.metadata==="object"&&!Array.isArray(input.metadata)?input.metadata:{}});return out({accepted:true},202);}catch(e){return out({error:e.status?e.message:"Infrastructure telemetry storage failed"},e.status||500);}
+ }
+ if(u.pathname.startsWith("/api/admin/discovery")){
+  if(!await admin(req,env))return out({error:"Admin access required"},401);
+  try{
+   if(req.method==="GET"&&u.pathname==="/api/admin/discovery"){
+    const [settings,emails]=await Promise.all([supabaseRest(env,"discovery_settings",{select:"access_mode,updated_at",id:"eq.true",limit:"1"}),supabaseRest(env,"discovery_allowed_emails",{select:"email,added_at,added_by",order:"added_at.desc",limit:"500"})]);
+    return out({access_mode:settings[0]?.access_mode||"private",emails});
+   }
+   if(req.method==="PUT"&&u.pathname==="/api/admin/discovery/settings"){
+    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const mode=String(input.access_mode||"");if(!["private","public"].includes(mode))return out({error:"Access mode must be private or public."},400);
+    const rows=await supabaseRest(env,"discovery_settings",{id:"eq.true",select:"access_mode,updated_at"},"PATCH",{access_mode:mode,updated_at:new Date().toISOString()});
+    await supabaseRest(env,"castdoo_infra_audit_logs",{},"POST",{actor:"admin",action:"discovery.access_mode.updated",target_id:"discovery",details:{access_mode:mode}});
+    return out({access_mode:rows[0]?.access_mode||mode});
+   }
+   if(req.method==="POST"&&u.pathname==="/api/admin/discovery/allowlist"){
+    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const email=String(input.email||"").trim().toLowerCase();if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return out({error:"Enter a valid email address."},400);
+    const existing=await supabaseRest(env,"discovery_allowed_emails",{email:"eq."+email,select:"email",limit:"1"}),rows=existing.length?existing:await supabaseRest(env,"discovery_allowed_emails",{select:"email,added_at,added_by"},"POST",{email,added_by:"admin"});
+    await supabaseRest(env,"castdoo_infra_audit_logs",{},"POST",{actor:"admin",action:"discovery.email.added",target_id:email,details:{}});return out({email:rows[0]?.email||email});
+   }
+   if(req.method==="DELETE"&&u.pathname.startsWith("/api/admin/discovery/allowlist/")){
+    const email=decodeURIComponent(u.pathname.slice("/api/admin/discovery/allowlist/".length)).trim().toLowerCase();if(!email||email.length>254)return out({error:"Invalid email address."},400);
+    await supabaseRest(env,"discovery_allowed_emails",{email:"eq."+email},"DELETE");await supabaseRest(env,"castdoo_infra_audit_logs",{},"POST",{actor:"admin",action:"discovery.email.removed",target_id:email,details:{}});return out({removed:true,email});
+   }
+  }catch(e){return out({error:e.status?e.message:"Could not process Discovery access request"},e.status||500);}
  }
  if(!u.pathname.startsWith("/api/admin/infrastructure/"))return out({error:"Route not found"},404);
  if(!await admin(req,env))return out({error:"Admin access required"},401);
