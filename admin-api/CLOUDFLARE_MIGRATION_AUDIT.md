@@ -6,33 +6,34 @@ Updated: 2026-12-20
 
 - Native Worker: `https://castdoo-admin-api.gameyt444.workers.dev`.
 - MongoDB Atlas remains the source of truth: database `streamforge`, existing collections/data unchanged.
-- D1 remains in place for infrastructure status history and pairing-attempt rate limits.
+- D1 stores infrastructure status history, telemetry batches, server policies, and pairing-attempt rate limits.
 - MongoDB connectivity is verified by the deployed `/health/mongodb` ping.
-- Render proxy and `LEGACY_ADMIN_API` Worker binding have been removed. Unported API routes return HTTP 501 rather than silently falling back to Render.
+- Render proxy and `LEGACY_ADMIN_API` Worker binding have been removed. Admin APK routes use the Cloudflare Worker; any truly unsupported route returns HTTP 501 instead of silently falling back to Render.
 - Owner device pairing/unpairing and Firebase email/password Owner sign-in are implemented.
 - Mongo-backed Admin routes migrated: reports read/update, campaigns, audit, device inventory, announcements, app config, release metadata, home posters, analytics summary/trends, actions summary, support conversations/calling, and email-based role assignments.
-- Infrastructure overview/metrics/history/export remain on D1.
-- Worker deployment workflow runs syntax/config validation and smoke tests for health, MongoDB, public posters, and the email-login route contract.
+- Infrastructure overview/metrics/history/export, server policy updates, and per-server history cleanup run on D1.
+- Worker deployment workflow runs syntax/config validation and smoke tests for health, MongoDB, public posters, and anonymous rejection on protected Admin endpoints.
 - Android Admin API base and Admin support voice engine now point to the Cloudflare Worker. APK build workflow is configured to build and sign the Admin APK.
 
-## Still pending before full production parity
+## Migrated route groups (end-to-end validation still required)
 
-These are real route groups in the Android Admin client / original API that are not yet fully ported and end-to-end tested:
-
-- AI provider configuration, test, and chat: `/api/ai/*`.
-- Push delivery: `POST /api/push/send` (status/inventory reads are available; actual delivery is not).
+- AI provider configuration, encrypted key storage, test, and chat: `/api/ai/*`.
+- Firebase Cloud Messaging push delivery: `POST /api/push/send` (FCM only; no Supabase or web-push dependency).
 - Firebase Auth account directory and account suspension: `/api/admin/users*` (Firebase Admin API only).
-- Community server/member directory: `/api/admin/community/servers*`.
+- Community server/member directory: `/api/admin/community/servers*` (existing Neon community registry; profile details not sourced from Supabase).
 - Live party room listing and stop/delete operations: `/api/admin/operations/rooms*`.
-- Party S4 HTTP/WebSocket signalling and user-side support call flows remain a separate migration phase.
+- Infrastructure server policy updates and per-server history cleanup are on D1.
 
-## Required external bindings for the remaining integrations
+Party S4 HTTP/WebSocket signalling and user-side support call flows remain a separate migration phase.
 
-The Worker uses Firebase Auth, MongoDB Atlas and Cloudflare D1. The Admin API has no Supabase dependency. Remaining integrations require the corresponding credentials to be provisioned as Cloudflare Worker secrets:
+## Required external bindings
 
-- `CASTDOO_ADMIN_CONTROL_TOKEN`.
-- `FIREBASE_SERVICE_ACCOUNT_CASTDOO`.
-- `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and optionally `WEB_PUSH_SUBJECT`.
-- `AI_PROVIDER_ENCRYPTION_KEY` for encrypted provider API keys.
+The Admin API has no Supabase dependency. Firebase Auth is the only identity provider. MongoDB Atlas remains the app/admin document store, D1 stores infrastructure telemetry and policy data, and Neon remains the existing community-server registry database. The following secrets are already configured on the Worker except for the AI encryption key:
 
-Do not put secret values in Git. MongoDB is not being migrated or copied. Do not stop Render dependencies for any other production app paths until the remaining API groups pass their own contract and end-to-end tests.
+- `FIREBASE_SERVICE_ACCOUNT_CASTDOO` (Firebase Auth Admin API and FCM).
+- `MONGODB_URI` (existing MongoDB Atlas database).
+- `NEON_DATABASE_URL` (existing community registry only; not an auth provider).
+- `CASTDOO_ADMIN_CONTROL_TOKEN` (Party room control calls).
+- `AI_PROVIDER_ENCRYPTION_KEY` (still needs to be added as a Cloudflare Secret before saving AI provider keys).
+
+Do not put secret values in Git. MongoDB and Neon data are not being migrated or copied. Do not stop Render dependencies for any other production app paths until the remaining Party S4 and user-side support call flows pass their own contract and end-to-end tests.
