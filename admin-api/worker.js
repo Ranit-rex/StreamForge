@@ -24,7 +24,8 @@ async function probe(s){
  try{
   const r=await fetch(new URL(path,u.origin),{headers:{accept:"application/json"},signal:AbortSignal.timeout(5000),redirect:"manual"});
   const p=await r.json().catch(()=>({})),bad=s.id==="firebase-party-s4"&&p.partyS4Configured===false;
-  return {id:s.id,health:r.ok&&p.ok!==false&&!bad?"healthy":"unhealthy",http:r.status,latency:Date.now()-start,error:bad?"Party S4 credentials are not configured":(!r.ok?"HTTP "+r.status:(p.ok===false?"Health check not OK":null)),at,payload:{ok:p.ok??null,service:p.service??null}};
+  const health=r.status===404?"unknown":(r.ok&&p.ok!==false&&!bad?"healthy":"unhealthy");
+  return {id:s.id,health,http:r.status,latency:Date.now()-start,error:bad?"Party S4 credentials are not configured":(r.status===404?"Health endpoint path not found (404)":(!r.ok?"HTTP "+r.status:(p.ok===false?"Health check not OK":null))),at,payload:{ok:p.ok??null,service:p.service??null}};
  }catch(e){return {id:s.id,health:"unhealthy",http:null,latency:Date.now()-start,error:(e.name==="TimeoutError"?"Health probe timed out":String(e.message||"Probe failed")).slice(0,160),at,payload:{}};}
 }
 async function collect(db){
@@ -63,7 +64,7 @@ async function route(req,env){
   const [ss,rr,cc]=await Promise.all([servers(env.DB),env.DB.prepare("SELECT * FROM infra_status_history WHERE checked_at>=? ORDER BY checked_at ASC LIMIT 12000").bind(since).all(),env.DB.prepare("SELECT * FROM infra_status_current").all()]);
   const current=new Map((cc.results||[]).map(x=>[x.server_id,x])),groups=ss.map(s=>({id:s.id,provider:s.provider,account_slot:s.account_slot,series:(rr.results||[]).filter(x=>x.server_id===s.id).map(x=>({captured_at:new Date(x.checked_at).toISOString(),health:x.health,latency_p50_ms:x.latency_ms,http_status:x.http_status,error:x.error})),latest:current.get(s.id)||{},peaks:{}}));
   const all=groups.flatMap(g=>g.series),lat=all.map(x=>Number(x.latency_p50_ms)).filter(Number.isFinite);
-  return out({status:"Live health probes stored in Cloudflare D1",generatedAt:Date.now(),sampleCount:all.length,metrics:{checkedServers:current.size,healthyServers:[...current.values()].filter(x=>x.health==="healthy").length,unhealthyServers:[...current.values()].filter(x=>x.health==="unhealthy").length,averageLatencyMs:lat.length?Math.round(lat.reduce((a,b)=>a+b,0)/lat.length):-1,maxLatencyMs:lat.length?Math.max(...lat):-1,healthyChecks:all.filter(x=>x.health==="healthy").length,unhealthyChecks:all.filter(x=>x.health==="unhealthy").length},serverMetrics:groups,retention:{rawHistoryDays:7,dailySummaryDays:30}});
+  return out({status:"Live health probes stored in Cloudflare D1",generatedAt:Date.now(),sampleCount:all.length,metrics:{checkedServers:current.size,healthyServers:[...current.values()].filter(x=>x.health==="healthy").length,unhealthyServers:[...current.values()].filter(x=>x.health==="unhealthy").length,unknownServers:[...current.values()].filter(x=>x.health==="unknown").length,averageLatencyMs:lat.length?Math.round(lat.reduce((a,b)=>a+b,0)/lat.length):-1,maxLatencyMs:lat.length?Math.max(...lat):-1,healthyChecks:all.filter(x=>x.health==="healthy").length,unhealthyChecks:all.filter(x=>x.health==="unhealthy").length},serverMetrics:groups,retention:{rawHistoryDays:7,dailySummaryDays:30}});
  }
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/archives"){const r=await env.DB.prepare("SELECT day AS archive_date,updated_at AS generated_at,SUM(checks) AS metric_count,0 AS telemetry_count FROM infra_status_daily GROUP BY day ORDER BY day DESC LIMIT 60").all();return out({archives:r.results||[]});}
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/export"){
