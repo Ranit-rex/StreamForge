@@ -110,7 +110,7 @@ async function appIdentity(req,env){const claims=await firebaseClaims(req,env);r
 let firebaseAdminToken={value:"",expiresAt:0};
 function base64UrlBytes(bytes){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replaceAll("=","").replaceAll("+","-").replaceAll("/","_");}
 function base64UrlText(value){return base64UrlBytes(new TextEncoder().encode(value));}
-function pemBytes(pem){const raw=String(pem||"").replace("-----BEGIN PRIVATE KEY-----","").replace("-----END PRIVATE KEY-----","").replaceAll("\\n","").replaceAll("\\r","").replaceAll(" ","");return Uint8Array.from(atob(raw),c=>c.charCodeAt(0));}
+function pemBytes(pem){const raw=String(pem||"").replace("-----BEGIN PRIVATE KEY-----","").replace("-----END PRIVATE KEY-----","").split("\n").join("").split("\r").join("").replaceAll(" ","");return Uint8Array.from(atob(raw),c=>c.charCodeAt(0));}
 async function firebaseAdminAccessToken(env){
  if(firebaseAdminToken.value&&firebaseAdminToken.expiresAt>Date.now()+60000)return firebaseAdminToken.value;
  let sa;try{sa=JSON.parse(String(env.FIREBASE_SERVICE_ACCOUNT_CASTDOO||""));}catch{throw Object.assign(new Error("Firebase Admin service-account secret is missing or invalid."),{status:503});}
