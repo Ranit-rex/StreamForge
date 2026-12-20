@@ -1297,7 +1297,7 @@ private fun AdminDevices(token: String) {
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
                 if (ok) {
                     pushSetup = if (data.optBoolean("firebaseAdminConfigured")) {
-                        "Firebase Admin ready · FCM devices: ${data.optInt("fcmDevices", 0)} · Web Push: ${data.optInt("unifiedPushDevices", 0)}"
+                        "Firebase Admin ready · FCM devices: ${data.optInt("fcmDevices", 0)}"
                     } else {
                         "Firebase Admin NOT CONFIGURED on Render · FCM registration and delivery will fail until service-account JSON is added."
                     }
