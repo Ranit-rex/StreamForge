@@ -104,7 +104,7 @@ private fun applyAppPalette(mode: String, accentHex: String) {
     PanelRaised = if (light) CastDooPalette.LightSurfaceRaised else CastDooPalette.SurfaceRaised
     Muted = if (light) CastDooPalette.LightMuted else CastDooPalette.Muted
     AppText = if (light) CastDooPalette.LightText else CastDooPalette.Text
-    Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(Color(0xFF8065D8))
+    Accent = runCatching { Color(android.graphics.Color.parseColor(accentHex)) }.getOrDefault(Color(0xFF1763C6))
     CastDooPalette.Accent = Accent
 }
 
@@ -266,8 +266,8 @@ fun StreamForgeApp(
     var uiAccent by remember {
         val savedAccent = prefs.getString("ui_accent", null)
         mutableStateOf(
-            // Restore CastDoo's original purple accent; migrate the previous blue default.
-            if (savedAccent.isNullOrBlank() || savedAccent.equals("#246FE5", ignoreCase = true)) "#8065D8"
+            // Use CastDoo blue as the default; migrate the previous default purple.
+            if (savedAccent.isNullOrBlank() || savedAccent.equals("#8065D8", ignoreCase = true) || savedAccent.equals("#246FE5", ignoreCase = true)) "#1763C6"
             else savedAccent
         )
     }
