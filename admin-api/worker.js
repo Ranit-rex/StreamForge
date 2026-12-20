@@ -177,7 +177,8 @@ async function route(req,env){
    }
   }catch(e){return out({error:e.status?e.message:"Could not process Discovery access request"},e.status||500);}
  }
- if(u.pathname.startsWith("/api/")&&!u.pathname.startsWith("/api/admin/infrastructure/")&&!u.pathname.startsWith("/api/admin/discovery")&&u.pathname!=="/api/infra/telemetry"&&!(req.method==="GET"&&/^\/api\/releases\/(stable|beta|admin)$/.test(u.pathname))){
+ const localMongoAdminRoute=(req.method==="GET"&&["/api/admin/reports","/api/admin/campaigns","/api/admin/audit","/api/admin/devices","/api/overview","/api/announcements","/api/config"].includes(u.pathname))||(req.method==="POST"&&["/api/announcements"].includes(u.pathname))||(req.method==="PATCH"&&u.pathname==="/api/config")||(req.method==="DELETE"&&/^\/api\/announcements\/[a-f0-9]{24}$/i.test(u.pathname))||(req.method==="POST"&&/^\/api\/releases\/(stable|beta|admin)$/.test(u.pathname));
+ if(localMongoAdminRoute){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   if(!mongoDb)return out({error:"MongoDB connection is not configured on Cloudflare."},503);
   const d=mongoDb,now=new Date();
@@ -192,6 +193,11 @@ async function route(req,env){
   if(req.method==="GET"&&u.pathname==="/api/config")return out(await d.collection("app_config").findOne({_id:"global"})||{versionName:"1.0.0",versionCode:1,minimumVersionCode:1,forceUpdate:false,maintenanceMode:false,maintenanceMessage:"",features:{announcements:true}});
   if(req.method==="PATCH"&&u.pathname==="/api/config"){let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const allowed={versionName:String(input.versionName||"1.0.0").slice(0,30),versionCode:Math.max(1,Number(input.versionCode)||1),minimumVersionCode:Math.max(1,Number(input.minimumVersionCode)||1),forceUpdate:Boolean(input.forceUpdate),maintenanceMode:Boolean(input.maintenanceMode),maintenanceMessage:String(input.maintenanceMessage||"").slice(0,300),features:{announcements:input.features?.announcements!==false}};await d.collection("app_config").updateOne({_id:"global"},{$set:{...allowed,updatedAt:now}},{upsert:true});await d.collection("admin_audit_logs").insertOne({action:"config.updated",createdAt:now});return out({_id:"global",...allowed});}
   const release=u.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);if(req.method==="POST"&&release){let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const track=release[1],versionCode=Math.max(1,Number(input.versionCode)||1),minimumVersionCode=Math.max(1,Number(input.minimumVersionCode)||1),updateUrl=String(input.updateUrl||"").trim();if(!/^https:\/\//i.test(updateUrl))return out({error:"A secure HTTPS update URL is required"},400);const updateType=String(input.updateType||(input.forceUpdate?"major":"mini")).toLowerCase()==="major"?"major":"mini",doc={track,versionName:String(input.versionName||"1.0.0").slice(0,40),versionCode,minimumVersionCode,updateType,forceUpdate:updateType==="major",updateUrl,releaseNotes:String(input.releaseNotes||"").slice(0,3000),updatedAt:now};await d.collection("app_releases").updateOne({_id:track},{$set:doc},{upsert:true});await d.collection("admin_audit_logs").insertOne({action:"release.published",track,versionCode,createdAt:now});return out(doc);}
+ }
+ if(u.pathname.startsWith("/api/")&&env.LEGACY_ADMIN_API){
+  const base=String(env.LEGACY_ADMIN_API).replace(/\/+$/,""),headers=new Headers(req.headers);headers.delete("host");
+  const init={method:req.method,headers,redirect:"manual"};if(req.method!=="GET"&&req.method!=="HEAD")init.body=req.body;
+  return await fetch(new Request(base+u.pathname+u.search,init));
  }
  if(!u.pathname.startsWith("/api/admin/infrastructure/"))return out({error:"Route not found"},404);
  if(!await admin(req,env))return out({error:"Admin access required"},401);
