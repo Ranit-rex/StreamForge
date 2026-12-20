@@ -70,32 +70,6 @@ async function admin(req,env,mongoDb){
  await env.DB.prepare("UPDATE admin_devices SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
  return true;
 }
-async function pairAdminDevice(req,env,mongoDb){
- const expected=String(env.CASTDOO_ADMIN_PAIRING_CODE||"");
- if(!expected)return out({error:"Admin device pairing is not configured on Cloudflare."},503);
- const ip=String(req.headers.get("cf-connecting-ip")||"unknown");
- const ipHash=await sha256Hex(ip),now=Date.now(),windowMs=10*60*1000;
- const previous=await env.DB.prepare("SELECT attempt_count,window_started_at,blocked_until FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).first();
- if(previous&&Number(previous.blocked_until||0)>now)return out({error:"Too many pairing attempts. Try again later."},429);
- const within=previous&&now-Number(previous.window_started_at||0)<windowMs;
- const count=within?Number(previous.attempt_count||0):0;
- if(count>=8){
-  await env.DB.prepare("UPDATE admin_pair_attempts SET blocked_until=? WHERE ip_hash=?").bind(now+windowMs,ipHash).run();
-  return out({error:"Too many pairing attempts. Try again in 10 minutes."},429);
- }
- let input;try{if(Number(req.headers.get("content-length")||0)>4096)return out({error:"Request too large"},413);input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
- const supplied=String(input.code||"").trim();
- if(!supplied||!secureEqual(supplied,expected)){
-  const next=count+1,blocked=next>=8?now+windowMs:0;
-  await env.DB.prepare("INSERT INTO admin_pair_attempts(ip_hash,attempt_count,window_started_at,blocked_until) VALUES(?,?,?,?) ON CONFLICT(ip_hash) DO UPDATE SET attempt_count=excluded.attempt_count,window_started_at=excluded.window_started_at,blocked_until=excluded.blocked_until").bind(ipHash,next,within?Number(previous.window_started_at):now,blocked).run();
-  return out({error:"Invalid pairing code"},401);
- }
- await env.DB.prepare("DELETE FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).run();
- const token=newAdminToken(),hash=await sha256Hex(token);
- if(!mongoDb)return out({error:"MongoDB connection is not configured on Cloudflare."},503);
- await mongoDb.collection("admin_devices").insertOne({tokenHash:hash,label:String(input.label||"CastDoo Admin Android").slice(0,80),supportCallsEnabled:false,createdAt:new Date(now),lastSeenAt:new Date(now),revokedAt:null});
- return out({paired:true,token});
-}
 async function unpairAdminDevice(req,env,mongoDb){
  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token)return out({error:"Admin device session required"},401);
@@ -157,7 +131,7 @@ async function cleanup(db){const n=Date.now();return db.batch([db.prepare("DELET
 async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
  let mongoClient=null,mongoDb=null;
- const needsMongo=(u.pathname==="/health/mongodb"||u.pathname==="/api/admin/pair"||u.pathname==="/api/admin/unpair"||(u.pathname.startsWith("/api/")&&!u.pathname.startsWith("/api/infra/telemetry")));
+ const needsMongo=(u.pathname==="/health/mongodb"||u.pathname==="/api/admin/unpair"||(u.pathname.startsWith("/api/")&&!u.pathname.startsWith("/api/infra/telemetry")));
  try{
  if(needsMongo&&env.MONGODB_URI){mongoClient=new MongoClient(env.MONGODB_URI,{serverSelectionTimeoutMS:8000,maxPoolSize:5,minPoolSize:0});await mongoClient.connect();mongoDb=mongoClient.db(env.MONGODB_DATABASE||"streamforge");}
  if(u.pathname==="/health/mongodb"){
@@ -165,7 +139,6 @@ async function route(req,env){
   await mongoDb.command({ping:1});
   return out({ok:true,mongodb:true,service:"castdoo-admin-api",database:"streamforge"});
  }
- if(req.method==="POST"&&u.pathname==="/api/admin/pair")return await pairAdminDevice(req,env,mongoDb);
  if(req.method==="POST"&&u.pathname==="/api/admin/unpair")return await unpairAdminDevice(req,env,mongoDb);
  if(u.pathname==="/health"){
   const last=await env.DB.prepare("SELECT MAX(checked_at) AS checked_at FROM infra_status_current").first();
