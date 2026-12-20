@@ -69,6 +69,7 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.functions.FirebaseFunctions
 import com.android.billingclient.api.QueryProductDetailsParams
+import java.security.MessageDigest
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
@@ -181,7 +182,12 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             .setProductDetails(product)
             .setOfferToken(offer.offerToken)
             .build()
+        val uid = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        val obfuscatedAccountId = MessageDigest.getInstance("SHA-256")
+            .digest(uid.toByteArray())
+            .joinToString("") { "%02x".format(it) }
         val flowParams = BillingFlowParams.newBuilder()
+            .setObfuscatedAccountId(obfuscatedAccountId)
             .setProductDetailsParamsList(listOf(productParams))
             .build()
         val result = client.launchBillingFlow(host, flowParams)
@@ -382,6 +388,31 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     Text(label, color = CastDooPalette.Accent, fontSize = 12.sp, modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
                 }
             }
+            Text(
+                "Restore purchases",
+                color = CastDooPalette.Accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
+                    val client = billingClient
+                    if (client == null || !client.isReady) {
+                        billingStatus = "Google Play is not ready yet. Please try again."
+                    } else {
+                        billingStatus = "Checking your existing Google Play subscriptions…"
+                        client.queryPurchasesAsync(
+                            QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+                        ) { result, purchases ->
+                            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                                val owned = purchases.filter { it.purchaseState == Purchase.PurchaseState.PURCHASED }
+                                if (owned.isEmpty()) billingStatus = "No active CastDoo Plus purchase was found for this Play Store account."
+                                else owned.forEach(::verifyPurchase)
+                            } else {
+                                billingStatus = "Could not restore purchases: ${result.debugMessage}"
+                            }
+                        }
+                    }
+                }
+            )
         }
     }
 }
