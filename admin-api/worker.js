@@ -103,6 +103,10 @@ async function firebaseAdminRequest(env,method,endpoint,payload){
  const response=await fetch(url,{method,headers:{authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firebase Auth Admin API returned HTTP "+response.status),{status:response.status});return data;
 }
+async function firebaseProfileMap(env,ids){
+ const unique=[...new Set(ids.map(x=>String(x||"").trim()).filter(x=>x&&x.length<=128))].slice(0,1000);if(!unique.length)return new Map();
+ try{const data=await firebaseAdminRequest(env,"POST","accounts:lookup",{localId:unique});return new Map((data.users||[]).map(user=>[String(user.localId),{id:String(user.localId),displayName:String(user.displayName||user.email||"CastDoo user"),username:"",avatarUrl:String(user.photoUrl||""),email:String(user.email||"")} ]));}catch{return new Map();}
+}
 async function servers(db){const r=await db.prepare("SELECT * FROM infra_servers ORDER BY provider,id").all();return r.results||[];}
 async function probe(s){
  const at=Date.now();if(!s.enabled)return {id:s.id,health:"disabled",at};
@@ -291,14 +295,14 @@ async function route(req,env){
    if(u.pathname==="/api/admin/community/servers"){
     const cursorDate=cursor?.createdAt&&!Number.isNaN(Date.parse(cursor.createdAt))?new Date(cursor.createdAt).toISOString():null,cursorId=cursorDate&&/^[0-9a-f-]{36}$/i.test(String(cursor.id||""))?String(cursor.id):null;
     const rows=await sql.query("SELECT s.id::text AS id,s.slug,s.name,s.description,s.owner_profile_id::text AS owner_profile_id,s.visibility,s.discoverable,s.default_channel_id::text AS default_channel_id,s.member_count,s.created_at,s.updated_at,(SELECT count(*)::int FROM public.castdoo_registry_members m WHERE m.server_id=s.id) AS actual_member_count,(SELECT count(*)::int FROM public.castdoo_registry_categories c WHERE c.server_id=s.id) AS category_count,(SELECT count(*)::int FROM public.castdoo_registry_channels c WHERE c.server_id=s.id) AS channel_count,(SELECT count(*)::int FROM public.castdoo_registry_roles r WHERE r.server_id=s.id) AS role_count FROM public.castdoo_registry_servers s WHERE s.deleted_at IS NULL AND ($1::timestamptz IS NULL OR (s.created_at,s.id)<($1::timestamptz,$2::uuid)) ORDER BY s.created_at DESC,s.id DESC LIMIT $3",[cursorDate,cursorId,limit+1]);
-    const hasMore=rows.length>limit,page=rows.slice(0,limit),serversPage=page.map(row=>({...row,member_count:Number(row.actual_member_count??row.member_count??0),owner:null})),last=page[page.length-1];
+    const hasMore=rows.length>limit,page=rows.slice(0,limit),owners=await firebaseProfileMap(env,page.map(row=>row.owner_profile_id)),serversPage=page.map(row=>({...row,member_count:Number(row.actual_member_count??row.member_count??0),owner:owners.get(String(row.owner_profile_id))||null})),last=page[page.length-1];
     const nextCursor=hasMore&&last?base64UrlBytes(new TextEncoder().encode(JSON.stringify({createdAt:last.created_at,id:last.id}))):null;
     return out({servers:serversPage,nextCursor,pageSize:limit});
    }
    if(memberMatch){
     const serverId=memberMatch[1],cursorDate=cursor?.joinedAt&&!Number.isNaN(Date.parse(cursor.joinedAt))?new Date(cursor.joinedAt).toISOString():null,cursorId=cursorDate?String(cursor.profileId||""):null;
     const rows=await sql.query("SELECT m.profile_id::text AS profile_id,m.nickname,m.joined_at,NULL::timestamptz AS last_seen_at,NULL::timestamptz AS timed_out_until,m.role_id::text AS role_id,COALESCE(r.name,'Member') AS role_name,COALESCE(r.color,'#A7B0C0') AS role_color,COALESCE(r.permissions,'[]'::jsonb) AS permissions FROM public.castdoo_registry_members m LEFT JOIN public.castdoo_registry_roles r ON r.server_id=m.server_id AND r.id=m.role_id WHERE m.server_id=$1::uuid AND ($2::timestamptz IS NULL OR (m.joined_at,m.profile_id)<($2::timestamptz,$3::text)) ORDER BY m.joined_at DESC,m.profile_id DESC LIMIT $4",[serverId,cursorDate,cursorId,limit+1]);
-    const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1],countRows=await sql.query("SELECT count(*)::int AS total FROM public.castdoo_registry_members WHERE server_id=$1::uuid",[serverId]),members=page.map(row=>({...row,profile:null}));
+    const hasMore=rows.length>limit,page=rows.slice(0,limit),last=page[page.length-1],countRows=await sql.query("SELECT count(*)::int AS total FROM public.castdoo_registry_members WHERE server_id=$1::uuid",[serverId]),profiles=await firebaseProfileMap(env,page.map(row=>row.profile_id)),members=page.map(row=>({...row,profile:profiles.get(String(row.profile_id))||null}));
     const nextCursor=hasMore&&last?base64UrlBytes(new TextEncoder().encode(JSON.stringify({joinedAt:last.joined_at,profileId:last.profile_id}))):null;
     return out({serverId,total:Number(countRows[0]?.total||0),members,nextCursor,pageSize:limit});
    }
@@ -310,7 +314,7 @@ async function route(req,env){
      sql.query("SELECT id::text AS id,category_id::text AS category_id,name,topic,channel_type,position,read_only,slow_mode_seconds,created_at FROM public.castdoo_registry_channels WHERE server_id=$1::uuid ORDER BY position,name",[serverId]),
      sql.query("SELECT id::text AS id,name,color,position,permissions,is_system,created_at FROM public.castdoo_registry_roles WHERE server_id=$1::uuid ORDER BY position DESC,name",[serverId])
     ]);
-    return out({server:{...rows[0],member_count:Number(rows[0].actual_member_count??rows[0].member_count??0),owner:null,categories,channels,roles}});
+    const owners=await firebaseProfileMap(env,[rows[0].owner_profile_id]);return out({server:{...rows[0],member_count:Number(rows[0].actual_member_count??rows[0].member_count??0),owner:owners.get(String(rows[0].owner_profile_id))||null,categories,channels,roles}});
    }
    return out({error:"Community route not found"},404);
   }catch(e){return out({error:"Could not load CastDoo community directory"},502);}
