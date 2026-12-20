@@ -33,7 +33,7 @@ function newAdminToken(){
 async function admin(req,env){
  const claims=await firebaseClaims(req,env);
  if(claims?.admin===true)return true;
- const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256)return false;
  const hash=await sha256Hex(token),now=Date.now();
  const row=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
@@ -67,7 +67,7 @@ async function pairAdminDevice(req,env){
  return out({paired:true,token});
 }
 async function unpairAdminDevice(req,env){
- const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token)return out({error:"Admin device session required"},401);
  const hash=await sha256Hex(token),now=Date.now();
  const result=await env.DB.prepare("UPDATE admin_devices SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
