@@ -42,6 +42,7 @@ const DEFAULT_ROLES=[
 ];
 function requiredPermission(req){
  const p=new URL(req.url).pathname,m=req.method;
+ if(p.startsWith("/api/admin/discovery"))return "settings.manage";
  if(p.startsWith("/api/admin/users"))return m==="GET"?"users.read":"users.manage";
  if(p.startsWith("/api/admin/reports"))return m==="GET"?"reports.read":"reports.manage";
  if(p.startsWith("/api/admin/support"))return m==="GET"?"support.read":(p.includes("/calls")?"support.calls":"support.manage");
@@ -61,14 +62,15 @@ function requiredPermission(req){
 async function admin(req,env,mongoDb){
  const claims=await firebaseClaims(req,env);
  if(claims?.admin===true)return true;
- const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
- if(!token||token.length<40||token.length>256)return false;
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ if(!token||token.length<40||token.length>256||!mongoDb)return false;
  const hash=await sha256Hex(token),now=Date.now();
- if(mongoDb){const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(row){await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});if(!row.role||row.role==="owner")return true;const role=await mongoDb.collection("admin_roles").findOne({name:row.role}),roleDef=role||DEFAULT_ROLES.find(x=>x.name===row.role);const perms=new Set(Array.isArray(roleDef?.permissions)?roleDef.permissions:[]);return perms.has("*")||perms.has(requiredPermission(req));}}
- const legacy=await env.DB.prepare("SELECT token_hash FROM admin_devices WHERE token_hash=? AND revoked_at IS NULL").bind(hash).first();
- if(!legacy)return false;
- await env.DB.prepare("UPDATE admin_devices SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(now,hash).run();
- return true;
+ const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
+ if(!row)return false;
+ await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});
+ if(!row.role||row.role==="owner")return true;
+ const role=await mongoDb.collection("admin_roles").findOne({name:row.role}),roleDef=role||DEFAULT_ROLES.find(x=>x.name===row.role),perms=new Set(Array.isArray(roleDef?.permissions)?roleDef.permissions:[]);
+ return perms.has("*")||perms.has(requiredPermission(req));
 }
 async function unpairAdminDevice(req,env,mongoDb){
  const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
