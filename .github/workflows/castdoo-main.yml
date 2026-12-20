@@ -173,3 +173,5 @@ jobs:
           if-no-files-found: error
           archive: false
           retention-days: 14
+
+# Manual stable APK and AAB rebuild trigger: 2026-12-20
