@@ -3,12 +3,28 @@ import { DurableObject } from "cloudflare:workers";
 const PORT = 8080;
 const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
 
+// Pass through the existing Render service's runtime variables as Cloudflare
+// Worker secrets/vars. No credentials are embedded in this source file.
 const CONTAINER_ENV_KEYS = [
-  "MONGODB_URI", "MONGODB_DATABASE",
-  "FIREBASE_SERVICE_ACCOUNT_CASTDOO", "FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4",
-  "ADMIN_API_KEY", "CASTDOO_ADMIN_PAIRING_CODE", "CASTDOO_ADMIN_CONTROL_TOKEN",
-  "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SERVICE_KEY", "SUPABASE_SECRET_KEY",
-  "NEON_DATABASE_URL", "WEB_PUSH_PUBLIC_KEY", "WEB_PUSH_PRIVATE_KEY", "WEB_PUSH_SUBJECT"
+  "ADMIN_API_KEY",
+  "AI_KEY_ENCRYPTION_SECRET",
+  "CASTDOO_ADMIN_CONTROL_TOKEN",
+  "CASTDOO_ADMIN_PAIRING_CODE",
+  "CLOUDFLARE_API_TOKEN_1",
+  "CLOUDFLARE_API_TOKEN_2",
+  "CLOUDFLARE_API_TOKEN_3",
+  "FIREBASE_SERVICE_ACCOUNT_CASTDOO",
+  "FIREBASE_SERVICE_ACCOUNT_CASTDOO_S4",
+  "MONGODB_DATABASE",
+  "MONGODB_URI",
+  "NEON_DATABASE_URL",
+  "RENDER_API_KEY",
+  "SUPABASE_ANON_KEY",
+  "SUPABASE_SERVICE_ROLE_KEY",
+  "SUPABASE_URL",
+  "WEB_PUSH_PRIVATE_KEY",
+  "WEB_PUSH_PUBLIC_KEY",
+  "WEB_PUSH_SUBJECT"
 ];
 
 export class CastDooAdminContainer extends DurableObject {
@@ -28,12 +44,13 @@ export class CastDooAdminContainer extends DurableObject {
       this.starting = undefined;
     });
     await this.starting;
+
     const url = new URL(request.url);
     url.protocol = "http:";
     url.host = "container";
     const forwarded = new Request(url, request);
     forwarded.headers.delete("host");
-    // Returning the port response directly preserves WebSocket upgrades.
+    // Return the Container response directly to preserve WebSocket upgrades.
     return this.ctx.container.getTcpPort(PORT).fetch(forwarded);
   }
 
@@ -52,6 +69,7 @@ export class CastDooAdminContainer extends DurableObject {
         env: containerEnv
       });
     }
+
     await container.setInactivityTimeout(INACTIVITY_TIMEOUT_MS);
     const port = container.getTcpPort(PORT);
     let lastError;
