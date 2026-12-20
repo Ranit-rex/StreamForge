@@ -23,10 +23,19 @@ jobs:
           node --check admin-api/server.js
           node --check admin-api/party-s4.js
           node --check admin-api/cloudflare-worker.js
+          node -e "JSON.parse(require('fs').readFileSync('wrangler.castdoo-admin-api.jsonc','utf8')); console.log('Wrangler config JSON valid')"
+      - name: Verify deployment credentials
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN_1 as a GitHub Actions repository secret before deploying."
+            exit 1
+          fi
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
       - name: Verify Docker
         run: docker info
       - name: Deploy Worker and Container image
         run: npx --yes wrangler@latest deploy --config wrangler.castdoo-admin-api.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
