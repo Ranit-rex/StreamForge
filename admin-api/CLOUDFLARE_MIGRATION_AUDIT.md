@@ -6,7 +6,7 @@ Updated: 2026-12-20
 
 - Native Worker: `https://castdoo-admin-api.gameyt444.workers.dev`.
 - MongoDB Atlas remains the source of truth: database `streamforge`, existing collections/data unchanged.
-- D1 stores infrastructure status history, telemetry batches, server policies, and pairing-attempt rate limits.
+- D1 stores infrastructure status history, telemetry batches, server policies, and Admin email-login attempt rate limits.
 - MongoDB connectivity is verified by the deployed `/health/mongodb` ping.
 - Render proxy and `LEGACY_ADMIN_API` Worker binding have been removed. Admin APK routes use the Cloudflare Worker; any truly unsupported route returns HTTP 501 instead of silently falling back to Render.
 - Firebase email/password Admin sign-in and role assignment are implemented. Shared-code pairing was retired; the old pairing route is no longer served.
