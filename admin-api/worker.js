@@ -62,7 +62,7 @@ function requiredPermission(req){
 async function admin(req,env,mongoDb){
  const claims=await firebaseClaims(req,env);
  if(claims?.admin===true)return true;
- const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256||!mongoDb)return false;
  const hash=await sha256Hex(token),now=Date.now();
  const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
