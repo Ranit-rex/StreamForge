@@ -59,3 +59,14 @@ CREATE TABLE IF NOT EXISTS admin_pair_attempts (
  window_started_at INTEGER NOT NULL,
  blocked_until INTEGER NOT NULL DEFAULT 0
 );
+
+
+-- Firebase-only Admin API telemetry.
+CREATE TABLE IF NOT EXISTS infra_telemetry_batches (
+ id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, actor_id TEXT NOT NULL,
+ app_version TEXT, provider TEXT, server_id TEXT, active_rooms INTEGER NOT NULL,
+ room_poll_count INTEGER NOT NULL, poll_window_seconds INTEGER NOT NULL, request_count INTEGER NOT NULL,
+ error_count INTEGER NOT NULL, latency_p50_ms INTEGER, latency_p95_ms INTEGER,
+ stream_bytes INTEGER NOT NULL, metadata_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_infra_telemetry_batches_created ON infra_telemetry_batches(created_at);
