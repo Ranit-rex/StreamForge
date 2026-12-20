@@ -89,6 +89,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     ) { }
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
+    val systemDarkTheme = androidx.compose.foundation.isSystemInDarkTheme()
     remember(context) {
         val prefs = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("firebase_auth_cutover_v1", false)) {
@@ -96,7 +97,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             prefs.edit().putBoolean("firebase_auth_cutover_v1", true).apply()
         }
         val themePrefs = context.getSharedPreferences("streamforge_studio", Context.MODE_PRIVATE)
-        val themeMode = resolveCastDooThemePreference(context, androidx.compose.foundation.isSystemInDarkTheme())
+        val themeMode = resolveCastDooThemePreference(context, systemDarkTheme)
         CastDooPalette.applyTheme(themeMode)
         val savedAccent = themePrefs.getString("ui_accent", null)
         val accent = if (savedAccent.isNullOrBlank() || savedAccent.equals("#8065D8", true) || savedAccent.equals("#246FE5", true)) "#1763C6" else savedAccent
