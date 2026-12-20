@@ -382,7 +382,8 @@ private fun PlanStackCard(
     onSelect: () -> Unit,
     onChoose: () -> Unit
 ) {
-    val indigo = Color(0xFF7779D8)\n    val brand = Brush.linearGradient(listOf(CastDooPalette.Accent, lerp(CastDooPalette.Accent, indigo, .42f), indigo))
+    val indigo = Color(0xFF7779D8)
+    val brand = Brush.linearGradient(listOf(CastDooPalette.Accent, lerp(CastDooPalette.Accent, indigo, .42f), indigo))
     val shape = PlanCardShape(metrics.drop, metrics.corner)
     // The stack runs from the app's blue to its pink: Monthly is blue, Yearly is pink
     val tone = lerp(CastDooPalette.Accent, Color(0xFF7779D8), if (count <= 1) 0f else index / (count - 1f))
