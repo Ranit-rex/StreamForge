@@ -89,6 +89,14 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
     ) { }
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
+    remember(context) {
+        val prefs = context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("firebase_auth_cutover_v1", false)) {
+            clearCastDooSupabaseSession(context)
+            prefs.edit().putBoolean("firebase_auth_cutover_v1", true).apply()
+        }
+        true
+    }
     var checking by remember { mutableStateOf(true) }
     var authenticated by remember { mutableStateOf(false) }
     var acceptedTerms by remember { mutableStateOf(false) }
@@ -458,7 +466,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                 }
                             }
                         },
-                        enabled = !busy && password.isNotBlank() && if (authMode == "signup") email.contains("@") && username.isNotBlank() else identifier.contains("@"),
+                        enabled = !busy && password.isNotBlank() && (if (authMode == "signup") email.contains("@") && username.isNotBlank() else identifier.contains("@")),
                         modifier = Modifier.fillMaxWidth().height(54.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
