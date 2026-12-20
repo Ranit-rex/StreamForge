@@ -136,6 +136,8 @@ async function collect(db){
 async function cleanup(db){const n=Date.now();return db.batch([db.prepare("DELETE FROM infra_status_history WHERE expires_at<=?").bind(n),db.prepare("DELETE FROM infra_status_daily WHERE expires_at<=?").bind(n)]);}
 async function route(req,env){
  const u=new URL(req.url);if(req.method==="OPTIONS")return new Response(null,{status:204,headers:H});
+ const publicApi=(req.method==="GET"&&["/api/home-posters","/api/releases/stable","/api/releases/beta","/api/releases/admin","/api/releases/builds/stable","/api/releases/builds/beta"].includes(u.pathname))||(req.method==="POST"&&["/api/admin/email-login","/api/infra/telemetry"].includes(u.pathname));
+ if(u.pathname.startsWith("/api/")&&!publicApi&&!req.headers.get("authorization"))return out({error:"Admin access required"},401);
  let mongoClient=null,mongoDb=null;
  const needsMongo=(u.pathname==="/health/mongodb"||u.pathname==="/api/admin/unpair"||(u.pathname.startsWith("/api/")&&!u.pathname.startsWith("/api/infra/telemetry")));
  try{
