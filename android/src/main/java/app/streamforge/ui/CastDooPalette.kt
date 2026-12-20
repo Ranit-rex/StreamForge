@@ -15,7 +15,7 @@ object CastDooPalette {
     var ChatBackground by mutableStateOf(Color(0xFFFFFFFF))
     var SurfaceRaised by mutableStateOf(Color(0xFFDCE9F8))
     var SurfaceHighest by mutableStateOf(Color(0xFFCFDFF2))
-    var Accent by mutableStateOf(Color(0xFF8065D8))
+    var Accent by mutableStateOf(Color(0xFF1763C6))
     var AccentAlt by mutableStateOf(Color(0xFF1763C6))
     var AccentPink by mutableStateOf(Color(0xFFD96A9D))
     var Text by mutableStateOf(Color(0xFF1E1F27))
@@ -51,7 +51,7 @@ object CastDooPalette {
 
     init {
         applyTheme("black")
-        Accent = Color(0xFF8065D8)
+        Accent = Color(0xFF1763C6)
     }
 
     fun applyTheme(mode: String) {
