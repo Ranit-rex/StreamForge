@@ -235,11 +235,7 @@ async function route(req,env){
   if(u.pathname==="/api/admin/announcements"){if(req.method==="GET")return out({announcements:await d.collection("admin_announcements").find({}).sort({createdAt:-1}).limit(100).toArray()});let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const title=String(input.title||"").trim(),message=String(input.message||"").trim();if(!title||!message)return out({error:"Title and message are required"},400);const doc={title:title.slice(0,100),message:message.slice(0,2000),audience:["all","android"].includes(input.audience)?input.audience:"all",active:true,createdAt:now,updatedAt:now};const result=await d.collection("admin_announcements").insertOne(doc);await d.collection("admin_audit_logs").insertOne({action:"announcement.created",targetId:String(result.insertedId),createdAt:now});return out({announcement:{...doc,id:String(result.insertedId)}},201);}
   const ann=u.pathname.match(/^\/api\/admin\/announcements\/([a-f0-9]{24})$/i);if(req.method==="DELETE"&&ann){const {ObjectId}=await import("mongodb");const result=await d.collection("admin_announcements").deleteOne({_id:new ObjectId(ann[1])});return out({deleted:!!result.deletedCount},result.deletedCount?200:404);}
  }
- if(u.pathname.startsWith("/api/")&&env.LEGACY_ADMIN_API){
-  const base=String(env.LEGACY_ADMIN_API).replace(/\/+$/,""),headers=new Headers(req.headers);headers.delete("host");
-  const init={method:req.method,headers,redirect:"manual"};if(req.method!=="GET"&&req.method!=="HEAD")init.body=req.body;
-  return await fetch(new Request(base+u.pathname+u.search,init));
- }
+ if(u.pathname.startsWith("/api/"))return out({error:"This API route has not yet been migrated to the Cloudflare Worker.",route:u.pathname,method:req.method},501);
  if(!u.pathname.startsWith("/api/admin/infrastructure/"))return out({error:"Route not found"},404);
  if(!await admin(req,env))return out({error:"Admin access required"},401);
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/overview"){
