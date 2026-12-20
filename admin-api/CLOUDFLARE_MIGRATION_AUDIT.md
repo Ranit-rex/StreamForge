@@ -28,7 +28,7 @@ Party S4 HTTP/WebSocket signalling and user-side support call flows remain a sep
 
 ## Required external bindings
 
-The Admin API has no Supabase dependency. Firebase Auth is the only identity provider. MongoDB Atlas remains the app/admin document store, D1 stores infrastructure telemetry and policy data, and Neon remains the existing community-server registry database. The following secrets are already configured on the Worker except for the AI encryption key:
+The new Admin APK and Cloudflare Worker runtime have no Supabase dependency. Firebase Auth is the only identity provider. The old Render `admin-api/server.js` is retained as a legacy file for rollback/older clients and still contains Supabase code; the new APK does not call it. MongoDB Atlas remains the app/admin document store, D1 stores infrastructure telemetry and policy data, and Neon remains the existing community-server registry database. The following secrets are already configured on the Worker except for the AI encryption key:
 
 - `FIREBASE_SERVICE_ACCOUNT_CASTDOO` (Firebase Auth Admin API and FCM).
 - `MONGODB_URI` (existing MongoDB Atlas database).
