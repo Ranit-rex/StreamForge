@@ -141,14 +141,14 @@ private data class LogoChoice(val id: String, val title: String, val detail: Str
 private data class StreamQuality(val label: String, val width: Int, val height: Int, val fps: Int, val bitrate: Int)
 
 private val qualityOptions = listOf(
-    StreamQuality("4K Ultra HD · 30 FPS", 3840, 2160, 30, 18_000_000),
-    StreamQuality("1440p QHD · 30 FPS", 2560, 1440, 30, 12_000_000),
-    StreamQuality("1080p Full HD · 60 FPS", 1920, 1080, 60, 7_500_000),
-    StreamQuality("1080p Full HD · 30 FPS", 1920, 1080, 30, 5_000_000),
-    StreamQuality("720p HD · 60 FPS", 1280, 720, 60, 4_500_000),
-    StreamQuality("720p HD · 30 FPS", 1280, 720, 30, 2_500_000),
-    StreamQuality("480p Data Saver · 30 FPS", 854, 480, 30, 1_500_000)
+    StreamQuality("360p", 640, 360, 30, 900_000),
+    StreamQuality("480p", 854, 480, 30, 1_500_000),
+    StreamQuality("720p", 1280, 720, 30, 2_500_000),
+    StreamQuality("1080p", 1920, 1080, 30, 5_000_000),
+    StreamQuality("1440p", 2560, 1440, 30, 12_000_000),
+    StreamQuality("4K", 3840, 2160, 30, 18_000_000)
 )
+private val fpsOptions = listOf(15, 30, 45, 60, 90)
 
 private data class OutputAspect(val id: String, val label: String, val width: Int, val height: Int)
 private val outputAspects = listOf(
@@ -206,7 +206,8 @@ fun StreamForgeApp(
         manager?.isLowRamDevice == true || (memory.totalMem > 0L && memory.totalMem <= 2_500_000_000L)
     }
     // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
-    var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5)) { qualityOptions[if (lowRamDevice) 6 else 5] }) }
+    var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 1 else 2)) { qualityOptions[if (lowRamDevice) 1 else 2] }) }
+    var selectedStreamFps by remember { mutableIntStateOf(prefs.getInt("stream_fps", 30).let { if (it in fpsOptions) it else 30 }) }
     var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
     var showLiveDashboard by remember { mutableStateOf(true) }
@@ -326,7 +327,8 @@ fun StreamForgeApp(
         launch { StreamService.gameAudioGain.collect { gameGain = it.coerceIn(0f, 2f) } }
     }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
-    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", if (lowRamDevice) 6 else 0)) { qualityOptions[if (lowRamDevice) 6 else 0] }) }
+    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", if (lowRamDevice) 1 else 3)) { qualityOptions[if (lowRamDevice) 1 else 3] }) }
+    var recordingFps by remember { mutableIntStateOf(prefs.getInt("recording_fps", 30).let { if (it in fpsOptions) it else 30 }) }
     var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", if (lowRamDevice) 1.5f else 18f).coerceIn(1f, 25f)) }
     var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
     var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
@@ -509,9 +511,9 @@ fun StreamForgeApp(
                             },
                             previewReady = studioPreviewReady,
                             isStreaming = isStreaming || isRecording,
-                            onPreparePreview = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                            onPreparePreview = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                             onStopStudioPreview = onStopStudioPreview,
-                            onChangeCaptureSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                            onChangeCaptureSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                             onApplyScene = { sceneIndex, sceneJson ->
                                 if (StreamService.streaming.value || StreamService.studioPreviewReady.value || StreamService.recording.value) {
                                     context.startService(Intent(context, StreamService::class.java).apply {
@@ -578,6 +580,11 @@ fun StreamForgeApp(
                                 prefs.edit().putString("ui_accent", hex).apply()
                             },
                             quality = selectedQuality,
+                            streamFps = selectedStreamFps,
+                            onStreamFps = {
+                                selectedStreamFps = it
+                                prefs.edit().putInt("stream_fps", it).apply()
+                            },
                             onQuality = {
                                 selectedQuality = it
                                 targetBitrateMbps = it.bitrate / 1_000_000f
@@ -653,15 +660,15 @@ fun StreamForgeApp(
                                 outputAspectRatio = (if (isRecording) outputDimensions(recordingQuality, streamAspect) else streamOutputSize).let { it.first.toFloat() / it.second.toFloat() },
                                 previewReady = studioPreviewReady,
                                 isStreaming = isStreaming || isRecording,
-                                onPrepare = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                                onPrepare = { onPreparePreview(streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 onStop = onStopStudioPreview,
-                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
+                                onChangeSource = { onChangeCaptureSource(server.trim().trimEnd('/') + "/" + streamKey.trim().trimStart('/'), streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode) },
                                 sourceMonitorOnly = true,
                                 previewSessionKey = livePreviewSessionKey
                             )
                             Text(
                                 if (isStreaming) "Live · $liveResolution · $liveFps fps · " + (if (bitrate > 0) "$bitrate kbps" else "starting")
-                                else (if (studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · ")) + " · " + (if (studioPreviewReady) liveFps else selectedQuality.fps) + " fps" + (if (studioPreviewReady) " · standby" else ""),
+                                else (if (studioPreviewReady) liveResolution else selectedQuality.label.substringBefore(" · ")) + " · " + (if (studioPreviewReady) liveFps else selectedStreamFps) + " fps" + (if (studioPreviewReady) " · standby" else ""),
                                 color = Muted, fontSize = 11.sp, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp)
                             )
                             Row(Modifier.fillMaxWidth().padding(top = 1.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -730,7 +737,7 @@ fun StreamForgeApp(
                                                     val cleanServer = server.trim().trimEnd('/')
                                                     val cleanKey = streamKey.trim().trimStart('/')
                                                     if ((cleanServer.startsWith("rtmp://") || cleanServer.startsWith("rtmps://")) && cleanKey.isNotBlank()) {
-                                                        onStartStream("$cleanServer/$cleanKey", streamOutputSize.first, streamOutputSize.second, selectedQuality.fps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode)
+                                                        onStartStream("$cleanServer/$cleanKey", streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode)
                                                     }
                                                 }
                                             },
@@ -851,9 +858,14 @@ fun StreamForgeApp(
                                         .edit().putInt("quality_index", qualityOptions.indexOf(it))
                                         .putFloat("video_bitrate_mbps", targetBitrateMbps).apply()
                                 }
+                                Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                FpsPicker(selectedStreamFps) {
+                                    selectedStreamFps = it
+                                    prefs.edit().putInt("stream_fps", it).apply()
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     InfoTile("Output", "${streamOutputSize.first}×${streamOutputSize.second}", Modifier.weight(1f))
-                                    InfoTile("Frame rate", "${selectedQuality.fps} FPS", Modifier.weight(1f))
+                                    InfoTile("Frame rate", "${selectedStreamFps} FPS", Modifier.weight(1f))
                                     InfoTile("Bitrate", "${selectedQuality.bitrate / 1_000_000.0} Mbps", Modifier.weight(1f))
                                 }
                                 Text("4K requires a capable encoder and strong, stable upload speed. Adaptive bitrate responds to network congestion.", color = Muted, fontSize = 10.sp)
@@ -1057,31 +1069,23 @@ fun StreamForgeApp(
                                         when (page) {
                                             0 -> {
                                                 Text("Pick the resolution and frame rate for the MP4.", color = Muted, fontSize = 11.sp)
-                                                val labelFor = { option: StreamQuality ->
-                                                    when {
-                                                        option.width >= 3840 -> "4K"
-                                                        option.width >= 2560 -> "1440p"
-                                                        option.width >= 1920 && option.fps >= 60 -> "1080p 60"
-                                                        option.width >= 1920 -> "1080p"
-                                                        option.width >= 1280 && option.fps >= 60 -> "720p 60"
-                                                        option.width >= 1280 -> "720p"
-                                                        else -> "480p"
-                                                    }
+                                                QualityPicker(recordingQuality) { option ->
+                                                    recordingQuality = option
+                                                    prefs.edit().putInt("recording_quality_index", qualityOptions.indexOf(option)).apply()
+                                                    recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
                                                 }
-                                                qualityOptions.withIndex().toList().chunked(3).forEach { rowItems ->
-                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        rowItems.forEach { (index, option) ->
-                                                            FilterChip(selected = recordingQuality == option, modifier = Modifier.weight(1f), onClick = {
-                                                                recordingQuality = option
-                                                                prefs.edit().putInt("recording_quality_index", index).apply()
-                                                                recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
-                                                            }, label = { Text(labelFor(option), fontSize = 13.sp, maxLines = 1) })
-                                                        }
-                                                        repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                                                    }
+                                                Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                FpsPicker(recordingFps) {
+                                                    recordingFps = it
+                                                    prefs.edit().putInt("recording_fps", it).apply()
                                                 }
+                                                Text(
+                                                    if (isStreaming) "While LIVE, local recording follows the active stream profile so the broadcast is not changed."
+                                                    else "The selected resolution and FPS are applied to the MP4 recording.",
+                                                    color = Muted, fontSize = 10.sp, lineHeight = 14.sp
+                                                )
                                                 val size = outputDimensions(recordingQuality, streamAspect)
-                                                Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS, ${streamAspect.label}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                                Text("${size.first} × ${size.second} at ${recordingFps} FPS, ${streamAspect.label}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                                 if (lowRamDevice) Text("Device saver is on, so lower presets are suggested.", color = Muted, fontSize = 12.sp)
                                                 Text("Video bitrate  ${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps", color = AppText, fontSize = 11.sp)
                                                 Slider(value = recordingBitrateMbps, onValueChange = { recordingBitrateMbps = it }, valueRange = 1f..25f)
@@ -1160,7 +1164,7 @@ fun StreamForgeApp(
                                                 val size = outputDimensions(recordingQuality, streamAspect)
                                                 Surface(color = AppText.copy(alpha = .05f), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                                        Text("${size.first} × ${size.second} at ${recordingQuality.fps} FPS", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                                        Text("${size.first} × ${size.second} at ${recordingFps} FPS", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                                         Text("${"%.1f".format(java.util.Locale.US, recordingBitrateMbps)} Mbps, ${streamAspect.label}", color = Muted, fontSize = 12.sp)
                                                         Text(when (recordAudioMode) { "mute" -> "No audio"; "game" -> "Game audio"; "mic" -> "Microphone"; else -> "Game audio and microphone" }, color = Muted, fontSize = 12.sp)
                                                         Text("Look: ${recordColorPreset.replaceFirstChar { it.uppercase() }}", color = Muted, fontSize = 12.sp)
@@ -1191,8 +1195,9 @@ fun StreamForgeApp(
                                                             .putBoolean("record_floating_controls", recordFloatingControls)
                                                             .putString("record_color_preset", recordColorPreset)
                                                             .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
+                                                            .putInt("recording_fps", recordingFps)
                                                             .apply()
-                                                        onStartRecording(selectedRecordSize.first, selectedRecordSize.second, recordingQuality.fps, (recordingBitrateMbps * 1_000_000f).toInt())
+                                                        onStartRecording(selectedRecordSize.first, selectedRecordSize.second, recordingFps, (recordingBitrateMbps * 1_000_000f).toInt())
                                                     },
                                                     modifier = Modifier.weight(1.6f).height(46.dp),
                                                     colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
@@ -1604,6 +1609,7 @@ private fun SettingsPanel(
     uiThemeMode: String, onThemeMode: (String) -> Unit,
     uiAccent: String, onAccent: (String) -> Unit,
     quality: StreamQuality, onQuality: (StreamQuality) -> Unit,
+    streamFps: Int, onStreamFps: (Int) -> Unit,
     bitrateMbps: Float, onBitrate: (Float) -> Unit,
     adaptiveBitrate: Boolean, onAdaptiveBitrate: (Boolean) -> Unit,
     audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
@@ -1746,9 +1752,11 @@ private fun SettingsPanel(
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             QualityPicker(quality, onQuality)
+            Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+            FpsPicker(streamFps, onStreamFps)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoTile("REQUESTED OUTPUT", "${quality.width}×${quality.height}", Modifier.weight(1f))
-                InfoTile("Frame rate", "${quality.fps} FPS", Modifier.weight(1f))
+                InfoTile("Frame rate", "${streamFps} FPS", Modifier.weight(1f))
             }
             Text("Target video bitrate · ${"%.1f".format(bitrateMbps)} Mbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Slider(value = bitrateMbps, onValueChange = onBitrate, valueRange = 0.8f..35f, steps = 169)
@@ -1942,14 +1950,31 @@ private fun formatDuration(seconds: Long): String {
 
 @Composable
 private fun QualityPicker(selected: StreamQuality, onSelect: (StreamQuality) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(selected.label, Modifier.weight(1f), maxLines = 1)
-            Text("▾")
+    qualityOptions.chunked(3).forEach { rowOptions ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            rowOptions.forEach { option ->
+                FilterChip(
+                    selected = selected.width == option.width,
+                    onClick = { onSelect(option) },
+                    modifier = Modifier.weight(1f),
+                    label = { Text(option.label, fontSize = 12.sp, maxLines = 1) }
+                )
+            }
+            repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            qualityOptions.forEach { option -> DropdownMenuItem(text = { Text(option.label) }, onClick = { onSelect(option); expanded = false }) }
+    }
+}
+
+@Composable
+private fun FpsPicker(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        fpsOptions.forEach { fps ->
+            FilterChip(
+                selected = selected == fps,
+                onClick = { onSelect(fps) },
+                modifier = Modifier.weight(1f),
+                label = { Text(fps.toString(), fontSize = 11.sp, maxLines = 1) }
+            )
         }
     }
 }
