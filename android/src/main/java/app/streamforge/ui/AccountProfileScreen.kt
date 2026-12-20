@@ -105,11 +105,27 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var showEdit by remember { mutableStateOf(false) }
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }\n    var showResetEmailPage by remember { mutableStateOf(false) }\n    var resetEmailBusy by remember { mutableStateOf(false) }
 
     fun openWebsite(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             .onFailure { message = "Could not open the website. Please try again." }
+    }
+
+    if (showResetEmailPage) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showResetEmailPage = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            CastDooMailActionScreen(
+                kind = "reset", email = accountEmail, isSending = resetEmailBusy, status = message,
+                onResend = {
+                    resetEmailBusy = true
+                    auth.sendPasswordResetEmail(accountEmail).addOnCompleteListener { task ->
+                        resetEmailBusy = false
+                        message = if (task.isSuccessful) "A fresh password reset email has been sent." else (task.exception?.localizedMessage ?: "Could not resend the email.")
+                    }
+                },
+                onBack = { showResetEmailPage = false }
+            )
+        }
     }
 
     LaunchedEffect(user?.uid, supabaseProfile?.toString()) {
@@ -331,6 +347,18 @@ fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
                     AccountProfileDivider()
                     AccountProfileRow(Icons.Outlined.Notifications, CastDooPalette.PinkTint, "Notifications", "Choose what CastDoo can send you") {
                         runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                    }
+                }
+                if (user?.providerData?.any { it.providerId == "password" } == true && accountEmail.isNotBlank()) {
+                    AccountProfileGroup("Account security") {
+                        AccountProfileRow(Icons.Outlined.Lock, CastDooPalette.LavenderTint, "Reset password", "Send a secure reset link to your email") {
+                            resetEmailBusy = true
+                            auth.sendPasswordResetEmail(accountEmail).addOnCompleteListener { task ->
+                                resetEmailBusy = false
+                                if (task.isSuccessful) showResetEmailPage = true
+                                else message = task.exception?.localizedMessage ?: "Could not send the reset email. Please try again."
+                            }
+                        }
                     }
                 }
                 AccountProfileGroup("Touch and sound") {
