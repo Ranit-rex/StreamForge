@@ -41,14 +41,6 @@ jobs:
           fi
       - name: Install Worker dependencies
         run: npm install --prefix admin-api --no-audit --no-fund
-      - name: Sync private Admin pairing secret
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
-          CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
-          CASTDOO_ADMIN_PAIRING_CODE: ${{ secrets.CASTDOO_ADMIN_PAIRING_CODE }}
-        run: |
-          test -n "$CASTDOO_ADMIN_PAIRING_CODE" || { echo "::error::Missing CASTDOO_ADMIN_PAIRING_CODE repository secret."; exit 1; }
-          printf '%s' "$CASTDOO_ADMIN_PAIRING_CODE" | npx --yes wrangler@latest secret put CASTDOO_ADMIN_PAIRING_CODE --config wrangler.castdoo-admin-api.jsonc
       - name: Deploy native Cloudflare Worker
         run: npx --yes wrangler@latest deploy --config wrangler.castdoo-admin-api.jsonc
         env:
