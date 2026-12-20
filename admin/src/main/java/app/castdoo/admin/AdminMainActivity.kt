@@ -1,5 +1,4 @@
 package app.castdoo.admin
-
 import android.os.Bundle
 import android.Manifest
 import android.content.pm.PackageManager
@@ -55,12 +54,9 @@ import androidx.security.crypto.MasterKey
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
-
 private const val ADMIN_API = "https://castdoo-admin-api.gameyt444.workers.dev"
-private val PRIVATE_ADMIN_PAIRING_CODE: String get() = BuildConfig.PRIVATE_ADMIN_PAIRING_CODE
-private const val VERSION_API = "https://castdoo-version-api.mranit66.workers.dev"
+private const val VERSION_API = "https://castdoo-admin-api.gameyt444.workers.dev"
 private const val PREFS_NAME = "castdoo_admin_secure"
-
 class AdminMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,11 +113,8 @@ class AdminMainActivity : ComponentActivity() {
         }
     }
 }
-
-
 private const val ADMIN_RELEASE_PREFS = "castdoo_admin_release_policy"
 private const val ADMIN_RELEASE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
-
 @Composable
 private fun AdminVersionGate(content: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -136,7 +129,6 @@ private fun AdminVersionGate(content: @Composable () -> Unit) {
         )
     }
     var continueWithoutUpdate by remember { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         val lastAttempt = releasePrefs.getLong("last_attempt_at", 0L)
         val now = System.currentTimeMillis()
@@ -167,7 +159,6 @@ private fun AdminVersionGate(content: @Composable () -> Unit) {
             }
         }
     }
-
     val current = release
     val installedCode = BuildConfig.VERSION_CODE.toLong()
     val latestCode = current?.optLong("versionCode", 0L) ?: 0L
@@ -183,7 +174,6 @@ private fun AdminVersionGate(content: @Composable () -> Unit) {
         val uri = android.net.Uri.parse(updateUrl)
         uri.scheme == "https" && !uri.host.isNullOrBlank()
     }.getOrDefault(false)
-
     when {
         mandatory -> AdminGateScreen(
             message = "This Admin build is no longer supported. Install the latest version to continue.",
@@ -210,7 +200,6 @@ private fun AdminVersionGate(content: @Composable () -> Unit) {
         else -> content()
     }
 }
-
 @Composable
 private fun AdminGateScreen(
     message: String,
@@ -263,7 +252,6 @@ private fun AdminGateScreen(
         }
     }
 }
-
 @Composable
 private fun AdminRoot(
     savedToken: String,
@@ -274,40 +262,17 @@ private fun AdminRoot(
 ) {
     var token by remember { mutableStateOf(savedToken) }
     var section by remember { mutableStateOf("overview") }
-    var pairError by remember { mutableStateOf("") }
-    var pairing by remember { mutableStateOf(false) }
-    var pairAttempt by remember { mutableIntStateOf(0) }
     var showTestingLogin by remember { mutableStateOf(false) }
-    var showOwnerPairing by remember { mutableStateOf(false) }
     var loginEmail by remember { mutableStateOf("") }
     var loginPassword by remember { mutableStateOf("") }
     var loginStatus by remember { mutableStateOf("") }
     var loginBusy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pairAttempt) {
-        if (token.isBlank() && showOwnerPairing && !showTestingLogin) {
-            pairing = true
-            pairError = ""
-            pairAdminDevice(PRIVATE_ADMIN_PAIRING_CODE) { ok, data ->
-                pairing = false
-                if (ok) {
-                    val newToken = data.optString("token")
-                    if (newToken.isNotBlank()) {
-                        saveToken(newToken)
-                        token = newToken
-                    } else pairError = "The server did not return a device session."
-                } else pairError = data.optString("error", "Private admin connection failed")
-            }
-        }
-    }
-
-
     Surface(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), color = Color(0xFFE0EAF7)) {
         if (token.isBlank() && showTestingLogin) {
             AdminTesting(
                 savedPassword = savedTestingPassword,
                 savePassword = saveTestingPassword,
-                onBack = { showTestingLogin = false; pairAttempt++ }
+                onBack = { showTestingLogin = false }
             )
         } else if (token.isBlank()) {
             Column(
@@ -316,42 +281,33 @@ private fun AdminRoot(
             ) {
                 Text("CASTDOO ADMIN", color = Color(0xFF246FE5), fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(10.dp))
-                Text(if (showOwnerPairing) "Owner connection" else "Sign in", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
+                Text("Sign in", color = Color(0xFF1E1F27), fontSize = 29.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
-                Text(if (showOwnerPairing) {
-                    if (pairing) "Connecting owner access…" else "Use the private owner connection on your trusted admin installation."
-                } else "Sign in with your CastDoo account. The Owner assigns your admin role by email.", color = Color(0xFF53566A), fontSize = 13.sp, lineHeight = 20.sp)
+                Text("Sign in with your CastDoo Firebase account. The Owner assigns Admin access by email.", color = Color(0xFF53566A), fontSize = 13.sp, lineHeight = 20.sp)
                 Spacer(Modifier.height(16.dp))
-                if (showOwnerPairing) {
-                    if (pairError.isNotBlank()) Text(pairError, color = Color(0xFFB0384A), fontSize = 12.sp)
-                    Button(onClick = { pairAttempt++ }, enabled = !pairing, modifier = Modifier.fillMaxWidth()) { Text(if (pairing) "Connecting…" else "Connect as Owner") }
-                    TextButton(onClick = { showOwnerPairing = false; pairError = "" }, modifier = Modifier.fillMaxWidth()) { Text("Back to email sign in") }
-                } else {
-                    OutlinedTextField(value = loginEmail, onValueChange = { loginEmail = it }, label = { Text("CastDoo email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    Spacer(Modifier.height(9.dp))
-                    OutlinedTextField(value = loginPassword, onValueChange = { loginPassword = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    if (loginStatus.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(loginStatus, color = Color(0xFFB0384A), fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = {
-                        loginBusy = true
-                        loginStatus = ""
-                        adminRequest("", "POST", "/api/admin/email-login", JSONObject().put("email", loginEmail.trim()).put("password", loginPassword)) { ok, data ->
-                            loginBusy = false
-                            if (ok && data.optString("token").isNotBlank()) {
-                                saveToken(data.optString("token"))
-                                token = data.optString("token")
-                                loginPassword = ""
-                            } else loginStatus = data.optString("error", "Sign in failed")
-                        }
-                    }, enabled = !loginBusy && loginEmail.contains("@") && loginPassword.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
-                        Text(if (loginBusy) "Signing in…" else "Sign in securely")
-                    }
-                    TextButton(onClick = { showOwnerPairing = true; pairAttempt++ }, modifier = Modifier.fillMaxWidth()) { Text("Owner private connection") }
-                    TextButton(onClick = { showTestingLogin = true }, modifier = Modifier.fillMaxWidth()) { Text("Testing Analytics login") }
+                OutlinedTextField(value = loginEmail, onValueChange = { loginEmail = it }, label = { Text("CastDoo email") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Spacer(Modifier.height(9.dp))
+                OutlinedTextField(value = loginPassword, onValueChange = { loginPassword = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                if (loginStatus.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(loginStatus, color = Color(0xFFB0384A), fontSize = 12.sp)
                 }
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = {
+                    loginBusy = true
+                    loginStatus = ""
+                    adminRequest("", "POST", "/api/admin/email-login", JSONObject().put("email", loginEmail.trim()).put("password", loginPassword)) { ok, data ->
+                        loginBusy = false
+                        if (ok && data.optString("token").isNotBlank()) {
+                            saveToken(data.optString("token"))
+                            token = data.optString("token")
+                            loginPassword = ""
+                        } else loginStatus = data.optString("error", "Sign in failed")
+                    }
+                }, enabled = !loginBusy && loginEmail.contains("@") && loginPassword.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (loginBusy) "Signing in…" else "Sign in securely")
+                }
+                TextButton(onClick = { showTestingLogin = true }, modifier = Modifier.fillMaxWidth()) { Text("Testing Analytics login") }
             }
         } else {
             Scaffold(
@@ -459,8 +415,6 @@ private fun AdminRoot(
         }
     }
 }
-
-
 @Composable
 private fun AdminCommunityServers(token: String) {
     var servers by remember { mutableStateOf(JSONArray()) }
@@ -473,7 +427,6 @@ private fun AdminCommunityServers(token: String) {
     var totalMembers by remember { mutableIntStateOf(0) }
     var detailStatus by remember { mutableStateOf("") }
     var loadingMembers by remember { mutableStateOf(false) }
-
     fun loadServers(cursor: String? = null, append: Boolean = false) {
         val path = "/api/admin/community/servers?limit=50" +
             if (!cursor.isNullOrBlank()) "&cursor=" + android.net.Uri.encode(cursor) else ""
@@ -492,7 +445,6 @@ private fun AdminCommunityServers(token: String) {
             } else status = response.optString("error", "Community server directory unavailable")
         }
     }
-
     fun loadMembers(serverId: String, cursor: String? = null, append: Boolean = false) {
         loadingMembers = true
         val path = "/api/admin/community/servers/" + android.net.Uri.encode(serverId) +
@@ -513,7 +465,6 @@ private fun AdminCommunityServers(token: String) {
             } else detailStatus = response.optString("error", "Could not load members")
         }
     }
-
     fun selectServer(serverId: String) {
         selectedId = serverId
         details = null
@@ -528,9 +479,7 @@ private fun AdminCommunityServers(token: String) {
         }
         loadMembers(serverId)
     }
-
     LaunchedEffect(token) { loadServers() }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -568,7 +517,6 @@ private fun AdminCommunityServers(token: String) {
                 Text("Load more servers")
             }
         }
-
         if (selectedId.isNotBlank()) {
             Divider(color = Color(0xFFBDCEE3))
             Text("SERVER DETAILS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -609,7 +557,6 @@ private fun AdminCommunityServers(token: String) {
                     )
                 }
             }
-
             Divider(color = Color(0xFFBDCEE3))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
@@ -655,8 +602,6 @@ private fun AdminCommunityServers(token: String) {
         }
     }
 }
-
-
 @Composable
 private fun AdminCard(title: String, body: String) {
     Card(Modifier.fillMaxWidth().padding(bottom = 10.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
@@ -667,7 +612,6 @@ private fun AdminCard(title: String, body: String) {
         }
     }
 }
-
 @Composable
 private fun AdminAiOps(token: String) {
     var provider by remember { mutableStateOf("openai") }
@@ -739,7 +683,6 @@ private fun AdminAiOps(token: String) {
         Text("Security: keys are AES-256-GCM encrypted at rest. Do not paste passwords or unrelated secrets.",fontSize=11.sp,color=Color(0xFF53566A))
     }
 }
-
 @Composable
 private fun PushComposer(token: String) {
     var title by remember { mutableStateOf("") }
@@ -806,7 +749,6 @@ private fun PushComposer(token: String) {
         if (resultText.isNotBlank()) Text(resultText, color = resultColor, fontSize = 13.sp)
     }
 }
-
 @Composable
 private fun ReleaseManager(token: String) {
     var selectedTrack by remember { mutableStateOf("stable") }
@@ -825,7 +767,6 @@ private fun ReleaseManager(token: String) {
     var adminUpdateType by remember { mutableStateOf("mini") }
     var adminReleaseStatus by remember { mutableStateOf("Loading Admin app policy…") }
     var publishingAdminPolicy by remember { mutableStateOf(false) }
-
     LaunchedEffect(token, selectedTrack) {
         val requestedTrack = selectedTrack
         loadingRelease = true
@@ -870,7 +811,6 @@ private fun ReleaseManager(token: String) {
             }
         }
     }
-
     LaunchedEffect(token) {
         versionRequest(token, "GET", "/api/releases/admin", JSONObject()) { ok, data ->
             if (ok) {
@@ -881,12 +821,10 @@ private fun ReleaseManager(token: String) {
             } else adminReleaseStatus = data.optString("error", "Could not load Admin app policy")
         }
     }
-
     val parsedVersionCode = versionCode.toIntOrNull()
     val parsedMinimumCode = minimumVersionCode.toIntOrNull()
     val validReleaseNumbers = parsedVersionCode != null && parsedMinimumCode != null &&
         parsedVersionCode > 0 && parsedMinimumCode > 0 && parsedMinimumCode <= parsedVersionCode
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Release management", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text("Choose the Live or Test release feed. Both channels update the same CastDoo app package.", color = Color(0xFF53566A), fontSize = 12.sp, lineHeight = 18.sp)
@@ -926,7 +864,6 @@ private fun ReleaseManager(token: String) {
             }, modifier = Modifier.fillMaxWidth()
         ) { Text(if (publishing) "Publishing…" else "Publish ${selectedTrack.uppercase()} release") }
         if (resultText.isNotBlank()) Text(resultText, color = if (resultText.startsWith("Published successfully")) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 13.sp)
-
         Spacer(Modifier.height(18.dp))
         Divider(color = Color(0xFFBDCEE3))
         Text("Admin app version lock", color = Color(0xFF1E1F27), fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -961,8 +898,6 @@ private fun ReleaseManager(token: String) {
         ) { Text(if (publishingAdminPolicy) "Publishing…" else "Publish Admin version policy") }
     }
 }
-
-
 @Composable
 private fun AdminBrandMark() {
     Box(
@@ -976,14 +911,12 @@ private fun AdminBrandMark() {
         )
     }
 }
-
 @Composable
 private fun AdminAnalytics(token: String) {
     var summary by remember { mutableStateOf(JSONObject()) }
     var trends by remember { mutableStateOf(JSONObject()) }
     var status by remember { mutableStateOf("Loading analytics…") }
     var range by remember { mutableStateOf("7d") }
-
     LaunchedEffect(token, range) {
         while (true) {
             adminRequest(token, "GET", "/api/analytics/summary", JSONObject()) { ok, data ->
@@ -1001,7 +934,6 @@ private fun AdminAnalytics(token: String) {
             delay(30_000)
         }
     }
-
     val totals = trends.optJSONObject("totals") ?: JSONObject()
     val series = trends.optJSONArray("series")
     fun values(key: String): List<Float> = (0 until (series?.length() ?: 0)).mapNotNull { index ->
@@ -1073,7 +1005,6 @@ private fun AdminAnalytics(token: String) {
         )
     }
 }
-
 @Composable
 private fun TrendCard(
     title: String,
@@ -1127,7 +1058,6 @@ private fun TrendCard(
         }
     }
 }
-
 @Composable
 private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(14.dp)) {
@@ -1137,7 +1067,6 @@ private fun MetricTile(label: String, value: String, modifier: Modifier = Modifi
         }
     }
 }
-
 @Composable
 private fun InteractiveActivityGraph(
     values: List<Float>,
@@ -1188,7 +1117,6 @@ private fun InteractiveActivityGraph(
         }
     }
 }
-
 @Composable
 private fun AdminRooms(token: String) {
     var data by remember { mutableStateOf(JSONObject()) }
@@ -1196,7 +1124,6 @@ private fun AdminRooms(token: String) {
     var providerFilter by remember { mutableStateOf("all") }
     var pendingAction by remember { mutableStateOf<JSONObject?>(null) }
     var actionBusy by remember { mutableStateOf(false) }
-
     fun loadRooms() {
         adminRequest(token, "GET", "/api/admin/operations/rooms", JSONObject()) { ok, response ->
             if (ok) {
@@ -1210,7 +1137,6 @@ private fun AdminRooms(token: String) {
             }
         }
     }
-
     LaunchedEffect(token) {
         loadRooms()
         while (true) {
@@ -1218,11 +1144,9 @@ private fun AdminRooms(token: String) {
             loadRooms()
         }
     }
-
     val servers = data.optJSONArray("servers")
     val filtered = (0 until (servers?.length() ?: 0)).mapNotNull { servers?.optJSONObject(it) }
         .filter { providerFilter == "all" || it.optString("provider").equals(providerFilter, true) }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -1302,7 +1226,6 @@ private fun AdminRooms(token: String) {
             }
         }
     }
-
     pendingAction?.let { action ->
         val actionName = action.optString("action")
         val roomId = action.optString("roomId")
@@ -1334,7 +1257,6 @@ private fun AdminRooms(token: String) {
         )
     }
 }
-
 @Composable
 private fun AdminDevices(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -1346,7 +1268,7 @@ private fun AdminDevices(token: String) {
                 if (ok) {
                     val array = data.optJSONArray("devices")
                     rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                    status = "${rows.size} device record(s) · Firebase + Supabase ID mapping · refreshed " + java.text.SimpleDateFormat("h:mm:ss a", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata") }.format(java.util.Date())
+                status = "${rows.size} account(s) · Firebase Auth directory"
                 } else status = data.optString("error", "Device list unavailable")
             }
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
@@ -1368,19 +1290,17 @@ private fun AdminDevices(token: String) {
         rows.forEach { row ->
             AdminCard(
                 row.optString("platform", "Android").uppercase() + " · " + if (row.optBoolean("enabled")) "Enabled" else "Disabled",
-                "${row.optString("displayName").ifBlank { "User" }} · Firebase: ${row.optString("firebaseUid").ifBlank { "—" }} · Supabase: ${row.optString("supabaseId").ifBlank { "—" }} · ${row.optString("transport", "UnifiedPush")} · Updated ${row.optString("updatedAt", "—")}"
+                "Firebase account · " + row.optString("firebaseUid") + " · " + row.optString("transport", "FCM"),
             )
         }
         if (rows.isEmpty()) Text("No device token has reached the server yet. Open the signed-in CastDoo app with internet and Firebase Cloud Messaging enabled. This list refreshes every 20 seconds.", color = Color(0xFF93551F), fontSize = 12.sp)
     }
 }
-
 @Composable
 private fun AdminReports(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
     var status by remember { mutableStateOf("Loading reports…") }
     var busyId by remember { mutableStateOf("") }
-
     fun refresh() {
         adminRequest(token, "GET", "/api/admin/reports", JSONObject()) { ok, data ->
             if (ok) {
@@ -1390,7 +1310,6 @@ private fun AdminReports(token: String) {
             } else status = data.optString("error", "Report inbox unavailable")
         }
     }
-
     fun updateReport(id: String, nextStatus: String) {
         if (id.isBlank()) return
         busyId = id
@@ -1399,7 +1318,6 @@ private fun AdminReports(token: String) {
             if (ok) refresh() else status = data.optString("error", "Report update failed")
         }
     }
-
     LaunchedEffect(token) {
         refresh()
         while (true) {
@@ -1432,7 +1350,6 @@ private fun AdminReports(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminCampaigns(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -1457,7 +1374,6 @@ private fun AdminCampaigns(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminUsers(token: String) {
     var query by remember { mutableStateOf("") }
@@ -1465,7 +1381,6 @@ private fun AdminUsers(token: String) {
     var status by remember { mutableStateOf("Loading users…") }
     var loading by remember { mutableStateOf(false) }
     var actionUid by remember { mutableStateOf("") }
-
     fun loadUsers(search: String = query) {
         loading = true
         val encoded = android.net.Uri.encode(search.trim())
@@ -1473,19 +1388,18 @@ private fun AdminUsers(token: String) {
             if (ok) {
                 val array = data.optJSONArray("users")
                 rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "${rows.size} account(s) · Firebase + Supabase directory" + (data.optJSONObject("errors")?.let { errors -> listOf("firebase" to "Firebase", "supabase" to "Supabase").filter { errors.optString(it.first).isNotBlank() }.joinToString(" · ") { "${it.second}: ${errors.optString(it.first)}" } }?.let { if (it.isNotBlank()) " · $it" else "" } ?: "")
+                status = "${rows.size} account(s) · Firebase Auth directory"
             } else status = data.optString("error", "User directory unavailable")
             loading = false
         }
     }
-
     LaunchedEffect(token) { loadUsers("") }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("User management", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
         OutlinedTextField(
             query, { query = it },
-            label = { Text("Search Firebase ID, Supabase ID, email, username or name") },
+            label = { Text("Search Firebase ID, email, username or name") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true
         )
@@ -1494,7 +1408,7 @@ private fun AdminUsers(token: String) {
             OutlinedButton(onClick = { query = ""; loadUsers("") }, enabled = !loading) { Text("Reset") }
         }
         if (rows.isEmpty() && !loading) {
-            AdminCard("No matching accounts", "Check the Firebase/Supabase connection status above, then search by Firebase ID, 7-character Supabase ID, username or display name.")
+            AdminCard("No matching accounts", "Search by Firebase ID, email, username or display name.")
         }
         rows.forEach { user ->
             val uid = user.optString("uid")
@@ -1507,7 +1421,7 @@ private fun AdminUsers(token: String) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text(user.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
                     Text(user.optString("email").ifBlank { "No email address" }, color = Color(0xFF53566A), fontSize = 12.sp)
-                    Text("Firebase ID: ${user.optString("firebaseUid").ifBlank { "—" }}\nSupabase ID: ${user.optString("supabaseId").ifBlank { "—" }}\nProvider: ${user.optString("authProvider", "firebase").uppercase()}${if (user.optString("username").isNotBlank()) "\nUsername: @${user.optString("username")}" else ""}", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Firebase ID: " + user.optString("firebaseUid") + "\nProvider: FIREBASE", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text(if (disabled) "Suspended" else "Active", color = if (disabled) Color(0xFFB0384A) else Color(0xFF1F7157), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     Button(
                         enabled = actionUid != uid,
@@ -1526,7 +1440,6 @@ private fun AdminUsers(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminAnnouncements(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -1535,7 +1448,6 @@ private fun AdminAnnouncements(token: String) {
     var audience by remember { mutableStateOf("all") }
     var status by remember { mutableStateOf("Loading announcements…") }
     var saving by remember { mutableStateOf(false) }
-
     fun refresh() {
         adminRequest(token, "GET", "/api/admin/announcements", JSONObject()) { ok, data ->
             if (ok) {
@@ -1583,7 +1495,6 @@ private fun AdminAnnouncements(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminSystemSettings(token: String) {
     var loaded by remember { mutableStateOf(false) }
@@ -1592,7 +1503,6 @@ private fun AdminSystemSettings(token: String) {
     var announcementsEnabled by remember { mutableStateOf(true) }
     var status by remember { mutableStateOf("Loading system settings…") }
     var saving by remember { mutableStateOf(false) }
-
     LaunchedEffect(token) {
         adminRequest(token, "GET", "/api/config", JSONObject()) { ok, data ->
             if (ok) {
@@ -1643,7 +1553,6 @@ private fun AdminSystemSettings(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminAudit(token: String) {
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -1665,8 +1574,6 @@ private fun AdminAudit(token: String) {
         }
     }
 }
-
-
 private fun versionRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1693,29 +1600,6 @@ private fun versionRequest(token: String, method: String, path: String, payload:
         } finally { connection?.disconnect() }
     }.start()
 }
-
-private fun pairAdminDevice(code: String, done: (Boolean, JSONObject) -> Unit) {
-    Thread {
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL("$ADMIN_API/api/admin/pair").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json"); doOutput = true
-            }
-            val payload = JSONObject().put("code", code).put("label", "CastDoo Admin Android")
-            connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
-            val data = runCatching { JSONObject(text) }.getOrElse { JSONObject().put("error", "Pairing server returned HTTP $status (${connection.contentType ?: "unknown content type"}). Please retry.") }
-            Handler(Looper.getMainLooper()).post { done(status in 200..299, data) }
-        } catch (error: Exception) {
-            Handler(Looper.getMainLooper()).post { done(false, JSONObject().put("error", error.message ?: "Network request failed")) }
-        } finally { connection?.disconnect() }
-    }.start()
-}
-
 internal fun testingCloudflareLogin(password: String, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1739,7 +1623,6 @@ internal fun testingCloudflareLogin(password: String, done: (Boolean, JSONObject
         } finally { connection?.disconnect() }
     }.start()
 }
-
 internal fun testingCloudflareRequest(token: String, method: String, path: String, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1761,7 +1644,6 @@ internal fun testingCloudflareRequest(token: String, method: String, path: Strin
         } finally { connection?.disconnect() }
     }.start()
 }
-
 internal fun adminRequest(token: String, method: String, path: String, payload: JSONObject, done: (Boolean, JSONObject) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1783,8 +1665,6 @@ internal fun adminRequest(token: String, method: String, path: String, payload: 
         } finally { connection?.disconnect() }
     }.start()
 }
-
-
 private fun adminDownload(token: String, path: String, context: Context, uri: android.net.Uri, done: (Boolean, String) -> Unit) {
     Thread {
         var connection: HttpURLConnection? = null
@@ -1810,7 +1690,6 @@ private fun adminDownload(token: String, path: String, context: Context, uri: an
         } finally { connection?.disconnect() }
     }.start()
 }
-
 @Composable
 private fun AdminInfrastructure(token: String) {
     var servers by remember { mutableStateOf(org.json.JSONArray()) }
@@ -1835,7 +1714,6 @@ private fun AdminInfrastructure(token: String) {
     var busyServer by remember { mutableStateOf("") }
     var deleteServerDataId by remember { mutableStateOf("") }
     var showDeleteServerData by remember { mutableStateOf(false) }
-
     fun serverList(): List<JSONObject> = (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
     fun metricFor(id: String): JSONObject? = (0 until serverMetrics.length()).mapNotNull { serverMetrics.optJSONObject(it) }.firstOrNull { it.optString("id") == id }
     fun dailyRequests(server: JSONObject): Long = metricFor(server.optString("id"))?.optLong("dailyRequests", -1L) ?: -1L
@@ -1881,7 +1759,6 @@ private fun AdminInfrastructure(token: String) {
             refresh()
         }
     }
-
     LaunchedEffect(Unit) {
         refresh()
         while (true) {
@@ -1902,7 +1779,6 @@ private fun AdminInfrastructure(token: String) {
         selectedRequests = -1
         selectedLatency = -1
     }
-
     val allServers = serverList()
     val renderServers = allServers.filter { it.optString("provider").equals("render", true) }
     val cloudflareServers = allServers.filter { it.optString("provider").equals("cloudflare", true) }
@@ -1931,7 +1807,6 @@ private fun AdminInfrastructure(token: String) {
         val rows = buckets.map { (stamp, values) -> stamp to (if (sumValues) values.sum() else values.average()).toFloat() }
         return rows.map { it.second } to rows.map { formatIstTime(it.first) }
     }
-
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1953,7 +1828,6 @@ private fun AdminInfrastructure(token: String) {
                 Text("Daily counters reset at 12:00 AM UTC · countdown " + resetCountdown(), color = Color(0xFF53566A), fontSize = 11.sp)
             }
         }
-
         if (selectedServerId.isBlank() && selectedProvider == "all") {
             Text("OVERALL · ALL PROVIDERS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2139,7 +2013,6 @@ private fun AdminInfrastructure(token: String) {
             if (requests.first.isNotEmpty()) InteractiveActivityGraph(requests.first, selectedRequests, { selectedRequests = it }, requests.second, " req") else AdminCard("Request history", "No request samples have been recorded for this server.")
             Text("Latency p95 · ms", color = Color(0xFF53566A), fontSize = 11.sp)
             if (latency.first.isNotEmpty()) InteractiveActivityGraph(latency.first, selectedLatency, { selectedLatency = it }, latency.second, " ms") else AdminCard("Latency history", "No latency samples have been recorded for this server.")
-
             if (canManageInfra && selectedServer != null) {
                 Divider(color = Color(0xFFBDCEE3))
                 Text("SERVER CONTROLS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
@@ -2163,7 +2036,6 @@ private fun AdminInfrastructure(token: String) {
                 }
             }
         }
-
         if (showDeleteServerData) AlertDialog(
             onDismissRequest = { showDeleteServerData = false },
             title = { Text("Delete server telemetry?") },
@@ -2183,7 +2055,6 @@ private fun AdminInfrastructure(token: String) {
         )
     }
 }
-
 private fun formatIstTime(raw: String): String {
     if (raw.isBlank() || raw == "—") return "—"
     val instant = runCatching { Instant.parse(raw) }.getOrElse {
@@ -2193,7 +2064,6 @@ private fun formatIstTime(raw: String): String {
     } ?: return raw
     return instant.atZone(ZoneId.of("Asia/Kolkata")).format(DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US))
 }
-
 @Composable
 private fun AdminActionInfo(token: String) {
     var data by remember { mutableStateOf(JSONObject()) }
@@ -2238,7 +2108,6 @@ private fun AdminActionInfo(token: String) {
             MetricTile("Calling", if (coverage.optBoolean("calls")) totals.optInt("calls", 0).toString() else "Not tracked", Modifier.weight(1f))
             MetricTile("Messaging", if (coverage.optBoolean("messages")) totals.optInt("messages", 0).toString() else "Not tracked", Modifier.weight(1f))
         }
-
         Text("PER-SERVER ACTIVITY", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         if (serverRows.length() == 0) AdminCard("No per-server request telemetry", "Current telemetry batches do not include server IDs. Attribution appears when each server reports its own ID.")
         else for (i in 0 until serverRows.length()) {
@@ -2264,7 +2133,6 @@ private fun AdminActionInfo(token: String) {
         }
     }
 }
-
 @Composable
 private fun AdminRoles(token: String) {
     var roles by remember { mutableStateOf(org.json.JSONArray()) }
@@ -2279,7 +2147,6 @@ private fun AdminRoles(token: String) {
     var canManageRoles by remember { mutableStateOf(false) }
     var revokeEmail by remember { mutableStateOf("") }
     var showRevoke by remember { mutableStateOf(false) }
-
     fun refresh() {
         busy = true
         adminRequest(token, "GET", "/api/admin/roles", JSONObject()) { ok, data ->
@@ -2295,7 +2162,6 @@ private fun AdminRoles(token: String) {
         }
     }
     LaunchedEffect(token) { refresh() }
-
     Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
@@ -2339,7 +2205,6 @@ private fun AdminRoles(token: String) {
         } else {
             AdminCard("Read only", "Only the primary Owner can assign, change or revoke email-based admin access.")
         }
-
         Divider(color = Color(0xFFBDCEE3))
         Text("ADMIN EMAIL ACCOUNTS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         if (assignments.length() == 0) AdminCard("No admin assignments", "Add an email address above to grant access.")
@@ -2382,7 +2247,6 @@ private fun AdminRoles(token: String) {
                 }
             }
         }
-
         Divider(color = Color(0xFFBDCEE3))
         Text("ROLE PERMISSIONS", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.Black)
         for (i in 0 until roles.length()) {
@@ -2429,7 +2293,6 @@ private fun AdminRoles(token: String) {
         )
     }
 }
-
 @Composable
 private fun AdminOperations(token: String) {
     var canManageInfra by remember { mutableStateOf(false) }
@@ -2555,9 +2418,6 @@ private fun AdminOperations(token: String) {
         }
     }
 }
-
-
-
 @Composable
 private fun AdminSupportInbox(token: String) {
     var conversations by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -2567,7 +2427,6 @@ private fun AdminSupportInbox(token: String) {
     var draft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Loading support inbox…") }
     var sending by remember { mutableStateOf(false) }
-
     fun refreshInbox() {
         adminRequest(token, "GET", "/api/admin/support/conversations", JSONObject()) { ok, data ->
             if (ok) {
@@ -2657,9 +2516,6 @@ private fun AdminSupportInbox(token: String) {
         }
     }
 }
-
-
-
 @Composable
 private fun AdminSupportCalls(token: String) {
     val context = LocalContext.current
@@ -2674,7 +2530,6 @@ private fun AdminSupportCalls(token: String) {
     var voiceStatus by remember { mutableStateOf("No active voice call") }
     var micMuted by remember { mutableStateOf(false) }
     var speakerEnabled by remember { mutableStateOf(true) }
-
     fun refreshCalls() {
         if (!enabled) return
         refreshing = true
@@ -2752,7 +2607,6 @@ private fun AdminSupportCalls(token: String) {
         status = "Support call ended."
         refreshCalls()
     }
-
     DisposableEffect(voiceEngine) {
         onDispose { voiceEngine?.endCall() }
     }
@@ -2763,7 +2617,6 @@ private fun AdminSupportCalls(token: String) {
             if (enabled) refreshCalls() else loadSettings()
         }
     }
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Call support", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Answer creators directly with in-app two-way voice audio.", color = Color(0xFF53566A), fontSize = 12.sp)
@@ -2829,7 +2682,6 @@ private fun AdminSupportCalls(token: String) {
         }
     }
 }
-
 private fun formatInfraBytes(bytes: Long): String = when {
     bytes >= 1_073_741_824L -> String.format(java.util.Locale.US, "%.2f GB", bytes / 1_073_741_824.0)
     bytes >= 1_048_576L -> String.format(java.util.Locale.US, "%.1f MB", bytes / 1_048_576.0)
