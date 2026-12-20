@@ -55,8 +55,13 @@ jobs:
           curl --silent --show-error --max-time 30 --include \
             https://castdoo-admin-api.gameyt444.workers.dev/api/home-posters || true
 
-      - name: Verify protected Admin route rejects anonymous requests
+      - name: Verify protected Admin routes reject anonymous requests
         shell: bash
         run: |
-          STATUS="$(curl --silent --show-error --output /tmp/admin-unauth.json --write-out '%{http_code}' https://castdoo-admin-api.gameyt444.workers.dev/api/overview)"
-          test "$STATUS" = "401" || { cat /tmp/admin-unauth.json; echo "Protected Admin route returned $STATUS, expected 401."; exit 1; }
+          BASE="https://castdoo-admin-api.gameyt444.workers.dev"
+          for PATH in /api/overview /api/ai/providers /api/admin/users /api/admin/community/servers?limit=1 /api/admin/operations/rooms /api/admin/infrastructure/overview /api/push/status; do
+            STATUS="$(curl --silent --show-error --output /tmp/admin-unauth.json --write-out '%{http_code}' "$BASE$PATH")"
+            test "$STATUS" = "401" || { cat /tmp/admin-unauth.json; echo "Protected Admin route $PATH returned $STATUS, expected 401."; exit 1; }
+          done
+          STATUS="$(curl --silent --show-error --output /tmp/admin-push-unauth.json --write-out '%{http_code}' -X POST "$BASE/api/push/send")"
+          test "$STATUS" = "401" || { cat /tmp/admin-push-unauth.json; echo "Protected push route returned $STATUS, expected 401."; exit 1; }
