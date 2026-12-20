@@ -205,8 +205,30 @@ fun StreamForgeApp(
         manager?.getMemoryInfo(memory)
         manager?.isLowRamDevice == true || (memory.totalMem > 0L && memory.totalMem <= 2_500_000_000L)
     }
-    // Start low-memory phones in Data Saver; users can still manually choose a higher profile.
-    var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("quality_index", if (lowRamDevice) 1 else 2)) { qualityOptions[if (lowRamDevice) 1 else 2] }) }
+    // Migrate the old combined resolution/FPS preset indexes once to the new independent controls.
+    val qualityPresetIndexes = remember {
+        if (!prefs.getBoolean("quality_presets_v2", false)) {
+            fun migrate(old: Int): Int = when (old) {
+                0 -> 5 // 4K
+                1 -> 4 // 1440p
+                2, 3 -> 3 // 1080p
+                4, 5 -> 2 // 720p
+                6 -> 1 // 480p
+                else -> if (lowRamDevice) 1 else 2
+            }
+            val streamIndex = migrate(prefs.getInt("quality_index", if (lowRamDevice) 6 else 5))
+            val recordIndex = migrate(prefs.getInt("recording_quality_index", if (lowRamDevice) 6 else 0))
+            prefs.edit().putInt("quality_index", streamIndex)
+                .putInt("recording_quality_index", recordIndex)
+                .putBoolean("quality_presets_v2", true).apply()
+            streamIndex to recordIndex
+        } else {
+            prefs.getInt("quality_index", if (lowRamDevice) 1 else 2) to
+                prefs.getInt("recording_quality_index", if (lowRamDevice) 1 else 3)
+        }
+    }
+    // Start low-memory phones in 480p; other phones start in 720p.
+    var selectedQuality by remember { mutableStateOf(qualityOptions.getOrElse(qualityPresetIndexes.first) { qualityOptions[if (lowRamDevice) 1 else 2] }) }
     var selectedStreamFps by remember { mutableIntStateOf(prefs.getInt("stream_fps", 30).let { if (it in fpsOptions) it else 30 }) }
     var streamAspect by remember { mutableStateOf(outputAspects.firstOrNull { it.id == (prefs.getString("stream_aspect", "16:9") ?: "16:9") } ?: outputAspects.first()) }
     var captureMode by remember { mutableStateOf(if (android.os.Build.VERSION.SDK_INT >= 34) "GAME" else "FULL") }
@@ -314,7 +336,7 @@ fun StreamForgeApp(
             })
         }
     }
-    var targetBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("video_bitrate_mbps", 2.5f).coerceIn(0.8f, 35f)) }
+    var targetBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("video_bitrate_mbps", (selectedQuality.bitrate / 1_000_000f).coerceIn(0.8f, 35f)).coerceIn(0.8f, 35f)) }
     var adaptiveBitrate by remember { mutableStateOf(prefs.getBoolean("adaptive_bitrate", true)) }
     var audioBitrateKbps by remember { mutableFloatStateOf(prefs.getInt("audio_bitrate_kbps", 128).toFloat()) }
     var audioEnhancements by remember { mutableStateOf(prefs.getBoolean("audio_enhancements", true)) }
@@ -327,9 +349,9 @@ fun StreamForgeApp(
         launch { StreamService.gameAudioGain.collect { gameGain = it.coerceIn(0f, 2f) } }
     }
     var keepScreenAwake by remember { mutableStateOf(prefs.getBoolean("keep_screen_awake", true)) }
-    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(prefs.getInt("recording_quality_index", if (lowRamDevice) 1 else 3)) { qualityOptions[if (lowRamDevice) 1 else 3] }) }
+    var recordingQuality by remember { mutableStateOf(qualityOptions.getOrElse(qualityPresetIndexes.second) { qualityOptions[if (lowRamDevice) 1 else 3] }) }
     var recordingFps by remember { mutableIntStateOf(prefs.getInt("recording_fps", 30).let { if (it in fpsOptions) it else 30 }) }
-    var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", if (lowRamDevice) 1.5f else 18f).coerceIn(1f, 25f)) }
+    var recordingBitrateMbps by remember { mutableFloatStateOf(prefs.getFloat("recording_bitrate_mbps", (recordingQuality.bitrate / 1_000_000f).coerceIn(1f, 25f)).coerceIn(1f, 25f)) }
     var recordAudioMode by remember { mutableStateOf(prefs.getString("record_audio_mode", "both") ?: "both") }
     var recordMicGain by remember { mutableFloatStateOf(prefs.getFloat("record_mic_gain", 1f).coerceIn(0f, 2f)) }
     var recordGameGain by remember { mutableFloatStateOf(prefs.getFloat("record_game_gain", 1f).coerceIn(0f, 2f)) }
