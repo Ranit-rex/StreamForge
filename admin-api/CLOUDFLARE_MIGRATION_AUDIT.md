@@ -21,17 +21,15 @@ These are real route groups in the Android Admin client / original API that are 
 
 - AI provider configuration, test, and chat: `/api/ai/*`.
 - Push delivery: `POST /api/push/send` (status/inventory reads are available; actual delivery is not).
-- Unified Firebase + Supabase account directory and account suspension: `/api/admin/users*`.
+- Firebase Auth account directory and account suspension: `/api/admin/users*` (Firebase Admin API only).
 - Community server/member directory: `/api/admin/community/servers*`.
 - Live party room listing and stop/delete operations: `/api/admin/operations/rooms*`.
 - Party S4 HTTP/WebSocket signalling and user-side support call flows remain a separate migration phase.
 
 ## Required external bindings for the remaining integrations
 
-The Worker currently has MongoDB, D1, Firebase project ID/Web API key, owner email allowlist, and the private pairing secret. Full route parity additionally requires the corresponding credentials to be provisioned as Cloudflare Worker secrets:
+The Worker uses Firebase Auth, MongoDB Atlas and Cloudflare D1. The Admin API has no Supabase dependency. Remaining integrations require the corresponding credentials to be provisioned as Cloudflare Worker secrets:
 
-- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or `SUPABASE_SECRET_KEY`).
-- `NEON_DATABASE_URL`.
 - `CASTDOO_ADMIN_CONTROL_TOKEN`.
 - `FIREBASE_SERVICE_ACCOUNT_CASTDOO`.
 - `WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and optionally `WEB_PUSH_SUBJECT`.
