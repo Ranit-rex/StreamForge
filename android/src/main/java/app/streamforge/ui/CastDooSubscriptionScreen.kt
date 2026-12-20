@@ -100,7 +100,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val activity = context as? Activity
     var selectedTier by remember { mutableIntStateOf(0) } // Plus first; Max is a preview.
-    var selectedPlan by remember { mutableIntStateOf(3) }
+    var selectedPlan by remember { mutableIntStateOf(0) }
     var billingClient by remember { mutableStateOf<BillingClient?>(null) }
     var plusProduct by remember { mutableStateOf<ProductDetails?>(null) }
     var billingStatus by remember { mutableStateOf("Connecting to Google Play…") }
@@ -301,20 +301,20 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         val stack = if (selectedTier == 0) plusPlansForStack else maxPlansForStack
         val chosenIndex = selectedPlan.coerceIn(0, stack.lastIndex)
 
-        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Choose your CastDoo", color = SubInk, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose your CastDoo", color = SubInk, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("One membership. More ways to create.", color = SubInk.copy(alpha = .66f), fontSize = 13.sp)
                 }
                 if (onBack != null) {
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(Color.White).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color.White).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Close, contentDescription = "Close", tint = SubInk, modifier = Modifier.size(20.dp))
                     }
                 }
             }
 
-            Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
+            Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
                 listOf("Plus" to "Plus", "Max" to "Max · Preview").forEachIndexed { index, (_, label) ->
                     val selected = selectedTier == index
                     Box(
@@ -354,11 +354,11 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             Text(
                 legalMessage.ifBlank { billingNote },
                 color = if (legalMessage.isBlank() && selectedTier == 0 && (plusProduct == null || offer == null)) Color(0xFF8A5A00) else SubInk.copy(alpha = .7f),
-                fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3
+                fontSize = 11.sp, lineHeight = 14.sp, maxLines = 3
             )
 
-            Row(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(start = 22.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (selectedTier == 0) "Show price per month" else "Max is not on sale yet", color = SubInk, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(start = 22.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (selectedTier == 0) "Show price per month" else "Max is not on sale yet", color = SubInk, fontSize = 14.sp, modifier = Modifier.weight(1f))
                 if (selectedTier == 0) {
                     Switch(
                         checked = perMonth, onCheckedChange = { perMonth = it },
@@ -420,8 +420,8 @@ private val SubInk = Color(0xFF1B1B1B)
 /** The soft white-to-lime wash behind the whole page. Drawn by the app shell so it also fills the status bar. */
 internal val CastDooSubscriptionBackground: Brush = Brush.verticalGradient(listOf(Color(0xFFFCFEF6), Color(0xFFEBF7C8), Color(0xFFDDF08F)))
 
-private val CardMinHeight = 125.dp
-private val CardOverlap = 34.dp
+private val CardMinHeight = 112.dp
+private val CardOverlap = 28.dp
 
 /** A card with a raised tab at the top left that steps down, along a smooth S-curve, to the right-hand side. */
 private class PlanCardShape : Shape {
@@ -494,7 +494,7 @@ private fun PlanStackCard(
     val text = if (selected) Color.White else SubInk
     val soft = if (selected) Color.White.copy(alpha = .62f) else SubInk.copy(alpha = .62f)
     val pillColor = if (selected) SubLimeSoft else Color.White
-    val pillWidth = if (narrow) 92.dp else 108.dp
+    val pillWidth = if (narrow) 84.dp else 96.dp
     Box(
         Modifier.fillMaxWidth()
             .layout { measurable, constraints ->
@@ -509,24 +509,24 @@ private fun PlanStackCard(
             .clickable(onClick = onSelect)
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(start = 22.dp, end = 18.dp, top = 17.dp, bottom = 22.dp + if (isLast) 0.dp else CardOverlap)
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 18.dp + if (isLast) 0.dp else CardOverlap)
         ) {
             Text(plan.title, color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(plan.price, color = text, fontSize = if (narrow) 24.sp else 30.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
+                Text(plan.price, color = text, fontSize = if (narrow) 22.sp else 26.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                 if (plan.suffix.isNotEmpty()) Text(plan.suffix, color = soft, fontSize = 13.sp, modifier = Modifier.padding(start = 3.dp, bottom = 5.dp))
             }
             if (selected) {
-                if (plan.saving != null) Text(plan.saving, color = SubLimeSoft, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                if (plan.saving != null) Text(plan.saving, color = SubLimeSoft, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                 if (plan.reference != null) Text(plan.reference, color = soft, fontSize = 12.sp, textDecoration = TextDecoration.LineThrough)
                 Text(plan.cadence, color = soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(10.dp))
                 plan.features.forEach { feature ->
-                    Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(Modifier.size(24.dp).clip(CircleShape).background(SubLimeSoft), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Check, contentDescription = null, tint = SubInk, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Outlined.Check, contentDescription = null, tint = SubInk, modifier = Modifier.size(13.dp))
                         }
-                        Text(feature, color = text, fontSize = 15.sp, lineHeight = 20.sp)
+                        Text(feature, color = text, fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
             }
@@ -538,15 +538,15 @@ private fun PlanStackCard(
 @Composable
 private fun BoxScope.ChooseButton(label: String, color: Color, width: Dp, onClick: () -> Unit) {
     Box(
-        Modifier.align(Alignment.TopEnd).padding(end = 18.dp, top = 54.dp)
-            .width(width).height(46.dp).clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick),
+        Modifier.align(Alignment.TopEnd).padding(end = 16.dp, top = 48.dp)
+            .width(width).height(40.dp).clip(RoundedCornerShape(50)).background(color).clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = SubInk, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+    ) { Text(label, color = SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
 private fun BlackPill(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(50)).background(SubInk).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(50)).background(SubInk).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
     }
 }
