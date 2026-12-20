@@ -1096,6 +1096,21 @@ private fun createCastDooProfile(
         true
     }.addOnSuccessListener { onComplete(true, "") }
         .addOnFailureListener { error ->
-            onComplete(false, if (error.message == "USERNAME_TAKEN") "That username is already taken. Try another." else error.localizedMessage ?: "Could not create your CastDoo profile.")
+            val firestoreCode = (error as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name
+                ?: "UNKNOWN"
+            android.util.Log.e(
+                "CastDooSignup",
+                "Profile transaction failed (code=$firestoreCode, uid=${user.uid.take(6)}…)",
+                error
+            )
+            val userMessage = when {
+                error.message == "USERNAME_TAKEN" ->
+                    "That username is already taken. Try another."
+                firestoreCode == "PERMISSION_DENIED" ->
+                    "Firebase blocked the profile save. Publish the CastDoo Firestore rules to the same Firebase project used by this app. (PERMISSION_DENIED)"
+                else ->
+                    "Could not save your CastDoo profile ($firestoreCode): ${error.localizedMessage ?: "Please try again."}"
+            }
+            onComplete(false, userMessage)
         }
 }
