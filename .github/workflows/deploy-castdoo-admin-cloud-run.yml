@@ -2,11 +2,6 @@ name: Deploy CastDoo Admin API to Cloud Run
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "admin-api/**"
-      - ".github/workflows/deploy-castdoo-admin-cloud-run.yml"
 
 permissions:
   contents: read
