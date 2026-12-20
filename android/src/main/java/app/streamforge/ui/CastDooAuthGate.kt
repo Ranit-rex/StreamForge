@@ -271,7 +271,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                         }
                     }
                 },
-                onBack = { showVerificationPage = false; showEmailForm = true; authMode = "login"; identifier = authMailAddress; password = ""; errorText = "Verify your email, then sign in here." }
+                onBack = { auth.signOut(); setCastDooAuthProvider(context, ""); showVerificationPage = false; showEmailForm = true; authMode = "login"; identifier = authMailAddress; password = ""; errorText = "Verify your email, then sign in here." }
             )
         }
     } else if (showResetPage) {
@@ -455,7 +455,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                                                                     busy = false
                                                                     authenticated = false
                                                                     checking = false
-                                                                    auth.signOut()
                                                                     showVerificationPage = true
                                                                 }
                                                                 .addOnFailureListener { verifyError ->
