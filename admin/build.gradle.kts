@@ -3,15 +3,12 @@ plugins {
        id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val privateAdminPairingCode = providers.gradleProperty("castdooPrivateAdminPairingCode").orElse("").get()
 val adminBuildNumber = providers.gradleProperty("streamforgeBuildNumber").orElse("1073").get().toInt()
-val escapedPrivateAdminPairingCode = privateAdminPairingCode.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
     namespace = "app.castdoo.admin"
     compileSdk = 35
     defaultConfig {
-        buildConfigField("String", "PRIVATE_ADMIN_PAIRING_CODE", "\"$escapedPrivateAdminPairingCode\"")
         applicationId = "com.castdoo.admin"
         minSdk = 26
         targetSdk = 35
