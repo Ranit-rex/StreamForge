@@ -1,0 +1,62 @@
+name: Deploy CastDoo Subscription Verifier
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "functions/**"
+      - "firebase.json"
+      - ".github/workflows/deploy-castdoo-subscription.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castdoo-subscription-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate existing CastDoo Firebase credential
+        env:
+          FIREBASE_SERVICE_ACCOUNT_CASTDOO: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT_CASTDOO" || {
+            echo "::error::The existing FIREBASE_SERVICE_ACCOUNT_CASTDOO repository secret is not configured."
+            exit 1
+          }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_CASTDOO" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
+          PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
+          test "$PROJECT_ID" = "castdoo" || {
+            echo "::error::Firebase credential must belong to project castdoo."
+            exit 1
+          }
+
+      - name: Authenticate to Google Cloud with the existing credential
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CASTDOO }}
+          project_id: castdoo
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Firebase CLI and build Functions
+        working-directory: functions
+        run: |
+          npm install --no-package-lock --ignore-scripts
+          npm run build
+          npm install --global firebase-tools
+
+      - name: Deploy subscription verification callable
+        run: firebase deploy --only functions:verifyCastDooSubscription --project castdoo --non-interactive
