@@ -301,12 +301,27 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/users"){
-    const users=[];let pageToken=null;
-    do{const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");const page=await firebaseAdminRequest(env,"GET",endpoint,null);for(const user of page.users||[])users.push(user);pageToken=page.nextPageToken||null;}while(pageToken&&users.length<10000);
-    const profiles=await mongoDb.collection("app_users").find({uid:{$in:users.map(x=>x.localId)}}).limit(10000).toArray(),byUid=new Map(profiles.map(x=>[String(x.uid),x]));
+    // MongoDB app_users is the durable CastDoo member directory. Firebase Auth
+    // enrichment is best-effort so an Auth IAM/API outage cannot blank the list.
+    const profiles=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
+    const byUid=new Map();
+    for(const profile of profiles){const uid=String(profile.uid||"").trim();if(uid&&!byUid.has(uid))byUid.set(uid,profile);}
+    const authByUid=new Map();let authAvailable=false,pageToken=null;
+    try{
+     do{
+      const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");
+      const page=await firebaseAdminRequest(env,"GET",endpoint,null);
+      for(const user of page.users||[])authByUid.set(String(user.localId),user);
+      pageToken=page.nextPageToken||null;
+     }while(pageToken&&authByUid.size<10000);
+     authAvailable=true;
+    }catch(e){console.warn("admin_members_auth_enrichment_unavailable",e.status||0);}
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
-    const rows=users.map(user=>{const p=byUid.get(String(user.localId))||{};return {id:String(user.localId),uid:String(user.localId),firebaseUid:String(user.localId),authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(user.photoUrl||p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline||false),isOnline:Boolean(p.online||p.isOnline||false),disabled:user.disabled===true,createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:p.lastSeenAt||""};}).filter(x=>!q||[x.uid,x.email,x.displayName,x.username].some(v=>String(v).toLowerCase().includes(q))).slice(0,1000);
-    return out({users:rows,count:rows.length,providers:{firebase:true},source:"firebase_auth"});
+    const rows=[...byUid.entries()].map(([uid,p])=>{
+     const user=authByUid.get(uid)||{};
+     return {id:uid,uid,firebaseUid:uid,authProvider:String(p.identityProvider||p.authProvider||"firebase"),email:String(user.email||p.email||""),displayName:String(user.displayName||p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(user.photoUrl||p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline||false),isOnline:Boolean(p.online||p.isOnline||false),disabled:user.disabled===true,createdAt:user.createdAt||p.firstSeenAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:p.lastSeenAt||"",device:String(p.device||""),platform:String(p.platform||""),authAvailable};
+    }).filter(x=>!q||[x.uid,x.email,x.displayName,x.username,x.device].some(v=>String(v).toLowerCase().includes(q))).slice(0,1000);
+    return out({users:rows,count:rows.length,totalMembers:byUid.size,providers:{firebase:authAvailable},source:"mongodb_member_directory"});
    }
    const uid=decodeURIComponent(u.pathname.slice("/api/admin/users/".length)).trim();if(req.method!=="PATCH"||!uid||uid.length>128)return out({error:"Invalid user route"},404);
    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}if(typeof input.disabled!=="boolean")return out({error:"A disabled true or false value is required."},400);
