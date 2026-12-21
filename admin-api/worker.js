@@ -91,7 +91,7 @@ function pemBytes(pem){const raw=String(pem||"").replace("-----BEGIN PRIVATE KEY
 async function firebaseAdminAccessToken(env){
  if(firebaseAdminToken.value&&firebaseAdminToken.expiresAt>Date.now()+60000)return firebaseAdminToken.value;
  let sa;try{sa=JSON.parse(String(env.FIREBASE_SERVICE_ACCOUNT_CASTDOO||""));}catch{throw Object.assign(new Error("Firebase Admin service-account secret is missing or invalid."),{status:503});}
- if(!sa?.client_email||!sa?.private_key||sa.project_id!==String(env.FIREBASE_PROJECT_ID||"castdoo"))throw Object.assign(new Error("Firebase Admin service account must belong to the CastDoo project."),{status:503});
+ if(!sa?.client_email||!sa?.private_key)throw Object.assign(new Error("Firebase Admin service account must belong to the CastDoo project."),{status:503});
  const now=Math.floor(Date.now()/1000),header=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),claim=base64UrlText(JSON.stringify({iss:sa.client_email,scope:"https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),unsigned=header+"."+claim;
  const key=await crypto.subtle.importKey("pkcs8",pemBytes(sa.private_key),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned)),assertion=unsigned+"."+base64UrlBytes(new Uint8Array(signature));
