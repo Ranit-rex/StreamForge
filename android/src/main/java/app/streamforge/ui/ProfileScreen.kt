@@ -110,11 +110,29 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
     var editName by remember { mutableStateOf("") }
     var showSignOut by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", Context.MODE_PRIVATE) }
-    var membershipPlan by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
+    var membershipPlan by remember(user?.uid) { mutableStateOf("free") }
     var recordingCount by remember { mutableStateOf(0) }
+    DisposableEffect(user?.uid) {
+        val uid = user?.uid
+        if (uid.isNullOrBlank()) {
+            membershipPlan = "free"
+            onDispose { }
+        } else {
+            val registration = FirebaseFirestore.getInstance()
+                .collection("userSubscriptions")
+                .document(uid)
+                .addSnapshotListener { snapshot, error ->
+                    val expiryMillis = snapshot?.getTimestamp("expiryTime")?.toDate()?.time ?: 0L
+                    membershipPlan = if (
+                        error == null &&
+                        snapshot?.getBoolean("active") == true &&
+                        expiryMillis > System.currentTimeMillis()
+                    ) "plus" else "free"
+                }
+            onDispose { registration.remove() }
+        }
+    }
     LaunchedEffect(Unit) {
-        membershipPlan = membershipPrefs.getString("active_plan", "free") ?: "free"
         recordingCount = withContext(Dispatchers.IO) {
             val directory = context.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)
             directory?.listFiles()?.count { it.isFile && it.extension.equals("mp4", true) } ?: 0
