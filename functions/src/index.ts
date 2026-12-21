@@ -3,7 +3,6 @@ import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { GoogleAuth } from "google-auth-library";
 import { createHash } from "node:crypto";
-import { defineSecret } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 
 initializeApp();
@@ -45,9 +44,8 @@ export const publishAppRelease = onCall(
 );
 
 
-// Google Play subscription verification. The service-account JSON is stored only
-// in Firebase Secret Manager; it is never shipped in the Android application.
-const CASTDOO_PLAY_SERVICE_ACCOUNT = defineSecret("CASTDOO_PLAY_SERVICE_ACCOUNT");
+// Google Play subscription verification uses the Cloud Functions runtime identity
+// (Application Default Credentials). No downloaded JSON key or Firebase secret is needed.
 const CASTDOO_ANDROID_PACKAGE = "com.castdoo.app";
 const CASTDOO_PLUS_PRODUCT = "castdoo_plus";
 const CASTDOO_PLUS_BASE_PLANS = new Set(["monthly", "quarterly", "half-yearly", "yearly"]);
@@ -57,7 +55,6 @@ export const verifyCastDooSubscription = onCall(
   {
     region: "asia-south1",
     maxInstances: 5,
-    secrets: [CASTDOO_PLAY_SERVICE_ACCOUNT],
   },
   async (request) => {
     if (!request.auth) {
@@ -76,13 +73,7 @@ export const verifyCastDooSubscription = onCall(
     }
 
     try {
-      const googleAuth = new GoogleAuth({
-        credentials: JSON.parse(CASTDOO_PLAY_SERVICE_ACCOUNT.value()) as {
-          client_email: string;
-          private_key: string;
-        },
-        scopes: [ANDROID_PUBLISHER_SCOPE],
-      });
+      const googleAuth = new GoogleAuth({ scopes: [ANDROID_PUBLISHER_SCOPE] });
       const authClient = await googleAuth.getClient();
       const accessToken = await authClient.getAccessToken();
       if (!accessToken.token) throw new Error("Google Play API access token unavailable.");
