@@ -348,7 +348,7 @@ private fun AdminRoot(
                         )
                         val activeRoot = when (section) {
                             "overview", "analytics" -> "overview"
-                            "users", "subscriptions" -> "users"
+                            "users" -> "users"
                             "push", "announcements", "campaigns" -> "push"
                             "reports", "devices", "audit", "support", "support_calls" -> "reports"
                             "testing" -> "testing"
@@ -389,7 +389,7 @@ private fun AdminRoot(
                 }
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
-                    "users" -> listOf("users" to "Accounts", "subscriptions" to "Subscriptions")
+                    "users" -> listOf("users" to "Accounts")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "support_calls" to "Call support", "devices" to "Devices", "audit" to "Audit")
                     "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "community" to "Servers", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
@@ -410,7 +410,6 @@ private fun AdminRoot(
                     "analytics" -> AdminAnalytics(token)
                     "community" -> AdminCommunityServers(token)
                     "users" -> AdminUsers(token)
-                    "subscriptions" -> AdminSubscriptions(token)
                     "push" -> PushComposer(token)
                     "announcements" -> AdminAnnouncements(token)
                     "devices" -> AdminDevices(token)
