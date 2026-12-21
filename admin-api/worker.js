@@ -306,11 +306,16 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     const profiles=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
     const byUid=new Map();
     for(const profile of profiles){const uid=String(profile.uid||"").trim();if(uid&&!byUid.has(uid))byUid.set(uid,profile);}
-    // Resolve each observed UID through the same Firebase accounts:lookup
-    // path used by subscriptions and community profiles. accounts:batchGet
-    // does not return the expected user records for this project endpoint.
-    const authByUid=await firebaseProfileMap(env,[...byUid.keys()]);
-    const authAvailable=authByUid.size>0;
+    const authByUid=new Map();let authAvailable=false,pageToken=null;
+    try{
+     do{
+      const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");
+      const page=await firebaseAdminRequest(env,"GET",endpoint,null);
+      for(const user of page.users||[])authByUid.set(String(user.localId),user);
+      pageToken=page.nextPageToken||null;
+     }while(pageToken&&authByUid.size<10000);
+     authAvailable=true;
+    }catch(e){console.warn("admin_members_auth_enrichment_unavailable",e.status||0);}
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
     const rows=[...byUid.entries()].map(([uid,p])=>{
      const user=authByUid.get(uid)||{};
