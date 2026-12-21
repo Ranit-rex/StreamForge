@@ -35,8 +35,8 @@ jobs:
           }
           printf '%s' "$GCP_SA_KEY" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
           PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
-          test "$PROJECT_ID" = "castdoo" || {
-            echo "::error::Cloud deployment credential must belong to project castdoo."
+          test "$PROJECT_ID" = "streamforge-production" || {
+            echo "::error::Cloud deployment credential must belong to project streamforge-production."
             exit 1
           }
 
@@ -44,7 +44,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
-          project_id: castdoo
+          project_id: streamforge-production
 
       - name: Set up Node.js 20
         uses: actions/setup-node@v4
@@ -59,4 +59,4 @@ jobs:
           npm install --global firebase-tools
 
       - name: Deploy subscription verification callable
-        run: firebase deploy --only functions:verifyCastDooSubscription --project castdoo --non-interactive
+        run: firebase deploy --only functions:verifyCastDooSubscription --project streamforge-production --non-interactive
