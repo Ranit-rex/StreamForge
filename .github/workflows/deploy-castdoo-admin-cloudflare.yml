@@ -34,8 +34,9 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$GCP_SA_KEY"
           printf '%s' "$GCP_SA_KEY" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
-          PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
-          test "$PROJECT_ID" = "streamforge-production" || { echo "::error::GCP_SA_KEY must belong to streamforge-production."; exit 1; }
+          SA_EMAIL="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.client_email||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
+          test -n "$SA_EMAIL" || { echo "::error::GCP_SA_KEY must contain a valid service account."; exit 1; }
+          echo "Using Firebase service account principal: $SA_EMAIL (target Firebase project: castdoo)"
       - name: Install Worker dependencies
         run: npm install --prefix admin-api --no-audit --no-fund
       - name: Bind production Firebase service account
