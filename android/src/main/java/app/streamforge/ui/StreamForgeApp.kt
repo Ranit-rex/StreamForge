@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.AccountCircle
 import coil.compose.AsyncImage
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -1530,14 +1531,25 @@ private fun CastDooGlobalTopBar(onSubscription: () -> Unit) {
 
 @Composable
 private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onSubscription: () -> Unit, onActivity: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val membershipPrefs = remember(context) { context.getSharedPreferences("castdoo_demo_subscription", android.content.Context.MODE_PRIVATE) }
-    var planLabel by remember { mutableStateOf(membershipPrefs.getString("active_plan", "free") ?: "free") }
-    LaunchedEffect(Unit) {
-        while (true) {
-            val latest = membershipPrefs.getString("active_plan", "free") ?: "free"
-            if (latest != planLabel) planLabel = latest
-            delay(2000)
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    var planLabel by remember(uid) { mutableStateOf("free") }
+    DisposableEffect(uid) {
+        if (uid.isNullOrBlank()) {
+            planLabel = "free"
+            onDispose { }
+        } else {
+            val registration = FirebaseFirestore.getInstance()
+                .collection("userSubscriptions")
+                .document(uid)
+                .addSnapshotListener { snapshot, error ->
+                    val expiryMillis = snapshot?.getTimestamp("expiryTime")?.toDate()?.time ?: 0L
+                    planLabel = if (
+                        error == null &&
+                        snapshot?.getBoolean("active") == true &&
+                        expiryMillis > System.currentTimeMillis()
+                    ) "plus" else "free"
+                }
+            onDispose { registration.remove() }
         }
     }
     val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
