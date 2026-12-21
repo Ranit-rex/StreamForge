@@ -1531,6 +1531,7 @@ private fun CastDooGlobalTopBar(onSubscription: () -> Unit) {
 
 @Composable
 private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats: Int, onChat: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onSubscription: () -> Unit, onActivity: () -> Unit) {
+    val context = LocalContext.current
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     var planLabel by remember(uid) { mutableStateOf("free") }
     DisposableEffect(uid) {
