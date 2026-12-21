@@ -1293,7 +1293,20 @@ private fun AdminDevices(token: String) {
                 if (ok) {
                     val array = data.optJSONArray("devices")
                     rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "${rows.size} account(s) · Firebase Auth directory"
+                val diagnostics = data.optJSONObject("diagnostics") ?: JSONObject()
+                val authCount = diagnostics.optInt("firebaseAuthUsers", -1)
+                val profileCount = diagnostics.optInt("firestoreProfilesLoaded", -1)
+                val sessionCount = diagnostics.optInt("observedSessionRecords", -1)
+                val firebaseError = diagnostics.optString("firebaseError")
+                val firestoreError = diagnostics.optString("firestoreError")
+                status = buildString {
+                    append("${rows.size} account(s) · Firebase Auth directory")
+                    if (authCount >= 0) append(" · Auth $authCount")
+                    if (profileCount >= 0) append(" · Profiles $profileCount")
+                    if (sessionCount >= 0) append(" · Sessions $sessionCount")
+                    if (firebaseError.isNotBlank() && firebaseError != "null") append(" · Auth error: $firebaseError")
+                    if (firestoreError.isNotBlank() && firestoreError != "null") append(" · Firestore error: $firestoreError")
+                }
                 } else status = data.optString("error", "Device list unavailable")
             }
             adminRequest(token, "GET", "/api/push/status", JSONObject()) { ok, data ->
