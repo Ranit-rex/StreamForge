@@ -211,8 +211,11 @@ service cloud.firestore {
 
     // Google Play subscription entitlements are written only by trusted server code.
     match /userSubscriptions/{uid} {
-      allow get: if isOwner(uid);
-      allow list, create, update, delete: if false;
+      // Members can only read their own entitlement. Trusted admins can grant,
+      // extend, or revoke Plus directly in Firestore; clients cannot self-upgrade.
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
     match /playSubscriptionPurchases/{purchaseId} {
