@@ -1,19 +1,13 @@
-name: Deploy CastDoo Subscription Verifier
+name: Manual Deploy CastDoo Firestore Rules
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "functions/**"
-      - "firebase.json"
-      - ".github/workflows/deploy-castdoo-subscription.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: castdoo-subscription-deploy
+  group: castdoo-firestore-rules-deploy
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validate existing CastDoo deployment credential
+      - name: Validate existing Google Cloud deployment credential
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
         shell: bash
@@ -36,11 +30,11 @@ jobs:
           printf '%s' "$GCP_SA_KEY" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
           PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
           test "$PROJECT_ID" = "streamforge-production" || {
-            echo "::error::Cloud deployment credential must belong to project streamforge-production."
+            echo "::error::The existing deployment credential must belong to project streamforge-production."
             exit 1
           }
 
-      - name: Authenticate to Google Cloud with the existing Cloud deployment credential
+      - name: Authenticate to Google Cloud with the existing deployment credential
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
@@ -51,12 +45,8 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Install Firebase CLI and build Functions
-        working-directory: functions
-        run: |
-          npm install --no-package-lock --ignore-scripts
-          npm run build
-          npm install --global firebase-tools
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
 
-      - name: Deploy subscription verification callable
-        run: firebase deploy --only functions:verifyCastDooSubscription,firestore:rules --project streamforge-production --non-interactive
+      - name: Deploy Firestore rules to the CastDoo Firebase project
+        run: firebase deploy --only firestore:rules --project castdoo --non-interactive
