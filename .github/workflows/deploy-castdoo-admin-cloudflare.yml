@@ -1,24 +1,19 @@
 name: Deploy CastDoo Admin API to Cloudflare Workers
-
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - 'admin-api/worker.js'
       - 'admin-api/package.json'
       - 'admin-api/d1/**'
       - 'wrangler.castdoo-admin-api.jsonc'
       - '.github/workflows/deploy-castdoo-admin-cloudflare.yml'
-
 permissions:
   contents: read
-
 concurrency:
   group: castdoo-admin-api-cloudflare
   cancel-in-progress: false
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -27,20 +22,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Validate native Worker
-        run: |
-          node --check admin-api/worker.js
-          node -e "JSON.parse(require('fs').readFileSync('wrangler.castdoo-admin-api.jsonc','utf8')); console.log('Wrangler config JSON valid')"
-      - name: Verify Cloudflare credentials
+      - name: Validate Worker and production Firebase credential
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        shell: bash
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Missing CLOUDFLARE_API_TOKEN_1 repository secret."
-            exit 1
-          fi
+          set -euo pipefail
+          node --check admin-api/worker.js
+          node -e "JSON.parse(require('fs').readFileSync('wrangler.castdoo-admin-api.jsonc','utf8')); console.log('Wrangler config JSON valid')"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$GCP_SA_KEY"
+          printf '%s' "$GCP_SA_KEY" > "$RUNNER_TEMP/castdoo-firebase-sa.json"
+          PROJECT_ID="$(node -e "const s=require(process.argv[1]);process.stdout.write(s.project_id||'')" "$RUNNER_TEMP/castdoo-firebase-sa.json")"
+          test "$PROJECT_ID" = "streamforge-production" || { echo "::error::GCP_SA_KEY must belong to streamforge-production."; exit 1; }
       - name: Install Worker dependencies
         run: npm install --prefix admin-api --no-audit --no-fund
+      - name: Bind production Firebase service account
+        run: printf '%s' "$GCP_SA_KEY" | npx --yes wrangler@latest secret put FIREBASE_SERVICE_ACCOUNT_CASTDOO --config wrangler.castdoo-admin-api.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
+          CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
       - name: Deploy native Cloudflare Worker
         run: npx --yes wrangler@latest deploy --config wrangler.castdoo-admin-api.jsonc
         env:
@@ -48,18 +51,13 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: abccb1ad04b3f18db45739c44a693d61
       - name: Smoke test deployed Worker and D1 binding
         run: |
-          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
-            https://castdoo-admin-api.gameyt444.workers.dev/health
-          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error \
-            https://castdoo-admin-api.gameyt444.workers.dev/health/mongodb
-          curl --silent --show-error --max-time 30 --include \
-            https://castdoo-admin-api.gameyt444.workers.dev/api/home-posters || true
-
+          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error https://castdoo-admin-api.gameyt444.workers.dev/health
+          curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error https://castdoo-admin-api.gameyt444.workers.dev/health/mongodb
       - name: Verify protected Admin routes reject anonymous requests
         shell: bash
         run: |
           BASE="https://castdoo-admin-api.gameyt444.workers.dev"
-          for ROUTE in /api/overview /api/ai/providers /api/admin/users /api/admin/community/servers?limit=1 /api/admin/operations/rooms /api/admin/infrastructure/overview /api/push/status; do
+          for ROUTE in /api/overview /api/ai/providers /api/admin/users /api/admin/subscriptions /api/admin/community/servers?limit=1 /api/admin/operations/rooms /api/admin/infrastructure/overview /api/push/status; do
             STATUS="$(curl --silent --show-error --output /tmp/admin-unauth.json --write-out '%{http_code}' "$BASE$ROUTE")"
             test "$STATUS" = "401" || { cat /tmp/admin-unauth.json; echo "Protected Admin route $ROUTE returned $STATUS, expected 401."; exit 1; }
           done
