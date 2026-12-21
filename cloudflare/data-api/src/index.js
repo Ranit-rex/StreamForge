@@ -132,9 +132,69 @@ async function handleMessages(request, env, url, parts, token) {
   }
   return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
 }
+const FIREBASE_PROJECT_ID="castdoo",PLAY_PACKAGE_NAME="com.castdoo.app",PLAY_PRODUCT_ID="castdoo_plus";
+const PLAY_BASE_PLANS=new Set(["monthly","quarterly","half-yearly","yearly"]),FIREBASE_ISSUER="https://securetoken.google.com/"+FIREBASE_PROJECT_ID;
+let firebaseJwksCache=null;
+async function decodeBase64Url(v){const p=v.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-v.length%4)%4),b=atob(p);return Uint8Array.from(b,c=>c.charCodeAt(0));}
+function base64UrlBytes(a){let b="";for(const x of a)b+=String.fromCharCode(x);return btoa(b).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");}
+function base64UrlText(v){return base64UrlBytes(new TextEncoder().encode(v));}
+async function verifyFirebaseIdToken(token){
+ const p=token.split(".");if(p.length!==3)throw new Error("INVALID_FIREBASE_TOKEN");
+ const h=JSON.parse(new TextDecoder().decode(await decodeBase64Url(p[0]))),c=JSON.parse(new TextDecoder().decode(await decodeBase64Url(p[1]))),now=Math.floor(Date.now()/1000);
+ if(h.alg!=="RS256"||!h.kid||c.aud!==FIREBASE_PROJECT_ID||c.iss!==FIREBASE_ISSUER||typeof c.sub!=="string"||!c.sub||c.sub.length>128||!Number.isFinite(c.exp)||c.exp<=now||!Number.isFinite(c.iat)||c.iat>now+300)throw new Error("INVALID_FIREBASE_TOKEN");
+ if(!firebaseJwksCache||firebaseJwksCache.until<now){const r=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");if(!r.ok)throw new Error("FIREBASE_CERTS_UNAVAILABLE");const d=await r.json();firebaseJwksCache={keys:d.keys||[],until:now+1800};}
+ const jwk=firebaseJwksCache.keys.find(x=>x.kid===h.kid);if(!jwk){firebaseJwksCache=null;throw new Error("FIREBASE_SIGNING_KEY_UNKNOWN");}
+ const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+ if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,await decodeBase64Url(p[2]),new TextEncoder().encode(p[0]+"."+p[1])))throw new Error("INVALID_FIREBASE_TOKEN");return c;
+}
+async function googleAccessToken(env,scope){
+ if(!env.FIREBASE_SERVICE_ACCOUNT_JSON)throw new Error("SERVICE_ACCOUNT_SECRET_MISSING");
+ const sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);if(!sa.client_email||!sa.private_key)throw new Error("SERVICE_ACCOUNT_SECRET_INVALID");
+ const now=Math.floor(Date.now()/1000),h=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),c=base64UrlText(JSON.stringify({iss:sa.client_email,scope,aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),u=h+"."+c;
+ const pem=sa.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,""),der=Uint8Array.from(atob(pem),x=>x.charCodeAt(0));
+ const key=await crypto.subtle.importKey("pkcs8",der,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]),sig=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(u));
+ const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:u+"."+base64UrlBytes(new Uint8Array(sig))})}),d=await r.json().catch(()=>({}));
+ if(!r.ok||!d.access_token)throw new Error("GOOGLE_OAUTH_FAILED");return d.access_token;
+}
+async function firestoreGet(a,col,id){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+encodeURIComponent(id),{headers:{authorization:"Bearer "+a}});if(r.status===404)return null;if(!r.ok)throw new Error("FIRESTORE_READ_FAILED");return r.json();}
+const fsString=v=>({stringValue:String(v??"")}),fsBool=v=>({booleanValue:!!v}),fsTimestamp=v=>({timestampValue:new Date(v).toISOString()});
+function fsReadString(d,k){return d?.fields?.[k]?.stringValue??"";}
+function fsReadTime(d,k){const v=d?.fields?.[k]?.timestampValue,n=v?Date.parse(v):0;return Number.isFinite(n)?n:0;}
+function fsWrite(col,id,fields,old){return{update:{name:"projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+id,fields},currentDocument:old?.updateTime?{updateTime:old.updateTime}:{exists:false}};}
+async function firestoreCommit(a,writes){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents:commit",{method:"POST",headers:{authorization:"Bearer "+a,"content-type":"application/json"},body:JSON.stringify({writes})});if(!r.ok)throw new Error("FIRESTORE_WRITE_FAILED");return r.json();}
+async function handleSubscriptionVerify(request,env){
+ if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);const auth=bearer(request);if(!auth)return json({error:"AUTH_REQUIRED"},401);
+ let body;try{body=await request.json();}catch{return json({error:"INVALID_JSON"},400);}
+ const purchaseToken=typeof body.purchaseToken==="string"?body.purchaseToken:"",productId=typeof body.productId==="string"?body.productId:"";
+ if(purchaseToken.length<20||purchaseToken.length>4096||productId!==PLAY_PRODUCT_ID)return json({error:"INVALID_PURCHASE_REQUEST"},400);
+ try{
+  const id=await verifyFirebaseIdToken(auth),uid=id.sub;
+  const [playAccess,dbAccess]=await Promise.all([googleAccessToken(env,"https://www.googleapis.com/auth/androidpublisher"),googleAccessToken(env,"https://www.googleapis.com/auth/datastore")]);
+  const url="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PLAY_PACKAGE_NAME+"/purchases/subscriptionsv2/tokens/"+encodeURIComponent(purchaseToken),pr=await fetch(url,{headers:{authorization:"Bearer "+playAccess}}),purchase=await pr.json().catch(()=>({}));
+  if(!pr.ok)return json({error:pr.status===403?"PLAY_API_PERMISSION_REQUIRED":"PLAY_PURCHASE_NOT_VERIFIED"},pr.status===404?404:pr.status===403?502:400);
+  const line=(purchase.lineItems||[]).find(x=>x.productId===PLAY_PRODUCT_ID),basePlanId=line?.offerDetails?.basePlanId||"";
+  if(!line||!PLAY_BASE_PLANS.has(basePlanId))return json({error:"PRODUCT_OR_BASE_PLAN_MISMATCH"},400);
+  const state=String(purchase.subscriptionState||""),expiryTime=line.expiryTime||"",expiry=Date.parse(expiryTime);
+  const active=new Set(["SUBSCRIPTION_STATE_ACTIVE","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_CANCELED","ACTIVE","IN_GRACE_PERIOD","CANCELED"]).has(state)&&Number.isFinite(expiry)&&expiry>Date.now();
+  const uidHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(uid)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+  const external=purchase.externalAccountIdentifiers?.obfuscatedExternalAccountId||"";if(external&&external!==uidHash)return json({error:"ACCOUNT_BINDING_MISMATCH"},403);
+  const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(purchaseToken)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+  const [tokenDoc,entitlementDoc]=await Promise.all([firestoreGet(dbAccess,"playSubscriptionPurchases",tokenHash),firestoreGet(dbAccess,"userSubscriptions",uid)]);
+  const oldUid=fsReadString(tokenDoc,"uid");if(oldUid&&oldUid!==uid)return json({error:"PURCHASE_ALREADY_LINKED"},403);
+  const now=new Date().toISOString(),purchaseDate=purchase.startTime||now,autoRenew=line.autoRenewingPlan?.autoRenewEnabled===true,order=purchase.latestOrderId||"",ackState=purchase.acknowledgementState||"";
+  const writes=[fsWrite("playSubscriptionPurchases",tokenHash,{uid:fsString(uid),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),acknowledgementState:fsString(ackState),updatedAt:fsTimestamp(now)},tokenDoc)];
+  if(fsReadTime(entitlementDoc,"expiryTime")<=expiry||fsReadString(entitlementDoc,"purchaseTokenHash")===tokenHash)writes.push(fsWrite("userSubscriptions",uid,{tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),purchaseTokenHash:fsString(tokenHash),verifiedAt:fsTimestamp(now)},entitlementDoc));
+  await firestoreCommit(dbAccess,writes);
+  let acknowledgementPending=ackState==="ACKNOWLEDGEMENT_STATE_PENDING";
+  if(acknowledgementPending){const ackUrl="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PLAY_PACKAGE_NAME+"/purchases/subscriptions/"+PLAY_PRODUCT_ID+"/tokens/"+encodeURIComponent(purchaseToken)+":acknowledge",ack=await fetch(ackUrl,{method:"POST",headers:{authorization:"Bearer "+playAccess,"content-type":"application/json"},body:"{}"});acknowledgementPending=!ack.ok;}
+  return json({verified:true,active,tier:active?"plus":"free",basePlanId,purchaseDate,expiryTime,autoRenewEnabled:autoRenew,subscriptionState:state,acknowledgementPending});
+ }catch(e){const code=e instanceof Error?e.message:"SUBSCRIPTION_VERIFICATION_FAILED",status=code==="INVALID_FIREBASE_TOKEN"||code==="FIREBASE_SIGNING_KEY_UNKNOWN"?401:code==="SERVICE_ACCOUNT_SECRET_MISSING"||code==="SERVICE_ACCOUNT_SECRET_INVALID"?503:code==="GOOGLE_OAUTH_FAILED"||code==="FIRESTORE_READ_FAILED"||code==="FIRESTORE_WRITE_FAILED"?502:500;console.error(JSON.stringify({event:"subscription_verification_failed",code}));return json({error:code},status);}
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/v1/subscriptions/verify") return handleSubscriptionVerify(request, env);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "CastDoo data API", status: "ok", storage: "R2", scope: "server-channel-messages-and-member-snapshots" });
     }
