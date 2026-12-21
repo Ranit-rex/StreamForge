@@ -1,6 +1,12 @@
 name: Deploy CastDoo Data API to Cloudflare Workers
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/data-api/src/**'
+      - 'cloudflare/data-api/wrangler.toml'
+      - '.github/workflows/deploy-castdoo-data-api.yml'
 permissions:
   contents: read
 concurrency:
