@@ -65,13 +65,26 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryPurchasesParams
 import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.functions.FirebaseFunctions
+import android.os.Handler
+import android.os.Looper
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+import java.io.IOException
 import java.security.MessageDigest
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
 
 private const val CASTDOO_PLUS_PRODUCT_ID = "castdoo_plus"
+private const val CASTDOO_SUBSCRIPTION_VERIFY_URL = "https://castdoo-data-api.castdoo-dc.workers.dev/v1/subscriptions/verify"
+private val castDooSubscriptionHttpClient = OkHttpClient()
+private val castDooMainHandler = Handler(Looper.getMainLooper())
 private val CASTDOO_PLUS_BASE_PLANS = listOf("monthly", "quarterly", "half-yearly", "yearly")
 
 private data class PlusPlanCard(
@@ -128,30 +141,65 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             return
         }
         billingStatus = "Verifying your purchase securely with Google Play…"
-        FirebaseFunctions.getInstance("asia-south1")
-            .getHttpsCallable("verifyCastDooSubscription")
-            .call(mapOf("purchaseToken" to purchase.purchaseToken, "productId" to productId))
-            .addOnSuccessListener { result ->
-                val data = result.data as? Map<*, *>
-                if (data?.get("verified") == true && data["active"] == true) {
-                    val expiry = data["expiryTime"]?.toString().orEmpty()
-                    billingStatus = "CastDoo Plus is active. Your purchase is verified.\nRenews or expires: $expiry"
-                } else if (data?.get("verified") == true) {
-                    billingStatus = "Purchase verified, but this subscription is no longer active."
-                } else {
-                    billingStatus = "Google Play could not confirm an active CastDoo Plus subscription."
+        FirebaseAuth.getInstance().currentUser?.getIdToken(false)
+            ?.addOnSuccessListener { tokenResult ->
+                val idToken = tokenResult.token
+                if (idToken.isNullOrBlank()) {
+                    billingStatus = "Could not refresh your secure sign-in. Please sign in again."
+                    return@addOnSuccessListener
                 }
+                val requestJson = JSONObject()
+                    .put("purchaseToken", purchase.purchaseToken)
+                    .put("productId", productId)
+                    .toString()
+                val requestBody = requestJson.toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url(CASTDOO_SUBSCRIPTION_VERIFY_URL)
+                    .header("Authorization", "Bearer $idToken")
+                    .post(requestBody)
+                    .build()
+                castDooSubscriptionHttpClient.newCall(request).enqueue(object : Callback {
+                    override fun onFailure(call: Call, error: IOException) {
+                        castDooMainHandler.post {
+                            billingStatus = error.localizedMessage?.take(160)
+                                ?: "Purchase verification failed. Tap Restore purchases to retry."
+                        }
+                    }
+
+                    override fun onResponse(call: Call, response: Response) {
+                        val responseText = response.body?.string().orEmpty()
+                        val data = runCatching { JSONObject(responseText) }.getOrNull()
+                        castDooMainHandler.post {
+                            if (response.isSuccessful && data?.optBoolean("verified") == true) {
+                                if (data.optBoolean("active")) {
+                                    val expiry = data.optString("expiryTime")
+                                    billingStatus = "CastDoo Plus is active. Your purchase is verified.\nRenews or expires: $expiry"
+                                } else {
+                                    billingStatus = "Purchase verified, but this subscription is no longer active."
+                                }
+                            } else {
+                                billingStatus = when (data?.optString("error")) {
+                                    "PURCHASE_ALREADY_LINKED", "ACCOUNT_BINDING_MISMATCH" ->
+                                        "This purchase is linked to a different CastDoo account. Contact support."
+                                    "PLAY_API_PERMISSION_REQUIRED" ->
+                                        "Google Play verification permission is missing. Please contact CastDoo support."
+                                    "FIRESTORE_READ_FAILED", "FIRESTORE_WRITE_FAILED" ->
+                                        "Subscription database access is not configured yet. Please try again later."
+                                    "INVALID_FIREBASE_TOKEN" ->
+                                        "Your secure sign-in expired. Please sign in again and restore purchases."
+                                    else -> "Purchase verification failed. Tap Restore purchases to retry."
+                                }
+                            }
+                        }
+                    }
+                })
             }
-            .addOnFailureListener { error ->
-                val functionsError = error as? com.google.firebase.functions.FirebaseFunctionsException
-                billingStatus = when (functionsError?.code) {
-                    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND ->
-                        "Subscription verification service is not deployed yet. Your Google Play purchase is still available; try Restore purchases after service activation."
-                    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED ->
-                        "This purchase is linked to a different CastDoo account. Contact support before trying another purchase."
-                    else -> error.localizedMessage?.take(180)
-                        ?: "Purchase verification failed. Tap Restore purchases to retry."
-                }
+            ?.addOnFailureListener { error ->
+                billingStatus = error.localizedMessage?.take(160)
+                    ?: "Could not refresh your secure sign-in. Please sign in again."
+            }
+            ?: run {
+                billingStatus = "Sign in to CastDoo before verifying this purchase."
             }
     }
 
