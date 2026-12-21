@@ -295,6 +295,7 @@ async function route(req,env){
    return out({granted:true,uid,packId,basePlanId,expiryTime:expiry.toISOString(),lifetime,mode});
   }catch(e){console.error("admin_subscription_management_failed",e.message);return out({error:e.status?e.message:"Could not load or update subscription records"},e.status||502);}
  }
+// Member directory uses Firebase Auth + Firestore + MongoDB only; no Supabase dependency.
 const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/api/admin/users/")&&req.method==="PATCH");
  if(adminUsersPath){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
