@@ -8,3 +8,7 @@ bucket_name = "castdoo-server-registry"
 
 [observability]
 enabled = true
+
+[[r2_buckets]]
+binding = "DISCOVERY_MEDIA"
+bucket_name = "castdoo-media"
