@@ -1,0 +1,31 @@
+name: Deploy CastDoo Data API to Cloudflare Workers
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/data-api/src/**'
+      - 'cloudflare/data-api/wrangler.toml'
+      - '.github/workflows/deploy-castdoo-data-api.yml'
+permissions:
+  contents: read
+concurrency:
+  group: castdoo-data-api-cloudflare
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Data API
+        run: node --check cloudflare/data-api/src/index.js
+      - name: Deploy existing Data API Worker
+        run: npx --yes wrangler@latest deploy --config cloudflare/data-api/wrangler.toml
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_3 }}
+          CLOUDFLARE_ACCOUNT_ID: b5c1d2e842281d0dc79fa58e1bb6f78f
+      - name: Smoke test Data API
+        run: curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error https://castdoo-data-api.castdoo-dc.workers.dev/health
