@@ -25,7 +25,7 @@ jobs:
       - name: Deploy existing Data API Worker
         run: npx --yes wrangler@latest deploy --config cloudflare/data-api/wrangler.toml
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_2 }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_1 }}
           CLOUDFLARE_ACCOUNT_ID: b5c1d2e842281d0dc79fa58e1bb6f78f
       - name: Smoke test Data API
         run: curl --retry 5 --retry-delay 2 --retry-all-errors --max-time 30 --fail --silent --show-error https://castdoo-data-api.castdoo-dc.workers.dev/health
