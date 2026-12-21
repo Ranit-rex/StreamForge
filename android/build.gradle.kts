@@ -79,6 +79,8 @@ android {
 }
 dependencies {
  implementation("com.android.billingclient:billing-ktx:9.1.0")
+ // RevenueCat SDK is introduced alongside the existing BillingClient during migration.
+ implementation("com.revenuecat.purchases:purchases:11.10.1")
  val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
  implementation(composeBom)
  androidTestImplementation(composeBom)
