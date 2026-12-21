@@ -301,34 +301,64 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/users"){
-    // MongoDB app_users is the durable CastDoo member directory. Firebase Auth
-    // enrichment is best-effort so an Auth IAM/API outage cannot blank the list.
-    const profiles=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
-    const byUid=new Map();
-    for(const profile of profiles){const uid=String(profile.uid||"").trim();if(uid&&!byUid.has(uid))byUid.set(uid,profile);}
-    const authByUid=new Map();let authAvailable=false,pageToken=null;
+    const supabaseUrl=String(env.SUPABASE_URL||"").replace(/\\/+$/,"");
+    const supabaseKey=String(env.SUPABASE_SERVICE_ROLE_KEY||"");
+    if(!supabaseUrl||!supabaseKey)throw Object.assign(new Error("CastDoo profile directory is not configured on this Worker."),{status:503});
+    const headers={apikey:supabaseKey,authorization:"Bearer "+supabaseKey,accept:"application/json"};
+    const [profileResponse,supabaseResponse]=await Promise.all([
+     fetch(supabaseUrl+"/rest/v1/profiles?select=id,auth_provider,auth_user_id,firebase_uid,public_id,username,display_name,avatar_url,is_online,last_seen_at,created_at&order=created_at.desc&limit=1000",{headers,signal:AbortSignal.timeout(10000)}),
+     fetch(supabaseUrl+"/auth/v1/admin/users?page=1&per_page=1000",{headers,signal:AbortSignal.timeout(10000)})
+    ]);
+    if(!profileResponse.ok)throw Object.assign(new Error("CastDoo profile directory returned HTTP "+profileResponse.status),{status:502});
+    if(!supabaseResponse.ok)throw Object.assign(new Error("Supabase Auth directory returned HTTP "+supabaseResponse.status),{status:502});
+    const [profiles,supabasePayload]=await Promise.all([profileResponse.json(),supabaseResponse.json()]);
+    const supabaseRows=Array.isArray(supabasePayload.users)?supabasePayload.users:[];
+    const firebaseByUid=new Map();let firebaseAvailable=false,firebaseError="";
     try{
+     let pageToken=null;
      do{
       const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");
       const page=await firebaseAdminRequest(env,"GET",endpoint,null);
-      for(const user of page.users||[])authByUid.set(String(user.localId),user);
+      for(const user of page.users||[])firebaseByUid.set(String(user.localId),user);
       pageToken=page.nextPageToken||null;
-     }while(pageToken&&authByUid.size<10000);
-     authAvailable=true;
-    }catch(e){console.warn("admin_members_auth_enrichment_unavailable",e.status||0);}
+     }while(pageToken&&firebaseByUid.size<10000);
+     firebaseAvailable=true;
+    }catch(e){firebaseError=String(e.message||"Firebase Auth lookup failed").slice(0,180);console.warn("admin_members_firebase_lookup_failed",e.status||0,firebaseError);}
+    const supabaseByUid=new Map(supabaseRows.map(user=>[String(user.id),user]));
+    const usersByIdentity=new Map();
+    for(const user of firebaseByUid.values()){
+     usersByIdentity.set("f:"+user.localId,{uid:String(user.localId),firebaseUid:String(user.localId),supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||"CastDoo user"),username:"",avatarUrl:String(user.photoUrl||""),online:false,disabled:user.disabled===true,createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:""});
+    }
+    for(const user of supabaseRows){
+     usersByIdentity.set("s:"+user.id,{uid:String(user.id),firebaseUid:"",supabaseId:"",supabaseAuthUid:String(user.id),profileId:"",authProvider:"supabase",email:String(user.email||""),displayName:String(user.user_metadata?.display_name||user.user_metadata?.name||"CastDoo user"),username:"",avatarUrl:String(user.user_metadata?.avatar_url||""),online:false,disabled:Boolean(user.banned_until&&Date.parse(user.banned_until)>Date.now()),createdAt:user.created_at||"",lastSignInAt:user.last_sign_in_at||"",lastSeenAt:""});
+    }
+    for(const profile of Array.isArray(profiles)?profiles:[]){
+     const firebaseUid=String(profile.firebase_uid||""),supabaseUid=String(profile.auth_user_id||"");
+     const identityKey=firebaseUid?"f:"+firebaseUid:"s:"+(supabaseUid||String(profile.id||""));
+     const existing=usersByIdentity.get(identityKey)||{};
+     const firebaseUser=firebaseUid?firebaseByUid.get(firebaseUid):null;
+     const supabaseUser=supabaseUid?supabaseByUid.get(supabaseUid):null;
+     const provider=String(profile.auth_provider||(firebaseUid?"firebase":"supabase")).toLowerCase();
+     const bannedUntil=supabaseUser?.banned_until?Date.parse(supabaseUser.banned_until):0;
+     usersByIdentity.set(identityKey,{...existing,uid:firebaseUid||supabaseUid||String(profile.id||""),firebaseUid:firebaseUid||existing.firebaseUid||"",supabaseId:String(profile.public_id||existing.supabaseId||""),supabaseAuthUid:supabaseUid||existing.supabaseAuthUid||"",profileId:String(profile.id||existing.profileId||""),authProvider:provider,email:String(firebaseUser?.email||supabaseUser?.email||existing.email||"").trim(),displayName:String(firebaseUser?.displayName||profile.display_name||profile.username||existing.displayName||"CastDoo user"),username:String(profile.username||""),avatarUrl:String(profile.avatar_url||firebaseUser?.photoUrl||existing.avatarUrl||""),online:profile.is_online===true,disabled:firebaseUser?firebaseUser.disabled===true:(bannedUntil>Date.now()),createdAt:existing.createdAt||profile.created_at||"",lastSignInAt:firebaseUser?.lastLoginAt||supabaseUser?.last_sign_in_at||existing.lastSignInAt||"",lastSeenAt:profile.last_seen_at||existing.lastSeenAt||""});
+    }
+    const observed=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
+    for(const p of observed){
+     const uid=String(p.uid||"").trim();if(!uid)continue;
+     const key="f:"+uid,existing=usersByIdentity.get(key)||{};
+     if(!usersByIdentity.has(key))usersByIdentity.set(key,{uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(p.email||""),displayName:String(p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline),disabled:false,createdAt:p.firstSeenAt||"",lastSignInAt:"",lastSeenAt:p.lastSeenAt||"",device:String(p.device||""),platform:String(p.platform||"")});
+     else usersByIdentity.set(key,{...existing,device:String(p.device||existing.device||""),platform:String(p.platform||existing.platform||""),lastSeenAt:p.lastSeenAt||existing.lastSeenAt||""});
+    }
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
-    const rows=[...byUid.entries()].map(([uid,p])=>{
-     const user=authByUid.get(uid)||{};
-     return {id:uid,uid,firebaseUid:uid,authProvider:String(p.identityProvider||p.authProvider||"firebase"),email:String(user.email||p.email||""),displayName:String(user.displayName||p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(user.photoUrl||p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline||false),isOnline:Boolean(p.online||p.isOnline||false),disabled:user.disabled===true,createdAt:user.createdAt||p.firstSeenAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:p.lastSeenAt||"",device:String(p.device||""),platform:String(p.platform||""),authAvailable};
-    }).filter(x=>!q||[x.uid,x.email,x.displayName,x.username,x.device].some(v=>String(v).toLowerCase().includes(q))).slice(0,1000);
-    return out({users:rows,count:rows.length,totalMembers:byUid.size,providers:{firebase:authAvailable},source:"mongodb_member_directory"});
+    const users=[...usersByIdentity.values()].map(user=>({...user,id:user.profileId||user.uid,publicId:user.supabaseId||"",authUserId:user.supabaseAuthUid||"",isOnline:user.online===true})).filter(user=>!q||[user.uid,user.email,user.displayName,user.username,user.device,user.publicId].some(value=>String(value||"").toLowerCase().includes(q))).slice(0,1000);
+    return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,supabase:true},source:"firebase_auth_plus_supabase_auth_profiles",diagnostics:{firebaseError:firebaseError||null,profilesLoaded:Array.isArray(profiles)?profiles.length:0,supabaseAuthUsers:supabaseRows.length}});
    }
    const uid=decodeURIComponent(u.pathname.slice("/api/admin/users/".length)).trim();if(req.method!=="PATCH"||!uid||uid.length>128)return out({error:"Invalid user route"},404);
    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}if(typeof input.disabled!=="boolean")return out({error:"A disabled true or false value is required."},400);
    const account=await firebaseAdminRequest(env,"POST","accounts:lookup",{localId:[uid]});const target=account.users?.[0];if(!target)return out({error:"Firebase account not found"},404);
    const owners=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);if(input.disabled&&owners.includes(String(target.email||"").toLowerCase()))return out({error:"Owner/admin accounts cannot be suspended from this panel."},403);
    const updated=await firebaseAdminRequest(env,"POST","accounts:update",{localId:uid,disableUser:input.disabled});await mongoDb.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,provider:"firebase",createdAt:new Date()});return out({uid,disabled:updated.disabled===true,provider:"firebase"});
-  }catch(e){return out({error:e.status?e.message:"Could not load or update Firebase accounts"},e.status||500);}
+  }catch(e){console.error("admin_users_list_failed",e.message);return out({error:e.status?e.message:"Could not load the unified CastDoo account directory"},e.status||502);}
  }
  async function aiEncryptionKey(env){
   const secret=String(env.AI_PROVIDER_ENCRYPTION_KEY||"");if(secret.length<32)throw Object.assign(new Error("AI_PROVIDER_ENCRYPTION_KEY must be configured as a Cloudflare secret (at least 32 characters)."),{status:503});
