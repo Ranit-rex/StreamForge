@@ -69,6 +69,7 @@ import com.revenuecat.purchases.getOfferingsWith
 import com.revenuecat.purchases.getCustomerInfoWith
 import com.revenuecat.purchases.purchaseWith
 import com.revenuecat.purchases.restorePurchasesWith
+import com.revenuecat.purchases.logInWith
 import android.os.Handler
 import android.os.Looper
 import okhttp3.Call
@@ -178,6 +179,29 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         )
     }
 
+    fun withSignedInRevenueCatAccount(action: () -> Unit) {
+        val firebaseUid = FirebaseAuth.getInstance().currentUser?.uid
+        if (firebaseUid.isNullOrBlank()) {
+            isPurchasing = false
+            billingStatus = "Your CastDoo sign-in session expired. Please sign in again, then retry."
+            return
+        }
+        val purchases = com.revenuecat.purchases.Purchases.sharedInstance
+        if (purchases.appUserID == firebaseUid) {
+            action()
+        } else {
+            billingStatus = "Refreshing your secure purchase session…"
+            purchases.logInWith(
+                firebaseUid,
+                onError = { error ->
+                    isPurchasing = false
+                    billingStatus = "Could not refresh your purchase session: \${error.message}"
+                },
+                onSuccess = { _, _ -> action() }
+            )
+        }
+    }
+
     fun startPlusCheckout(plan: PlusPlanCard) {
         val host = activity
         val selectedPackage = currentPackages[plan.basePlanId]
@@ -185,25 +209,28 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             billingStatus = "This plan is not currently available in RevenueCat."
             return
         }
-        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.isNullOrBlank()) {
-            billingStatus = "Sign in to CastDoo before purchasing Plus."
+        if (FirebaseAuth.getInstance().currentUser?.uid.isNullOrBlank()) {
+            billingStatus = "Your CastDoo sign-in session expired. Please sign in again, then retry."
             return
         }
         isPurchasing = true
-        billingStatus = "Opening secure Google Play checkout…"
-        com.revenuecat.purchases.Purchases.sharedInstance.purchaseWith(
-            com.revenuecat.purchases.PurchaseParams.Builder(host, selectedPackage).build(),
-            onError = { error, userCancelled ->
-                isPurchasing = false
-                billingStatus = if (userCancelled) "Checkout cancelled." else "Purchase failed: ${error.message}"
-            },
-            onSuccess = { _, customerInfo ->
-                applyCustomerInfo(customerInfo)
-                if (!hasActivePlus) {
-                    billingStatus = "Purchase completed, but the castdoo_plus entitlement is not active. Check its product mapping in RevenueCat."
+        withSignedInRevenueCatAccount {
+            billingStatus = "Opening secure Google Play checkout…"
+            com.revenuecat.purchases.Purchases.sharedInstance.purchaseWith(
+                com.revenuecat.purchases.PurchaseParams.Builder(host, selectedPackage).build(),
+                onError = { error, userCancelled ->
+                    isPurchasing = false
+                    billingStatus = if (userCancelled) "Checkout cancelled." else "Purchase failed: \${error.message}"
+                },
+                onSuccess = { _, customerInfo ->
+                    val active = customerInfo.entitlements["castdoo_plus"]?.isActive == true
+                    applyCustomerInfo(customerInfo)
+                    if (!active) {
+                        billingStatus = "Purchase completed, but the castdoo_plus entitlement is not active. Check its product mapping in RevenueCat."
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     val maxPlans = remember {
@@ -333,11 +360,21 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 if (isPurchasing) "Processing purchase…" else "Restore purchases",
                 color = SubInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline,
                 modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
-                    billingStatus = "Restoring purchases with RevenueCat…"
-                    com.revenuecat.purchases.Purchases.sharedInstance.restorePurchasesWith(
-                        onError = { error -> billingStatus = "Restore failed: ${error.message}" },
-                        onSuccess = { customerInfo -> applyCustomerInfo(customerInfo) }
-                    )
+                    isPurchasing = true
+                    withSignedInRevenueCatAccount {
+                        billingStatus = "Restoring purchases with RevenueCat…"
+                        com.revenuecat.purchases.Purchases.sharedInstance.restorePurchasesWith(
+                            onError = { error ->
+                                isPurchasing = false
+                                billingStatus = "Restore failed: \${error.message}"
+                            },
+                            onSuccess = { customerInfo ->
+                                val active = customerInfo.entitlements["castdoo_plus"]?.isActive == true
+                                applyCustomerInfo(customerInfo)
+                                if (!active) billingStatus = "No active CastDoo Plus purchase was found for this account."
+                            }
+                        )
+                    }
                 }
             )
             if (hasActivePlus) {
