@@ -1572,7 +1572,7 @@ private fun AdminSubscriptions(token: String) {
                     val usedMs = row.optLong("usedMs", 0L)
                     val remainingMs = row.optLong("remainingMs", 0L)
                     Text("Used: ${subscriptionDurationLabel(usedMs)}   ·   Remaining: ${if (lifetime) "Lifetime" else subscriptionDurationLabel(remainingMs)}", color = Color(0xFF53566A), fontSize = 10.sp)
-                    Text("Started: ${subscriptionDateLabel(row.optString("purchaseDate"))}", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Started: ${subscriptionDateLabel(if (row.optBoolean("adminGrantActive")) row.optString("grantedAt") else row.optString("purchaseDate"))}", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text("Expires: ${if (lifetime) "Never" else subscriptionDateLabel(expiry)}", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text("Purchases: ${row.optInt("purchaseCount")}   ·   Auto renew: ${if (row.optBoolean("autoRenewEnabled")) "On" else "Off"}", color = Color(0xFF53566A), fontSize = 9.sp)
                     if (row.optBoolean("adminGrantActive")) {
