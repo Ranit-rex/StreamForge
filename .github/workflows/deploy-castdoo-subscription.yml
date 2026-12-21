@@ -59,4 +59,4 @@ jobs:
           npm install --global firebase-tools
 
       - name: Deploy subscription verification callable
-        run: firebase deploy --only functions:verifyCastDooSubscription --project streamforge-production --non-interactive
+        run: firebase deploy --only functions:verifyCastDooSubscription,firestore:rules --project streamforge-production --non-interactive
