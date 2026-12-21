@@ -324,6 +324,9 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
      }while(pageToken&&firebaseByUid.size<10000);
      firebaseAvailable=true;
     }catch(e){firebaseError=String(e.message||"Firebase Auth lookup failed").slice(0,180);console.warn("admin_members_firebase_lookup_failed",e.status||0,firebaseError);}
+    let firestoreUsers=[],firestoreError="";
+    try{firestoreUsers=await firestoreListCollection(env,"users");}
+    catch(e){firestoreError=String(e.message||"Firestore profile directory lookup failed").slice(0,180);console.warn("admin_members_firestore_lookup_failed",e.status||0,firestoreError);}
     const supabaseByUid=new Map(supabaseRows.map(user=>[String(user.id),user]));
     const usersByIdentity=new Map();
     for(const user of firebaseByUid.values()){
@@ -331,6 +334,11 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     }
     for(const user of supabaseRows){
      usersByIdentity.set("s:"+user.id,{uid:String(user.id),firebaseUid:"",supabaseId:"",supabaseAuthUid:String(user.id),profileId:"",authProvider:"supabase",email:String(user.email||""),displayName:String(user.user_metadata?.display_name||user.user_metadata?.name||"CastDoo user"),username:"",avatarUrl:String(user.user_metadata?.avatar_url||""),online:false,disabled:Boolean(user.banned_until&&Date.parse(user.banned_until)>Date.now()),createdAt:user.created_at||"",lastSignInAt:user.last_sign_in_at||"",lastSeenAt:""});
+    }
+    for(const profile of firestoreUsers){
+     const uid=String(profile.uid||profile.id||"").trim();if(!uid)continue;
+     const key="f:"+uid,existing=usersByIdentity.get(key)||{};
+     usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:existing.supabaseId||"",supabaseAuthUid:existing.supabaseAuthUid||"",profileId:existing.profileId||"",authProvider:String(profile.provider||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||profile.email||"").trim(),displayName:String(profile.displayName||existing.displayName||profile.email?.split("@")[0]||"CastDoo user"),username:String(profile.username||existing.username||""),avatarUrl:String(profile.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
     }
     for(const profile of Array.isArray(profiles)?profiles:[]){
      const firebaseUid=String(profile.firebase_uid||""),supabaseUid=String(profile.auth_user_id||"");
@@ -351,7 +359,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     }
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
     const users=[...usersByIdentity.values()].map(user=>({...user,id:user.profileId||user.uid,publicId:user.supabaseId||"",authUserId:user.supabaseAuthUid||"",isOnline:user.online===true})).filter(user=>!q||[user.uid,user.email,user.displayName,user.username,user.device,user.publicId].some(value=>String(value||"").toLowerCase().includes(q))).slice(0,1000);
-    return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,supabase:true},source:"firebase_auth_plus_supabase_auth_profiles",diagnostics:{firebaseError:firebaseError||null,profilesLoaded:Array.isArray(profiles)?profiles.length:0,supabaseAuthUsers:supabaseRows.length}});
+    return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,firestore:!firestoreError,supabase:true},source:"firebase_auth_plus_firestore_users_plus_supabase_profiles",diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null,firebaseAuthUsers:firebaseByUid.size,firestoreProfilesLoaded:firestoreUsers.length,profilesLoaded:Array.isArray(profiles)?profiles.length:0,supabaseAuthUsers:supabaseRows.length,observedSessionRecords:observed.length}});
    }
    const uid=decodeURIComponent(u.pathname.slice("/api/admin/users/".length)).trim();if(req.method!=="PATCH"||!uid||uid.length>128)return out({error:"Invalid user route"},404);
    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}if(typeof input.disabled!=="boolean")return out({error:"A disabled true or false value is required."},400);
