@@ -132,7 +132,7 @@ async function handleMessages(request, env, url, parts, token) {
   }
   return json({ok:false,error:"METHOD_NOT_ALLOWED"},405);
 }
-const FIREBASE_PROJECT_ID="castdoo",PLAY_PACKAGE_NAME="com.castdoo.app",PLAY_PRODUCT_ID="castdoo_plus";
+const FIREBASE_PROJECT_ID="streamforge-production",PLAY_PACKAGE_NAME="com.castdoo.app",PLAY_PRODUCT_ID="castdoo_plus";
 const PLAY_BASE_PLANS=new Set(["monthly","quarterly","half-yearly","yearly"]),FIREBASE_ISSUER="https://securetoken.google.com/"+FIREBASE_PROJECT_ID;
 let firebaseJwksCache=null;
 async function decodeBase64Url(v){const p=v.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-v.length%4)%4),b=atob(p);return Uint8Array.from(b,c=>c.charCodeAt(0));}
