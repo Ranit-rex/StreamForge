@@ -84,7 +84,7 @@ import java.util.Locale
 private const val CASTDOO_PLUS_PRODUCT_ID = "castdoo_plus"
 private const val CASTDOO_SUBSCRIPTION_VERIFY_URL = "https://castdoo-data-api.castdoo-dc.workers.dev/v1/subscriptions/verify"
 private val castDooSubscriptionHttpClient = OkHttpClient()
-private val castDooMainHandler = Handler(Looper.getMainLooper())
+private fun postCastDooSubscriptionUi(action: () -> Unit) { Handler(Looper.getMainLooper()).post(action) }
 private val CASTDOO_PLUS_BASE_PLANS = listOf("monthly", "quarterly", "half-yearly", "yearly")
 
 private data class PlusPlanCard(
@@ -160,7 +160,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     .build()
                 castDooSubscriptionHttpClient.newCall(request).enqueue(object : Callback {
                     override fun onFailure(call: Call, error: IOException) {
-                        castDooMainHandler.post {
+                        postCastDooSubscriptionUi {
                             billingStatus = error.localizedMessage?.take(160)
                                 ?: "Purchase verification failed. Tap Restore purchases to retry."
                         }
@@ -169,7 +169,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     override fun onResponse(call: Call, response: Response) {
                         val responseText = response.body?.string().orEmpty()
                         val data = runCatching { JSONObject(responseText) }.getOrNull()
-                        castDooMainHandler.post {
+                        postCastDooSubscriptionUi {
                             if (response.isSuccessful && data?.optBoolean("verified") == true) {
                                 if (data.optBoolean("active")) {
                                     val expiry = data.optString("expiryTime")
