@@ -100,7 +100,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     val context = LocalContext.current
     val activity = context as? Activity
     var selectedTier by remember { mutableIntStateOf(0) } // Plus first; Max is a preview.
-    var selectedPlan by remember { mutableIntStateOf(0) }
+    var selectedPlan by remember { mutableIntStateOf(3) } // Yearly is the default (bottom card).
     var billingClient by remember { mutableStateOf<BillingClient?>(null) }
     var plusProduct by remember { mutableStateOf<ProductDetails?>(null) }
     var billingStatus by remember { mutableStateOf("Connecting to Google Play…") }
@@ -333,7 +333,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
                             .background(if (selected) SubInk else Color.Transparent)
-                            .clickable { selectedTier = index },
+                            .clickable { selectedTier = index; selectedPlan = 3 },
                         contentAlignment = Alignment.Center
                     ) { Text(label, color = if (selected) SubLimeSoft else SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
