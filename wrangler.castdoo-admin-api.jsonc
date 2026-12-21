@@ -4,28 +4,14 @@
   "main": "admin-api/worker.js",
   "compatibility_date": "2026-12-20",
   "workers_dev": true,
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
   "vars": {
     "MONGODB_DATABASE": "streamforge",
-    "FIREBASE_PROJECT_ID": "castdoo",
+    "FIREBASE_PROJECT_ID": "streamforge-production",
     "FIREBASE_WEB_API_KEY": "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
     "ADMIN_OWNER_EMAILS": "mranit66@gmail.com,firegamingugw@gmail.com"
   },
-  "observability": {
-    "enabled": true
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "castdoo-admin-status",
-      "database_id": "c0e1ce3a-d90c-4584-861e-c84a5ea3f947"
-    }
-  ],
-  "triggers": {
-    "crons": [
-      "* * * * *"
-    ]
-  }
+  "observability": {"enabled": true},
+  "d1_databases": [{"binding":"DB","database_name":"castdoo-admin-status","database_id":"c0e1ce3a-d90c-4584-861e-c84a5ea3f947"}],
+  "triggers": {"crons":["* * * * *"]}
 }
