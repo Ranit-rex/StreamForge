@@ -163,7 +163,7 @@ function fsReadTime(d,k){const v=d?.fields?.[k]?.timestampValue,n=v?Date.parse(v
 function fsWrite(col,id,fields,old){return{update:{name:"projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+id,fields},currentDocument:old?.updateTime?{updateTime:old.updateTime}:{exists:false}};}
 async function firestoreCommit(a,writes){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents:commit",{method:"POST",headers:{authorization:"Bearer "+a,"content-type":"application/json"},body:JSON.stringify({writes})});if(!r.ok)throw new Error("FIRESTORE_WRITE_FAILED");return r.json();}
 
-function bearer(request){const value=request.headers.get("authorization")||"";const match=value.match(/^Bearer\\s+(.+)$/i);return match?match[1].trim():"";}
+function bearer(request){const value=request.headers.get("authorization")||"";const match=value.match(/^Bearer\s+(.+)$/i);return match?match[1].trim():"";}
 const RC_PRODUCTS=new Set(["castdoo_plus:monthly","castdoo_plus:quarterly","castdoo_plus:half-yearly","castdoo_plus:yearly"]);
 function fsReadBool(d,k){return d?.fields?.[k]?.booleanValue===true;}
 function fsReadInt(d,k){const v=d?.fields?.[k]?.integerValue;const n=Number(v);return Number.isFinite(n)?n:0;}
