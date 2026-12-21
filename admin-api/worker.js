@@ -301,7 +301,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/users"){
-    const supabaseUrl=String(env.SUPABASE_URL||"").replace(/\\/+$/,"");
+    let supabaseUrl=String(env.SUPABASE_URL||"");while(supabaseUrl.endsWith("/"))supabaseUrl=supabaseUrl.slice(0,-1);
     const supabaseKey=String(env.SUPABASE_SERVICE_ROLE_KEY||"");
     if(!supabaseUrl||!supabaseKey)throw Object.assign(new Error("CastDoo profile directory is not configured on this Worker."),{status:503});
     const headers={apikey:supabaseKey,authorization:"Bearer "+supabaseKey,accept:"application/json"};
