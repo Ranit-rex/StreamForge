@@ -348,7 +348,7 @@ private fun AdminRoot(
                         )
                         val activeRoot = when (section) {
                             "overview", "analytics" -> "overview"
-                            "users" -> "users"
+                            "users", "subscriptions" -> "users"
                             "push", "announcements", "campaigns" -> "push"
                             "reports", "devices", "audit", "support", "support_calls" -> "reports"
                             "testing" -> "testing"
@@ -381,7 +381,7 @@ private fun AdminRoot(
                 Spacer(Modifier.height(18.dp))
                 val activeRoot = when (section) {
                     "overview", "analytics" -> "overview"
-                    "users" -> "users"
+                    "users", "subscriptions" -> "users"
                     "push", "announcements", "campaigns" -> "push"
                     "reports", "devices", "audit", "support_calls" -> "reports"
                     "testing" -> "testing"
@@ -389,6 +389,7 @@ private fun AdminRoot(
                 }
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
+                    "users" -> listOf("users" to "Accounts", "subscriptions" to "Subscriptions")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "support_calls" to "Call support", "devices" to "Devices", "audit" to "Audit")
                     "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "community" to "Servers", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
@@ -409,6 +410,7 @@ private fun AdminRoot(
                     "analytics" -> AdminAnalytics(token)
                     "community" -> AdminCommunityServers(token)
                     "users" -> AdminUsers(token)
+                    "subscriptions" -> AdminSubscriptions(token)
                     "push" -> PushComposer(token)
                     "announcements" -> AdminAnnouncements(token)
                     "devices" -> AdminDevices(token)
@@ -1394,6 +1396,201 @@ private fun AdminCampaigns(token: String) {
                 row.optString("title", "Notification"),
                 "${row.optString("status", "—")} · sent ${row.optInt("sent", 0)} · failed ${row.optInt("failed", 0)} · devices ${row.optInt("deviceCount", 0)}"
             )
+        }
+    }
+}
+private fun subscriptionDurationLabel(ms: Long): String {
+    if (ms <= 0L) return "Expired"
+    val days = ms / 86_400_000L
+    val hours = (ms % 86_400_000L) / 3_600_000L
+    val minutes = (ms % 3_600_000L) / 60_000L
+    return when {
+        days > 0 -> "${days}d ${hours}h"
+        hours > 0 -> "${hours}h ${minutes}m"
+        else -> "${minutes.coerceAtLeast(1)}m"
+    }
+}
+private fun subscriptionDateLabel(value: String): String {
+    val millis = runCatching { Instant.parse(value).toEpochMilli() }.getOrDefault(0L)
+    if (millis <= 0L) return "Not available"
+    return java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    }.format(java.util.Date(millis))
+}
+@Composable
+private fun AdminSubscriptions(token: String) {
+    var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var counts by remember { mutableStateOf(JSONObject()) }
+    var status by remember { mutableStateOf("Loading subscription records…") }
+    var loading by remember { mutableStateOf(false) }
+    var busyUid by remember { mutableStateOf("") }
+    var targetUid by remember { mutableStateOf("") }
+    var selectedPlan by remember { mutableStateOf("monthly") }
+    var customDays by remember { mutableStateOf("30") }
+    var grantMode by remember { mutableStateOf("extend") }
+    var note by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("active") }
+
+    fun refresh() {
+        loading = true
+        adminRequest(token, "GET", "/api/admin/subscriptions", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("subscriptions") ?: JSONArray()
+                rows = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                counts = data.optJSONObject("counts") ?: JSONObject()
+                status = "Firebase Firestore · refreshed " + subscriptionDateLabel(data.optString("generatedAt"))
+            } else status = data.optString("error", "Subscription records unavailable")
+            loading = false
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+
+    val presetDays = when (selectedPlan) {
+        "monthly" -> 30
+        "quarterly" -> 90
+        "half-yearly" -> 180
+        "yearly" -> 365
+        else -> customDays.toIntOrNull() ?: 0
+    }
+    val visibleRows = rows.filter { row ->
+        val active = row.optBoolean("active")
+        val remaining = row.optLong("remainingMs", 0L)
+        when (filter) {
+            "active" -> active
+            "expiring" -> active && remaining in 1..(7L * 86_400_000L)
+            "expired" -> !active && row.optString("expiryTime").isNotBlank()
+            else -> true
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Subscriptions", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 10.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading…" else "Refresh") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            MetricTile("Active", counts.optInt("active").toString(), Modifier.weight(1f))
+            MetricTile("Expired", counts.optInt("expired").toString(), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            MetricTile("Purchases", counts.optInt("purchases").toString(), Modifier.weight(1f))
+            MetricTile("Buyers", counts.optInt("uniqueBuyers").toString(), Modifier.weight(1f))
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("Grant subscription", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Enter the user's Firebase UID. The account must already exist.", color = Color(0xFF53566A), fontSize = 11.sp)
+                OutlinedTextField(
+                    value = targetUid,
+                    onValueChange = { targetUid = it.trim() },
+                    label = { Text("CastDoo Firebase UID") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Text("Pack", color = Color(0xFF53566A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    FilterChip(selected = true, onClick = {}, label = { Text("CastDoo Plus") })
+                }
+                Text("Plan duration", color = Color(0xFF53566A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("monthly" to "30 days", "quarterly" to "90 days", "half-yearly" to "180 days", "yearly" to "1 year", "custom" to "Custom", "lifetime" to "Lifetime").forEach { (key, label) ->
+                        FilterChip(selected = selectedPlan == key, onClick = { selectedPlan = key }, label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
+                if (selectedPlan == "custom") {
+                    OutlinedTextField(
+                        value = customDays,
+                        onValueChange = { customDays = it.filter(Char::isDigit).take(5) },
+                        label = { Text("Duration in days") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                } else {
+                    Text(if (selectedPlan == "lifetime") "Lifetime access · no scheduled expiry" else "Access duration: $presetDays days", color = Color(0xFF53566A), fontSize = 11.sp)
+                }
+                Text("Grant behaviour", color = Color(0xFF53566A), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    FilterChip(selected = grantMode == "extend", onClick = { grantMode = "extend" }, label = { Text("Add after current expiry") })
+                    FilterChip(selected = grantMode == "replace", onClick = { grantMode = "replace" }, label = { Text("Start from now") })
+                }
+                OutlinedTextField(note, { note = it.take(300) }, label = { Text("Admin note (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                Button(
+                    enabled = !loading && busyUid.isBlank() && targetUid.trim().length >= 6 && (selectedPlan == "lifetime" || presetDays in 1..36500),
+                    onClick = {
+                        val uid = targetUid.trim()
+                        busyUid = uid
+                        val payload = JSONObject()
+                            .put("packId", "castdoo_plus")
+                            .put("basePlanId", selectedPlan)
+                            .put("durationDays", presetDays)
+                            .put("lifetime", selectedPlan == "lifetime")
+                            .put("mode", grantMode)
+                            .put("note", note.trim())
+                        adminRequest(token, "POST", "/api/admin/subscriptions/" + android.net.Uri.encode(uid), payload) { ok, data ->
+                            busyUid = ""
+                            status = if (ok) {
+                                "Plus granted · expires " + if (data.optBoolean("lifetime")) "never" else subscriptionDateLabel(data.optString("expiryTime"))
+                            } else data.optString("error", "Could not grant subscription")
+                            if (ok) { note = ""; refresh() }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (busyUid.isNotBlank()) "Granting…" else "Grant CastDoo Plus") }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf("active" to "Active", "expiring" to "Expiring soon", "expired" to "Expired", "all" to "All").forEach { (key, label) ->
+                FilterChip(selected = filter == key, onClick = { filter = key }, label = { Text(label) })
+            }
+        }
+        Text("${visibleRows.size} subscription record(s)", color = Color(0xFF53566A), fontSize = 11.sp)
+        if (visibleRows.isEmpty() && !loading) {
+            AdminCard("No subscriptions here", if (filter == "active") "Active CastDoo Plus subscribers will appear here." else "No records match this filter.")
+        }
+        visibleRows.forEach { row ->
+            val uid = row.optString("uid")
+            val expiry = row.optString("expiryTime")
+            val lifetime = expiry.startsWith("9999-")
+            val source = if (row.optBoolean("adminGrantActive")) "Admin grant" else if (row.optString("source") == "google_play") "Google Play" else row.optString("source", "Subscription")
+            val plan = row.optString("basePlanId").ifBlank { "Plus" }
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.optString("displayName").ifBlank { "CastDoo user" }, color = Color(0xFF1E1F27), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(row.optString("email").ifBlank { uid }, color = Color(0xFF53566A), fontSize = 10.sp)
+                        }
+                        Text(if (row.optBoolean("active")) "ACTIVE" else "EXPIRED", color = if (row.optBoolean("active")) Color(0xFF1F7157) else Color(0xFFB0384A), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("UID: $uid", color = Color(0xFF53566A), fontSize = 9.sp)
+                    Text("CastDoo Plus · $plan · $source", color = Color(0xFF246FE5), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    val usedMs = row.optLong("usedMs", 0L)
+                    val remainingMs = row.optLong("remainingMs", 0L)
+                    Text("Used: ${subscriptionDurationLabel(usedMs)}   ·   Remaining: ${if (lifetime) "Lifetime" else subscriptionDurationLabel(remainingMs)}", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Started: ${subscriptionDateLabel(row.optString("purchaseDate"))}", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Expires: ${if (lifetime) "Never" else subscriptionDateLabel(expiry)}", color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Purchases: ${row.optInt("purchaseCount")}   ·   Auto renew: ${if (row.optBoolean("autoRenewEnabled")) "On" else "Off"}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    if (row.optBoolean("adminGrantActive")) {
+                        OutlinedButton(
+                            enabled = busyUid != uid,
+                            onClick = {
+                                busyUid = uid
+                                adminRequest(token, "POST", "/api/admin/subscriptions/" + android.net.Uri.encode(uid) + "/revoke", JSONObject()) { ok, data ->
+                                    busyUid = ""
+                                    status = if (ok) "Admin grant revoked for $uid" else data.optString("error", "Revoke failed")
+                                    refresh()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (busyUid == uid) "Revoking…" else "Revoke Admin grant") }
+                    }
+                }
+            }
         }
     }
 }
