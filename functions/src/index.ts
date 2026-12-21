@@ -93,9 +93,13 @@ export const verifyCastDooSubscription = onCall(
       const subscription = await lookup.json() as {
         subscriptionState?: string;
         acknowledgementState?: string;
+        startTime?: string;
+        externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string };
         lineItems?: Array<{
           productId?: string;
           expiryTime?: string;
+          latestSuccessfulOrderId?: string;
+          autoRenewingPlan?: { autoRenewEnabled?: boolean };
           offerDetails?: { basePlanId?: string; offerId?: string };
         }>;
       };
@@ -108,9 +112,12 @@ export const verifyCastDooSubscription = onCall(
       }
 
       const basePlanId = lineItem.offerDetails?.basePlanId ?? "";
+      const purchaseMillis = subscription.startTime ? Date.parse(subscription.startTime) : Date.now();
       const expiryMillis = lineItem.expiryTime ? Date.parse(lineItem.expiryTime) : 0;
-      if (!Number.isFinite(expiryMillis) || expiryMillis <= 0) {
-        throw new HttpsError("failed-precondition", "Google Play returned an invalid subscription expiry.");
+      const autoRenewEnabled = lineItem.autoRenewingPlan?.autoRenewEnabled === true;
+      if (!Number.isFinite(purchaseMillis) || purchaseMillis <= 0 ||
+          !Number.isFinite(expiryMillis) || expiryMillis <= 0) {
+        throw new HttpsError("failed-precondition", "Google Play returned invalid subscription dates.");
       }
 
       const state = subscription.subscriptionState ?? "SUBSCRIPTION_STATE_UNSPECIFIED";
@@ -125,8 +132,7 @@ export const verifyCastDooSubscription = onCall(
       const tokenRef = db.collection("playSubscriptionPurchases").doc(tokenHash);
       const entitlementRef = db.collection("userSubscriptions").doc(request.auth.uid);
       const expectedObfuscatedAccountId = createHash("sha256").update(request.auth.uid).digest("hex");
-      const observedObfuscatedAccountId = (subscription as { externalAccountIdentifiers?: { obfuscatedExternalAccountId?: string } })
-        .externalAccountIdentifiers?.obfuscatedExternalAccountId;
+      const observedObfuscatedAccountId = subscription.externalAccountIdentifiers?.obfuscatedExternalAccountId;
       if (observedObfuscatedAccountId && observedObfuscatedAccountId !== expectedObfuscatedAccountId) {
         throw new HttpsError("permission-denied", "This Google Play purchase belongs to a different CastDoo account.");
       }
@@ -144,9 +150,12 @@ export const verifyCastDooSubscription = onCall(
           uid: request.auth!.uid,
           productId: CASTDOO_PLUS_PRODUCT,
           basePlanId,
-          purchaseToken,
           subscriptionState: state,
+          purchaseDate: new Date(purchaseMillis),
           expiryTime: new Date(expiryMillis),
+          autoRenewEnabled,
+          latestSuccessfulOrderId: lineItem.latestSuccessfulOrderId ?? null,
+          acknowledgementState: subscription.acknowledgementState ?? "ACKNOWLEDGEMENT_STATE_UNSPECIFIED",
           updatedAt: FieldValue.serverTimestamp(),
         }, { merge: true });
 
@@ -159,7 +168,10 @@ export const verifyCastDooSubscription = onCall(
             productId: CASTDOO_PLUS_PRODUCT,
             basePlanId,
             subscriptionState: state,
+            purchaseDate: new Date(purchaseMillis),
             expiryTime: new Date(expiryMillis),
+            autoRenewEnabled,
+            latestSuccessfulOrderId: lineItem.latestSuccessfulOrderId ?? null,
             purchaseTokenHash: tokenHash,
             verifiedAt: FieldValue.serverTimestamp(),
           }, { merge: true });
@@ -188,7 +200,9 @@ export const verifyCastDooSubscription = onCall(
         active: entitled,
         tier: entitled ? "plus" : "free",
         basePlanId,
+        purchaseDate: new Date(purchaseMillis).toISOString(),
         expiryTime: new Date(expiryMillis).toISOString(),
+        autoRenewEnabled,
         subscriptionState: state,
         acknowledgementPending,
       };
