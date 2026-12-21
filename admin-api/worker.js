@@ -145,7 +145,7 @@ async function firestoreListCollection(env,collection){
  do{
   const query=new URLSearchParams({pageSize:"1000"});if(pageToken)query.set("pageToken",pageToken);
   const page=await firestoreRequest(env,"GET",collection+"?"+query.toString());
-  for(const doc of page.documents||[]){const id=String(doc.name||"").split("/").pop();rows.push({id,...fsDecodeFields(doc.fields||{})});}
+  for(const doc of page.documents||[]){const id=String(doc.name||"").split("/").pop();rows.push({...fsDecodeFields(doc.fields||{}),id,_documentId:id});}
   pageToken=page.nextPageToken||"";
  }while(pageToken&&rows.length<10000);
  return rows;
@@ -316,14 +316,28 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     let firestoreUsers=[],firestoreError="";
     try{firestoreUsers=await firestoreListCollection(env,"users");}
     catch(e){firestoreError=String(e.message||"Firestore profile directory lookup failed").slice(0,180);console.warn("admin_members_firestore_lookup_failed",e.status||0,firestoreError);}
+    // Firestore profile documents are authoritative for CastDoo profile fields.
+    // Resolve their UID from the document ID as well as legacy field aliases, then
+    // hydrate any profile UID missing from the Auth batch response in small chunks.
+    const profileUid = profile => String(profile.uid||profile.firebaseUid||profile.firebase_uid||profile._documentId||profile.id||"").trim();
+    const missingProfileUids=[...new Set(firestoreUsers.map(profileUid).filter(uid=>uid&&!firebaseByUid.has(uid)))];
+    for(let offset=0;offset<missingProfileUids.length;offset+=100){
+     try{
+      const lookup=await firebaseAdminRequest(env,"POST","accounts:lookup",{localId:missingProfileUids.slice(offset,offset+100)});
+      for(const user of lookup.users||[])firebaseByUid.set(String(user.localId),user);
+     }catch(e){console.warn("admin_members_profile_auth_hydration_failed",e.status||0,String(e.message||"").slice(0,140));}
+    }
     const usersByIdentity=new Map();
     for(const user of firebaseByUid.values()){
      usersByIdentity.set("f:"+user.localId,{uid:String(user.localId),firebaseUid:String(user.localId),supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||user.email?.split("@")[0]||"CastDoo user"),username:"",avatarUrl:String(user.photoUrl||""),online:false,disabled:user.disabled===true,createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:""});
     }
     for(const profile of firestoreUsers){
-     const uid=String(profile.uid||profile.id||"").trim();if(!uid)continue;
+     const uid=profileUid(profile);if(!uid)continue;
+     const authUser=firebaseByUid.get(uid)||{};
+     const email=String(authUser.email||profile.email||profile.emailAddress||"").trim();
+     const profileName=String(profile.displayName||profile.display_name||profile.name||profile.fullName||profile.full_name||profile.username||"").trim();
      const key="f:"+uid,existing=usersByIdentity.get(key)||{};
-     usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||profile.email||"").trim(),displayName:String(profile.displayName||existing.displayName||profile.email?.split("@")[0]||"CastDoo user"),username:String(profile.username||existing.username||""),avatarUrl:String(profile.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
+     usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||authUser.providerId||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||email).trim(),displayName:String(profileName||authUser.displayName||existing.displayName||email.split("@")[0]||"CastDoo user"),username:String(profile.username||profile.userName||existing.username||""),avatarUrl:String(profile.photoUrl||profile.avatarUrl||profile.avatar_url||authUser.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true||authUser.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:authUser.lastLoginAt||existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
     }
     const observed=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
     for(const p of observed){
