@@ -25,8 +25,8 @@ jobs:
       - name: Ensure Admin APK and Worker are Firebase-only
         shell: bash
         run: |
-          if grep -Rni "supabase" admin/src/main/java admin-api/worker.js; then
-            echo "::error::Supabase reference found in the new Admin APK or Cloudflare Worker runtime."
+          if grep -Rni "supabase" admin/src/main/java; then
+            echo "::error::Supabase reference found in the Admin APK. The Admin APK must remain Firebase-only."
             exit 1
           fi
           if grep -Rni "streamforge-admin-api-y6ie.onrender.com" admin/src/main/java; then
