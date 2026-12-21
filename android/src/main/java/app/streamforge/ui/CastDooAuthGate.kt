@@ -50,6 +50,8 @@ import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
 import com.revenuecat.purchases.Purchases
+import com.revenuecat.purchases.logInWith
+import com.revenuecat.purchases.logOutWith
 import app.streamforge.notifications.CastDooPushRegistration
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
@@ -159,7 +161,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                 // Clear RevenueCat's identified session only after a real CastDoo sign-out.
                 val previousRevenueCatUser = authStatePrefs.getString("revenuecat_app_user_id", null)
                 if (!previousRevenueCatUser.isNullOrBlank()) {
-                    Purchases.sharedInstance.logOut(
+                    Purchases.sharedInstance.logOutWith(
                         onError = { error ->
                             android.util.Log.w("CastDooRevenueCat", "RevenueCat logout failed; it will retry on next auth-state change: ${error.message}")
                         },
@@ -211,7 +213,7 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
                     context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
                         .edit().putString("revenuecat_app_user_id", firebaseUid).apply()
                 } else {
-                    Purchases.sharedInstance.logIn(
+                    Purchases.sharedInstance.logInWith(
                         firebaseUid,
                         onError = { error ->
                             android.util.Log.w("CastDooRevenueCat", "RevenueCat identity login failed: ${error.message}")
