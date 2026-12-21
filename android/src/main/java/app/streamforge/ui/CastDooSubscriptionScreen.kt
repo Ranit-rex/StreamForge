@@ -187,7 +187,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                                         "Subscription database access is not configured yet. Please try again later."
                                     "INVALID_FIREBASE_TOKEN" ->
                                         "Your secure sign-in expired. Please sign in again and restore purchases."
-                                    else -> "Purchase verification failed. Tap Restore purchases to retry."
+                                    else -> "Verification error: ${data?.optString("error")?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}"}. Tap Restore purchases to retry."
                                 }
                             }
                         }
