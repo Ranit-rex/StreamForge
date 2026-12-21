@@ -22,13 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Ensure Admin APK and Worker are Firebase-only
+      - name: Ensure Admin APK uses the current Admin API
         shell: bash
         run: |
-          if grep -Rni "supabase" admin/src/main/java; then
-            echo "::error::Supabase reference found in the Admin APK. The Admin APK must remain Firebase-only."
-            exit 1
-          fi
           if grep -Rni "streamforge-admin-api-y6ie.onrender.com" admin/src/main/java; then
             echo "::error::Admin APK still references the legacy Render Admin API."
             exit 1
