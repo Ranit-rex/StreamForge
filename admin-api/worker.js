@@ -44,6 +44,7 @@ function requiredPermission(req){
  const p=new URL(req.url).pathname,m=req.method;
  if(p.startsWith("/api/admin/discovery"))return "settings.manage";
  if(p.startsWith("/api/admin/users"))return m==="GET"?"users.read":"users.manage";
+ if(p.startsWith("/api/admin/subscriptions"))return m==="GET"?"users.read":"users.manage";
  if(p.startsWith("/api/admin/reports"))return m==="GET"?"reports.read":"reports.manage";
  if(p.startsWith("/api/admin/support"))return m==="GET"?"support.read":(p.includes("/calls")?"support.calls":"support.manage");
  if(p.startsWith("/api/admin/community"))return "community.read";
@@ -102,6 +103,57 @@ async function firebaseAdminRequest(env,method,endpoint,payload){
  const token=await firebaseAdminAccessToken(env),url="https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(String(env.FIREBASE_PROJECT_ID||"castdoo"))+"/"+endpoint;
  const response=await fetch(url,{method,headers:{authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
  const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firebase Auth Admin API returned HTTP "+response.status),{status:response.status});return data;
+}
+function fsDecodeValue(v){
+ if(!v||typeof v!=="object")return null;
+ if("stringValue"in v)return v.stringValue;
+ if("booleanValue"in v)return v.booleanValue;
+ if("integerValue"in v)return Number(v.integerValue);
+ if("doubleValue"in v)return Number(v.doubleValue);
+ if("timestampValue"in v)return v.timestampValue;
+ if("nullValue"in v)return null;
+ if("mapValue"in v)return fsDecodeFields(v.mapValue.fields||{});
+ if("arrayValue"in v)return (v.arrayValue.values||[]).map(fsDecodeValue);
+ return null;
+}
+function fsDecodeFields(fields){const result={};for(const [key,value] of Object.entries(fields||{}))result[key]=fsDecodeValue(value);return result;}
+function fsEncodeValue(v){
+ if(v===null||v===undefined)return {nullValue:null};
+ if(v instanceof Date)return {timestampValue:v.toISOString()};
+ if(typeof v==="string")return {stringValue:v};
+ if(typeof v==="boolean")return {booleanValue:v};
+ if(typeof v==="number")return Number.isInteger(v)?{integerValue:String(v)}:{doubleValue:v};
+ if(Array.isArray(v))return {arrayValue:{values:v.map(fsEncodeValue)}};
+ if(typeof v==="object"){const fields={};for(const [k,x] of Object.entries(v))fields[k]=fsEncodeValue(x);return {mapValue:{fields}};}
+ return {stringValue:String(v)};
+}
+function fsDate(v){const n=Date.parse(String(v||""));return Number.isFinite(n)&&n>0?new Date(n):null;}
+async function firestoreRequest(env,method,path,payload){
+ const access=await firebaseAdminAccessToken(env),project=encodeURIComponent(String(env.FIREBASE_PROJECT_ID||"castdoo"));
+ const url="https://firestore.googleapis.com/v1/projects/"+project+"/databases/(default)/documents/"+path;
+ const response=await fetch(url,{method,headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
+ const data=await response.json().catch(()=>({}));
+ if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firestore returned HTTP "+response.status),{status:response.status});
+ return data;
+}
+async function firestoreGetSubscription(env,uid){
+ try{const doc=await firestoreRequest(env,"GET","userSubscriptions/"+encodeURIComponent(uid));return fsDecodeFields(doc.fields||{});}
+ catch(e){if(e.status===404)return null;throw e;}
+}
+async function firestoreListCollection(env,collection){
+ const rows=[];let pageToken="";
+ do{
+  const query=new URLSearchParams({pageSize:"1000"});if(pageToken)query.set("pageToken",pageToken);
+  const page=await firestoreRequest(env,"GET",collection+"?"+query.toString());
+  for(const doc of page.documents||[]){const id=String(doc.name||"").split("/").pop();rows.push({id,...fsDecodeFields(doc.fields||{})});}
+  pageToken=page.nextPageToken||"";
+ }while(pageToken&&rows.length<10000);
+ return rows;
+}
+async function firestorePatchSubscription(env,uid,fields){
+ const encoded={};for(const [key,value] of Object.entries(fields))encoded[key]=fsEncodeValue(value);
+ const query=new URLSearchParams();for(const key of Object.keys(fields))query.append("updateMask.fieldPaths",key);
+ return firestoreRequest(env,"PATCH","userSubscriptions/"+encodeURIComponent(uid)+"?"+query.toString(),{fields:encoded});
 }
 async function firebaseProfileMap(env,ids){
  const unique=[...new Set(ids.map(x=>String(x||"").trim()).filter(x=>x&&x.length<=128))].slice(0,1000);if(!unique.length)return new Map();
@@ -194,7 +246,56 @@ async function route(req,env){
   const [,serverId,roomId,action]=opMatch,server=await env.DB.prepare("SELECT id,name,provider,endpoint FROM infra_servers WHERE id=?").bind(serverId).first();if(!server)return out({error:"Party server not found."},404);
   try{const r=await fetch(String(server.endpoint||"").replace(/\/+$/,"")+"/api/voice/admin/rooms/"+encodeURIComponent(roomId)+"/"+action,{method:"POST",headers:{authorization:"Bearer "+env.CASTDOO_ADMIN_CONTROL_TOKEN,accept:"application/json"},signal:AbortSignal.timeout(10000)}),data=await r.json().catch(()=>({}));if(!r.ok)return out({error:data.error||"Room control action failed."},r.status);if(mongoDb)await mongoDb.collection("admin_audit_logs").insertOne({action:"party_room."+action,serverId,roomId,provider:server.provider,createdAt:new Date()});return out({ok:true,serverId,roomId,action,...data});}catch(e){return out({error:"Room control action failed."},502);}
  }
- const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/api/admin/users/")&&req.method==="PATCH");
+  const adminSubscriptionsPath=u.pathname==="/api/admin/subscriptions"||u.pathname.startsWith("/api/admin/subscriptions/");
+ if(adminSubscriptionsPath){
+  if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
+  if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
+  try{
+   if(req.method==="GET"&&u.pathname==="/api/admin/subscriptions"){
+    const [docs,purchases]=await Promise.all([firestoreListCollection(env,"userSubscriptions"),firestoreListCollection(env,"playSubscriptionPurchases")]);
+    const now=Date.now(),uids=[...new Set(docs.map(x=>x.id))],profiles=await firebaseProfileMap(env,uids);
+    const purchaseCounts=new Map();for(const p of purchases){const uid=String(p.uid||"");if(uid)purchaseCounts.set(uid,(purchaseCounts.get(uid)||0)+1);}
+    const subscriptions=docs.map(doc=>{
+     const profile=profiles.get(doc.id)||{},expiry=Date.parse(String(doc.expiryTime||""))||0,start=Date.parse(String(doc.purchaseDate||doc.grantedAt||doc.verifiedAt||""))||0;
+     const active=doc.active===true&&expiry>Date.now(),usedMs=start>0?Math.max(0,now-start):0,remainingMs=expiry>0?Math.max(0,expiry-now):0;
+     return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",tier:String(doc.tier||"free"),active,source:String(doc.source||"google_play"),productId:String(doc.productId||""),basePlanId:String(doc.basePlanId||""),subscriptionState:String(doc.subscriptionState||""),purchaseDate:doc.purchaseDate||null,expiryTime:doc.expiryTime||null,usedMs,remainingMs,autoRenewEnabled:doc.autoRenewEnabled===true,adminGrantActive:doc.adminGrantActive===true,purchaseCount:purchaseCounts.get(doc.id)||0,latestSuccessfulOrderId:String(doc.latestSuccessfulOrderId||"")};
+    }).sort((a,b)=>Number(b.active)-Number(a.active)||String(a.email).localeCompare(String(b.email)));
+    const active=subscriptions.filter(x=>x.active).length,expired=subscriptions.filter(x=>!x.active&&x.expiryTime).length;
+    return out({subscriptions,counts:{total:subscriptions.length,active,expired,purchases:purchases.length,uniqueBuyers:purchaseCounts.size},generatedAt:new Date(now).toISOString()});
+   }
+   const parts=u.pathname.slice("/api/admin/subscriptions/".length).split("/"),uid=decodeURIComponent(parts[0]||""),action=parts[1]||"";
+   if(!uid||uid.length<6||uid.length>128||parts.length>2||!["","revoke"].includes(action))return out({error:"Invalid subscription route"},404);
+   if(action==="revoke"&&req.method!=="POST")return out({error:"Method not allowed"},405);
+   if(action===""&&req.method!=="POST")return out({error:"Method not allowed"},405);
+   const account=await firebaseAdminRequest(env,"POST","accounts:lookup",{localId:[uid]});
+   if(!account.users?.length)return out({error:"Firebase account not found"},404);
+   const existing=await firestoreGetSubscription(env,uid)||{},now=new Date();
+   if(action==="revoke"){
+    if(existing.adminGrantActive!==true)return out({error:"This user has no active Admin grant to revoke."},409);
+    const previous=existing.adminGrantPrevious&&typeof existing.adminGrantPrevious==="object"?existing.adminGrantPrevious:{};
+    const restoredExpiry=fsDate(previous.expiryTime),restoredPurchase=fsDate(previous.purchaseDate),restoredActive=previous.active===true&&restoredExpiry&&restoredExpiry.getTime()>Date.now();
+    const fields={tier:restoredActive?String(previous.tier||"plus"):"free",active:!!restoredActive,productId:previous.productId||"castdoo_plus",basePlanId:previous.basePlanId||"",subscriptionState:previous.subscriptionState||"ADMIN_GRANT_REVOKED",purchaseDate:restoredPurchase,expiryTime:restoredExpiry,autoRenewEnabled:previous.autoRenewEnabled===true,latestSuccessfulOrderId:previous.latestSuccessfulOrderId||"",purchaseTokenHash:previous.purchaseTokenHash||"",source:previous.source||"admin_revoked",adminGrantActive:false,adminGrantRevokedAt:now,adminGrantRevokedBy:"admin",adminGrantPrevious:null};
+    await firestorePatchSubscription(env,uid,fields);
+    await mongoDb.collection("admin_audit_logs").insertOne({action:"subscription.admin_grant_revoked",targetUid:uid,createdAt:now});
+    return out({revoked:true,uid,active:!!restoredActive,expiryTime:restoredExpiry?.toISOString()||null});
+   }
+   let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
+   const packId=String(input.packId||"castdoo_plus"),basePlanId=String(input.basePlanId||"custom"),mode=String(input.mode||"extend"),durationDays=Number(input.durationDays),lifetime=input.lifetime===true;
+   if(packId!=="castdoo_plus")return out({error:"Unknown subscription pack. Only CastDoo Plus is currently configured."},400);
+   if(!["monthly","quarterly","half-yearly","yearly","custom","lifetime"].includes(basePlanId))return out({error:"Select a valid Plus plan."},400);
+   if(!["extend","replace"].includes(mode))return out({error:"Grant mode must be extend or replace."},400);
+   if(!lifetime&&(!Number.isFinite(durationDays)||!Number.isInteger(durationDays)||durationDays<1||durationDays>36500))return out({error:"Duration must be between 1 and 36500 days."},400);
+   const oldExpiry=Date.parse(String(existing.expiryTime||""))||0,anchor=mode==="extend"?Math.max(Date.now(),oldExpiry):Date.now(),expiry=lifetime?new Date("9999-12-31T23:59:59.999Z"):new Date(anchor+durationDays*DAY);
+   const previous=existing.adminGrantActive===true&&existing.adminGrantPrevious?existing.adminGrantPrevious:{
+    tier:existing.tier||"free",active:existing.active===true,productId:existing.productId||"",basePlanId:existing.basePlanId||"",subscriptionState:existing.subscriptionState||"",purchaseDate:existing.purchaseDate||null,expiryTime:existing.expiryTime||null,autoRenewEnabled:existing.autoRenewEnabled===true,latestSuccessfulOrderId:existing.latestSuccessfulOrderId||"",purchaseTokenHash:existing.purchaseTokenHash||"",source:existing.source||"google_play"
+   };
+   const fields={tier:"plus",active:true,productId:packId,basePlanId:basePlanId==="custom"?"admin_custom":basePlanId==="lifetime"?"admin_lifetime":basePlanId,subscriptionState:"ADMIN_GRANTED",purchaseDate:fsDate(existing.purchaseDate)||now,expiryTime:expiry,autoRenewEnabled:false,source:"admin",adminGrantActive:true,adminGrantPrevious:previous,grantedAt:now,grantedBy:"admin",grantDurationDays:lifetime?0:durationDays,grantMode:mode,grantNote:String(input.note||"").trim().slice(0,300),updatedAt:now};
+   await firestorePatchSubscription(env,uid,fields);
+   await mongoDb.collection("admin_audit_logs").insertOne({action:existing.adminGrantActive===true?"subscription.admin_grant_extended":"subscription.admin_granted",targetUid:uid,packId,basePlanId,mode,durationDays:lifetime?0:durationDays,expiryTime:expiry,createdAt:now});
+   return out({granted:true,uid,packId,basePlanId,expiryTime:expiry.toISOString(),lifetime,mode});
+  }catch(e){console.error("admin_subscription_management_failed",e.message);return out({error:e.status?e.message:"Could not load or update subscription records"},e.status||502);}
+ }
+const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/api/admin/users/")&&req.method==="PATCH");
  if(adminUsersPath){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
