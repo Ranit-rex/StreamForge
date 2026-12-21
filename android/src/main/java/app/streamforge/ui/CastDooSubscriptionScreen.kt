@@ -143,8 +143,15 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
             .addOnFailureListener { error ->
-                billingStatus = error.localizedMessage?.take(180)
-                    ?: "Purchase verification failed. Tap restore purchases to try again."
+                val functionsError = error as? com.google.firebase.functions.FirebaseFunctionsException
+                billingStatus = when (functionsError?.code) {
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.NOT_FOUND ->
+                        "Subscription verification service is not deployed yet. Your Google Play purchase is still available; try Restore purchases after service activation."
+                    com.google.firebase.functions.FirebaseFunctionsException.Code.PERMISSION_DENIED ->
+                        "This purchase is linked to a different CastDoo account. Contact support before trying another purchase."
+                    else -> error.localizedMessage?.take(180)
+                        ?: "Purchase verification failed. Tap Restore purchases to retry."
+                }
             }
     }
 
