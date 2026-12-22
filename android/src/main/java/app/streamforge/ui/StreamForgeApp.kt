@@ -1539,18 +1539,10 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
             planLabel = "free"
             onDispose { }
         } else {
-            val registration = FirebaseFirestore.getInstance()
-                .collection("userSubscriptions")
-                .document(uid)
-                .addSnapshotListener { snapshot, error ->
-                    val expiryMillis = snapshot?.getTimestamp("expiryTime")?.toDate()?.time ?: 0L
-                    planLabel = if (
-                        error == null &&
-                        snapshot?.getBoolean("active") == true &&
-                        expiryMillis > System.currentTimeMillis()
-                    ) "plus" else "free"
-                }
-            onDispose { registration.remove() }
+            refreshCastDooPlusStatus { plan ->
+                if (FirebaseAuth.getInstance().currentUser?.uid == uid) planLabel = plan
+            }
+            onDispose { }
         }
     }
     val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }

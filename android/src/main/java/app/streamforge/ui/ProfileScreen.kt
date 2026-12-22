@@ -118,18 +118,10 @@ fun CastDooCreatorProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscript
             membershipPlan = "free"
             onDispose { }
         } else {
-            val registration = FirebaseFirestore.getInstance()
-                .collection("userSubscriptions")
-                .document(uid)
-                .addSnapshotListener { snapshot, error ->
-                    val expiryMillis = snapshot?.getTimestamp("expiryTime")?.toDate()?.time ?: 0L
-                    membershipPlan = if (
-                        error == null &&
-                        snapshot?.getBoolean("active") == true &&
-                        expiryMillis > System.currentTimeMillis()
-                    ) "plus" else "free"
-                }
-            onDispose { registration.remove() }
+            refreshCastDooPlusStatus { plan ->
+                if (FirebaseAuth.getInstance().currentUser?.uid == uid) membershipPlan = plan
+            }
+            onDispose { }
         }
     }
     LaunchedEffect(Unit) {
