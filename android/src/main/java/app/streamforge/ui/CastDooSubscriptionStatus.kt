@@ -26,7 +26,6 @@ internal fun refreshCastDooPlusStatus(onResult: (String) -> Unit) {
         .addOnSuccessListener { tokenResult ->
             val token = tokenResult.token
             if (token.isNullOrBlank()) {
-                castDooStatusMainHandler.post { onResult("free") }
                 return@addOnSuccessListener
             }
             val request = Request.Builder()
@@ -36,19 +35,15 @@ internal fun refreshCastDooPlusStatus(onResult: (String) -> Unit) {
                 .build()
             castDooStatusHttpClient.newCall(request).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    castDooStatusMainHandler.post { onResult("free") }
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val payload = response.use { it.body?.string().orEmpty() }
-                    val active = if (response.isSuccessful) {
-                        runCatching { JSONObject(payload).optBoolean("active") }.getOrDefault(false)
-                    } else false
+                    if (!response.isSuccessful) return
+                    val active = runCatching { JSONObject(payload).optBoolean("active") }.getOrDefault(false)
                     castDooStatusMainHandler.post { onResult(if (active) "plus" else "free") }
                 }
             })
         }
-        .addOnFailureListener {
-            castDooStatusMainHandler.post { onResult("free") }
-        }
+        .addOnFailureListener { }
 }
