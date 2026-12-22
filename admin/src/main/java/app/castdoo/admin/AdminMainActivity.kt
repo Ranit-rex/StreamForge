@@ -348,7 +348,7 @@ private fun AdminRoot(
                         )
                         val activeRoot = when (section) {
                             "overview", "analytics" -> "overview"
-                            "users" -> "users"
+                            "users", "subscriptions", "max_memberships", "membership_access" -> "users"
                             "push", "announcements", "campaigns" -> "push"
                             "reports", "devices", "audit", "support", "support_calls" -> "reports"
                             "testing" -> "testing"
