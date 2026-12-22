@@ -183,7 +183,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                             val code = result?.optString("error").orEmpty()
                             billingStatus = when (code) {
                                 "PLAY_API_PERMISSION_REQUIRED" -> "Google Play API permission is missing for CastDoo's service account."
-                                "FIRESTORE_READ_FAILED", "FIRESTORE_WRITE_FAILED" -> "Firebase subscription storage is temporarily unavailable. Restore purchases to retry."
+                                code.startsWith("FIRESTORE_READ_FAILED") || code.startsWith("FIRESTORE_WRITE_FAILED") -> "Firebase subscription storage is temporarily unavailable. Restore purchases to retry."
                                 else -> "Google Play purchase verification failed. Please retry Restore purchases."
                             }
                         }
