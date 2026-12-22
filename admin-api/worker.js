@@ -43,6 +43,8 @@ const DEFAULT_ROLES=[
 function requiredPermission(req){
  const p=new URL(req.url).pathname,m=req.method;
  if(p.startsWith("/api/admin/discovery"))return "settings.manage";
+ if(p.startsWith("/api/admin/membership-permissions"))return m==="GET"?"roles.read":"roles.manage";
+ if(p.startsWith("/api/admin/max-memberships"))return m==="GET"?"users.read":"users.manage";
  if(p.startsWith("/api/admin/users"))return m==="GET"?"users.read":"users.manage";
  if(p.startsWith("/api/admin/subscriptions"))return m==="GET"?"users.read":"users.manage";
  if(p.startsWith("/api/admin/reports"))return m==="GET"?"reports.read":"reports.manage";
@@ -69,7 +71,25 @@ async function admin(req,env,mongoDb){
  const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
  if(!row)return false;
  await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});
- if(!row.role||row.role==="owner")return true;
+ const ownerEmails=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+ if(!row.role||row.role==="owner"||ownerEmails.includes(String(row.email||"").toLowerCase()))return true;
+ const path=new URL(req.url).pathname;
+ if(path.startsWith("/api/admin/membership-permissions"))return false;
+ let firestorePermission="";
+ if(path.startsWith("/api/admin/users"))firestorePermission=req.method==="GET"?"usersRead":"usersWrite";
+ else if(path.startsWith("/api/admin/subscriptions"))firestorePermission=req.method==="GET"?"membershipRead":"plusWrite";
+ else if(path.startsWith("/api/admin/max-memberships"))firestorePermission=req.method==="GET"?"membershipRead":"maxWrite";
+ if(firestorePermission){
+  const uid=String(row.firebaseUid||"").trim();
+  if(!uid)return false;
+  try{
+   const access=await firestoreGetAdminPermission(env,uid);
+   return access[firestorePermission]===true;
+  }catch(e){
+   console.warn("admin_firestore_permission_check_failed",e.status||0,String(e.message||"").slice(0,160));
+   return false;
+  }
+ }
  const role=await mongoDb.collection("admin_roles").findOne({name:row.role}),roleDef=role||DEFAULT_ROLES.find(x=>x.name===row.role),perms=new Set(Array.isArray(roleDef?.permissions)?roleDef.permissions:[]);
  return perms.has("*")||perms.has(requiredPermission(req));
 }
@@ -149,6 +169,27 @@ async function firestoreListCollection(env,collection){
   pageToken=page.nextPageToken||"";
  }while(pageToken&&rows.length<10000);
  return rows;
+}
+async function firestoreGetAdminPermission(env,uid){
+ try{
+  const doc=await firestoreRequest(env,"GET","adminPermissions/"+encodeURIComponent(uid));
+  return fsDecodeFields(doc.fields||{});
+ }catch(e){
+  if(e.status===404)return {};
+  throw e;
+ }
+}
+async function firestoreSetAdminPermission(env,uid,permissions){
+ const allowed=["usersRead","usersWrite","membershipRead","plusWrite","maxWrite"];
+ const fields={};
+ for(const key of allowed)fields[key]=fsEncodeValue(permissions[key]===true);
+ const exists=await firestoreGetAdminPermission(env,uid);
+ const query=new URLSearchParams();
+ for(const key of allowed)query.append("updateMask.fieldPaths",key);
+ if(Object.keys(exists).length){
+  return firestoreRequest(env,"PATCH","adminPermissions/"+encodeURIComponent(uid)+"?"+query.toString(),{fields});
+ }
+ return firestoreRequest(env,"POST","adminPermissions?documentId="+encodeURIComponent(uid),{fields});
 }
 async function firestorePatchSubscription(env,uid,fields){
  const encoded={};for(const [key,value] of Object.entries(fields))encoded[key]=fsEncodeValue(value);
@@ -252,16 +293,25 @@ async function route(req,env){
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/subscriptions"){
-    const [docs,purchases]=await Promise.all([firestoreListCollection(env,"userSubscriptions"),firestoreListCollection(env,"playSubscriptionPurchases")]);
-    const now=Date.now(),uids=[...new Set(docs.map(x=>x.id))],profiles=await firebaseProfileMap(env,uids);
+    const [docs,purchases,maxDocs]=await Promise.all([
+     firestoreListCollection(env,"userSubscriptions"),
+     firestoreListCollection(env,"playSubscriptionPurchases"),
+     firestoreListCollection(env,"creator_entitlements").catch(e=>{if(e.status===404)return [];throw e;})
+    ]);
+    const now=Date.now(),uids=[...new Set([...docs.map(x=>x.id),...maxDocs.map(x=>x.id)])],profiles=await firebaseProfileMap(env,uids);
     const purchaseCounts=new Map();for(const p of purchases){const uid=String(p.uid||"");if(uid)purchaseCounts.set(uid,(purchaseCounts.get(uid)||0)+1);}
     const subscriptions=docs.map(doc=>{
      const profile=profiles.get(doc.id)||{},expiry=Date.parse(String(doc.expiryTime||""))||0,start=Date.parse(String(doc.source==="admin"?(doc.grantedAt||doc.purchaseDate):(doc.purchaseDate||doc.verifiedAt||""))||"")||0;
      const active=doc.active===true&&expiry>Date.now(),usedMs=start>0?Math.max(0,now-start):0,remainingMs=expiry>0?Math.max(0,expiry-now):0;
      return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",tier:String(doc.tier||"free"),active,source:String(doc.source||"google_play"),productId:String(doc.productId||""),basePlanId:String(doc.basePlanId||""),subscriptionState:String(doc.subscriptionState||""),purchaseDate:doc.purchaseDate||null,grantedAt:doc.grantedAt||null,grantDurationDays:Number(doc.grantDurationDays||0),expiryTime:doc.expiryTime||null,usedMs,remainingMs,autoRenewEnabled:doc.autoRenewEnabled===true,adminGrantActive:doc.adminGrantActive===true,purchaseCount:purchaseCounts.get(doc.id)||0,latestSuccessfulOrderId:String(doc.latestSuccessfulOrderId||"")};
     }).sort((a,b)=>Number(b.active)-Number(a.active)||String(a.email).localeCompare(String(b.email)));
+    const maxMemberships=maxDocs.map(doc=>{
+     const profile=profiles.get(doc.id)||{};
+     const {id,_documentId,...entitlement}=doc;
+     return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",entitlement};
+    });
     const active=subscriptions.filter(x=>x.active).length,expired=subscriptions.filter(x=>!x.active&&x.expiryTime).length;
-    return out({subscriptions,counts:{total:subscriptions.length,active,expired,purchases:purchases.length,uniqueBuyers:purchaseCounts.size},generatedAt:new Date(now).toISOString()});
+    return out({subscriptions,maxMemberships,counts:{total:subscriptions.length,active,expired,purchases:purchases.length,uniqueBuyers:purchaseCounts.size,max:maxMemberships.length},generatedAt:new Date(now).toISOString()});
    }
    const parts=u.pathname.slice("/api/admin/subscriptions/".length).split("/"),uid=decodeURIComponent(parts[0]||""),action=parts[1]||"";
    if(!uid||uid.length<6||uid.length>128||parts.length>2||!["","revoke"].includes(action))return out({error:"Invalid subscription route"},404);
@@ -339,7 +389,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
      const key="f:"+uid,existing=usersByIdentity.get(key)||{};
      usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||authUser.providerId||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||email).trim(),displayName:String(profileName||authUser.displayName||existing.displayName||email.split("@")[0]||"CastDoo user"),username:String(profile.username||profile.userName||existing.username||""),avatarUrl:String(profile.photoUrl||profile.avatarUrl||profile.avatar_url||authUser.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true||authUser.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:authUser.lastLoginAt||existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
     }
-    if(!firebaseAvailable&&firebaseError)return out({error:"Firebase Auth directory could not be read: "+String(firebaseError).slice(0,240),details:firebaseError,users:[],count:0,totalMembers:0,providers:{firebase:false,firestore:!firestoreError},diagnostics:{firebaseError,firestoreError:firestoreError||null}},502);
+    if(!firebaseAvailable&&firestoreError)return out({error:"Both Firebase Auth and Firestore user directories are unavailable.",details:firebaseError||firestoreError,users:[],count:0,totalMembers:0,providers:{firebase:false,firestore:false},diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null}},502);
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
     const users=[...usersByIdentity.values()].map(user=>({...user,id:user.profileId||user.uid,publicId:user.supabaseId||"",authUserId:user.supabaseAuthUid||"",isOnline:user.online===true})).filter(user=>!q||[user.uid,user.email,user.displayName,user.username,user.device,user.publicId].some(value=>String(value||"").toLowerCase().includes(q))).slice(0,1000);
     return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,firestore:!firestoreError},source:"firebase_auth_plus_firestore_profiles",diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null,firebaseAuthUsers:firebaseByUid.size,firestoreProfilesLoaded:firestoreUsers.length}});
@@ -480,7 +530,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
  const supportCallMatch=u.pathname.match(/^\/api\/admin\/support\/calls\/([a-f0-9-]+)(?:\/(answer|candidates|end))?$/i);
  if(req.method==="GET"&&u.pathname==="/api/home-posters"){if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);const rows=await mongoDb.collection("home_posters").find({active:true}).sort({priority:1,updatedAt:-1}).limit(30).toArray();return out({posters:rows.map(({_id,...x})=>({id:String(_id),...x}))});}
  const posterId=u.pathname.match(/^\/api\/admin\/home-posters\/([a-f0-9]{24})$/i);
- const extraRoute=(req.method==="GET"&&u.pathname==="/api/admin/home-posters")||(req.method==="POST"&&u.pathname==="/api/admin/home-posters")||(req.method==="PATCH"&&posterId)||(req.method==="POST"&&u.pathname==="/api/admin/email-login")||(req.method==="PATCH"&&reportMatch)||(req.method==="GET"&&u.pathname==="/api/push/status")||(req.method==="GET"&&u.pathname==="/api/analytics/summary")||(req.method==="GET"&&u.pathname==="/api/analytics/trends")||(req.method==="GET"&&u.pathname==="/api/admin/actions/summary")||(req.method==="GET"&&u.pathname==="/api/admin/support/conversations")||(supportConversationMatch&&["GET","POST"].includes(req.method))||(req.method==="GET"&&u.pathname==="/api/admin/support/calling")||(req.method==="POST"&&u.pathname==="/api/admin/support/calling")||(req.method==="GET"&&u.pathname==="/api/admin/support/calls")||(supportCallMatch&&["GET","POST"].includes(req.method))||(u.pathname==="/api/admin/announcements"&&["GET","POST"].includes(req.method))||(/^\/api\/admin\/announcements\/[a-f0-9]{24}$/i.test(u.pathname)&&req.method==="DELETE");
+ const extraRoute=(req.method==="GET"&&u.pathname==="/api/admin/home-posters")||(req.method==="POST"&&u.pathname==="/api/admin/home-posters")||(req.method==="PATCH"&&posterId)||(req.method==="POST"&&u.pathname==="/api/admin/email-login")||(["GET","POST"].includes(req.method)&&u.pathname==="/api/admin/membership-permissions")||(req.method==="DELETE"&&u.pathname.startsWith("/api/admin/membership-permissions/"))||(req.method==="PATCH"&&reportMatch)||(req.method==="GET"&&u.pathname==="/api/push/status")||(req.method==="GET"&&u.pathname==="/api/analytics/summary")||(req.method==="GET"&&u.pathname==="/api/analytics/trends")||(req.method==="GET"&&u.pathname==="/api/admin/actions/summary")||(req.method==="GET"&&u.pathname==="/api/admin/support/conversations")||(supportConversationMatch&&["GET","POST"].includes(req.method))||(req.method==="GET"&&u.pathname==="/api/admin/support/calling")||(req.method==="POST"&&u.pathname==="/api/admin/support/calling")||(req.method==="GET"&&u.pathname==="/api/admin/support/calls")||(supportCallMatch&&["GET","POST"].includes(req.method))||(u.pathname==="/api/admin/announcements"&&["GET","POST"].includes(req.method))||(/^\/api\/admin\/announcements\/[a-f0-9]{24}$/i.test(u.pathname)&&req.method==="DELETE");
  if(extraRoute){
   if(!mongoDb)return out({error:"MongoDB connection is not configured on Cloudflare."},503);
   const d=mongoDb,now=new Date();
@@ -493,9 +543,37 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
    const response=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+encodeURIComponent(env.FIREBASE_WEB_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email,password,returnSecureToken:true})});
    const payload=await response.json().catch(()=>({}));if(!response.ok){const next=count+1;await env.DB.prepare("INSERT INTO admin_pair_attempts(ip_hash,attempt_count,window_started_at,blocked_until) VALUES(?,?,?,?) ON CONFLICT(ip_hash) DO UPDATE SET attempt_count=excluded.attempt_count,window_started_at=excluded.window_started_at,blocked_until=excluded.blocked_until").bind(ipHash,next,within?Number(prior.window_started_at):Date.now(),next>=5?Date.now()+window:0).run();return out({error:next>=5?"Too many sign-in attempts. Try again later.":"Invalid email or password."},401);}
    const owners=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean),isOwner=owners.includes(email),assignment=isOwner?null:await d.collection("admin_role_assignments").findOne({email,active:true}),role=isOwner?"owner":String(assignment?.role||"");if(!isOwner&&!assignment)return out({error:"This account does not have an assigned Admin role."},403);if(!isOwner&&!DEFAULT_ROLES.some(x=>x.name===role)&&!await d.collection("admin_roles").findOne({name:role}))return out({error:"The assigned Admin role is unavailable. Contact the Owner."},403);
-   await env.DB.prepare("DELETE FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).run();const token=newAdminToken(),tokenHash=await sha256Hex(token);await d.collection("admin_devices").insertOne({tokenHash,label:"CastDoo Admin · "+email,email,role,authMethod:"firebase_email",createdAt:now,lastSeenAt:now,revokedAt:null,supportCallsEnabled:false});await d.collection("admin_audit_logs").insertOne({action:"admin.email_login",actor:email,role,createdAt:now});return out({token,role,email:payload.email||email});
+   await env.DB.prepare("DELETE FROM admin_pair_attempts WHERE ip_hash=?").bind(ipHash).run();const token=newAdminToken(),tokenHash=await sha256Hex(token);await d.collection("admin_devices").insertOne({tokenHash,label:"CastDoo Admin · "+email,email,role,firebaseUid:String(payload.localId||""),authMethod:"firebase_email",createdAt:now,lastSeenAt:now,revokedAt:null,supportCallsEnabled:false});await d.collection("admin_audit_logs").insertOne({action:"admin.email_login",actor:email,role,createdAt:now});return out({token,role,email:payload.email||email,firebaseUid:String(payload.localId||"")});
   }
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
+  const membershipPermissionPath=u.pathname==="/api/admin/membership-permissions";
+  if(membershipPermissionPath||u.pathname.startsWith("/api/admin/membership-permissions/")){
+   const bearer=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1]||"",hash=await sha256Hex(bearer);
+   const device=await d.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});
+   const ownerEmails=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+   if(!device||!(device.role==="owner"||ownerEmails.includes(String(device.email||"").toLowerCase())))return out({error:"Only the primary Owner can manage Firestore membership permissions."},403);
+   if(req.method==="GET"&&membershipPermissionPath){
+    const docs=await firestoreListCollection(env,"adminPermissions");
+    return out({permissions:docs.map(({id,_documentId,...values})=>({uid:id,...values}))});
+   }
+   if(req.method==="POST"&&membershipPermissionPath){
+    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
+    const uid=String(input.uid||"").trim(),source=input.permissions&&typeof input.permissions==="object"?input.permissions:{};
+    if(!/^[A-Za-z0-9_-]{6,128}$/.test(uid))return out({error:"Enter a valid Firebase UID."},400);
+    const allowed=["usersRead","usersWrite","membershipRead","plusWrite","maxWrite"];
+    const permissions={};for(const key of allowed)permissions[key]=source[key]===true;
+    await firestoreSetAdminPermission(env,uid,permissions);
+    await d.collection("admin_audit_logs").insertOne({action:"admin.membership_permissions.updated",targetUid:uid,permissions,createdAt:now});
+    return out({uid,permissions,saved:true});
+   }
+   const targetUid=decodeURIComponent(u.pathname.slice("/api/admin/membership-permissions/".length)).trim();
+   if(req.method==="DELETE"&&targetUid&&/^[A-Za-z0-9_-]{6,128}$/.test(targetUid)){
+    await firestoreRequest(env,"DELETE","adminPermissions/"+encodeURIComponent(targetUid));
+    await d.collection("admin_audit_logs").insertOne({action:"admin.membership_permissions.revoked",targetUid,createdAt:now});
+    return out({uid:targetUid,revoked:true});
+   }
+   return out({error:"Invalid membership permission route"},404);
+  }
   if(req.method==="GET"&&u.pathname==="/api/admin/roles"){const custom=await d.collection("admin_roles").find({}).sort({name:1}).toArray(),roles=[...DEFAULT_ROLES.filter(x=>!custom.some(y=>y.name===x.name)),...custom.map(({_id,...x})=>x)],assignments=await d.collection("admin_role_assignments").find({active:true}).sort({email:1}).toArray(),owners=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean).map(email=>({email,role:"owner",protected:true}));return out({roles,assignments:[...owners,...assignments.map(({_id,...x})=>({...x,protected:false}))],permissions:ROLE_PERMISSIONS,canManage:true});}
   if(req.method==="POST"&&u.pathname==="/api/admin/roles"){const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||"",hash=await sha256Hex(token),device=await d.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(device?.role&&device.role!=="owner")return out({error:"Only the primary Owner can create roles."},403);let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const name=String(input.name||"").trim().toLowerCase().replace(/[^a-z0-9_-]/g,"-").slice(0,32),permissions=[...new Set((Array.isArray(input.permissions)?input.permissions:[]).map(String).filter(x=>ROLE_PERMISSIONS.includes(x)))];if(name.length<2||!permissions.length)return out({error:"Role name and at least one valid permission are required."},400);if([...DEFAULT_ROLES.map(x=>x.name)].includes(name)||await d.collection("admin_roles").findOne({name}))return out({error:"That role name already exists."},409);const role={name,permissions,createdAt:now,updatedAt:now};await d.collection("admin_roles").insertOne(role);await d.collection("admin_audit_logs").insertOne({action:"admin.role.created",targetId:name,createdAt:now});return out(role,201);}
   if(req.method==="POST"&&u.pathname==="/api/admin/roles/assignments"){const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||"",hash=await sha256Hex(token),device=await d.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});if(device?.role&&device.role!=="owner")return out({error:"Only the primary Owner can assign Admin roles."},403);let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const email=String(input.email||"").trim().toLowerCase(),role=String(input.role||"").trim().toLowerCase(),owners=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase());if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))return out({error:"Enter a valid email address."},400);if(owners.includes(email))return out({error:"The primary Owner account is protected."},403);const exists=DEFAULT_ROLES.some(x=>x.name===role)||await d.collection("admin_roles").findOne({name:role});if(!exists)return out({error:"Choose an existing role."},400);await d.collection("admin_role_assignments").updateOne({email},{$set:{email,role,active:true,updatedAt:now},$setOnInsert:{createdAt:now}},{upsert:true});await d.collection("admin_audit_logs").insertOne({action:"admin.role.assigned",targetId:email,role,createdAt:now});return out({email,role,updated:true});}
