@@ -1812,6 +1812,9 @@ private fun AdminUsers(token: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("User management", color = Color(0xFF1E1F27), fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFF53566A), fontSize = 12.sp)
+        if (status.contains("Auth lookup unavailable", true)) {
+            AdminCard("Firebase Auth directory unavailable", "Users are being listed from Firestore profiles. Suspend / restore still requires the Firebase Auth Admin API to be reachable; this is separate from Firestore Rules.")
+        }
         OutlinedTextField(
             query, { query = it },
             label = { Text("Search Firebase ID, email, username or name") },
