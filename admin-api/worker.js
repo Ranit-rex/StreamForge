@@ -389,7 +389,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     }
     const usersByIdentity=new Map();
     for(const user of firebaseByUid.values()){
-     usersByIdentity.set("f:"+user.localId,{uid:String(user.localId),firebaseUid:String(user.localId),supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||user.email?.split("@")[0]||"CastDoo user"),username:"",avatarUrl:String(user.photoUrl||""),online:false,disabled:user.disabled===true,createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:""});
+     usersByIdentity.set("f:"+user.localId,{uid:String(user.localId),firebaseUid:String(user.localId),supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(user.email||""),displayName:String(user.displayName||user.email?.split("@")[0]||"CastDoo user"),username:"",avatarUrl:String(user.photoUrl||""),online:false,disabled:user.disabled===true,accountStatus:"active",createdAt:user.createdAt||"",lastSignInAt:user.lastLoginAt||"",lastSeenAt:""});
     }
     for(const profile of firestoreUsers){
      const uid=profileUid(profile);if(!uid)continue;
@@ -397,7 +397,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
      const email=String(authUser.email||profile.email||profile.emailAddress||"").trim();
      const profileName=String(profile.displayName||profile.display_name||profile.name||profile.fullName||profile.full_name||profile.username||"").trim();
      const key="f:"+uid,existing=usersByIdentity.get(key)||{};
-     usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||authUser.providerId||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||email).trim(),displayName:String(profileName||authUser.displayName||existing.displayName||email.split("@")[0]||"CastDoo user"),username:String(profile.username||profile.userName||existing.username||""),avatarUrl:String(profile.photoUrl||profile.avatarUrl||profile.avatar_url||authUser.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true||authUser.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:authUser.lastLoginAt||existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
+     usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||authUser.providerId||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||email).trim(),displayName:String(profileName||authUser.displayName||existing.displayName||email.split("@")[0]||"CastDoo user"),username:String(profile.username||profile.userName||existing.username||""),avatarUrl:String(profile.photoUrl||profile.avatarUrl||profile.avatar_url||authUser.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true||authUser.disabled===true||String(profile.accountStatus||"").toLowerCase()==="banned",accountStatus:String(profile.accountStatus||existing.accountStatus||"active"),createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:authUser.lastLoginAt||existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
     }
     if(!firebaseAvailable&&firestoreError)return out({error:"Both Firebase Auth and Firestore user directories are unavailable.",details:firebaseError||firestoreError,users:[],count:0,totalMembers:0,providers:{firebase:false,firestore:false},diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null}},502);
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
@@ -408,7 +408,12 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}if(typeof input.disabled!=="boolean")return out({error:"A disabled true or false value is required."},400);
    const account=await firebaseAdminRequest(env,"POST","accounts:lookup",{localId:[uid]});const target=account.users?.[0];if(!target)return out({error:"Firebase account not found"},404);
    const owners=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);if(input.disabled&&owners.includes(String(target.email||"").toLowerCase()))return out({error:"Owner/admin accounts cannot be suspended from this panel."},403);
-   const updated=await firebaseAdminRequest(env,"POST","accounts:update",{localId:uid,disableUser:input.disabled});await mongoDb.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,provider:"firebase",createdAt:new Date()});return out({uid,disabled:updated.disabled===true,provider:"firebase"});
+   const updated=await firebaseAdminRequest(env,"POST","accounts:update",{localId:uid,disableUser:input.disabled});
+   try{
+    const query=new URLSearchParams();query.append("updateMask.fieldPaths","accountStatus");query.append("updateMask.fieldPaths","updatedAt");
+    await firestoreRequest(env,"PATCH","users/"+encodeURIComponent(uid)+"?"+query.toString(),{fields:{accountStatus:fsEncodeValue(input.disabled?"banned":"active"),updatedAt:fsEncodeValue(new Date())}});
+   }catch(profileError){if(profileError.status!==404)console.warn("admin_user_profile_status_sync_failed",profileError.status||0,String(profileError.message||"").slice(0,140));}
+   await mongoDb.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,provider:"firebase",createdAt:new Date()});return out({uid,disabled:updated.disabled===true,accountStatus:input.disabled?"banned":"active",provider:"firebase"});
   }catch(e){console.error("admin_users_list_failed",e.message);return out({error:e.status?e.message:"Could not load the unified CastDoo account directory"},e.status||502);}
  }
  async function aiEncryptionKey(env){
