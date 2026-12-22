@@ -395,11 +395,10 @@ async function route(req,env){
    return out({granted:true,uid,packId,basePlanId,expiryTime:expiry.toISOString(),lifetime,mode});
   }catch(e){console.error("admin_subscription_management_failed",e.message);return out({error:e.status?e.message:"Could not load or update subscription records"},e.status||502);}
  }
-// Member directory uses Firebase Auth + Firestore + MongoDB only; no Supabase dependency.
+// Member directory source of truth: Firebase Authentication + Firestore.
 const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/api/admin/users/")&&req.method==="PATCH");
  if(adminUsersPath){
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
-  if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/users"){
     const firebaseByUid=new Map();let firebaseAvailable=false,firebaseError="";
@@ -453,7 +452,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
     const query=new URLSearchParams();query.append("updateMask.fieldPaths","accountStatus");query.append("updateMask.fieldPaths","updatedAt");
     await firestoreRequest(env,"PATCH","users/"+encodeURIComponent(uid)+"?"+query.toString(),{fields:{accountStatus:fsEncodeValue(input.disabled?"banned":"active"),updatedAt:fsEncodeValue(new Date())}});
    }catch(profileError){if(profileError.status!==404)console.warn("admin_user_profile_status_sync_failed",profileError.status||0,String(profileError.message||"").slice(0,140));}
-   await mongoDb.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,provider:"firebase",createdAt:new Date()});return out({uid,disabled:updated.disabled===true,accountStatus:input.disabled?"banned":"active",provider:"firebase"});
+   if(mongoDb)await mongoDb.collection("admin_audit_logs").insertOne({action:input.disabled?"user.suspended":"user.restored",targetUid:uid,provider:"firebase",createdAt:new Date()});return out({uid,disabled:updated.disabled===true,accountStatus:input.disabled?"banned":"active",provider:"firebase"});
   }catch(e){console.error("admin_users_list_failed",e.message);return out({error:e.status?e.message:"Could not load the unified CastDoo account directory"},e.status||502);}
  }
  async function aiEncryptionKey(env){
