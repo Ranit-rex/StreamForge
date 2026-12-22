@@ -64,21 +64,38 @@ function requiredPermission(req){
 }
 async function admin(req,env,mongoDb){
  const claims=await firebaseClaims(req,env);
- if(claims?.admin===true)return true;
- const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
+ const path=new URL(req.url).pathname;
+ const ownerEmails=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+ const permissionForPath=()=>{
+  if(path.startsWith("/api/admin/users"))return req.method==="GET"?"usersRead":"usersWrite";
+  if(path.startsWith("/api/admin/subscriptions"))return req.method==="GET"?"membershipRead":"plusWrite";
+  if(path.startsWith("/api/admin/max-memberships"))return req.method==="GET"?"membershipRead":"maxWrite";
+  return "";
+ };
+ if(claims?.admin===true){
+  if(ownerEmails.includes(String(claims.email||"").toLowerCase()))return true;
+  if(path.startsWith("/api/admin/membership-permissions"))return false;
+  const required=permissionForPath();
+  if(required){
+   try{
+    const access=await firestoreGetAdminPermission(env,String(claims.sub||""));
+    return access[required]===true;
+   }catch(e){
+    console.warn("admin_claim_permission_check_failed",e.status||0,String(e.message||"").slice(0,160));
+    return false;
+   }
+  }
+  return true;
+ }
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256||!mongoDb)return false;
  const hash=await sha256Hex(token),now=Date.now();
  const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
  if(!row)return false;
  await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});
- const ownerEmails=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
  if(!row.role||row.role==="owner"||ownerEmails.includes(String(row.email||"").toLowerCase()))return true;
- const path=new URL(req.url).pathname;
  if(path.startsWith("/api/admin/membership-permissions"))return false;
- let firestorePermission="";
- if(path.startsWith("/api/admin/users"))firestorePermission=req.method==="GET"?"usersRead":"usersWrite";
- else if(path.startsWith("/api/admin/subscriptions"))firestorePermission=req.method==="GET"?"membershipRead":"plusWrite";
- else if(path.startsWith("/api/admin/max-memberships"))firestorePermission=req.method==="GET"?"membershipRead":"maxWrite";
+ const firestorePermission=permissionForPath();
  if(firestorePermission){
   const uid=String(row.firebaseUid||"").trim();
   if(!uid)return false;
