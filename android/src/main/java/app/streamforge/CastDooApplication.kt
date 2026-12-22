@@ -5,6 +5,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
+import com.revenuecat.purchases.interfaces.LogInCallback
+import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback
 
 private const val CASTDOO_REVENUECAT_PUBLIC_KEY = "goog_IyTHQSnfEEFnapTpGMtatXGUQcB"
 
@@ -21,17 +23,29 @@ class CastDooApplication : Application() {
             val uid = auth.currentUser?.uid
             when {
                 !uid.isNullOrBlank() && uid != linkedRevenueCatUid -> {
-                    Purchases.sharedInstance.logIn(
-                        uid,
-                        onError = { error -> android.util.Log.w("CastDooRevenueCat", "User linking failed: ${error.code}") },
-                        onSuccess = { _, _ -> linkedRevenueCatUid = uid }
-                    )
+                    Purchases.sharedInstance.logIn(uid, object : LogInCallback {
+                        override fun onError(error: com.revenuecat.purchases.PurchasesError) {
+                            android.util.Log.w("CastDooRevenueCat", "User linking failed: ${error.code}")
+                        }
+
+                        override fun onReceived(
+                            customerInfo: com.revenuecat.purchases.CustomerInfo,
+                            created: Boolean
+                        ) {
+                            linkedRevenueCatUid = uid
+                        }
+                    })
                 }
                 uid == null && linkedRevenueCatUid != null -> {
-                    Purchases.sharedInstance.logOut(
-                        onError = { error -> android.util.Log.w("CastDooRevenueCat", "User unlink failed: ${error.code}") },
-                        onSuccess = { linkedRevenueCatUid = null }
-                    )
+                    Purchases.sharedInstance.logOut(object : ReceiveCustomerInfoCallback {
+                        override fun onError(error: com.revenuecat.purchases.PurchasesError) {
+                            android.util.Log.w("CastDooRevenueCat", "User unlink failed: ${error.code}")
+                        }
+
+                        override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
+                            linkedRevenueCatUid = null
+                        }
+                    })
                 }
             }
         }
