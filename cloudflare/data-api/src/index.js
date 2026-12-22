@@ -160,6 +160,7 @@ async function googleAccessToken(env,scope){
 async function firestoreGet(a,col,id){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+encodeURIComponent(id),{headers:{authorization:"Bearer "+a}});if(r.status===404)return null;if(!r.ok){let status="UNKNOWN";try{const body=await r.json();status=String(body?.error?.status||body?.error?.code||"UNKNOWN").replace(/[^A-Z0-9_]/gi,"").slice(0,40)||"UNKNOWN";}catch{}throw new Error("FIRESTORE_READ_FAILED_"+r.status+"_"+status);}return r.json();}
 const fsString=v=>({stringValue:String(v??"")}),fsBool=v=>({booleanValue:!!v}),fsTimestamp=v=>({timestampValue:new Date(v).toISOString()});
 function fsReadString(d,k){return d?.fields?.[k]?.stringValue??"";}
+function fsReadBool(d,k){return d?.fields?.[k]?.booleanValue===true;}
 function fsReadTime(d,k){const v=d?.fields?.[k]?.timestampValue,n=v?Date.parse(v):0;return Number.isFinite(n)?n:0;}
 function fsWrite(col,id,fields,old){return{update:{name:"projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+id,fields},currentDocument:old?.updateTime?{updateTime:old.updateTime}:{exists:false}};}
 async function firestoreCommit(a,writes){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents:commit",{method:"POST",headers:{authorization:"Bearer "+a,"content-type":"application/json"},body:JSON.stringify({writes})});if(!r.ok)throw new Error("FIRESTORE_WRITE_FAILED");return r.json();}
@@ -198,6 +199,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/v1/subscriptions/verify") return handleSubscriptionVerify(request, env);
+    if (url.pathname === "/v1/subscriptions/status") return handleSubscriptionStatus(request, env);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "CastDoo data API", status: "ok", storage: "R2", scope: "server-channel-messages-and-member-snapshots" });
     }
