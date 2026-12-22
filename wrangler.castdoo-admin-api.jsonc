@@ -8,6 +8,7 @@
   "vars": {
     "MONGODB_DATABASE": "streamforge",
     "FIREBASE_PROJECT_ID": "castdoo",
+    "FIREBASE_WEB_API_KEY": "AIzaSyBuNI9MYuqU341vJRiZ0liOihad_N3XkEY",
     "SUPABASE_URL": "https://gpqvxqtqqsqfheecermk.supabase.co",
     "ADMIN_OWNER_EMAILS": "mranit66@gmail.com,firegamingugw@gmail.com"
   },
