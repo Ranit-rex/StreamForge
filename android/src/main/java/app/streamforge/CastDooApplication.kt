@@ -5,12 +5,17 @@ import com.google.firebase.auth.FirebaseAuth
 import com.revenuecat.purchases.LogLevel
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
-import com.revenuecat.purchases.interfaces.LogInCallback
-import com.revenuecat.purchases.interfaces.ReceiveCustomerInfoCallback
+import com.revenuecat.purchases.awaitLogIn
+import com.revenuecat.purchases.awaitLogOut
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 private const val CASTDOO_REVENUECAT_PUBLIC_KEY = "goog_IyTHQSnfEEFnapTpGMtatXGUQcB"
 
 class CastDooApplication : Application() {
+    private val revenueCatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var linkedRevenueCatUid: String? = null
 
     override fun onCreate() {
@@ -23,29 +28,30 @@ class CastDooApplication : Application() {
             val uid = auth.currentUser?.uid
             when {
                 !uid.isNullOrBlank() && uid != linkedRevenueCatUid -> {
-                    Purchases.sharedInstance.logIn(uid, object : LogInCallback {
-                        override fun onError(error: com.revenuecat.purchases.PurchasesError) {
-                            android.util.Log.w("CastDooRevenueCat", "User linking failed: ${error.code}")
-                        }
-
-                        override fun onReceived(
-                            customerInfo: com.revenuecat.purchases.CustomerInfo,
-                            created: Boolean
-                        ) {
+                    revenueCatScope.launch {
+                        try {
+                            Purchases.sharedInstance.awaitLogIn(uid)
                             linkedRevenueCatUid = uid
+                        } catch (error: Exception) {
+                            android.util.Log.w(
+                                "CastDooRevenueCat",
+                                "User linking failed: ${error.message}"
+                            )
                         }
-                    })
+                    }
                 }
                 uid == null && linkedRevenueCatUid != null -> {
-                    Purchases.sharedInstance.logOut(object : ReceiveCustomerInfoCallback {
-                        override fun onError(error: com.revenuecat.purchases.PurchasesError) {
-                            android.util.Log.w("CastDooRevenueCat", "User unlink failed: ${error.code}")
-                        }
-
-                        override fun onReceived(customerInfo: com.revenuecat.purchases.CustomerInfo) {
+                    revenueCatScope.launch {
+                        try {
+                            Purchases.sharedInstance.awaitLogOut()
                             linkedRevenueCatUid = null
+                        } catch (error: Exception) {
+                            android.util.Log.w(
+                                "CastDooRevenueCat",
+                                "User unlink failed: ${error.message}"
+                            )
                         }
-                    })
+                    }
                 }
             }
         }
