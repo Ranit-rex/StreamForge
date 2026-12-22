@@ -266,6 +266,7 @@ async function handleSubscriptionStatus(request,env){
  }
 }
 
+// RevenueCat lifecycle events sync verified CastDoo Plus state into Firestore.
 async function handleRevenueCatWebhook(request,env){
  if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
  const expected=String(env.REVENUECAT_WEBHOOK_AUTH||"");
