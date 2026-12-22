@@ -279,7 +279,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/v1/revenuecat/webhook") return handleRevenueCatWebhook(request, env);
-    const replayMatch=url.pathname.match(/^\\/internal\\/revenuecat\\/replay\\/([a-f0-9]{64})$/);
+    const replayMatch=url.pathname.match(/^\/internal\/revenuecat\/replay\/([a-f0-9]{64})$/);
     if(replayMatch){
       if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
       const expected=env.REVENUECAT_WEBHOOK_AUTHORIZATION,provided=request.headers.get("authorization")||"";
