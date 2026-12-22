@@ -345,17 +345,20 @@ async function route(req,env){
   if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);
   try{
    if(req.method==="GET"&&u.pathname==="/api/admin/subscriptions"){
-    const [docs,purchases,maxDocs]=await Promise.all([
+    const [docs,purchases,revenueCatEvents,maxDocs]=await Promise.all([
      firestoreListCollection(env,"userSubscriptions"),
      firestoreListCollection(env,"playSubscriptionPurchases"),
+     firestoreListCollection(env,"revenuecatWebhookEvents"),
      firestoreListCollection(env,"creator_entitlements").catch(e=>{if(e.status===404)return [];throw e;})
     ]);
     const now=Date.now(),uids=[...new Set([...docs.map(x=>x.id),...maxDocs.map(x=>x.id)])],profiles=await firebaseProfileMap(env,uids);
     const purchaseCounts=new Map();for(const p of purchases){const uid=String(p.uid||"");if(uid)purchaseCounts.set(uid,(purchaseCounts.get(uid)||0)+1);}
+    const revenueCatPurchaseTypes=new Set(["initial_purchase","renewal","product_change","non_renewing_purchase","purchase_redeemed"]);
+    for(const event of revenueCatEvents){const uid=String(event.uid||"");if(uid&&revenueCatPurchaseTypes.has(String(event.eventType||"")))purchaseCounts.set(uid,(purchaseCounts.get(uid)||0)+1);}
     const subscriptions=docs.map(doc=>{
      const profile=profiles.get(doc.id)||{},expiry=Date.parse(String(doc.expiryTime||""))||0,start=Date.parse(String(doc.source==="admin"?(doc.grantedAt||doc.purchaseDate):(doc.purchaseDate||doc.verifiedAt||""))||"")||0;
      const active=doc.active===true&&expiry>Date.now(),usedMs=start>0?Math.max(0,now-start):0,remainingMs=expiry>0?Math.max(0,expiry-now):0;
-     return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",tier:String(doc.tier||"free"),active,source:String(doc.source||"google_play"),productId:String(doc.productId||""),basePlanId:String(doc.basePlanId||""),subscriptionState:String(doc.subscriptionState||""),purchaseDate:doc.purchaseDate||null,grantedAt:doc.grantedAt||null,grantDurationDays:Number(doc.grantDurationDays||0),expiryTime:doc.expiryTime||null,usedMs,remainingMs,autoRenewEnabled:doc.autoRenewEnabled===true,adminGrantActive:doc.adminGrantActive===true,purchaseCount:purchaseCounts.get(doc.id)||0,latestSuccessfulOrderId:String(doc.latestSuccessfulOrderId||"")};
+     return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",tier:String(doc.tier||"free"),active,source:String(doc.source||doc.provider||"google_play"),productId:String(doc.productId||""),basePlanId:String(doc.basePlanId||""),subscriptionState:String(doc.subscriptionState||""),purchaseDate:doc.purchaseDate||null,grantedAt:doc.grantedAt||null,grantDurationDays:Number(doc.grantDurationDays||0),expiryTime:doc.expiryTime||null,usedMs,remainingMs,autoRenewEnabled:doc.autoRenewEnabled===true,adminGrantActive:doc.adminGrantActive===true,purchaseCount:purchaseCounts.get(doc.id)||0,latestSuccessfulOrderId:String(doc.latestSuccessfulOrderId||"")};
     }).sort((a,b)=>Number(b.active)-Number(a.active)||String(a.email).localeCompare(String(b.email)));
     const maxMemberships=maxDocs.map(doc=>{
      const profile=profiles.get(doc.id)||{};
@@ -363,7 +366,7 @@ async function route(req,env){
      return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",entitlement};
     });
     const active=subscriptions.filter(x=>x.active).length,expired=subscriptions.filter(x=>!x.active&&x.expiryTime).length;
-    return out({subscriptions,maxMemberships,counts:{total:subscriptions.length,active,expired,purchases:purchases.length,uniqueBuyers:purchaseCounts.size,max:maxMemberships.length},generatedAt:new Date(now).toISOString()});
+    return out({subscriptions,maxMemberships,counts:{total:subscriptions.length,active,expired,purchases:purchases.length+revenueCatEvents.filter(event=>revenueCatPurchaseTypes.has(String(event.eventType||""))).length,uniqueBuyers:purchaseCounts.size,max:maxMemberships.length},generatedAt:new Date(now).toISOString()});
    }
    const parts=u.pathname.slice("/api/admin/subscriptions/".length).split("/"),uid=decodeURIComponent(parts[0]||""),action=parts[1]||"";
    if(!uid||uid.length<6||uid.length>128||parts.length>2||!["","revoke"].includes(action))return out({error:"Invalid subscription route"},404);
