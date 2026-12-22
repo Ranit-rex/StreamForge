@@ -307,7 +307,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
      let pageToken=null;
      do{
       const endpoint="accounts:batchGet?maxResults=1000"+(pageToken?"&nextPageToken="+encodeURIComponent(pageToken):"");
-      const page=await firebaseAdminRequest(env,"GET",endpoint,null);
+      const page=await firebaseAdminRequest(env,"POST",endpoint,{});
       for(const user of page.users||[])firebaseByUid.set(String(user.localId),user);
       pageToken=page.nextPageToken||null;
      }while(pageToken&&firebaseByUid.size<10000);
@@ -339,16 +339,9 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
      const key="f:"+uid,existing=usersByIdentity.get(key)||{};
      usersByIdentity.set(key,{...existing,uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:String(profile.provider||authUser.providerId||existing.authProvider||"firebase").toLowerCase(),email:String(existing.email||email).trim(),displayName:String(profileName||authUser.displayName||existing.displayName||email.split("@")[0]||"CastDoo user"),username:String(profile.username||profile.userName||existing.username||""),avatarUrl:String(profile.photoUrl||profile.avatarUrl||profile.avatar_url||authUser.photoUrl||existing.avatarUrl||""),online:existing.online===true,disabled:existing.disabled===true||authUser.disabled===true,createdAt:existing.createdAt||profile.createdAt||"",lastSignInAt:authUser.lastLoginAt||existing.lastSignInAt||"",lastSeenAt:existing.lastSeenAt||""});
     }
-    const observed=await mongoDb.collection("app_users").find({uid:{$type:"string",$ne:""}}).sort({lastSeenAt:-1}).limit(10000).toArray();
-    for(const p of observed){
-     const uid=String(p.uid||"").trim();if(!uid)continue;
-     const key="f:"+uid,existing=usersByIdentity.get(key)||{};
-     if(!usersByIdentity.has(key))usersByIdentity.set(key,{uid,firebaseUid:uid,supabaseId:"",supabaseAuthUid:"",profileId:"",authProvider:"firebase",email:String(p.email||""),displayName:String(p.displayName||p.display_name||"CastDoo user"),username:String(p.username||""),avatarUrl:String(p.avatarUrl||p.avatar_url||""),online:Boolean(p.online||p.isOnline),disabled:false,createdAt:p.firstSeenAt||"",lastSignInAt:"",lastSeenAt:p.lastSeenAt||"",device:String(p.device||""),platform:String(p.platform||"")});
-     else usersByIdentity.set(key,{...existing,device:String(p.device||existing.device||""),platform:String(p.platform||existing.platform||""),lastSeenAt:p.lastSeenAt||existing.lastSeenAt||""});
-    }
     const q=String(u.searchParams.get("q")||"").trim().toLowerCase();
     const users=[...usersByIdentity.values()].map(user=>({...user,id:user.profileId||user.uid,publicId:user.supabaseId||"",authUserId:user.supabaseAuthUid||"",isOnline:user.online===true})).filter(user=>!q||[user.uid,user.email,user.displayName,user.username,user.device,user.publicId].some(value=>String(value||"").toLowerCase().includes(q))).slice(0,1000);
-    return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,firestore:!firestoreError},source:"firebase_auth_plus_firestore_users_plus_mongodb_sessions",diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null,firebaseAuthUsers:firebaseByUid.size,firestoreProfilesLoaded:firestoreUsers.length,observedSessionRecords:observed.length}});
+    return out({users,count:users.length,totalMembers:usersByIdentity.size,providers:{firebase:firebaseAvailable,firestore:!firestoreError},source:"firebase_auth_plus_firestore_profiles",diagnostics:{firebaseError:firebaseError||null,firestoreError:firestoreError||null,firebaseAuthUsers:firebaseByUid.size,firestoreProfilesLoaded:firestoreUsers.length}});
    }
    const uid=decodeURIComponent(u.pathname.slice("/api/admin/users/".length)).trim();if(req.method!=="PATCH"||!uid||uid.length>128)return out({error:"Invalid user route"},404);
    let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}if(typeof input.disabled!=="boolean")return out({error:"A disabled true or false value is required."},400);
