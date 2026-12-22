@@ -392,7 +392,7 @@ async function route(req,env){
     tier:existing.tier||"free",active:existing.active===true,productId:existing.productId||"",basePlanId:existing.basePlanId||"",subscriptionState:existing.subscriptionState||"",purchaseDate:existing.purchaseDate||null,expiryTime:existing.expiryTime||null,autoRenewEnabled:existing.autoRenewEnabled===true,latestSuccessfulOrderId:existing.latestSuccessfulOrderId||"",purchaseTokenHash:existing.purchaseTokenHash||"",source:existing.source||"google_play"
    };
    const fields={tier:"plus",active:true,productId:packId,basePlanId:basePlanId==="custom"?"admin_custom":basePlanId==="lifetime"?"admin_lifetime":basePlanId,subscriptionState:"ADMIN_GRANTED",purchaseDate:fsDate(existing.purchaseDate)||now,expiryTime:expiry,autoRenewEnabled:false,source:"admin",adminGrantActive:true,adminGrantPrevious:previous,grantedAt:now,grantedBy:"admin",grantDurationDays:lifetime?0:durationDays,grantMode:mode,grantNote:String(input.note||"").trim().slice(0,300),updatedAt:now};
-   await firestorePatchSubscription(env,uid,fields);
+   await firestoreSetDocument(env,"userSubscriptions",uid,fields);
    await mongoDb.collection("admin_audit_logs").insertOne({action:existing.adminGrantActive===true?"subscription.admin_grant_extended":"subscription.admin_granted",targetUid:uid,packId,basePlanId,mode,durationDays:lifetime?0:durationDays,expiryTime:expiry,createdAt:now});
    return out({granted:true,uid,packId,basePlanId,expiryTime:expiry.toISOString(),lifetime,mode});
   }catch(e){console.error("admin_subscription_management_failed",e.message);return out({error:e.status?e.message:"Could not load or update subscription records"},e.status||502);}
