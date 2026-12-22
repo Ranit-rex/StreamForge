@@ -65,11 +65,6 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryPurchasesParams
 import com.google.firebase.auth.FirebaseAuth
-import com.revenuecat.purchases.getOfferingsWith
-import com.revenuecat.purchases.getCustomerInfoWith
-import com.revenuecat.purchases.purchaseWith
-import com.revenuecat.purchases.restorePurchasesWith
-import com.revenuecat.purchases.logInWith
 import android.os.Handler
 import android.os.Looper
 import okhttp3.Call
@@ -100,6 +95,14 @@ private data class PlusPlanCard(
     val cadence: String
 )
 
+private data class PlusBillingOffer(
+    val productDetails: ProductDetails,
+    val offerToken: String,
+    val formattedPrice: String,
+    val priceAmountMicros: Long,
+    val currencyCode: String
+)
+
 private val plusPlanCards = listOf(
     PlusPlanCard("monthly", "Monthly", "₹349", 1, "Billed monthly"),
     PlusPlanCard("quarterly", "3 Months", "₹899", 3, "Billed every 3 months"),
@@ -119,117 +122,194 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     val activity = context as? Activity
     var selectedTier by remember { mutableIntStateOf(0) }
     var selectedPlan by remember { mutableIntStateOf(3) }
-    var currentPackages by remember { mutableStateOf<Map<String, com.revenuecat.purchases.Package>>(emptyMap()) }
-    var billingStatus by remember { mutableStateOf("Loading CastDoo Plus plans…") }
+    var billingClient by remember { mutableStateOf<BillingClient?>(null) }
+    var currentOffers by remember { mutableStateOf<Map<String, PlusBillingOffer>>(emptyMap()) }
+    var billingStatus by remember { mutableStateOf("Connecting to Google Play Billing…") }
     var isLoading by remember { mutableStateOf(true) }
     var legalMessage by remember { mutableStateOf("") }
     var perMonth by remember { mutableStateOf(false) }
     var hasActivePlus by remember { mutableStateOf(false) }
     var isPurchasing by remember { mutableStateOf(false) }
 
-    fun applyCustomerInfo(info: com.revenuecat.purchases.CustomerInfo) {
-        hasActivePlus = info.entitlements["castdoo_plus"]?.isActive == true
-        isPurchasing = false
-        billingStatus = if (hasActivePlus) {
-            val expiry = info.entitlements["castdoo_plus"]?.expirationDate
-            "CastDoo Plus is active" + (expiry?.let { " · Renews or expires " + java.text.SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(it) } ?: "")
-        } else {
-            "No active CastDoo Plus entitlement was found for this account."
-        }
-    }
-
-    fun loadRevenueCatData() {
-        isLoading = true
-        billingStatus = "Fetching plans from RevenueCat…"
-        com.revenuecat.purchases.Purchases.sharedInstance.getOfferingsWith(
-            onError = { error ->
-                isLoading = false
-                billingStatus = "Could not load subscription plans: ${error.message}"
-            },
-            onSuccess = { offerings ->
-                val offering = offerings.current
-                if (offering == null) {
-                    currentPackages = emptyMap()
-                    isLoading = false
-                    billingStatus = "No current RevenueCat offering is configured."
-                } else {
-                    val keys = mapOf(
-                        "monthly" to "\$rc_monthly",
-                        "quarterly" to "\$rc_three_month",
-                        "half-yearly" to "\$rc_six_month",
-                        "yearly" to "\$rc_annual"
-                    )
-                    currentPackages = keys.mapNotNull { (plan, packageId) ->
-                        offering.availablePackages.firstOrNull { it.identifier == packageId }?.let { plan to it }
-                    }.toMap()
-                    isLoading = false
-                    billingStatus = if (currentPackages.isEmpty()) {
-                        "The current offering has no configured CastDoo Plus packages."
-                    } else {
-                        "Plans and localized prices synced from RevenueCat."
-                    }
-                }
-            }
-        )
-        com.revenuecat.purchases.Purchases.sharedInstance.getCustomerInfoWith(
-            onError = { error ->
-                android.util.Log.w("CastDooRevenueCat", "Customer info refresh failed: ${error.message}")
-            },
-            onSuccess = { info -> applyCustomerInfo(info) }
-        )
-    }
-
-    fun withSignedInRevenueCatAccount(action: () -> Unit) {
-        val firebaseUid = FirebaseAuth.getInstance().currentUser?.uid
-        if (firebaseUid.isNullOrBlank()) {
+    fun verifyPlusPurchase(purchase: Purchase) {
+        if (!purchase.products.contains(CASTDOO_PLUS_PRODUCT_ID)) return
+        if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
             isPurchasing = false
-            billingStatus = "Your CastDoo sign-in session expired. Please sign in again, then retry."
+            billingStatus = "Payment is pending. CastDoo Plus activates after Google Play confirms it."
             return
         }
-        val purchases = com.revenuecat.purchases.Purchases.sharedInstance
-        if (purchases.appUserID == firebaseUid) {
-            action()
-        } else {
-            billingStatus = "Refreshing your secure purchase session…"
-            purchases.logInWith(
-                firebaseUid,
-                onError = { error ->
-                    isPurchasing = false
-                    billingStatus = "Could not refresh your purchase session: \${error.message}"
-                },
-                onSuccess = { _, _ -> action() }
-            )
+        if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) {
+            isPurchasing = false
+            billingStatus = "Google Play has not completed this purchase."
+            return
+        }
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) {
+            isPurchasing = false
+            billingStatus = "Sign in to CastDoo again to verify this purchase."
+            return
+        }
+        isPurchasing = true
+        billingStatus = "Verifying your Google Play purchase…"
+        user.getIdToken(false).addOnSuccessListener { tokenResult ->
+            val idToken = tokenResult.token
+            if (idToken.isNullOrBlank()) {
+                isPurchasing = false
+                billingStatus = "Could not refresh your secure CastDoo session. Try Restore purchases."
+                return@addOnSuccessListener
+            }
+            val payload = JSONObject().put("productId", CASTDOO_PLUS_PRODUCT_ID).put("purchaseToken", purchase.purchaseToken)
+            val request = Request.Builder().url(CASTDOO_SUBSCRIPTION_VERIFY_URL)
+                .header("Authorization", "Bearer $idToken")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            castDooSubscriptionHttpClient.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    postCastDooSubscriptionUi {
+                        isPurchasing = false
+                        billingStatus = "Purchase verification could not connect. Use Restore purchases to retry."
+                    }
+                }
+                override fun onResponse(call: Call, response: Response) {
+                    val responseText = response.use { it.body?.string().orEmpty() }
+                    val result = runCatching { JSONObject(responseText) }.getOrNull()
+                    postCastDooSubscriptionUi {
+                        isPurchasing = false
+                        if (response.isSuccessful && result?.optBoolean("verified") == true) {
+                            hasActivePlus = result.optBoolean("active")
+                            val expiry = result.optString("expiryTime").takeIf { it.isNotBlank() && it != "null" }
+                            billingStatus = if (hasActivePlus) "CastDoo Plus is active" + (expiry?.let { " · Expires $it" } ?: "")
+                                else "Google Play verified this purchase, but the subscription is not currently active."
+                        } else {
+                            val code = result?.optString("error").orEmpty()
+                            billingStatus = when (code) {
+                                "PLAY_API_PERMISSION_REQUIRED" -> "Google Play API permission is missing for CastDoo's service account."
+                                code.startsWith("FIRESTORE_READ_FAILED") || code.startsWith("FIRESTORE_WRITE_FAILED") -> "Firebase subscription storage is temporarily unavailable. Restore purchases to retry."
+                                else -> "Google Play purchase verification failed. Please retry Restore purchases."
+                            }
+                        }
+                    }
+                }
+            })
+        }.addOnFailureListener {
+            isPurchasing = false
+            billingStatus = "Could not refresh your CastDoo sign-in session. Try again."
+        }
+    }
+
+    fun loadPlusPlans(client: BillingClient) {
+        isLoading = true
+        billingStatus = "Loading CastDoo Plus prices from Google Play…"
+        val product = QueryProductDetailsParams.Product.newBuilder()
+            .setProductId(CASTDOO_PLUS_PRODUCT_ID).setProductType(BillingClient.ProductType.SUBS).build()
+        val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
+        client.queryProductDetailsAsync(params) { queryResult, detailsResult ->
+            if (queryResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                isLoading = false
+                currentOffers = emptyMap()
+                billingStatus = "Google Play could not load subscription plans: ${queryResult.debugMessage}"
+                return@queryProductDetailsAsync
+            }
+            val details = detailsResult.productDetailsList.firstOrNull()
+            val offers = details?.subscriptionOfferDetails.orEmpty()
+            currentOffers = CASTDOO_PLUS_BASE_PLANS.mapNotNull { basePlan ->
+                val offer = offers.firstOrNull { it.basePlanId == basePlan && it.offerId == null }
+                    ?: offers.firstOrNull { it.basePlanId == basePlan }
+                val phase = offer?.pricingPhases?.pricingPhaseList?.lastOrNull()
+                if (details == null || offer == null || phase == null) null
+                else basePlan to PlusBillingOffer(details, offer.offerToken, phase.formattedPrice, phase.priceAmountMicros, phase.priceCurrencyCode)
+            }.toMap()
+            isLoading = false
+            billingStatus = if (currentOffers.isEmpty()) "No active CastDoo Plus base plans were returned by Google Play."
+                else "Plans and localized prices synced directly from Google Play."
+        }
+    }
+
+    fun restorePlusPurchases(client: BillingClient) {
+        isPurchasing = true
+        billingStatus = "Checking your Google Play subscriptions…"
+        val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+        client.queryPurchasesAsync(params) { result, purchases ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) {
+                isPurchasing = false
+                billingStatus = "Could not restore purchases: ${result.debugMessage}"
+                return@queryPurchasesAsync
+            }
+            val plusPurchases = purchases.filter { it.products.contains(CASTDOO_PLUS_PRODUCT_ID) }
+            if (plusPurchases.isEmpty()) {
+                isPurchasing = false
+                hasActivePlus = false
+                billingStatus = "No CastDoo Plus purchase was found in this Google Play account."
+            } else plusPurchases.forEach(::verifyPlusPurchase)
         }
     }
 
     fun startPlusCheckout(plan: PlusPlanCard) {
         val host = activity
-        val selectedPackage = currentPackages[plan.basePlanId]
-        if (host == null || selectedPackage == null) {
-            billingStatus = "This plan is not currently available in RevenueCat."
+        val client = billingClient
+        val offer = currentOffers[plan.basePlanId]
+        val uid = FirebaseAuth.getInstance().currentUser?.uid
+        if (host == null || client == null || !client.isReady || offer == null) {
+            billingStatus = "This plan is not currently available from Google Play."
             return
         }
-        if (FirebaseAuth.getInstance().currentUser?.uid.isNullOrBlank()) {
+        if (uid.isNullOrBlank()) {
             billingStatus = "Your CastDoo sign-in session expired. Please sign in again, then retry."
             return
         }
         isPurchasing = true
-        withSignedInRevenueCatAccount {
-            billingStatus = "Opening secure Google Play checkout…"
-            com.revenuecat.purchases.Purchases.sharedInstance.purchaseWith(
-                com.revenuecat.purchases.PurchaseParams.Builder(host, selectedPackage).build(),
-                onError = { error, userCancelled ->
+        billingStatus = "Opening secure Google Play checkout…"
+        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(offer.productDetails).setOfferToken(offer.offerToken).build()
+        val obfuscatedUid = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val flow = BillingFlowParams.newBuilder().setProductDetailsParamsList(listOf(productParams))
+            .setObfuscatedAccountId(obfuscatedUid).build()
+        val launch = client.launchBillingFlow(host, flow)
+        if (launch.responseCode != BillingClient.BillingResponseCode.OK) {
+            isPurchasing = false
+            billingStatus = "Could not open Google Play checkout: ${launch.debugMessage}"
+        }
+    }
+
+    val purchasesListener = remember {
+        PurchasesUpdatedListener { result, purchases ->
+            when {
+                result.responseCode == BillingClient.BillingResponseCode.OK && !purchases.isNullOrEmpty() ->
+                    purchases.forEach(::verifyPlusPurchase)
+                result.responseCode == BillingClient.BillingResponseCode.USER_CANCELED -> {
                     isPurchasing = false
-                    billingStatus = if (userCancelled) "Checkout cancelled." else "Purchase failed: \${error.message}"
-                },
-                onSuccess = { _, customerInfo ->
-                    val active = customerInfo.entitlements["castdoo_plus"]?.isActive == true
-                    applyCustomerInfo(customerInfo)
-                    if (!active) {
-                        billingStatus = "Purchase completed, but the castdoo_plus entitlement is not active. Check its product mapping in RevenueCat."
-                    }
+                    billingStatus = "Checkout cancelled."
                 }
-            )
+                else -> {
+                    isPurchasing = false
+                    billingStatus = "Google Play Billing error: ${result.debugMessage}"
+                }
+            }
+        }
+    }
+
+    DisposableEffect(context) {
+        val client = BillingClient.newBuilder(context).setListener(purchasesListener)
+            .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+            .enableAutoServiceReconnection().build()
+        billingClient = client
+        client.startConnection(object : BillingClientStateListener {
+            override fun onBillingSetupFinished(result: BillingResult) {
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    loadPlusPlans(client)
+                    restorePlusPurchases(client)
+                } else {
+                    isLoading = false
+                    billingStatus = "Could not connect to Google Play Billing: ${result.debugMessage}"
+                }
+            }
+            override fun onBillingServiceDisconnected() {
+                billingStatus = "Google Play connection lost. Reconnecting when needed…"
+            }
+        })
+        onDispose {
+            client.endConnection()
+            billingClient = null
         }
     }
 
@@ -242,22 +322,17 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         )
     }
 
-    DisposableEffect(Unit) {
-        loadRevenueCatData()
-        onDispose { }
-    }
-
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 340.dp
         val plusPlansForStack = plusPlanCards.map { plan ->
-            val price = currentPackages[plan.basePlanId]?.product?.price
+            val price = currentOffers[plan.basePlanId]
             val formatted = when {
                 price == null -> if (isLoading) "Loading…" else "Unavailable"
-                perMonth && plan.months > 1 -> formatPlanPrice(price.amountMicros / plan.months, price.currencyCode)
-                else -> price.formatted
+                perMonth && plan.months > 1 -> formatPlanPrice(price.priceAmountMicros / plan.months, price.currencyCode)
+                else -> price.formattedPrice
             }
-            val monthlyMicros = currentPackages["monthly"]?.product?.price?.amountMicros
-            val saving = plusSavingPercent(monthlyMicros, price?.amountMicros, plan.months)
+            val monthlyMicros = currentOffers["monthly"]?.priceAmountMicros
+            val saving = plusSavingPercent(monthlyMicros, price?.priceAmountMicros, plan.months)
             val reference = if (saving != null && monthlyMicros != null && price != null) {
                 formatPlanPrice(monthlyMicros * plan.months, price.currencyCode)
             } else null
@@ -323,11 +398,11 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
             val chosen = plusPlanCards[chosenIndex.coerceAtMost(plusPlanCards.lastIndex)]
-            val chosenPackage = currentPackages[chosen.basePlanId]
+            val chosenPackage = currentOffers[chosen.basePlanId]
             val billingNote = when {
                 selectedTier != 0 -> "Max is a preview only. Sample prices are not offers and cannot be purchased."
-                isLoading -> "Loading plans and prices from RevenueCat…"
-                chosenPackage == null -> "This billing period is not configured in the current RevenueCat offering."
+                isLoading -> "Loading plans and prices from Google Play…"
+                chosenPackage == null -> "This billing period is not active in Google Play Console."
                 hasActivePlus -> "Your CastDoo Plus membership is active."
                 else -> billingStatus
             }
@@ -360,21 +435,9 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 if (isPurchasing) "Processing purchase…" else "Restore purchases",
                 color = SubInk, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline,
                 modifier = Modifier.align(Alignment.CenterHorizontally).clickable {
-                    isPurchasing = true
-                    withSignedInRevenueCatAccount {
-                        billingStatus = "Restoring purchases with RevenueCat…"
-                        com.revenuecat.purchases.Purchases.sharedInstance.restorePurchasesWith(
-                            onError = { error ->
-                                isPurchasing = false
-                                billingStatus = "Restore failed: \${error.message}"
-                            },
-                            onSuccess = { customerInfo ->
-                                val active = customerInfo.entitlements["castdoo_plus"]?.isActive == true
-                                applyCustomerInfo(customerInfo)
-                                if (!active) billingStatus = "No active CastDoo Plus purchase was found for this account."
-                            }
-                        )
-                    }
+                    val client = billingClient
+                    if (client == null || !client.isReady) billingStatus = "Google Play is reconnecting. Try again in a moment."
+                    else restorePlusPurchases(client)
                 }
             )
             if (hasActivePlus) {
