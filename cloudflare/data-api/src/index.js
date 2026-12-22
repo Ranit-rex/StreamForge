@@ -197,8 +197,12 @@ async function handleRevenueCatWebhook(request,env){
  const accepted=new Set(["initial_purchase","renewal","product_change","cancellation","billing_issue","non_renewing_purchase","uncancellation","subscription_paused","expiration","subscription_extended","refund_reversed","purchase_redeemed"]);
  if(!accepted.has(type))return json({ok:true,ignored:"UNSUPPORTED_EVENT_TYPE"});
  const eventHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(eventId)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+ const archiveKey="revenuecat-retry/"+eventHash+".json";
  const now=new Date().toISOString();
  try{
+  // Keep a private copy so failed deliveries can be replayed without another purchase.
+  await env.ARCHIVES.put(archiveKey,raw,{httpMetadata:{contentType:"application/json",cacheControl:"private, no-store"},customMetadata:{kind:"revenuecat-webhook-retry",event_hash:eventHash,received_at:now}});
+
   const access=await googleAccessToken(env,"https://www.googleapis.com/auth/datastore");
   const [seen,old]=await Promise.all([firestoreGet(access,"revenuecatWebhookEvents",eventHash),firestoreGet(access,"userSubscriptions",uid)]);
   if(seen)return json({ok:true,duplicate:true});
@@ -275,6 +279,16 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/v1/revenuecat/webhook") return handleRevenueCatWebhook(request, env);
+    const replayMatch=url.pathname.match(/^\\/internal\\/revenuecat\\/replay\\/([a-f0-9]{64})$/);
+    if(replayMatch){
+      if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
+      const expected=env.REVENUECAT_WEBHOOK_AUTHORIZATION,provided=request.headers.get("authorization")||"";
+      if(!expected||!provided||!await constantTimeTextEqual(provided,expected))return json({error:"UNAUTHORIZED"},401);
+      const key="revenuecat-retry/"+replayMatch[1]+".json",stored=await env.ARCHIVES.get(key);
+      if(!stored)return json({error:"RETRY_EVENT_NOT_FOUND",hint:"This event was not archived; retrieve it from RevenueCat delivery history."},404);
+      const raw=await stored.text();
+      return handleRevenueCatWebhook(new Request("https://internal/v1/revenuecat/webhook",{method:"POST",headers:{authorization:provided,"content-type":"application/json"},body:raw}),env);
+    }
     if (url.pathname === "/v1/subscriptions/verify") return handleSubscriptionVerify(request, env);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "CastDoo data API", status: "ok", storage: "R2", scope: "server-channel-messages-and-member-snapshots" });
