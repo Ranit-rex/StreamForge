@@ -169,6 +169,10 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     }
 
     fun startPlusCheckout(plan: PlusPlanCard) {
+        if (hasActivePlus) {
+            legalMessage = "Your CastDoo Plus membership is already active. Manage renewal in Google Play subscriptions; Max is currently a preview."
+            return
+        }
         val host = activity
         val pkg = currentOffers[plan.basePlanId]?.revenueCatPackage
         if (host == null || pkg == null) {
@@ -279,9 +283,11 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     PlanStackCard(
                         plan = plan, index = index, selected = index == chosenIndex, isLast = index == stack.lastIndex, narrow = narrow,
                         onSelect = { selectedPlan = index },
-                        buttonLabel = if (selectedTier == 0) { if (index == chosenIndex) "Subscribe" else "Select plan" } else "Preview",
+                        buttonLabel = if (hasActivePlus && selectedTier == 0) "Active" else if (selectedTier == 0) { if (index == chosenIndex) "Subscribe" else "Select plan" } else "Preview",
                         onChoose = {
-                            if (index != chosenIndex) {
+                            if (hasActivePlus && selectedTier == 0) {
+                                legalMessage = "Your CastDoo Plus membership is already active. Manage renewal in Google Play subscriptions; Max is currently a preview."
+                            } else if (index != chosenIndex) {
                                 selectedPlan = index
                                 legalMessage = ""
                             } else if (selectedTier == 0) {
