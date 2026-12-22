@@ -129,7 +129,9 @@ async function firebaseAdminAccessToken(env){
  if(firebaseAdminToken.value&&firebaseAdminToken.expiresAt>Date.now()+60000)return firebaseAdminToken.value;
  let sa;try{sa=JSON.parse(String(env.FIREBASE_SERVICE_ACCOUNT_CASTDOO||""));}catch{throw Object.assign(new Error("Firebase Admin service-account secret is missing or invalid."),{status:503});}
  if(!sa?.client_email||!sa?.private_key)throw Object.assign(new Error("Firebase Admin service account must belong to the CastDoo project."),{status:503});
- const now=Math.floor(Date.now()/1000),header=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),claim=base64UrlText(JSON.stringify({iss:sa.client_email,scope:"https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/cloud-platform",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),unsigned=header+"."+claim;
+ if(sa.project_id&&String(sa.project_id)!==String(env.FIREBASE_PROJECT_ID||"castdoo"))throw Object.assign(new Error("Firebase service-account project mismatch: "+sa.project_id),{status:503});
+ console.info("firebase_admin_identity_check",{clientEmail:sa.client_email,serviceAccountProject:sa.project_id||null,targetProject:String(env.FIREBASE_PROJECT_ID||"castdoo")});
+ const now=Math.floor(Date.now()/1000),header=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),claim=base64UrlText(JSON.stringify({iss:sa.client_email,scope:"https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/firebase https://www.googleapis.com/auth/cloud-platform",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),unsigned=header+"."+claim;
  const key=await crypto.subtle.importKey("pkcs8",pemBytes(sa.private_key),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned)),assertion=unsigned+"."+base64UrlBytes(new Uint8Array(signature));
  const response=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})});
@@ -139,7 +141,7 @@ async function firebaseAdminAccessToken(env){
 async function firebaseAdminRequest(env,method,endpoint,payload){
  const token=await firebaseAdminAccessToken(env),url="https://identitytoolkit.googleapis.com/v1/projects/"+encodeURIComponent(String(env.FIREBASE_PROJECT_ID||"castdoo"))+"/"+endpoint;
  const response=await fetch(url,{method,headers:{authorization:"Bearer "+token,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
- const data=await response.json().catch(()=>({}));if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firebase Auth Admin API returned HTTP "+response.status),{status:response.status});return data;
+ const data=await response.json().catch(()=>({}));if(!response.ok){console.error("firebase_auth_admin_api_error",{httpStatus:response.status,errorStatus:data.error?.status||null,errorMessage:data.error?.message||null,errorDetails:data.error?.details||[]});throw Object.assign(new Error(data.error?.message||"Firebase Auth Admin API returned HTTP "+response.status),{status:response.status});}return data;
 }
 function fsDecodeValue(v){
  if(!v||typeof v!=="object")return null;
@@ -194,7 +196,7 @@ async function firestoreRequest(env,method,path,payload){
  const url="https://firestore.googleapis.com/v1/projects/"+project+"/databases/(default)/documents/"+path;
  const response=await fetch(url,{method,headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json"},...(payload?{body:JSON.stringify(payload)}:{})});
  const data=await response.json().catch(()=>({}));
- if(!response.ok)throw Object.assign(new Error(data.error?.message||"Firestore returned HTTP "+response.status),{status:response.status});
+ if(!response.ok){console.error("firebase_firestore_api_error",{httpStatus:response.status,errorStatus:data.error?.status||null,errorMessage:data.error?.message||null,errorDetails:data.error?.details||[]});throw Object.assign(new Error(data.error?.message||"Firestore returned HTTP "+response.status),{status:response.status});}
  return data;
 }
 async function firestoreGetSubscription(env,uid){
