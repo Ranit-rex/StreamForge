@@ -150,6 +150,7 @@ async function verifyFirebaseIdToken(token){
 async function googleAccessToken(env,scope){
  if(!env.FIREBASE_SERVICE_ACCOUNT_JSON)throw new Error("SERVICE_ACCOUNT_SECRET_MISSING");
  const sa=JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);if(!sa.client_email||!sa.private_key)throw new Error("SERVICE_ACCOUNT_SECRET_INVALID");
+ console.log(JSON.stringify({event:"firebase_service_account_identity",service_account_project_id:String(sa.project_id||"missing"),service_account_client_email:String(sa.client_email||"missing"),target_firebase_project_id:FIREBASE_PROJECT_ID,scope}));
  const now=Math.floor(Date.now()/1000),h=base64UrlText(JSON.stringify({alg:"RS256",typ:"JWT"})),c=base64UrlText(JSON.stringify({iss:sa.client_email,scope,aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600})),u=h+"."+c;
  const pem=sa.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,""),der=Uint8Array.from(atob(pem),x=>x.charCodeAt(0));
  const key=await crypto.subtle.importKey("pkcs8",der,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]),sig=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(u));
