@@ -83,7 +83,7 @@ private data class PlusPlanCard(
 )
 
 private data class PlusBillingOffer(
-    val revenueCatPackage: Package,
+    val revenueCatPackage: com.revenuecat.purchases.Package,
     val formattedPrice: String,
     val priceAmountMicros: Long,
     val currencyCode: String
