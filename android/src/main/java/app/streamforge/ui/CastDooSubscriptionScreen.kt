@@ -66,7 +66,6 @@ import com.revenuecat.purchases.awaitOfferings
 import com.revenuecat.purchases.awaitPurchase
 import com.revenuecat.purchases.awaitRestore
 import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
-import com.revenuecat.purchases.models.Package
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Currency
