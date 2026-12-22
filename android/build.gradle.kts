@@ -79,6 +79,7 @@ android {
 }
 dependencies {
  implementation("com.android.billingclient:billing-ktx:9.1.0")
+ implementation("com.revenuecat.purchases:purchases:10.28.0")
  val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
  implementation(composeBom)
  androidTestImplementation(composeBom)
