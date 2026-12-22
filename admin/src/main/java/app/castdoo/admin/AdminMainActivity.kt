@@ -381,7 +381,7 @@ private fun AdminRoot(
                 Spacer(Modifier.height(18.dp))
                 val activeRoot = when (section) {
                     "overview", "analytics" -> "overview"
-                    "users", "subscriptions" -> "users"
+                    "users", "subscriptions", "max_memberships", "membership_access" -> "users"
                     "push", "announcements", "campaigns" -> "push"
                     "reports", "devices", "audit", "support_calls" -> "reports"
                     "testing" -> "testing"
@@ -389,7 +389,7 @@ private fun AdminRoot(
                 }
                 val subItems = when (activeRoot) {
                     "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
-                    "users" -> listOf("users" to "Accounts")
+                    "users" -> listOf("users" to "Accounts", "subscriptions" to "Plus", "max_memberships" to "Max", "membership_access" to "Access")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "support_calls" to "Call support", "devices" to "Devices", "audit" to "Audit")
                     "settings" -> listOf("versions" to "Releases", "settings" to "System", "ai_ops" to "AI Ops", "infrastructure" to "Infrastructure", "community" to "Servers", "actions" to "Action Info", "operations" to "Operations", "rooms" to "Live rooms", "roles" to "Roles")
@@ -410,6 +410,9 @@ private fun AdminRoot(
                     "analytics" -> AdminAnalytics(token)
                     "community" -> AdminCommunityServers(token)
                     "users" -> AdminUsers(token)
+                    "subscriptions" -> AdminSubscriptions(token)
+                    "max_memberships" -> AdminMaxMemberships(token)
+                    "membership_access" -> AdminMembershipAccess(token)
                     "push" -> PushComposer(token)
                     "announcements" -> AdminAnnouncements(token)
                     "devices" -> AdminDevices(token)
@@ -1607,6 +1610,175 @@ private fun AdminSubscriptions(token: String) {
     }
 }
 @Composable
+private fun AdminMaxMemberships(token: String) {
+    var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var status by remember { mutableStateOf("Loading Max entitlements…") }
+    var loading by remember { mutableStateOf(false) }
+    var uid by remember { mutableStateOf("") }
+    var fieldsJson by remember { mutableStateOf("{}") }
+    var busy by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        loading = true
+        adminRequest(token, "GET", "/api/admin/max-memberships", JSONObject()) { ok, data ->
+            loading = false
+            if (ok) {
+                val array = data.optJSONArray("maxMemberships") ?: JSONArray()
+                rows = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                status = "${rows.size} Max entitlement record(s) · Firestore"
+            } else status = data.optString("error", "Max entitlements unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("CastDoo Max", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(status, color = Color(0xFF53566A), fontSize = 10.sp)
+            }
+            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading…" else "Refresh") }
+        }
+        AdminCard("Raw entitlement editor", "Max uses creator_entitlements/{Firebase UID}. The app has no fixed Max field schema yet, so this editor preserves your existing document structure. Use ISO timestamps as { \"__timestamp\": \"2026-12-22T00:00:00.000Z\" } when a field must be a Firestore timestamp.")
+        OutlinedTextField(uid, { uid = it.trim() }, label = { Text("Firebase UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        OutlinedTextField(fieldsJson, { fieldsJson = it }, label = { Text("Max entitlement fields · JSON") }, modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 12)
+        Button(
+            enabled = !busy && uid.length >= 6 && runCatching { JSONObject(fieldsJson) }.isSuccess,
+            onClick = {
+                val target = uid.trim()
+                val fields = runCatching { JSONObject(fieldsJson) }.getOrNull() ?: return@Button
+                busy = true
+                adminRequest(token, "PUT", "/api/admin/max-memberships/" + android.net.Uri.encode(target), JSONObject().put("fields", fields)) { ok, data ->
+                    busy = false
+                    status = if (ok) "Max entitlement saved for $target" else data.optString("error", "Could not save Max entitlement")
+                    if (ok) refresh()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Saving…" else "Save Max entitlement") }
+
+        Text("EXISTING MAX RECORDS", color = Color(0xFF246FE5), fontSize = 10.sp, fontWeight = FontWeight.Black)
+        if (rows.isEmpty() && !loading) AdminCard("No Max records", "No documents exist in creator_entitlements yet.")
+        rows.forEach { row ->
+            val rowUid = row.optString("uid")
+            val fields = row.optJSONObject("fields") ?: JSONObject()
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(row.optString("displayName").ifBlank { "CastDoo creator" }, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
+                    Text(row.optString("email").ifBlank { rowUid }, color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("UID: $rowUid", color = Color(0xFF53566A), fontSize = 9.sp)
+                    Text(fields.toString(), color = Color(0xFF53566A), fontSize = 10.sp, maxLines = 5)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { uid = rowUid; fieldsJson = fields.toString(2) }, modifier = Modifier.weight(1f)) { Text("Edit") }
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = {
+                                busy = true
+                                adminRequest(token, "DELETE", "/api/admin/max-memberships/" + android.net.Uri.encode(rowUid), JSONObject()) { ok, data ->
+                                    busy = false
+                                    status = if (ok) "Max entitlement deleted for $rowUid" else data.optString("error", "Delete failed")
+                                    if (ok) refresh()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Delete", color = Color(0xFFB0384A)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMembershipAccess(token: String) {
+    val keys = listOf(
+        "usersRead" to "View all users",
+        "usersWrite" to "Suspend / restore users",
+        "membershipRead" to "View Plus and Max",
+        "plusWrite" to "Manage Plus",
+        "maxWrite" to "Manage Max"
+    )
+    var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var status by remember { mutableStateOf("Loading Firestore permissions…") }
+    var uid by remember { mutableStateOf("") }
+    var values by remember { mutableStateOf(keys.associate { it.first to false }) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        adminRequest(token, "GET", "/api/admin/membership-permissions", JSONObject()) { ok, data ->
+            if (ok) {
+                val array = data.optJSONArray("permissions") ?: JSONArray()
+                rows = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                status = "${rows.size} admin permission document(s) · Owner controlled"
+            } else status = data.optString("error", "Permission list unavailable")
+        }
+    }
+    LaunchedEffect(token) { refresh() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Admin access permissions", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+        AdminCard("Permission security", "Only the two trusted Owner accounts can grant or revoke these permissions. Each document ID must be the admin's Firebase Auth UID.")
+        OutlinedTextField(uid, { uid = it.trim() }, label = { Text("Admin Firebase UID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        keys.forEach { (key, label) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, color = Color(0xFF1E1F27), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(key, color = Color(0xFF53566A), fontSize = 10.sp)
+                }
+                Switch(checked = values[key] == true, onCheckedChange = { checked -> values = values + (key to checked) })
+            }
+        }
+        Button(
+            enabled = !busy && uid.length >= 6,
+            onClick = {
+                val permissionObject = JSONObject()
+                keys.forEach { (key, _) -> permissionObject.put(key, values[key] == true) }
+                busy = true
+                adminRequest(token, "POST", "/api/admin/membership-permissions", JSONObject().put("uid", uid.trim()).put("permissions", permissionObject)) { ok, data ->
+                    busy = false
+                    status = if (ok) "Permissions saved for ${uid.trim()}" else data.optString("error", "Permission update failed")
+                    if (ok) refresh()
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (busy) "Saving…" else "Save permissions") }
+        rows.forEach { row ->
+            val rowUid = row.optString("uid")
+            val isSelected = rowUid == uid
+            Card(
+                modifier = Modifier.fillMaxWidth().clickable {
+                    uid = rowUid
+                    values = keys.associate { (key, _) -> key to row.optBoolean(key, false) }
+                },
+                colors = CardDefaults.cardColors(containerColor = if (isSelected) Color(0xFFDCE9F8) else Color(0xFFF0F5FC)),
+                shape = RoundedCornerShape(13.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(rowUid, color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(keys.filter { row.optBoolean(it.first, false) }.joinToString(" · ") { it.second }.ifBlank { "No permissions enabled" }, color = Color(0xFF53566A), fontSize = 10.sp)
+                    Text("Tap to edit", color = Color(0xFF246FE5), fontSize = 9.sp)
+                }
+            }
+        }
+        if (uid.isNotBlank()) {
+            OutlinedButton(
+                enabled = !busy,
+                onClick = {
+                    busy = true
+                    adminRequest(token, "DELETE", "/api/admin/membership-permissions/" + android.net.Uri.encode(uid.trim()), JSONObject()) { ok, data ->
+                        busy = false
+                        status = if (ok) "All custom permissions revoked for ${uid.trim()}" else data.optString("error", "Permission revoke failed")
+                        if (ok) { uid = ""; values = keys.associate { it.first to false }; refresh() }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Revoke all permissions", color = Color(0xFFB0384A)) }
+        }
+    }
+}
+
+@Composable
 private fun AdminUsers(token: String) {
     var query by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -1620,7 +1792,18 @@ private fun AdminUsers(token: String) {
             if (ok) {
                 val array = data.optJSONArray("users")
                 rows = (0 until (array?.length() ?: 0)).mapNotNull { array?.optJSONObject(it) }
-                status = "${rows.size} account(s) · Firebase Auth directory"
+                val providers = data.optJSONObject("providers") ?: JSONObject()
+                val diagnostics = data.optJSONObject("diagnostics") ?: JSONObject()
+                status = buildString {
+                    append("${rows.size} account(s) · ")
+                    append(if (providers.optBoolean("firebase", false)) "Firebase Auth + Firestore" else "Firestore profiles")
+                    if (!providers.optBoolean("firebase", false)) {
+                        val authError = diagnostics.optString("firebaseError")
+                        if (authError.isNotBlank() && authError != "null") append(" · Auth lookup unavailable: ").append(authError)
+                    }
+                    val firestoreError = diagnostics.optString("firestoreError")
+                    if (firestoreError.isNotBlank() && firestoreError != "null") append(" · Firestore: ").append(firestoreError)
+                }
             } else status = data.optString("error", "User directory unavailable")
             loading = false
         }
