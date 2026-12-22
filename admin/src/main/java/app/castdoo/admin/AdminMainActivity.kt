@@ -1484,7 +1484,7 @@ private fun AdminSubscriptions(token: String) {
                 Text("Subscriptions", color = Color(0xFF1E1F27), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(status, color = Color(0xFF53566A), fontSize = 10.sp)
             }
-            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Loading…" else "Refresh") }
+            OutlinedButton(onClick = { refresh() }, enabled = !loading) { Text(if (loading) "Syncing…" else "Sync Firestore") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             MetricTile("Active", counts.optInt("active").toString(), Modifier.weight(1f))
@@ -1590,6 +1590,12 @@ private fun AdminSubscriptions(token: String) {
                     Text("Started: ${subscriptionDateLabel(if (row.optBoolean("adminGrantActive")) row.optString("grantedAt") else row.optString("purchaseDate"))}", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text("Expires: ${if (lifetime) "Never" else subscriptionDateLabel(expiry)}", color = Color(0xFF53566A), fontSize = 10.sp)
                     Text("Purchases: ${row.optInt("purchaseCount")}   ·   Auto renew: ${if (row.optBoolean("autoRenewEnabled")) "On" else "Off"}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    val providerLabel = when (row.optString("provider")) { "revenuecat" -> "RevenueCat"; "google_play" -> "Google Play"; else -> source }
+                    Text("Provider: $providerLabel   ·   Sync: ${row.optString("statusSource").ifBlank { "Firestore record" }}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    if (row.optString("verifiedAt").isNotBlank()) Text("Verified: ${subscriptionDateLabel(row.optString("verifiedAt"))}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    if (row.optString("revenueCatEventId").isNotBlank()) Text("RevenueCat event: ${row.optString("revenueCatEventId")}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    if (row.optString("latestSuccessfulOrderId").isNotBlank()) Text("Latest order: ${row.optString("latestSuccessfulOrderId")}", color = Color(0xFF53566A), fontSize = 9.sp)
+                    if (row.optString("grantNote").isNotBlank()) Text("Admin note: ${row.optString("grantNote")}", color = Color(0xFF53566A), fontSize = 9.sp)
                     if (row.optBoolean("adminGrantActive")) {
                         OutlinedButton(
                             enabled = busyUid != uid,
