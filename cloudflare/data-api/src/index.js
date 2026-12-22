@@ -253,7 +253,7 @@ async function handleSubscriptionStatus(request,env){
   const now=Date.now(),expiry=fsReadTime(doc,"expiryTime"),state=fsReadString(doc,"subscriptionState");
   const eligible=new Set(["SUBSCRIPTION_STATE_ACTIVE","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_CANCELED","ACTIVE","IN_GRACE_PERIOD","CANCELED"]).has(state);
   const active=!!doc&&fsReadBool(doc,"active")&&eligible&&expiry>now;
-  if(doc&&fsReadBool(doc,"active")!==active){
+  if(doc&&(fsReadBool(doc,"active")!==active||fsReadString(doc,"tier")!==(active?"plus":"free"))){
    const name="projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/userSubscriptions/"+uid;
    await firestoreCommit(dbAccess,[{update:{name,fields:{active:fsBool(active),tier:fsString(active?"plus":"free"),statusCheckedAt:fsTimestamp(new Date(now).toISOString())}},updateMask:{fieldPaths:["active","tier","statusCheckedAt"]},currentDocument:{updateTime:doc.updateTime}}]);
   }
