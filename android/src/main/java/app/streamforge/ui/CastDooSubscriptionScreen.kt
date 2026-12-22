@@ -1,6 +1,8 @@
 package app.streamforge.ui
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -69,6 +71,8 @@ import com.revenuecat.purchases.interfaces.UpdatedCustomerInfoListener
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Currency
+import java.util.Date
+import java.util.concurrent.TimeUnit
 import java.util.Locale
 
 private const val CASTDOO_PLUS_ENTITLEMENT = "castdoo_plus"
@@ -115,12 +119,18 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     var legalMessage by remember { mutableStateOf("") }
     var perMonth by remember { mutableStateOf(false) }
     var hasActivePlus by remember { mutableStateOf(false) }
+    var activePlusExpiry by remember { mutableStateOf<Date?>(null) }
+    var activePlusWillRenew by remember { mutableStateOf<Boolean?>(null) }
+    var activePlusProductId by remember { mutableStateOf<String?>(null) }
     var isPurchasing by remember { mutableStateOf(false) }
 
     fun applyCustomerInfo(info: com.revenuecat.purchases.CustomerInfo) {
         val entitlement = info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
         hasActivePlus = entitlement != null
         val expiry = entitlement?.expirationDate
+        activePlusExpiry = expiry
+        activePlusWillRenew = entitlement?.willRenew
+        activePlusProductId = entitlement?.productIdentifier
         billingStatus = if (entitlement != null) {
             "CastDoo Plus is active" + (expiry?.let {
                 " · Expires " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(it)
@@ -148,6 +158,18 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             billingStatus = "Could not load subscriptions: ${error.message ?: "Please try again."}"
         } finally {
             isLoading = false
+        }
+    }
+
+    fun openGooglePlaySubscriptions() {
+        val sku = activePlusProductId.orEmpty()
+        val url = if (sku.isNotBlank()) {
+            "https://play.google.com/store/account/subscriptions?sku=${Uri.encode(sku)}&package=com.castdoo.app"
+        } else "https://play.google.com/store/account/subscriptions"
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            legalMessage = "Could not open Google Play subscriptions. Open Play Store → Payments & subscriptions → Subscriptions."
         }
     }
 
@@ -277,7 +299,13 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     ) { Text(label, color = if (selected) SubLimeSoft else SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
             }
-            Column(Modifier.fillMaxWidth()) {
+            if (hasActivePlus && selectedTier == 0) {
+                ActivePlusMembershipCard(
+                    expiry = activePlusExpiry,
+                    willRenew = activePlusWillRenew,
+                    onManage = { openGooglePlaySubscriptions() }
+                )
+            } else Column(Modifier.fillMaxWidth()) {
                 stack.forEachIndexed { index, plan ->
                     PlanStackCard(
                         plan = plan, index = index, selected = index == chosenIndex, isLast = index == stack.lastIndex, narrow = narrow,
@@ -342,6 +370,59 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
+    }
+}
+
+@Composable
+private fun ActivePlusMembershipCard(
+    expiry: Date?,
+    willRenew: Boolean?,
+    onManage: () -> Unit
+) {
+    val now = System.currentTimeMillis()
+    val remainingDays = expiry?.let {
+        TimeUnit.MILLISECONDS.toDays((it.time - now).coerceAtLeast(0L) + TimeUnit.DAYS.toMillis(1) - 1)
+    }
+    val expiryLabel = expiry?.let {
+        java.text.DateFormat.getDateInstance(java.text.DateFormat.LONG).format(it)
+    } ?: "No expiry date available"
+    val remainingLabel = when {
+        expiry == null -> "Expiry details are syncing"
+        expiry.time <= now -> "Membership expired"
+        remainingDays == 0L -> "Less than a day remaining"
+        remainingDays == 1L -> "1 day remaining"
+        else -> "$remainingDays days remaining"
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color.White.copy(alpha = .92f)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("CASTDOO PLUS", color = SubInk.copy(alpha = .58f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Your membership is active", color = SubInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(Modifier.clip(RoundedCornerShape(50)).background(SubLimeSoft).padding(horizontal = 11.dp, vertical = 6.dp)) {
+                Text("ACTIVE", color = SubInk, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text(expiryLabel, color = SubInk, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(remainingLabel, color = if (remainingDays != null && remainingDays <= 3L) Color(0xFF9B5A00) else SubInk.copy(alpha = .68f), fontSize = 13.sp)
+        Text(
+            when (willRenew) {
+                true -> "Auto-renew is on. Google Play will manage your next payment."
+                false -> "Auto-renew is off. Your access remains until the expiry date."
+                null -> "Renewal status is syncing from Google Play."
+            },
+            color = SubInk.copy(alpha = .72f), fontSize = 12.sp, lineHeight = 16.sp
+        )
+        Box(
+            Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(50)).background(SubInk).clickable(onClick = onManage),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("Manage subscription in Google Play", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text("To change or cancel your plan, use Google Play subscriptions.", color = SubInk.copy(alpha = .55f), fontSize = 11.sp)
     }
 }
 
