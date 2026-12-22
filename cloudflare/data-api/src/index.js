@@ -186,6 +186,7 @@ async function handleRevenueCatWebhook(request,env){
  const uid=String(event?.app_user_id||"").trim(),productId=String(event?.product_id||"").trim();
  const appId=String(event?.app_id||payload?.app_id||"").trim();
  const timestampMs=Number(event?.event_timestamp_ms);
+ const purchaseMs=event?.purchased_at_ms==null?timestampMs:Number(event.purchased_at_ms);
  const expiryMs=event?.expiration_at_ms==null?0:Number(event.expiration_at_ms);
  const entitlementIds=Array.isArray(event?.entitlement_ids)?event.entitlement_ids.map(String):[];
  if(!eventId||eventId.length>256||!Number.isFinite(timestampMs)||timestampMs<=0)return json({error:"INVALID_EVENT"},400);
@@ -215,6 +216,8 @@ async function handleRevenueCatWebhook(request,env){
     productId:fsString(productId),
     basePlanId:fsString(basePlanId),
     provider:fsString("revenuecat"),
+    source:fsString("revenuecat"),
+    purchaseDate:fsNullableTimestamp(purchaseMs),
     expiryTime:fsNullableTimestamp(expiryMs),
     autoRenewEnabled:fsBool(autoRenew),
     revenueCatEventId:fsString(eventId),
