@@ -215,6 +215,7 @@ async function handleRevenueCatWebhook(request,env){
     active:fsBool(active),
     productId:fsString(productId),
     basePlanId:fsString(basePlanId),
+    subscriptionState:fsString(type.toUpperCase()),
     provider:fsString("revenuecat"),
     source:fsString("revenuecat"),
     purchaseDate:fsNullableTimestamp(purchaseMs),
