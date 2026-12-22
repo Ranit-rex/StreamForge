@@ -154,6 +154,29 @@ function fsDecodeValue(v){
  return null;
 }
 function fsDecodeFields(fields){const result={};for(const [key,value] of Object.entries(fields||{}))result[key]=fsDecodeValue(value);return result;}
+function fsDecodeMaxValue(v){
+ if(!v||typeof v!=="object")return null;
+ if("timestampValue"in v)return {__timestamp:v.timestampValue};
+ if("mapValue"in v)return fsDecodeMaxFields(v.mapValue.fields||{});
+ if("arrayValue"in v)return (v.arrayValue.values||[]).map(fsDecodeMaxValue);
+ return fsDecodeValue(v);
+}
+function fsDecodeMaxFields(fields){
+ const result={};for(const [key,value] of Object.entries(fields||{}))result[key]=fsDecodeMaxValue(value);return result;
+}
+async function firestoreListMaxCollection(env){
+ const rows=[];let pageToken="";
+ do{
+  const query=new URLSearchParams({pageSize:"1000"});if(pageToken)query.set("pageToken",pageToken);
+  const page=await firestoreRequest(env,"GET","creator_entitlements?"+query.toString());
+  for(const doc of page.documents||[]){
+   const id=String(doc.name||"").split("/").pop();
+   rows.push({id,fields:fsDecodeMaxFields(doc.fields||{})});
+  }
+  pageToken=page.nextPageToken||"";
+ }while(pageToken&&rows.length<10000);
+ return rows;
+}
 function fsEncodeValue(v){
  if(v===null||v===undefined)return {nullValue:null};
  if(v&&typeof v==="object"&&!Array.isArray(v)&&typeof v.__timestamp==="string")return {timestampValue:v.__timestamp};
@@ -607,8 +630,8 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
    return out({error:"Invalid membership permission route"},404);
   }
   if(req.method==="GET"&&u.pathname==="/api/admin/max-memberships"){
-   const docs=await firestoreListCollection(env,"creator_entitlements"),uids=docs.map(x=>x.id),profiles=await firebaseProfileMap(env,uids);
-   const maxMemberships=docs.map(doc=>{const profile=profiles.get(doc.id)||{};const {id,_documentId,...fields}=doc;return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",fields};});
+   const docs=await firestoreListMaxCollection(env),uids=docs.map(x=>x.id),profiles=await firebaseProfileMap(env,uids);
+   const maxMemberships=docs.map(doc=>{const profile=profiles.get(doc.id)||{};return {uid:doc.id,email:profile.email||"",displayName:profile.displayName||"CastDoo user",fields:doc.fields};});
    return out({maxMemberships,count:maxMemberships.length,generatedAt:new Date().toISOString()});
   }
   const maxMembershipMatch=u.pathname.startsWith("/api/admin/max-memberships/")?u.pathname.slice("/api/admin/max-memberships/".length).match(/^([A-Za-z0-9_-]{6,128})$/):null;
