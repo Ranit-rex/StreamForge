@@ -266,12 +266,68 @@ async function handleSubscriptionStatus(request,env){
  }
 }
 
+async function handleRevenueCatWebhook(request,env){
+ if(request.method!=="POST")return json({error:"METHOD_NOT_ALLOWED"},405);
+ const expected=String(env.REVENUECAT_WEBHOOK_AUTH||"");
+ const supplied=request.headers.get("authorization")||"";
+ if(!expected)return json({error:"REVENUECAT_WEBHOOK_AUTH_NOT_CONFIGURED"},503);
+ if(!supplied||supplied!==expected)return json({error:"UNAUTHORIZED"},401);
+ let body;try{body=await request.json();}catch{return json({error:"INVALID_JSON"},400);}
+ const event=body?.event;
+ if(!event||typeof event.id!=="string"||!event.id||typeof event.type!=="string")return json({error:"INVALID_EVENT"},400);
+ if(event.app_id&&event.app_id!=="app2270aa97b4")return json({ok:true,ignored:true,reason:"APP_MISMATCH"});
+ const uid=typeof event.app_user_id==="string"?event.app_user_id:"";
+ if(!uid||uid.length>128||uid.includes("/")||uid.startsWith("$RCAnonymousID:"))return json({ok:true,ignored:true,reason:"NON_FIREBASE_APP_USER_ID"});
+ const entitlements=Array.isArray(event.entitlement_ids)?event.entitlement_ids:[];
+ if(!entitlements.includes("castdoo_plus"))return json({ok:true,ignored:true,reason:"NO_CASTDOO_PLUS_ENTITLEMENT"});
+ const type=event.type.toUpperCase();
+ const allowed=new Set(["INITIAL_PURCHASE","RENEWAL","PRODUCT_CHANGE","CANCELLATION","UNCANCELLATION","BILLING_ISSUE","SUBSCRIPTION_PAUSED","SUBSCRIPTION_EXTENDED","EXPIRATION","REFUND_REVERSED","NON_RENEWING_PURCHASE"]);
+ if(!allowed.has(type))return json({ok:true,ignored:true,reason:"UNSUPPORTED_EVENT"});
+ const expiryMs=Number(event.expiration_at_ms||0),purchaseMs=Number(event.purchased_at_ms||event.event_timestamp_ms||Date.now()),eventMs=Number(event.event_timestamp_ms||Date.now());
+ if(!Number.isFinite(eventMs)||eventMs<=0)return json({error:"INVALID_EVENT_TIMESTAMP"},400);
+ const active=!new Set(["EXPIRATION"]).has(type)&&expiryMs>Date.now();
+ const now=new Date().toISOString();
+ try{
+  const dbAccess=await googleAccessToken(env,"https://www.googleapis.com/auth/datastore");
+  const eventHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(event.id)))).map(x=>x.toString(16).padStart(2,"0")).join("");
+  const [seen,subscription]=await Promise.all([firestoreGet(dbAccess,"revenueCatWebhookEvents",eventHash),firestoreGet(dbAccess,"userSubscriptions",uid)]);
+  if(seen)return json({ok:true,duplicate:true});
+  const priorEventAt=fsReadTime(subscription,"revenueCatEventAt");
+  const writes=[fsWrite("revenueCatWebhookEvents",eventHash,{eventId:fsString(event.id),eventType:fsString(type),uid:fsString(uid),processedAt:fsTimestamp(now),eventAt:fsTimestamp(new Date(eventMs).toISOString())},seen)];
+  if(eventMs>priorEventAt){
+   const currentExpiry=fsReadTime(subscription,"expiryTime");
+   const currentProvider=fsReadString(subscription,"provider");
+   const shouldApply=currentProvider!=="google_play"||expiryMs>=currentExpiry||type==="EXPIRATION"&&expiryMs>=currentExpiry;
+   if(shouldApply){
+    const expiryIso=expiryMs>0?new Date(expiryMs).toISOString():now;
+    const autoRenew=type==="CANCELLATION"||type==="EXPIRATION"||type==="REFUND_REVERSED"?false:type==="UNCANCELLATION"?true:event.will_renew===true;
+    writes.push(fsWrite("userSubscriptions",uid,{
+     tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(event.product_id||"castdoo_plus"),
+     subscriptionState:fsString(type),provider:fsString("revenuecat"),source:fsString("revenuecat"),
+     purchaseDate:fsTimestamp(new Date(purchaseMs).toISOString()),expiryTime:fsTimestamp(expiryIso),
+     autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(event.transaction_id||event.original_transaction_id||""),
+     revenueCatEventId:fsString(event.id),revenueCatEventAt:fsTimestamp(new Date(eventMs).toISOString()),
+     verifiedAt:fsTimestamp(now),statusSource:fsString("revenuecat_webhook")
+    },subscription));
+   }
+  }
+  await firestoreCommit(dbAccess,writes);
+  console.log(JSON.stringify({event:"revenuecat_webhook_processed",uid,eventType:type,active}));
+  return json({ok:true,processed:true});
+ }catch(e){
+  const code=e instanceof Error?e.message:"REVENUECAT_WEBHOOK_FAILED";
+  console.error(JSON.stringify({event:"revenuecat_webhook_failed",code}));
+  return json({error:code},502);
+ }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/v1/subscriptions/verify") return handleSubscriptionVerify(request, env);
     if (url.pathname === "/v1/subscriptions/status") return handleSubscriptionStatus(request, env);
     if (url.pathname === "/v1/subscriptions/rtdn") return handlePlayRtdn(request, env);
+    if (url.pathname === "/v1/revenuecat/webhook") return handleRevenueCatWebhook(request, env);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ service: "CastDoo data API", status: "ok", storage: "R2", scope: "server-channel-messages-and-member-snapshots" });
     }
