@@ -87,7 +87,7 @@ async function admin(req,env,mongoDb){
   }
   return true;
  }
- const token=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1];
+ const token=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1];
  if(!token||token.length<40||token.length>256||!mongoDb)return false;
  const hash=await sha256Hex(token),now=Date.now();
  const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
@@ -603,7 +603,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
   if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
   const membershipPermissionPath=u.pathname==="/api/admin/membership-permissions";
   if(membershipPermissionPath||u.pathname.startsWith("/api/admin/membership-permissions/")){
-   const bearer=(req.headers.get("authorization")||"").match(/^Bearer\\s+(.+)$/i)?.[1]||"",hash=await sha256Hex(bearer);
+   const bearer=(req.headers.get("authorization")||"").match(/^Bearer\s+(.+)$/i)?.[1]||"",hash=await sha256Hex(bearer);
    const device=await d.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null});
    const ownerEmails=String(env.ADMIN_OWNER_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
    if(!device||!(device.role==="owner"||ownerEmails.includes(String(device.email||"").toLowerCase())))return out({error:"Only the primary Owner can manage Firestore membership permissions."},403);
