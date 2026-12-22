@@ -156,7 +156,7 @@ async function googleAccessToken(env,scope){
  const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:u+"."+base64UrlBytes(new Uint8Array(sig))})}),d=await r.json().catch(()=>({}));
  if(!r.ok||!d.access_token)throw new Error("GOOGLE_OAUTH_FAILED");return d.access_token;
 }
-async function firestoreGet(a,col,id){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+encodeURIComponent(id),{headers:{authorization:"Bearer "+a}});if(r.status===404)return null;if(!r.ok)throw new Error("FIRESTORE_READ_FAILED");return r.json();}
+async function firestoreGet(a,col,id){const r=await fetch("https://firestore.googleapis.com/v1/projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/"+col+"/"+encodeURIComponent(id),{headers:{authorization:"Bearer "+a}});if(r.status===404)return null;if(!r.ok){let status="UNKNOWN";try{const body=await r.json();status=String(body?.error?.status||body?.error?.code||"UNKNOWN").replace(/[^A-Z0-9_]/gi,"").slice(0,40)||"UNKNOWN";}catch{}throw new Error("FIRESTORE_READ_FAILED_"+r.status+"_"+status);}return r.json();}
 const fsString=v=>({stringValue:String(v??"")}),fsBool=v=>({booleanValue:!!v}),fsTimestamp=v=>({timestampValue:new Date(v).toISOString()});
 function fsReadString(d,k){return d?.fields?.[k]?.stringValue??"";}
 function fsReadTime(d,k){const v=d?.fields?.[k]?.timestampValue,n=v?Date.parse(v):0;return Number.isFinite(n)?n:0;}
