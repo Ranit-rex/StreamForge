@@ -16,6 +16,7 @@ private const val CASTDOO_SUBSCRIPTION_STATUS_URL =
 private val castDooStatusHttpClient = OkHttpClient()
 private val castDooStatusMainHandler = Handler(Looper.getMainLooper())
 
+// Keep the last known membership on transient network/API failures; only apply verified server responses.
 internal fun refreshCastDooPlusStatus(onResult: (String) -> Unit) {
     val user = FirebaseAuth.getInstance().currentUser
     if (user == null) {
