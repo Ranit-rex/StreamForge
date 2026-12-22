@@ -672,7 +672,7 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
   if(u.pathname==="/api/admin/announcements"){if(req.method==="GET")return out({announcements:await d.collection("admin_announcements").find({}).sort({createdAt:-1}).limit(100).toArray()});let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}const title=String(input.title||"").trim(),message=String(input.message||"").trim();if(!title||!message)return out({error:"Title and message are required"},400);const doc={title:title.slice(0,100),message:message.slice(0,2000),audience:["all","android"].includes(input.audience)?input.audience:"all",active:true,createdAt:now,updatedAt:now};const result=await d.collection("admin_announcements").insertOne(doc);await d.collection("admin_audit_logs").insertOne({action:"announcement.created",targetId:String(result.insertedId),createdAt:now});return out({announcement:{...doc,id:String(result.insertedId)}},201);}
   const ann=u.pathname.match(/^\/api\/admin\/announcements\/([a-f0-9]{24})$/i);if(req.method==="DELETE"&&ann){const {ObjectId}=await import("mongodb");const result=await d.collection("admin_announcements").deleteOne({_id:new ObjectId(ann[1])});return out({deleted:!!result.deletedCount},result.deletedCount?200:404);}
  }
- if(!await admin(req,env))return out({error:"Admin access required"},401);
+ if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
  if(req.method==="GET"&&u.pathname==="/api/admin/infrastructure/overview"){
   await collect(env.DB);
   const [ss,cs]=await Promise.all([servers(env.DB),env.DB.prepare("SELECT * FROM infra_status_current").all()]);
