@@ -222,7 +222,9 @@ async function handlePlayRtdn(request,env){
   const basePlanId=line.offerDetails.basePlanId,state=String(purchase.subscriptionState||""),expiryTime=line.expiryTime||"",expiry=Date.parse(expiryTime);
   const active=new Set(["SUBSCRIPTION_STATE_ACTIVE","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_CANCELED","ACTIVE","IN_GRACE_PERIOD","CANCELED"]).has(state)&&Number.isFinite(expiry)&&expiry>Date.now();
   const entitlementDoc=await firestoreGet(dbAccess,"userSubscriptions",uid),now=new Date().toISOString();
-  const purchaseDate=purchase.startTime||fsReadTime(tokenDoc,"purchaseDate")||now,autoRenew=line.autoRenewingPlan?.autoRenewEnabled===true,order=purchase.latestOrderId||"";
+  const currentTokenHash=fsReadString(entitlementDoc,"purchaseTokenHash");
+  if(currentTokenHash&&currentTokenHash!==tokenHash)return json({ok:true,ignored:true,reason:"SUPERSEDED_PURCHASE_TOKEN"});
+  const purchaseDate=purchase.startTime||new Date(fsReadTime(tokenDoc,"purchaseDate")||Date.now()).toISOString(),autoRenew=line.autoRenewingPlan?.autoRenewEnabled===true,order=purchase.latestOrderId||"";
   const writes=[
    fsWrite("playSubscriptionPurchases",tokenHash,{uid:fsString(uid),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),updatedAt:fsTimestamp(now)},tokenDoc),
    fsWrite("userSubscriptions",uid,{tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),provider:fsString("google_play"),source:fsString("google_play"),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),purchaseTokenHash:fsString(tokenHash),verifiedAt:fsTimestamp(now),statusSource:fsString("google_play_rtdn")},entitlementDoc)
