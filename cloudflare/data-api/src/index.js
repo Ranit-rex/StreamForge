@@ -191,7 +191,7 @@ async function handleSubscriptionVerify(request,env){
   let acknowledgementPending=ackState==="ACKNOWLEDGEMENT_STATE_PENDING";
   if(acknowledgementPending){const ackUrl="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PLAY_PACKAGE_NAME+"/purchases/subscriptions/"+PLAY_PRODUCT_ID+"/tokens/"+encodeURIComponent(purchaseToken)+":acknowledge",ack=await fetch(ackUrl,{method:"POST",headers:{authorization:"Bearer "+playAccess,"content-type":"application/json"},body:"{}"});acknowledgementPending=!ack.ok;}
   return json({verified:true,active,tier:active?"plus":"free",basePlanId,purchaseDate,expiryTime,autoRenewEnabled:autoRenew,subscriptionState:state,acknowledgementPending});
- }catch(e){const code=e instanceof Error?e.message:"SUBSCRIPTION_VERIFICATION_FAILED",status=code==="INVALID_FIREBASE_TOKEN"||code==="FIREBASE_SIGNING_KEY_UNKNOWN"?401:code==="SERVICE_ACCOUNT_SECRET_MISSING"||code==="SERVICE_ACCOUNT_SECRET_INVALID"?503:code==="GOOGLE_OAUTH_FAILED"||code==="FIRESTORE_READ_FAILED"||code==="FIRESTORE_WRITE_FAILED"?502:500;console.error(JSON.stringify({event:"subscription_verification_failed",code}));return json({error:code},status);}
+ }catch(e){const code=e instanceof Error?e.message:"SUBSCRIPTION_VERIFICATION_FAILED",status=code==="INVALID_FIREBASE_TOKEN"||code==="FIREBASE_SIGNING_KEY_UNKNOWN"?401:code==="SERVICE_ACCOUNT_SECRET_MISSING"||code==="SERVICE_ACCOUNT_SECRET_INVALID"?503:code==="GOOGLE_OAUTH_FAILED"||code.startsWith("FIRESTORE_READ_FAILED")||code.startsWith("FIRESTORE_WRITE_FAILED")?502:500;console.error(JSON.stringify({event:"subscription_verification_failed",code}));return json({error:code},status);}
 }
 
 export default {
