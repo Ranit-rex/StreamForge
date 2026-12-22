@@ -209,25 +209,42 @@ service cloud.firestore {
         && resource.data.status == 'accepted';
     }
 
-    // Google Play subscription entitlements are written only by trusted server code.
+    // Only the two verified CastDoo owner accounts can manage membership
+    // records from the Admin app. This is separate from ordinary app users.
+    function isMembershipAdmin() {
+      return signedIn()
+        && (
+          request.auth.token.admin == true
+          || (
+            request.auth.token.email_verified == true
+            && request.auth.token.email is string
+            && request.auth.token.email.lower() in [
+              'mranit66@gmail.com',
+              'firegamingugw@gmail.com'
+            ]
+          )
+        );
+    }
+
+    // CastDoo Plus membership. A member can read only their own record;
+    // the verified owner accounts can view, create, edit and revoke any record.
     match /userSubscriptions/{uid} {
-      // Members can only read their own entitlement. Trusted admins can grant,
-      // extend, or revoke Plus directly in Firestore; clients cannot self-upgrade.
-      allow get: if isOwner(uid) || isAdmin();
-      allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow get: if isOwner(uid) || isMembershipAdmin();
+      allow list: if isMembershipAdmin();
+      allow create, update, delete: if isMembershipAdmin();
     }
 
     match /playSubscriptionPurchases/{purchaseId} {
       allow read, write: if false;
     }
 
-    // Creator membership entitlements are written only by trusted server code.
-    // Clients may read their own entitlement to remove the live watermark.
+    // Creator membership / entitlement. Same Admin app management access:
+    // owner accounts can list all members and create, edit or delete records.
+    // Ordinary users can only read their own entitlement.
     match /creator_entitlements/{uid} {
-      allow get: if isOwner(uid);
-      allow list: if false;
-      allow create, update, delete: if false;
+      allow get: if isOwner(uid) || isMembershipAdmin();
+      allow list: if isMembershipAdmin();
+      allow create, update, delete: if isMembershipAdmin();
     }
 
     // Public release metadata is read-only to clients; Admin SDK publishes it.
