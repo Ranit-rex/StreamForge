@@ -49,9 +49,6 @@ import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.firebase.auth.FirebaseAuth
-import com.revenuecat.purchases.Purchases
-import com.revenuecat.purchases.logInWith
-import com.revenuecat.purchases.logOutWith
 import app.streamforge.notifications.CastDooPushRegistration
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.FirebaseUser
@@ -158,18 +155,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
             val user = firebaseAuth.currentUser
             val provider = authStatePrefs.getString("active_provider", "").orEmpty()
             if (user == null) {
-                // Clear RevenueCat's identified session only after a real CastDoo sign-out.
-                val previousRevenueCatUser = authStatePrefs.getString("revenuecat_app_user_id", null)
-                if (!previousRevenueCatUser.isNullOrBlank()) {
-                    Purchases.sharedInstance.logOutWith(
-                        onError = { error ->
-                            android.util.Log.w("CastDooRevenueCat", "RevenueCat logout failed; it will retry on next auth-state change: ${error.message}")
-                        },
-                        onSuccess = {
-                            authStatePrefs.edit().remove("revenuecat_app_user_id").apply()
-                        }
-                    )
-                }
                 // Firebase is the only sign-in provider in this app version.
                 // Clear any cached legacy Supabase session instead of restoring it.
                 if (provider == "supabase") clearCastDooSupabaseSession(context)
@@ -207,24 +192,6 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
     LaunchedEffect(authenticated, auth.currentUser?.uid) {
         if (authenticated) {
-            val firebaseUid = auth.currentUser?.uid
-            if (!firebaseUid.isNullOrBlank()) {
-                if (Purchases.sharedInstance.appUserID == firebaseUid) {
-                    context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
-                        .edit().putString("revenuecat_app_user_id", firebaseUid).apply()
-                } else {
-                    Purchases.sharedInstance.logInWith(
-                        firebaseUid,
-                        onError = { error ->
-                            android.util.Log.w("CastDooRevenueCat", "RevenueCat identity login failed: ${error.message}")
-                        },
-                        onSuccess = { _, _ ->
-                            context.getSharedPreferences("castdoo_auth_state", Context.MODE_PRIVATE)
-                                .edit().putString("revenuecat_app_user_id", firebaseUid).apply()
-                        }
-                    )
-                }
-            }
             CastDooPushRegistration.register(context)
             // Publish the device-held E2EE public key as soon as the account is authenticated.
             // Retry transient network/session failures so friends can add this user to groups
