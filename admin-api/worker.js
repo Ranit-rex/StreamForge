@@ -184,12 +184,12 @@ async function firestoreSetAdminPermission(env,uid,permissions){
  const allowed=["usersRead","usersWrite","membershipRead","plusWrite","maxWrite"];
  const fields={};
  for(const key of allowed)fields[key]=fsEncodeValue(permissions[key]===true);
- const exists=await firestoreGetAdminPermission(env,uid);
+ let exists=false;
+ try{await firestoreRequest(env,"GET","adminPermissions/"+encodeURIComponent(uid));exists=true;}
+ catch(e){if(e.status!==404)throw e;}
  const query=new URLSearchParams();
  for(const key of allowed)query.append("updateMask.fieldPaths",key);
- if(Object.keys(exists).length){
-  return firestoreRequest(env,"PATCH","adminPermissions/"+encodeURIComponent(uid)+"?"+query.toString(),{fields});
- }
+ if(exists)return firestoreRequest(env,"PATCH","adminPermissions/"+encodeURIComponent(uid)+"?"+query.toString(),{fields});
  return firestoreRequest(env,"POST","adminPermissions?documentId="+encodeURIComponent(uid),{fields});
 }
 async function firestoreSetDocument(env,collection,uid,values){
