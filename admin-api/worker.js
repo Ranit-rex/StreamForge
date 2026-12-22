@@ -93,7 +93,7 @@ async function admin(req,env,mongoDb){
  const row=await mongoDb.collection("admin_devices").findOne({tokenHash:hash,revokedAt:null,authMethod:"firebase_email"});
  if(!row)return false;
  await mongoDb.collection("admin_devices").updateOne({_id:row._id},{$set:{lastSeenAt:new Date(now)}});
- if(!row.role||row.role==="owner"||ownerEmails.includes(String(row.email||"").toLowerCase()))return true;
+ if(row.role==="owner"||ownerEmails.includes(String(row.email||"").toLowerCase()))return true;
  if(path.startsWith("/api/admin/membership-permissions"))return false;
  const firestorePermission=permissionForPath();
  if(firestorePermission){
