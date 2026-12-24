@@ -1,0 +1,9 @@
+name = "castdoo-ai"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# Set FIREBASE_PROJECT_ID=castdoo as a Worker variable.
+# Add GROQ_KEY_1 ... GROQ_KEY_10 as encrypted Worker secrets.
+# Do not commit keys or expose them in Android.
+[vars]
+FIREBASE_PROJECT_ID = "castdoo"
