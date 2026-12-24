@@ -246,6 +246,7 @@ fun StreamForgeApp(
         }
     }
     var previousAiTab by remember { mutableIntStateOf(0) }
+    var showNewAi by remember { mutableStateOf(false) }
     // Home keeps its own scroll position; every other page opens at the top instead of inheriting it.
     val homeScroll = rememberScrollState()
     val pageScroll = remember(selectedTab) { androidx.compose.foundation.ScrollState(0) }
@@ -589,7 +590,7 @@ fun StreamForgeApp(
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
                         7 -> DestinationsPanel()
-                        8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it })
+                        8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it }, onOpenNewAi = { showNewAi = true })
                         4 -> {
                         SettingsPanel(
                             uiThemeMode = uiThemeMode,
@@ -1061,6 +1062,7 @@ fun StreamForgeApp(
                     }
                 }
             }
+            if (showNewAi) CastDooNewAiPopup(onDismiss = { showNewAi = false })
             if (showRecordingConfirm) {
                 var recPage by remember { mutableIntStateOf(0) }
                 val lastPage = 3
@@ -2053,7 +2055,7 @@ private fun CaptureModeCard(title: String, detail: String, selected: Boolean, mo
 }
 
 @Composable
-private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
+private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit, onOpenNewAi: () -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeading("WORKSPACE", "More tools")
         Text("Everything beyond your main broadcast controls, grouped in one place.", color = Muted, fontSize = 11.sp)
@@ -2065,6 +2067,9 @@ private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit) {
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.fillMaxWidth()) { onNavigate(5) }
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            QuickTile("✦", "New AI (preview)", "Interface preview, not connected yet", Modifier.fillMaxWidth()) { onOpenNewAi() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("▧", "Photo & Thumbnail", "Layers, crop & text", Modifier.fillMaxWidth()) { onNavigate(15) }
