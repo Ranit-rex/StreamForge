@@ -124,7 +124,7 @@ internal fun CastDooNewAiPopup(
         save {}
     }
     val focus = LocalFocusManager.current
-    var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Agent") ?: "Agent") }
+    var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Chat") ?: "Chat") }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
@@ -216,6 +216,7 @@ internal fun CastDooNewAiPopup(
         drawerOpen = false
         when {
             !explicit && mode == "Notes" -> send(text)
+            !explicit && mode == "Chat" -> askAi(text)
             text.lowercase() in setOf("commands", "help", "/help") -> panel = "Commands"
             else -> {
                 val plan = CastDooBot.plan(text, routines)
@@ -304,18 +305,20 @@ internal fun CastDooNewAiPopup(
                             Text(when (mode) {
                                 "Bot" -> "Your local bot"
                                 "Notes" -> "Quick notes"
+                                "Chat" -> "Ask CastDoo AI"
                                 else -> if (firstName.isBlank()) "What’s the plan?" else "Hi, $firstName"
                             }, color = AiText, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
                             Text(when (mode) {
                                 "Bot" -> "Type / for commands. Sent commands run immediately on this phone."
                                 "Notes" -> "Write, dictate or attach a file. Notes stay on this phone."
+                                "Chat" -> "Ask anything, explain images or generate code."
                                 "Auto" -> "Speak or type to change your CastDoo settings immediately."
                                 else -> "Tell me what to set up. You’ll see the steps before anything changes."
                             }, color = AiMuted, fontSize = 16.sp, lineHeight = 24.sp)
-                            if (mode != "Notes") Text(if (bot) "Try /status" else "Try a studio setup",
+                            if (mode != "Notes") Text(if (bot) "Try /status" else if (mode == "Chat") "What can you help me build?" else "Try a studio setup",
                                 color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(AiPanel).clickable {
-                                    draft = if (bot) "/status" else "Run studio setup"
+                                    draft = if (bot) "/status" else if (mode == "Chat") "What can you help me build?" else "Run studio setup"
                                 }.padding(16.dp))
                         }
                     } else {
@@ -342,7 +345,7 @@ internal fun CastDooNewAiPopup(
                         }
                     }
                 }
-                if (mode != "Notes" && draft.startsWith("/")) {
+                if (mode != "Notes" && mode != "Chat" && draft.startsWith("/")) {
                     val matches = CastDooBot.hints(draft, routines)
                     if (matches.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)
                         .padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).background(AiPanel)) {
@@ -361,7 +364,7 @@ internal fun CastDooNewAiPopup(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
+                    if (mode != "Notes" && mode != "Chat") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
                         if (draft.isEmpty()) draft = "/" else panel = "Commands"
                     } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
                         runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
@@ -583,7 +586,8 @@ internal fun CastDooNewAiPopup(
                                 }
                             }
                             "Mode" -> {
-                                listOf("Agent" to "Review actions before applying them",
+                                listOf("Chat" to "Ask questions and generate code",
+                                    "Agent" to "Review actions before applying them",
                                     "Bot" to "Run slash commands on this phone",
                                     "Auto" to "Run spoken or typed requests immediately",
                                     "Notes" to "Write or dictate without running commands").forEach { (id, hint) ->
