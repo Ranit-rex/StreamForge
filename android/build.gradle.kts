@@ -25,6 +25,8 @@ android {
   targetSdk = 37
   versionCode = streamforgeBuildNumber
   versionName = streamforgeVersionName
+  // Ship ARM Android devices; exclude desktop/emulator x86 native libraries from the Play AAB.
+  ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
   buildConfigField("String", "APP_TRACK", "\"$streamforgeAppTrack\"")
  }
 
