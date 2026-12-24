@@ -126,7 +126,7 @@ internal fun CastDooNewAiPopup(
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Agent") ?: "Agent") }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
-    val bot = mode == "Bot"
+    val bot = mode == "Bot"\n    var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }\n    var aiBusy by remember { mutableStateOf(false) }
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
@@ -151,6 +151,57 @@ internal fun CastDooNewAiPopup(
         save { it.put("chats", chats.put(current, chat.put("notes", notes).put("time", System.currentTimeMillis()))) }
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
+    fun askAi(question: String) {
+        if (aiBusy) return
+        val user = FirebaseAuth.getInstance().currentUser
+        if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
+        aiBusy = true
+        val history = JSONArray()
+        messages.takeLast(12).forEachIndexed { i, msg ->
+            history.put(JSONObject().put("role", if (i % 2 == 0) "user" else "assistant").put("content", msg))
+        }
+        history.put(JSONObject().put("role", "user").put("content", question))
+        user.getIdToken(false).addOnCompleteListener { tokenTask ->
+            val token = if (tokenTask.isSuccessful) tokenTask.result?.token else null
+            if (token.isNullOrBlank()) {
+                aiBusy = false
+                send(question, "Sign-in session expired. Please sign in again.", draft.trim() == question)
+            } else {
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                kotlin.concurrent.thread(name = "CastDooAiRequest") {
+                    val answer = try {
+                        val conn = (java.net.URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/chat")
+                            .openConnection() as java.net.HttpURLConnection)
+                        try {
+                            conn.requestMethod = "POST"
+                            conn.connectTimeout = 15000
+                            conn.readTimeout = 45000
+                            conn.doOutput = true
+                            conn.setRequestProperty("Authorization", "Bearer $token")
+                            conn.setRequestProperty("Content-Type", "application/json")
+                            val body = JSONObject().put("thinking", thinking).put("messages", history).toString()
+                            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                            val status = conn.responseCode
+                            val stream = if (status in 200..299) conn.inputStream else conn.errorStream
+                            val response = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
+                            val payload = JSONObject(response)
+                            if (status in 200..299) payload.optString("answer").ifBlank { "No response from model." }
+                            else when (payload.optString("error")) {
+                                "provider_not_configured" -> "AI provider keys are not configured yet."
+                                "provider_rate_limited" -> "AI is busy. Please retry shortly."
+                                "unauthorized" -> "Session expired. Please sign in again."
+                                else -> "AI unavailable (HTTP $status). Try again later."
+                            }
+                        } finally { conn.disconnect() }
+                    } catch (_: Exception) { "Network error. Check your connection and retry." }
+                    mainHandler.post {
+                        aiBusy = false
+                        send(question, answer, draft.trim() == question)
+                    }
+                }
+            }
+        }
+    }
     fun runPlan(command: String, plan: List<CreatorAction>) {
         val result = execute(plan)
         send(command, result, clear = draft.trim() == command)
@@ -169,7 +220,7 @@ internal fun CastDooNewAiPopup(
             else -> {
                 val plan = CastDooBot.plan(text, routines)
                 when {
-                    plan == null -> send(text, "No changes made. Type / to see supported commands.", draft.trim() == text)
+                    plan == null -> if (text.startsWith("/")) send(text, "Unknown command. Type /help for supported commands.", draft.trim() == text) else askAi(text)
                     (mode == "Auto" || bot) || plan.singleOrNull()?.control == CreatorControl.STATUS -> runPlan(text, plan)
                     else -> {
                         pending = text to plan
@@ -240,7 +291,7 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
+                    Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))\n                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -336,7 +387,7 @@ internal fun CastDooNewAiPopup(
                                 .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto" || bot) "Speak a command to run now" else "Speak to CastDoo"))
                         }.onFailure { toast = "Speech recognition unavailable" }
                     }
-                    val canSend = draft.isNotBlank()
+                    val canSend = draft.isNotBlank() && !aiBusy
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
                         .clickable(enabled = canSend) { submit(draft) }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
@@ -525,7 +576,7 @@ internal fun CastDooNewAiPopup(
                                 save { it.put("chats", chats) }
                                 openChat()
                             }
-                            "Mode" -> {
+                            "Thinking" -> {\n                                listOf("low" to "Fast • shorter answers", "medium" to "Balanced", "high" to "Deep • longer answers").forEach { (level, label) ->\n                                    action(label) { thinking = level; prefs.edit().putString("ai_thinking", level).apply(); panel = "" }\n                                }\n                            }\n                            "Mode" -> {
                                 listOf("Agent" to "Review actions before applying them",
                                     "Bot" to "Run slash commands on this phone",
                                     "Auto" to "Run spoken or typed requests immediately",
