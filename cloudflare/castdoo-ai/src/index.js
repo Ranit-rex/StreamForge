@@ -40,9 +40,9 @@ export default {
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
     const level=["low","medium","high"].includes(body.thinking)?body.thinking:"medium";
     const messages=Array.isArray(body.messages)?body.messages.slice(-20):[];
-    if(!messages.length || messages.some(m=>!["user","assistant","system"].includes(m.role)||typeof m.content!=="string"||m.content.length>12000)) return json({error:"invalid_messages"},400);
+    if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>12000)) return json({error:"invalid_messages"},400);
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
-    const model=pickModel(level,pool.length);
+    const model=pickModel(level,pool.length);\n    const safeMessages=[{role:"system",content:"You are CastDoo AI. Answer clearly and accurately. Never claim to have performed actions on the device unless a trusted tool confirms it."},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
     const seed=new Uint32Array(1);crypto.getRandomValues(seed);
@@ -53,7 +53,7 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages,max_completion_tokens:LIMITS[level],stream:false}),
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:LIMITS[level],stream:false}),
           signal:AbortSignal.timeout(35000)
         });
       }catch{continue}
