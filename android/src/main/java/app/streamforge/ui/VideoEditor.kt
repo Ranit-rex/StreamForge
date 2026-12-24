@@ -152,7 +152,7 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
     )) {
         Surface(Modifier.fillMaxSize(), color = if(home) Color.White else Color.Black) {
             BoxWithConstraints(Modifier.fillMaxSize().creatorSafeArea()) {
-                val previewHeight = (maxHeight * .36f).coerceIn(164.dp, 420.dp)
+                val previewHeight = (maxHeight * .35f).coerceAtMost(420.dp)
                 Column(Modifier.fillMaxSize()) {
                     if(!full) Row(Modifier.fillMaxWidth().padding(end=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick=::leave){Icon(CreatorIcons.ArrowLeft,"Back")}
@@ -209,11 +209,11 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                     } else {
                         if(full) {
                             EditStage(session,"",Modifier.weight(1f).fillMaxWidth())
-                            Transport(session,true,{full=false},::pick,{})
+                            Transport(session,true,{full=false})
                         } else {
                         Column(Modifier.fillMaxWidth().weight(1f)) {
-                            EditStage(session,tool,Modifier.fillMaxWidth().height(minOf(previewHeight,maxHeight*.35f)))
-                            Transport(session,false,{full=true},::pick,{dialog="Clear timeline?"})
+                            EditStage(session,tool,Modifier.fillMaxWidth().height(previewHeight))
+                            Transport(session,false,{full=true})
                             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             ClipStrip(session,{choose("Edit")},{pick("clips")})
                             ToolRow {
@@ -359,7 +359,7 @@ private fun ClipStrip(session: EditorSession, choose:()->Unit,add:()->Unit) {
 }
 
 @Composable
-private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit,pick:(String)->Unit,clear:()->Unit) {
+private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit) {
     Box(Modifier.fillMaxWidth().height(52.dp)) {
         Row(Modifier.align(Alignment.CenterStart)) {
             IconButton(onClick=toggle) { Icon(if(full) CreatorIcons.ArrowsIn else CreatorIcons.ArrowsOut,"Fullscreen") }
