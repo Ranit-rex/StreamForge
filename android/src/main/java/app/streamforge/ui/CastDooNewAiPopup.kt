@@ -187,7 +187,17 @@ internal fun CastDooNewAiPopup(
         send(if (imageUri == null) question else "[Image attached] $question", clear = draft.trim() == question)
         val requestChatId = current
         val history = JSONArray()
-        // Local device-command output is not trusted AI chat history.
+        // Use only saved Chat-mode exchanges, not device-control command outputs.
+        val previous = chats.optJSONObject(requestChatId)
+        val previousNotes = previous?.optJSONArray("notes") ?: JSONArray()
+        val previousReplies = previous?.optJSONObject("results")
+        val from = maxOf(0, previousNotes.length() - 11)
+        for (i in from until maxOf(from, previousNotes.length() - 1)) {
+            val text = previousNotes.optString(i)
+            if (text.startsWith("[Image attached]") || text.startsWith("/")) continue
+            val role = if (previousReplies?.has(i.toString()) == true) "assistant" else "user"
+            if (text.isNotBlank()) history.put(JSONObject().put("role", role).put("content", text.take(12000)))
+        }
         history.put(JSONObject().put("role", "user").put("content", question))
         user.getIdToken(false).addOnCompleteListener { tokenTask ->
             val token = if (tokenTask.isSuccessful) tokenTask.result?.token else null
@@ -226,8 +236,7 @@ internal fun CastDooNewAiPopup(
                                     .put(JSONObject().put("type", "text").put("text", question.ifBlank { "Describe this image." }))
                                     .put(JSONObject().put("type", "image_url")
                                         .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$encoded")))
-                                history.put(0, JSONObject().put("role", "user").put("content", content))
-                                history.remove(1)
+                                history.put(history.length() - 1, JSONObject().put("role", "user").put("content", content))
                             }
                             val body = JSONObject().put("thinking", thinking).put("messages", history).toString()
                             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
