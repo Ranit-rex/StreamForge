@@ -78,7 +78,7 @@ internal fun ExtraTools(s:EditorSession,tool:String,pick:(String)->Unit,scope:Co
                 ToolButton("Guides",s.guides) {s.guides=!s.guides}
                 ToolButton("Clear keys") {s.style(a.copy(keys=emptyList()))}
             }
-            ToolRow { a.keys.forEach { key-> ToolButton(clock(key.ms),key.ms==t) {
+            ToolRow { a.keys.forEach { key-> ToolButton(editorClock(key.ms),key.ms==t) {
                 s.seek(p.startOf(s.index)+key.ms.coerceAtMost(c.length-1))
             } } }
             Adjust("Scale",k.scale,.1f..8f,s){s.putKey(k.copy(scale=it),true)}
@@ -151,7 +151,7 @@ internal fun ExtraTools(s:EditorSession,tool:String,pick:(String)->Unit,scope:Co
                     }
                 }
             }
-            ToolRow { o.markers.forEach { ms->ToolButton(clock(ms),abs(ms-s.position)<80){s.seek(ms)} } }
+            ToolRow { o.markers.forEach { ms->ToolButton(editorClock(ms),abs(ms-s.position)<80){s.seek(ms)} } }
             ToolButton("Clear markers"){s.options(o.copy(markers=emptyList()))}
         }
     }
@@ -176,7 +176,7 @@ private fun CaptionsPanel(s:EditorSession,scope:CoroutineScope) {
         ToolButton("Clear captions",enabled=lines.isNotEmpty()){save(emptyList())}
     }
     OutlinedTextField(text,{text=it.take(300)},modifier=Modifier.fillMaxWidth().onFocusChanged { s.isComposing=it.isFocused; if(it.isFocused) s.pause() },
-        placeholder={Text("Caption at ${clock(t)}")},maxLines=4)
+        placeholder={Text("Caption at ${editorClock(t)}")},maxLines=4)
     ToolRow {
         ToolButton(if(cur==null) "Add line" else "Update",enabled=text.isNotBlank()) {
             if(cur!=null) save(lines-cur+cur.copy(text=text.trim()))
@@ -191,16 +191,16 @@ private fun CaptionsPanel(s:EditorSession,scope:CoroutineScope) {
     if(cur!=null && cur.end-cur.start>1) {
         val left=lines.lastOrNull { it.end<=cur.start }?.end ?: 0L
         val right=next?.start ?: c.length
-        Adjust("In ${clock(cur.start)}",cur.start.toFloat(),left.toFloat()..max(left,cur.end-1).toFloat(),s) {
+        Adjust("In ${editorClock(cur.start)}",cur.start.toFloat(),left.toFloat()..max(left,cur.end-1).toFloat(),s) {
             s.style(a.copy(captions=lines.map { line->if(line==cur) line.copy(start=it.roundToLong().coerceAtMost(cur.end-1)) else line }),true)
         }
-        Adjust("Out ${clock(cur.end)}",cur.end.toFloat(),(cur.start+1).toFloat()..max(right,cur.start+1).toFloat(),s) {
+        Adjust("Out ${editorClock(cur.end)}",cur.end.toFloat(),(cur.start+1).toFloat()..max(right,cur.start+1).toFloat(),s) {
             s.style(a.copy(captions=lines.map { line->if(line==cur) line.copy(end=it.roundToLong().coerceAtLeast(cur.start+1)) else line }),true)
         }
     }
     Text("Use Text to style captions. Tap a time to jump.",color=editMuted,fontSize=13.sp)
     ToolRow { lines.take(200).forEach { line ->
-        ToolButton(clock(line.start),cur==line){focus.clearFocus();s.seek(s.project.startOf(s.index)+line.start)}
+        ToolButton(editorClock(line.start),cur==line){focus.clearFocus();s.seek(s.project.startOf(s.index)+line.start)}
     } }
 }
 
@@ -259,11 +259,11 @@ internal fun AudioPanel(s:EditorSession,pick:(String)->Unit,scope:CoroutineScope
         ToolButton("Reset trim"){update(lane.copy(offset=0L,trimEnd=lane.duration,place=0L))}
     }
     Adjust("Volume ${(lane.gain*100).roundToInt()}%",lane.gain,0f..2f,s){update(lane.copy(gain=it),true)}
-    Adjust("Start ${clock(lane.place)}",lane.place.toFloat(),0f..p.duration.toFloat(),s){update(lane.copy(place=it.roundToLong()),true)}
-    Adjust("Trim ${clock(lane.offset)}",lane.offset.toFloat(),0f..(lane.trimEnd-1).toFloat(),s){
+    Adjust("Start ${editorClock(lane.place)}",lane.place.toFloat(),0f..p.duration.toFloat(),s){update(lane.copy(place=it.roundToLong()),true)}
+    Adjust("Trim ${editorClock(lane.offset)}",lane.offset.toFloat(),0f..(lane.trimEnd-1).toFloat(),s){
         update(lane.copy(offset=it.roundToLong().coerceIn(0,lane.trimEnd-1)),true)
     }
-    Adjust("End ${clock(lane.trimEnd)}",lane.trimEnd.toFloat(),(lane.offset+1).toFloat()..lane.duration.toFloat(),s){
+    Adjust("End ${editorClock(lane.trimEnd)}",lane.trimEnd.toFloat(),(lane.offset+1).toFloat()..lane.duration.toFloat(),s){
         update(lane.copy(trimEnd=it.roundToLong().coerceIn(lane.offset+1,lane.duration)),true)
     }
     Adjust("Speed ${(lane.speed*100).roundToInt()}%",lane.speed,.25f..4f,s){update(lane.copy(speed=it),true)}

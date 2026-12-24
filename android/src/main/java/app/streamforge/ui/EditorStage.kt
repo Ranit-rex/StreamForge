@@ -1,5 +1,6 @@
 package app.streamforge.ui
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -106,7 +107,7 @@ internal fun TrackOverview(session:EditorSession, open:(String)->Unit) {
     val starts=remember(p.clips) { p.clips.runningFold(0L) { n,c -> n+c.length } }
     Column(Modifier.padding(horizontal=12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start=56.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-            for(i in 0..4) Text(clock(p.duration*i/4).substringBefore('.'),fontSize=10.sp,color=editMuted)
+            for(i in 0..4) Text(editorClock(p.duration*i/4).substringBefore('.'),fontSize=10.sp,color=editMuted)
         }
         active.forEach { (name,id) ->
             key(id) {

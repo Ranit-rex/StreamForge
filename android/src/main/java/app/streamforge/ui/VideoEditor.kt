@@ -51,7 +51,7 @@ private val editTools = with(CreatorIcons) { listOf(
     "Adjust" to SlidersHorizontal, "Tracks" to Layout
 ) }
 
-internal fun clock(ms: Long) = String.format(Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
+internal fun editorClock(ms: Long) = String.format(Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -316,7 +316,7 @@ private fun ClipStrip(session: EditorSession, choose:()->Unit) {
                 .background(editPanel).border(if (active) 2.dp else 1.dp, if (active) editAccent else Color.DarkGray, shape)
                 .clickable(enabled=!session.isComposing) { choose();session.seek(session.project.startOf(index)) }) {
                 preview?.let { Image(it.asImageBitmap(), "Clip ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                Text("${index + 1} · ${clock(clip.length)}", fontSize = 12.sp, color = Color.White,
+                Text("${index + 1} · ${editorClock(clip.length)}", fontSize = 12.sp, color = Color.White,
                     modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
                         .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
                 if (active) {
@@ -336,8 +336,8 @@ private fun ClipStrip(session: EditorSession, choose:()->Unit) {
 private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit,pick:(String)->Unit,clear:()->Unit) {
     Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(clock(s.position),fontSize=13.sp)
-            Text(clock(s.project.duration),fontSize=11.sp,color=editMuted)
+            Text(editorClock(s.position),fontSize=13.sp)
+            Text(editorClock(s.project.duration),fontSize=11.sp,color=editMuted)
         }
         IconButton(onClick=s::toggle,enabled=s.player!=null) {
             Icon(if(s.playing) CreatorIcons.Pause else CreatorIcons.Play,if(s.playing) "Pause" else "Play")

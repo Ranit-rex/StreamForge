@@ -45,7 +45,7 @@ internal fun EditorHub(session:EditorSession, scope:CoroutineScope, pick:(String
             }
             Text("Drafts",fontWeight=FontWeight.Bold,fontSize=20.sp,modifier=Modifier.padding(top=28.dp,bottom=8.dp))
             if(p.clips.isNotEmpty()) ListItem(
-                headlineContent={Text(p.options.title)},supportingContent={Text("Continue editing   ·   ${p.ratio}   ·   ${clock(p.duration)}")},
+                headlineContent={Text(p.options.title)},supportingContent={Text("Continue editing   ·   ${p.ratio}   ·   ${editorClock(p.duration)}")},
                 leadingContent={Icon(CreatorIcons.FilmStrip,null,tint=editAccent)},
                 modifier=Modifier.clip(RoundedCornerShape(16.dp)).clickable { close() })
             Text("Your timeline saves automatically on this phone. Keep source files in place.",
@@ -147,7 +147,7 @@ internal fun ExportSettings(session:EditorSession, output:EditorOutput, close:()
     val o=p.options
     val (w,h)=p.frame()
     Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("$w × $h   ·   ${clock(p.duration)}   ·   ~${(p.duration*(o.mbps+.2)/8000).roundToInt().coerceAtLeast(1)} MB")
+        Text("$w × $h   ·   ${editorClock(p.duration)}   ·   ~${(p.duration*(o.mbps+.2)/8000).roundToInt().coerceAtLeast(1)} MB")
         ToolRow {
             listOf("Draft" to 720,"Full HD" to 1080,"4K" to 2160).forEach { (name,res) ->
                 ToolButton(name,p.resolution==res) { session.change(p.copy(resolution=res,

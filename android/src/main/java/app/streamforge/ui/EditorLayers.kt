@@ -36,15 +36,15 @@ internal class CaptionLayer(private val clip:EditClip,private val offset:Long,
         // Rasterize at one logical short edge, then scale for the target. Line wrapping stays identical.
         val paint=TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize=56f*clip.titleSize.coerceIn(.4f,2f)
-            letterSpacing=style.spacing
-            typeface=Typeface.create(when(style.font) {
+            letterSpacing=clip.style.spacing
+            typeface=Typeface.create(when(clip.style.font) {
                 "Serif" -> "serif"; "Mono" -> "monospace"; else -> "sans-serif"
-            },if(style.font=="Bold") Typeface.BOLD else Typeface.NORMAL)
+            },if(clip.style.font=="Bold") Typeface.BOLD else Typeface.NORMAL)
             color=when(clip.titleColor) {
                 "Gold" -> 0xFFFFDF62.toInt(); "Blue" -> 0xFF92DDFF.toInt()
                 "Pink" -> 0xFFFFABCE.toInt(); else -> Color.WHITE
             }
-            if(style.decoration=="Shadow") setShadowLayer(8f,3f,5f,Color.BLACK)
+            if(clip.style.decoration=="Shadow") setShadowLayer(8f,3f,5f,Color.BLACK)
         }
         val maxWidth=(960f*width/min(width,height)).toInt()
         val textWidth=ceil(value.lines().maxOf { paint.measureText(it) }).toInt().coerceIn(12,maxWidth)
