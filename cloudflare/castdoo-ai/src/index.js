@@ -1,6 +1,6 @@
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
-const LIMITS = { low: 512, medium: 1536, high: 3072 };
+const LIMITS = { low: 320, medium: 640, high: 1280 };
 const json = (body, status=200) => new Response(JSON.stringify(body), {status, headers:{"content-type":"application/json","cache-control":"no-store"}});
 function keys(env) {
   return Array.from({length:10},(_,i)=>env["GROQ_KEY_"+(i+1)]).filter(x=>typeof x==="string"&&x.trim());
@@ -28,7 +28,7 @@ async function firebaseUser(token, project) {
 function pickModel(level, count) {
   // Start with the strongest model. Rotate to the fast model on a bounded
   // schedule only for low-effort requests; never silently downgrade high effort.
-  if(level==="low" && Math.floor(Date.now()/600000)%3===2 && count>0) return MODELS.low;
+  if(level==="low") return MODELS.low;
   return MODELS[level]||MODELS.high;
 }
 export default {
@@ -39,7 +39,7 @@ export default {
     if(!uid) return json({error:"unauthorized"},401);
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
     const level=["low","medium","high"].includes(body.thinking)?body.thinking:"medium";
-    const messages=Array.isArray(body.messages)?body.messages.slice(-20):[];
+    const messages=Array.isArray(body.messages)?body.messages.slice(-8):[];
     const validText=m=>typeof m.content==="string" && m.content.length<=12000;
     const validImage=m=>m.role==="user" && Array.isArray(m.content) && m.content.length===2 &&
       m.content[0]?.type==="text" && typeof m.content[0].text==="string" && m.content[0].text.length<=12000 &&
@@ -50,7 +50,9 @@ export default {
     const hasImage=messages.some(m=>Array.isArray(m.content));
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
     const model=hasImage?"meta-llama/llama-4-scout-17b-16e-instruct":pickModel(level,pool.length);
-    const safeMessages=[{role:"system",content:"You are CastDoo AI. Answer clearly and accurately. Never claim to have performed actions on the device unless a trusted tool confirms it."},...messages.map(m=>({role:m.role,content:m.content}))];
+    const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
+    const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
+    const safeMessages=[{role:"system",content:"You are CastDoo AI. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code. Never claim unverified actions. User memory: "+memory+"\nUser preferences: "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
     const seed=new Uint32Array(1);crypto.getRandomValues(seed);
@@ -61,13 +63,13 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:LIMITS[level],stream:false}),
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{})}),
           signal:AbortSignal.timeout(35000)
         });
       }catch{continue}
       if(res.status===429)return json({error:"provider_rate_limited",retryAfter:res.headers.get("retry-after")||"60"},429);
       if(res.status===401||res.status===403||res.status>=500)continue;
-      if(!res.ok)return json({error:"provider_error",status:res.status},502);
+      if(!res.ok){let e={};try{e=await res.json()}catch{}return json({error:"provider_error",provider_status:res.status,provider_code:e?.error?.code||e?.error?.type||"unknown"},502);}
       const result=await res.json();
       return json({answer:result.choices?.[0]?.message?.content||"",model,thinking:level,usage:result.usage||null});
     }
