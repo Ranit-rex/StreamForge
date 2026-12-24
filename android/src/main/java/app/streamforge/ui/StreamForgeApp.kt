@@ -246,12 +246,12 @@ fun StreamForgeApp(
     }
     val betaKey = "creator_beta_" + (betaUser ?: "guest")
     var betaTester by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey, false)) }
-    var aiEnabled by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_shortcut", true)) }
+    var shortcutEnabled by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_shortcut", true)) }
     var aiBlack by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_black", false)) }
     var showNewAi by remember(betaKey, betaTester) { mutableStateOf(false) }
     var showEditor by remember(betaKey, betaTester) { mutableStateOf(false) }
     val setShortcut: (Boolean) -> Unit = {
-        aiEnabled = it
+        shortcutEnabled = it
         prefs.edit().putBoolean(betaKey + "_shortcut", it).apply()
     }
     val setAiBlack: (Boolean) -> Unit = {
@@ -435,7 +435,9 @@ fun StreamForgeApp(
 
     fun executeCreatorPlan(plan: List<CreatorAction>): String {
         if (!betaTester || betaUser != betaAuth.currentUser?.uid) return "Beta Tester is off."
-        val config = setOf(CreatorControl.NOISE, CreatorControl.ADAPTIVE, CreatorControl.QUALITY, CreatorControl.RATE, CreatorControl.FPS)
+        val mix = plan.any { it.control == CreatorControl.MIC || it.control == CreatorControl.GAME }
+        if (mix && StreamService.recording.value) return "Stop recording before changing live levels. No changes made."
+        val config = setOf(CreatorControl.ASPECT, CreatorControl.NOISE, CreatorControl.ADAPTIVE, CreatorControl.QUALITY, CreatorControl.RATE, CreatorControl.FPS)
         if (plan.any { it.control in config } && (StreamService.streaming.value ||
                 StreamService.recording.value || StreamService.studioPreviewReady.value)) {
             return "Stop the preview, live stream or recording before changing stream settings. No changes made."
@@ -446,6 +448,18 @@ fun StreamForgeApp(
         for (step in plan.sortedBy { if (it.control == CreatorControl.QUALITY) 0 else 1 }) {
             val on = step.value == "on"
             when (step.control) {
+                CreatorControl.MIC -> {
+                    microphoneGain = step.value.toFloat() / 100f
+                    edit.putFloat("audio_mic_gain", microphoneGain)
+                }
+                CreatorControl.GAME -> {
+                    gameGain = step.value.toFloat() / 100f
+                    edit.putFloat("audio_game_gain", gameGain)
+                }
+                CreatorControl.ASPECT -> {
+                    streamAspect = outputAspects.first { it.id == step.value }
+                    edit.putString("stream_aspect", streamAspect.id)
+                }
                 CreatorControl.NOISE -> {
                     audioEnhancements = on
                     edit.putBoolean("audio_enhancements", on)
@@ -496,15 +510,25 @@ fun StreamForgeApp(
                 }
                 CreatorControl.STATUS -> {
                     fun state(enabled: Boolean) = if (enabled) "on" else "off"
-                    result += "Stream · ${selectedQuality.label} at $selectedStreamFps FPS · $targetBitrateMbps Mbps\n" +
+                    result += "Stream · ${streamAspect.id} · ${selectedQuality.label} at $selectedStreamFps FPS · $targetBitrateMbps Mbps\n" +
+                        "Mic ${(microphoneGain * 100).roundToInt()}% · Game ${(gameGain * 100).roundToInt()}%\n" +
                         "Adaptive bitrate ${state(adaptiveBitrate)} · Noise cancellation ${state(audioEnhancements)}\n" +
-                        "Keep screen awake ${state(keepScreenAwake)} · Floating AI ${state(aiEnabled)}"
+                        "Keep screen awake ${state(keepScreenAwake)} · Floating AI ${state(shortcutEnabled)}"
                     continue
                 }
             }
             result += step.description
         }
         edit.apply()
+        if (mix && StreamService.streaming.value && !StreamService.recording.value) {
+            runCatching {
+                context.startService(Intent(context, StreamService::class.java).apply {
+                    action = StreamService.ACTION_UPDATE_AUDIO_MIX
+                    putExtra(StreamService.EXTRA_MIC_GAIN, microphoneGain)
+                    putExtra(StreamService.EXTRA_GAME_GAIN, gameGain)
+                })
+            }.onFailure { result += "Levels saved. Could not update the running stream." }
+        }
         if (plan.any { it.control in config }) result += "Saved for your next session."
         if (plan.last().control == CreatorControl.NAVIGATE && result.size > 1) {
             android.widget.Toast.makeText(context, result.joinToString(" · "), android.widget.Toast.LENGTH_SHORT).show()
@@ -744,8 +768,8 @@ fun StreamForgeApp(
                                     else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                                 }
                             },
-                            aiEnabled = aiEnabled,
-                            onAiEnabled = setShortcut,
+                            shortcutEnabled = shortcutEnabled,
+                            onShortcutEnabled = setShortcut,
                             betaTester = betaTester,
                             onBetaTester = {
                                 betaTester = it
@@ -989,7 +1013,7 @@ fun StreamForgeApp(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     InfoTile("Output", "${streamOutputSize.first}×${streamOutputSize.second}", Modifier.weight(1f))
                                     InfoTile("Frame rate", "${selectedStreamFps} FPS", Modifier.weight(1f))
-                                    InfoTile("Bitrate", "${selectedQuality.bitrate / 1_000_000.0} Mbps", Modifier.weight(1f))
+                                    InfoTile("Bitrate", "$targetBitrateMbps Mbps", Modifier.weight(1f))
                                 }
                                 Text("4K requires a capable encoder and strong, stable upload speed. Adaptive bitrate responds to network congestion.", color = Muted, fontSize = 10.sp)
                                     }
@@ -1112,7 +1136,7 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (betaTester && aiEnabled && !showNewAi && !showEditor && !keyboardOpen && !compactMode) {
+            if (betaTester && shortcutEnabled && !showNewAi && !showEditor && !keyboardOpen && !compactMode) {
                 BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
@@ -1753,7 +1777,7 @@ private fun SettingsPanel(
     audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
     keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
     betaTester: Boolean, onBetaTester: (Boolean) -> Unit,
-    aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
+    shortcutEnabled: Boolean, onShortcutEnabled: (Boolean) -> Unit,
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
@@ -1822,7 +1846,7 @@ private fun SettingsPanel(
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Floating AI shortcut", color = AppText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = aiEnabled, onCheckedChange = onAiEnabled)
+                    Switch(checked = shortcutEnabled, onCheckedChange = onShortcutEnabled)
                 }
             }
         }

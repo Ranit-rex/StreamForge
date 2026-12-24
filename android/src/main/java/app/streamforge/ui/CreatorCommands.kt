@@ -5,7 +5,7 @@ internal enum class CreatorControl(val label: String) {
     AWAKE("Keep screen awake"), ADAPTIVE("Adaptive bitrate"), NOISE("Noise cancellation"),
     SHORTCUT("Floating AI"), THEME("App theme"), CHAT_THEME("Assistant theme"),
     QUALITY("Stream quality"), FPS("Frame rate"), RATE("Video bitrate"),
-    NAVIGATE("Open"), STATUS("Show settings")
+    MIC("Mic level"), GAME("Game audio"), ASPECT("Stream format"), NAVIGATE("Open"), STATUS("Show settings")
 }
 
 internal data class CreatorAction(val control: CreatorControl, val value: String) {
@@ -13,6 +13,7 @@ internal data class CreatorAction(val control: CreatorControl, val value: String
         CreatorControl.STATUS -> control.label
         CreatorControl.NAVIGATE -> "Open $value"
         CreatorControl.FPS -> "Frame rate · $value FPS"
+        CreatorControl.GAME, CreatorControl.MIC -> "${control.label} · $value%"
         CreatorControl.RATE -> "Video bitrate · $value Mbps"
         else -> control.label + " · " + value.replaceFirstChar { it.uppercase() }
     }
@@ -21,8 +22,10 @@ internal data class CreatorAction(val control: CreatorControl, val value: String
 internal object CreatorCommands {
     val examples = listOf("Show settings", "Open video editor", "Enable noise cancellation",
         "Keep screen awake on", "Turn off adaptive bitrate", "Enable floating AI",
-        "Set 1080p and 60 fps", "Set bitrate to 4 Mbps", "App theme black", "White mode", "Open scenes")
+        "Set 1080p and 60 fps", "Set bitrate to 4 Mbps", "App theme black", "White mode", "Open scenes",
+        "Set mic volume to 80%", "Game audio 50 percent", "Set aspect ratio to 9:16")
     val presets = mapOf(
+        "vertical live" to "Set 9:16 and 720p and 30 fps and open studio",
         "game night" to "Set 1080p and 60 fps and enable noise cancellation and open studio",
         "save data" to "Set 480p and 30 fps and enable adaptive bitrate",
         "studio setup" to "Keep screen awake on and enable noise cancellation and open studio"
@@ -47,6 +50,7 @@ internal object CreatorCommands {
         "सेटिंग्स" to "settings", "सेटिंग" to "settings", "सेट" to "set", "स्टूडियो" to "studio",
         "वीडियो एडिटर" to "video editor", "नॉइज़ कैंसलेशन" to "noise cancellation",
         "नॉइस कैंसलेशन" to "noise cancellation", "डार्क मोड" to "dark mode", "व्हाइट मोड" to "white mode",
+        "माइक" to "mic", "वॉल्यूम" to "volume", "परसेंट" to "percent", "गेम ऑडियो" to "game audio",
         "ब्लैक मोड" to "black mode", "और" to "and", "एफपीएस" to "fps"
     )
     private fun normalize(raw: String): String {
@@ -80,6 +84,17 @@ internal object CreatorCommands {
         if (page != s) return pages[page]?.let { CreatorAction(CreatorControl.NAVIGATE, it) }
         if (s == "keep screen on" || s == "keep screen awake") return CreatorAction(CreatorControl.AWAKE, "on")
         val explicit = s.replace(Regex("^set (?:the )?"), "")
+        val level = Regex("(mic|microphone|game)(?: audio)?(?: ka)?(?: volume| level| gain)? (?:to )?([0-9]{1,3}) *(?:%|percent)")
+            .matchEntire(explicit)
+        if (level != null) {
+            val amount = level.groupValues[2].toInt()
+            if (amount !in 0..200) return null
+            return CreatorAction(if (level.groupValues[1] == "game") CreatorControl.GAME else CreatorControl.MIC, amount.toString())
+        }
+        val ratio = explicit.replace(Regex("^(?:stream )?(?:aspect ratio |format |ratio )?(?:to )?"), "")
+            .replace(Regex(" *(?:by|:|to) *"), ":")
+        if (ratio in setOf("16:9", "9:16", "1:1", "4:5", "5:4", "4:3", "3:2", "2:3", "3:4", "21:9"))
+            return CreatorAction(CreatorControl.ASPECT, ratio)
         val theme = Regex("(?:(app|ai|assistant) )?(?:theme |switch to )?(dark|black|white|light)(?: mode| theme)?(?: on)?")
         val toggles = mapOf("on" to listOf("turn on", "switch on", "enable", "activate", "on", "chalu", "chaalu"),
             "off" to listOf("turn off", "switch off", "disable", "deactivate", "off", "band"))
@@ -95,18 +110,22 @@ internal object CreatorCommands {
                 explicit.startsWith("$token ") -> explicit.removePrefix("$token ")
                 explicit.endsWith(" $token") -> explicit.removeSuffix(" $token")
                 else -> continue
-            }.removePrefix("the ").removeSuffix(" ko").removeSuffix(" to")
+            }.removePrefix("turn ").removePrefix("switch ").removePrefix("the ")
+                .removeSuffix(" ko").removeSuffix(" to")
             features[target]?.let { return CreatorAction(it, value) }
             themeAction(target, value == "on")?.let { return it }
         }
         val setting = explicit.replace(Regex("^(?:stream |live )?(?:(?:resolution|quality|frame rate|fps|bitrate|bit rate) (?:to )?)?"), "")
             .replace(" ", "")
-        if (setting in setOf("360p", "480p", "720p", "1080p", "1440p", "4k", "2160p"))
+        val rateRequested = explicit.contains("bitrate") || explicit.contains("bit rate")
+        val fpsRequested = explicit.startsWith("fps ") || explicit.startsWith("frame rate ")
+        val qualityRequested = explicit.contains("quality ") || explicit.contains("resolution ")
+        if (!rateRequested && !fpsRequested && setting in setOf("360p", "480p", "720p", "1080p", "1440p", "4k", "2160p"))
             return CreatorAction(CreatorControl.QUALITY, if (setting in setOf("4k","2160p")) "4K" else setting)
-        if (setting.matches(Regex("(15|30|45|60|90)fps")) ||
-            ((explicit.startsWith("fps ") || explicit.startsWith("frame rate ")) && setting in listOf("15","30","45","60","90")))
+        if (!rateRequested && !qualityRequested && (setting.matches(Regex("(15|30|45|60|90)fps")) ||
+            (fpsRequested && setting in listOf("15","30","45","60","90"))))
             return CreatorAction(CreatorControl.FPS, setting.removeSuffix("fps"))
-        if (setting.matches(Regex("[0-9]{1,2}(?:\\.[0-9])?mbps"))) {
+        if (!qualityRequested && !fpsRequested && setting.matches(Regex("[0-9]{1,2}(?:\\.[0-9])?mbps"))) {
             val number = setting.removeSuffix("mbps")
             if (number.toFloat() in 0.8f..35f) return CreatorAction(CreatorControl.RATE, number)
         }

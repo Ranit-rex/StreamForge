@@ -108,6 +108,7 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
                             session.edit(clip.copy(volume = if (clip.volume == 0f) 1f else 0f))
                         }
                         ToolButton(if (track == null) "Add audio" else "Replace audio") { pick("audio") }
+                        ToolButton("Extract from video") { pick("extract") }
                         if (track != null) ToolButton("Remove audio") { session.change(p.copy(audio = null)) }
                     }
                     if (track != null) {

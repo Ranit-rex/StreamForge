@@ -201,7 +201,7 @@ internal fun CastDooNewAiPopup(
         catch (_: Exception) { toast = "No compatible app available" }
     }
     val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
+        if (result.resultCode == android.app.Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
             if (mode == "Notes") draft = "$draft $it".trim()
             else submit(it)
         }
@@ -475,6 +475,7 @@ internal fun CastDooNewAiPopup(
                             "Projects" -> {
                                 if (value.isNotEmpty()) action("Create project") {
                                     openChat(java.util.UUID.randomUUID().toString())
+                                    selectMode("Notes")
                                     draft = "Project • $value"
                                     send()
                                 }
@@ -555,7 +556,7 @@ internal fun CastDooNewAiPopup(
                                 action("Cancel") { pending = null; panel = "" }
                             }
                             "Commands" -> {
-                                Text("Tap an example to try it. Use “and” to combine actions. Put navigation last.", color = AiMuted)
+                                Text("Tap an example to try it. Use “and” to combine actions. Put navigation last. Mic and game levels from 0% to 200% apply to a live stream right away.", color = AiMuted)
                                 action("Open automations") { panel = "Automations" }
                                 CreatorCommands.examples.forEach { example ->
                                     action(example) {

@@ -98,6 +98,7 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
         runCatching {
             when (kind) {
                 "audio" -> audio.launch(arrayOf("audio/*"))
+                "extract" -> audio.launch(arrayOf("video/*"))
                 "overlay" -> overlay.launch(arrayOf("image/*"))
                 else -> clips.launch(arrayOf("video/*", "image/*"))
             }
@@ -129,9 +130,10 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = ::leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                        Text("Video Editor", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
+                        Text(if (project.clips.isEmpty()) "Video Editor" else "Edit", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         if (!output.running && !session.loading) {
+                            IconButton(onClick = { session.pause(); dialog = "Drafts" }) { Icon(Icons.Outlined.FolderOpen, "Saved drafts") }
                             IconButton(onClick = session::undo, enabled = session.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
                             IconButton(onClick = session::redo, enabled = session.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
                             if (project.clips.isNotEmpty()) Button(
@@ -167,6 +169,9 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                             Text("Start a new edit", fontSize = 24.sp, fontWeight = FontWeight.Bold)
                             Text("Choose videos and photos for your timeline. CastDoo saves your draft on this device.",
                                 color = editMuted, lineHeight = 20.sp, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
+                            if (session.savedNames.isNotEmpty()) TextButton(onClick = { dialog = "Drafts" }) {
+                                Text("My drafts (${session.savedNames.size})")
+                            }
                             Button(onClick = { pick("clips") }, modifier = Modifier.fillMaxWidth().height(48.dp),
                                 shape = RoundedCornerShape(16.dp)) { Text("Add videos and photos") }
                         }
@@ -214,7 +219,9 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
             }
         }
 
-        if (dialog.isNotBlank()) {
+        if (dialog == "Drafts") {
+            EditDrafts(session) { dialog = "" }
+        } else if (dialog.isNotBlank()) {
             AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
                 text = {
                     when (dialog) {
@@ -301,7 +308,7 @@ private fun ClipStrip(session: EditorSession) {
                 if (active) {
                     val fraction = (session.position - session.project.startOf(index)).toFloat() / clip.length
                     Canvas(Modifier.fillMaxSize()) {
-                        val x = size.width * fraction
+                        val x = size.width * fraction.coerceIn(0f, 1f)
                         drawLine(Color.White, androidx.compose.ui.geometry.Offset(x, 0f),
                             androidx.compose.ui.geometry.Offset(x, size.height), strokeWidth = 2.dp.toPx())
                     }

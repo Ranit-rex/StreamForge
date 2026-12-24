@@ -20,6 +20,9 @@ internal class EditorSession(private val context: Context, user: String) {
     private val prefs = context.getSharedPreferences("castdoo_edit_$user", Context.MODE_PRIVATE)
     private val undoStack = mutableStateListOf<EditSnapshot>()
     private val redoStack = mutableStateListOf<EditSnapshot>()
+    private val library = context.getSharedPreferences("castdoo_saved_edits_$user", Context.MODE_PRIVATE)
+    var savedNames by mutableStateOf(library.all.keys.sorted())
+        private set
     private val initial = prefs.getString("timeline", null)
     var project by mutableStateOf(initial?.let { runCatching { EditProject.decode(it) }.getOrNull() } ?: EditProject())
         private set
@@ -37,6 +40,24 @@ internal class EditorSession(private val context: Context, user: String) {
         private set
     var problem by mutableStateOf("")
     private var pending: EditSnapshot? = null
+
+    fun saveCopy(name: String) {
+        if (name.isBlank() || name in savedNames || project.clips.isEmpty()) return
+        commit()
+        library.edit().putString(name, project.encode()).apply()
+        savedNames = (savedNames + name).sorted()
+    }
+
+    fun openCopy(name: String) {
+        val copy = runCatching { EditProject.decode(library.getString(name, null).orEmpty()) }.getOrNull()
+        if (copy == null) problem = "This draft could not be read."
+        else change(copy, 0L)
+    }
+
+    fun removeCopy(name: String) {
+        library.edit().remove(name).apply()
+        savedNames = savedNames - name
+    }
 
     private fun snapshot() = EditSnapshot(project, position)
     private fun save() {
@@ -167,7 +188,10 @@ internal class EditorSession(private val context: Context, user: String) {
     suspend fun preview() {
         if (project.clips.isEmpty()) return
         delay(250)
-        val instance = CompositionPlayer.Builder(context).build()
+        val instance = runCatching { CompositionPlayer.Builder(context).build() }.getOrElse {
+            problem = "Could not start preview on this device."
+            return
+        }
         try {
             instance.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
@@ -194,7 +218,7 @@ internal class EditorSession(private val context: Context, user: String) {
                 player = null
                 playing = false
             }
-            instance.release()
+            runCatching { instance.release() }
         }
     }
 }

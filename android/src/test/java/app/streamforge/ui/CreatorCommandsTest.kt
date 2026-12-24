@@ -20,6 +20,16 @@ class CreatorCommandsTest {
         assertEquals(CreatorAction(CreatorControl.THEME, "black"), CreatorCommands.parse("App theme black")?.single())
     }
 
+    @Test fun levelsAndFormatRecognizeSpokenUnitsAndEnforceLimits() {
+        val plan = CreatorCommands.parse("Set mic volume to 75 percent and game audio 140% and set 9 by 16")
+        assertEquals(listOf("75", "140", "9:16"), plan?.map { it.value })
+        assertNull(CreatorCommands.parse("set game volume to 201%"))
+        assertNull(CreatorCommands.parse("set 99:1"))
+        assertNull(CreatorCommands.parse("set bitrate to 720p"))
+        assertEquals(CreatorCommands.parse("disable noise cancellation"), CreatorCommands.parse("turn noise cancellation off"))
+        assertEquals(CreatorCommands.parse("set mic level to 80%"), CreatorCommands.parse("mic ka volume 80 percent kar do"))
+    }
+
     @Test fun savedRoutinesValidateEveryStepAndPreserveOrder() {
         val routines = mapOf("demo" to "Please set 720p and 30 FPS then turn on adaptive bitrate and open studio")
         val plan = CreatorCommands.parse("Run demo", routines)
