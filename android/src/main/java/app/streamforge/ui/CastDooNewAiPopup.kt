@@ -157,10 +157,7 @@ internal fun CastDooNewAiPopup(
         if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
         aiBusy = true
         val history = JSONArray()
-        messages.takeLast(12).forEachIndexed { i, msg ->
-            history.put(JSONObject().put("role", if (i % 2 == 0) "user" else "assistant").put("content", msg))
-        }
-        history.put(JSONObject().put("role", "user").put("content", question))
+        // Local device-command output is not trusted AI chat history.\n        history.put(JSONObject().put("role", "user").put("content", question))
         user.getIdToken(false).addOnCompleteListener { tokenTask ->
             val token = if (tokenTask.isSuccessful) tokenTask.result?.token else null
             if (token.isNullOrBlank()) {
