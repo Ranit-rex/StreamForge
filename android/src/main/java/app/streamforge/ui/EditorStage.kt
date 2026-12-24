@@ -42,8 +42,11 @@ internal fun EditStage(session:EditorSession,tool:String,modifier:Modifier) {
     val transform=rememberTransformableState { zoom,pan,degrees ->
         val c=session.current
         if(c!=null && !session.locked && bounds.width>0 && bounds.height>0) {
-            val x=pan.x/bounds.width
-            val y=pan.y/bounds.height
+            // A pinch may report centroid drift as pan. Keep zoom anchored instead of
+            // accidentally moving or rotating the clip while scaling it.
+            val pinching = kotlin.math.abs(zoom - 1f) > .002f || kotlin.math.abs(degrees) > .05f
+            val x=if(pinching) 0f else pan.x/bounds.width
+            val y=if(pinching) 0f else pan.y/bounds.height
             when(tool) {
                 "Overlay" -> session.edit(c.copy(overlayX=(c.overlayX+2*x).coerceIn(-.95f,.95f),
                     overlayY=(c.overlayY-2*y).coerceIn(-.95f,.95f),overlaySize=(c.overlaySize*zoom).coerceIn(.05f,1f)),true)
@@ -52,7 +55,7 @@ internal fun EditStage(session:EditorSession,tool:String,modifier:Modifier) {
                 else -> {
                     val k=c.style.at(session.localTime())
                     session.putKey(k.copy(x=(k.x+x).coerceIn(0f,1f),y=(k.y+y).coerceIn(0f,1f),
-                        scale=(k.scale*zoom).coerceIn(.1f,8f), rotation=(k.rotation-degrees)%360f),true)
+                        scale=(k.scale*zoom).coerceIn(.1f,8f), rotation=k.rotation),true)
                 }
             }
         }
