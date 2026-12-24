@@ -16,10 +16,29 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.*
 import java.io.File
+import android.media.MediaCodecList
+import android.os.PowerManager
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.VideoEncoderSettings
 
 /** Render into cache. Publish a new file only on success. A cancelled edit never overwrites an input. */
 @OptIn(UnstableApi::class)
 internal class EditorOutput(private val context: Context, private val scope: CoroutineScope) {
+    private val backlog = mutableStateListOf<EditProject>()
+    val count get() = backlog.size
+    fun queue(p: EditProject) { if(p.clips.isNotEmpty() && !running) backlog.add(p) }
+    fun remove(index:Int) { if(index in backlog.indices) backlog.removeAt(index) }
+    fun list() = backlog.map { it.options.title + "  ·  " + it.resolution + "p" }
+    fun runQueue() { if(!running && backlog.isNotEmpty()) start(backlog.removeAt(0)) }
+    private var preparing: Job? = null
+    private var pausedInput: Pair<EditProject,Uri?>? = null
+    private var old: File? = null
+    var paused by mutableStateOf(false)
+        private set
+    var pausable by mutableStateOf(false)
+        private set
+    var batch by mutableStateOf(false)
+    var info by mutableStateOf("")
     private var transformer: Transformer? = null
     private var temp: File? = null
     private var poller: Job? = null
@@ -34,6 +53,11 @@ internal class EditorOutput(private val context: Context, private val scope: Cor
 
     private fun finish() {
         poller?.cancel()
+        old?.delete()
+        old=null
+        paused=false
+        pausable=false
+        pausedInput=null
         temp?.delete()
         temp = null
         transformer = null
@@ -43,15 +67,52 @@ internal class EditorOutput(private val context: Context, private val scope: Cor
 
     fun cancel() {
         if (!running || saving) return
+        preparing?.cancel()
+        batch=false
         runCatching { transformer?.cancel() }
         finish()
         message = "Export cancelled. Your draft is safe."
     }
 
-    fun start(project: EditProject, destination: Uri? = null) {
+    fun togglePause() {
+        if (!pausable || saving) return
+        if (paused) {
+            val (p,d) = pausedInput ?: return
+            running=false
+            paused=false
+            start(p,d,true)
+        } else {
+            poller?.cancel()
+            transformer?.cancel()
+            transformer=null
+            old=temp
+            temp=null
+            paused=true
+        }
+    }
+
+    private fun checkExport(p: EditProject):String {
+        require(p.missing(context).isEmpty()) { "Relink missing media first." }
+        val (w,h)=p.frame()
+        val bytes=p.duration*(p.options.mbps*125L+28L)*2+64_000_000L
+        require(context.cacheDir.usableSpace > bytes) { "Free at least ${bytes/1_000_000} MB of space." }
+        if (android.os.Build.VERSION.SDK_INT>=29 && context.getSystemService(PowerManager::class.java)!!.currentThermalStatus>=PowerManager.THERMAL_STATUS_SEVERE)
+            error("Phone is hot. Let it cool before exporting.")
+        val mime=if(p.options.codec=="HEVC") MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
+        val supported=MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { encoder ->
+            encoder.isEncoder && runCatching {
+                val video=encoder.getCapabilitiesForType(mime).videoCapabilities ?: return@runCatching false
+                video.areSizeAndRateSupported(maxOf(w,h),minOf(w,h),p.options.fps.toDouble()) ||
+                    video.areSizeAndRateSupported(w,h,p.options.fps.toDouble())
+            }.getOrDefault(false)
+        }
+        require(supported) { "Encoder cannot handle this preset. Try 720p at 30 fps with H264." }
+        return mime
+    }
+
+    fun start(project: EditProject, destination: Uri? = null, resume:Boolean=false) {
         if (running || project.clips.isEmpty()) return
-        if (destination != null && (project.clips.any { it.uri == destination.toString() || it.overlay == destination.toString() }
-                    || project.audio?.uri == destination.toString())) {
+        if (destination != null && destination.toString() in project.sources()) {
             message = "Choose a new file for the export."
             return
         }
@@ -61,9 +122,17 @@ internal class EditorOutput(private val context: Context, private val scope: Cor
         progress = 0
         val file = File(context.cacheDir, "castdoo_edit_${System.nanoTime()}.mp4")
         temp = file
-        try {
-            val worker = Transformer.Builder(context)
-                .setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)
+        pausable=false
+        info="Checking files and encoder…"
+        preparing = scope.launch {
+          try {
+            val mime=withContext(Dispatchers.IO) { checkExport(project) }
+            info="Preparing audio and effects…"
+            val inputs=withContext(Dispatchers.IO) { project.composition(context, preview=false) }
+            val encoder=DefaultEncoderFactory.Builder(context).setEnableFallback(true)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(project.options.mbps*1000000).build()).build()
+            val worker = Transformer.Builder(context).setEncoderFactory(encoder)
+                .setVideoMimeType(mime).setAudioMimeType(MimeTypes.AUDIO_AAC)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (temp != file) return
@@ -71,21 +140,31 @@ internal class EditorOutput(private val context: Context, private val scope: Cor
                         poller?.cancel()
                         scope.launch {
                             try {
-                                completed = withContext(Dispatchers.IO + NonCancellable) { publish(file, destination) }
+                                val result = withContext(Dispatchers.IO + NonCancellable) { publish(file, destination) }
+                                if (!batch || backlog.isEmpty()) completed=result
                                 message = if (destination == null) "Saved in Movies/CastDoo" else "MP4 saved"
                             } catch (e: Exception) {
+                                batch=false
                                 message = "Save failed. ${e.message.orEmpty()}"
-                            } finally { finish() }
+                            } finally {
+                                finish()
+                                if (batch && backlog.isNotEmpty() && isActive) runQueue() else batch=false
+                            }
                         }
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
                         if (temp != file) return
+                        batch=false
                         message = "Export failed. Check the source files or try 720p. ${exportException.errorCodeName}"
                         finish()
                     }
                 }).build()
             transformer = worker
-            worker.start(project.composition(context, preview = false), file.absolutePath)
+            if(resume) worker.resume(inputs,file.absolutePath,checkNotNull(old).absolutePath)
+            else worker.start(inputs,file.absolutePath)
+            info="Rendering…"
+            pausedInput=project to destination
+            pausable=!resume && inputs.sequences.size==1
             poller = scope.launch {
                 val holder = ProgressHolder()
                 while (running && !saving) {
@@ -93,10 +172,14 @@ internal class EditorOutput(private val context: Context, private val scope: Cor
                     delay(350)
                 }
             }
-        } catch (error: Exception) {
-            runCatching { transformer?.cancel() }
-            finish()
-            message = "Could not export. ${error.message ?: "Check source files"}"
+          } catch (error: CancellationException) {
+              throw error
+          } catch (error: Exception) {
+              batch=false
+              runCatching { transformer?.cancel() }
+              finish()
+              message = "Could not export. ${error.message ?: "Check source files"}"
+          }
         }
     }
 

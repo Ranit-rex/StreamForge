@@ -15,21 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Menu
-import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,8 +42,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import android.content.Intent
@@ -68,7 +51,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONArray
@@ -79,15 +61,15 @@ private const val NewAiName = "CastDoo AI"
 private data class NewAiMenuItem(val label: String, val icon: ImageVector)
 
 private val NewAiMenu = listOf(
-    NewAiMenuItem("Commands", Icons.Outlined.AutoAwesome),
-    NewAiMenuItem("Automations", Icons.Outlined.Bolt),
-    NewAiMenuItem("Projects", Icons.Outlined.FolderOpen),
-    NewAiMenuItem("Usage & limits", Icons.Outlined.BarChart),
-    NewAiMenuItem("Memory", Icons.Outlined.BookmarkBorder),
-    NewAiMenuItem("Upcoming", Icons.Outlined.Schedule),
-    NewAiMenuItem("Connections", Icons.Outlined.Link),
-    NewAiMenuItem("Shared links", Icons.Outlined.Share),
-    NewAiMenuItem("Tools", Icons.Outlined.Bolt),
+    NewAiMenuItem("Commands", CreatorIcons.TerminalWindow),
+    NewAiMenuItem("Automations", CreatorIcons.Lightning),
+    NewAiMenuItem("Projects", CreatorIcons.FolderOpen),
+    NewAiMenuItem("Usage & limits", CreatorIcons.ChartBar),
+    NewAiMenuItem("Memory", CreatorIcons.Bookmark),
+    NewAiMenuItem("Upcoming", CreatorIcons.Clock),
+    NewAiMenuItem("Connections", CreatorIcons.Link),
+    NewAiMenuItem("Shared links", CreatorIcons.Share),
+    NewAiMenuItem("Tools", CreatorIcons.SlidersHorizontal),
 )
 
 @Composable
@@ -144,6 +126,7 @@ internal fun CastDooNewAiPopup(
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Agent") ?: "Agent") }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
+    val bot = mode == "Bot"
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
@@ -184,10 +167,10 @@ internal fun CastDooNewAiPopup(
             !explicit && mode == "Notes" -> send(text)
             text.lowercase() in setOf("commands", "help", "/help") -> panel = "Commands"
             else -> {
-                val plan = CreatorCommands.parse(text, routines)
+                val plan = CastDooBot.plan(text, routines)
                 when {
-                    plan == null -> send(text, "I couldn't match this to a CastDoo command. No changes made. Open Commands for examples or use Notes to save text.", draft.trim() == text)
-                    mode == "Auto" || plan.singleOrNull()?.control == CreatorControl.STATUS -> runPlan(text, plan)
+                    plan == null -> send(text, "No changes made. Type / to see supported commands.", draft.trim() == text)
+                    (mode == "Auto" || bot) || plan.singleOrNull()?.control == CreatorControl.STATUS -> runPlan(text, plan)
                     else -> {
                         pending = text to plan
                         panel = "Review actions"
@@ -245,49 +228,43 @@ internal fun CastDooNewAiPopup(
             Icon(icon, contentDescription = description, tint = AiText, modifier = Modifier.size(24.dp))
         }
     }
-    @Composable fun option(title: String, action: () -> Unit) {
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AiPanel)
-            .clickable(onClick = action).padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text(title, color = AiText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-            Icon(Icons.Outlined.ArrowUpward, null, tint = AiBlue, modifier = Modifier.size(20.dp).rotate(45f))
-        }
-    }
     Surface(Modifier.fillMaxSize(), color = surface) {
         Box(Modifier.fillMaxSize().creatorSafeArea()) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    iconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onDismiss)
-                    iconButton(Icons.Outlined.Menu, "Open menu") { drawerOpen = true }
-                    Text(NewAiName, color = AiText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 4.dp))
-                    iconButton(if (black) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                        if (black) "Use white mode" else "Use black mode") { onBlack(!black) }
-                    iconButton(Icons.Outlined.Edit, "New chat") { openChat() }
+                    iconButton(CreatorIcons.ArrowLeft, "Back", onDismiss)
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { panel = "Mode" }
+                        .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (bot) "Command Bot" else if (mode == "Agent") "CastDoo Agent" else mode,
+                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiText, maxLines = 1,
+                            modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
+                        Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
+                    }
+                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
+                    iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (messages.isEmpty()) {
-                        Column(
-                            Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()).padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Outlined.AutoAwesome, null, tint = AiBlue, modifier = Modifier.size(32.dp))
-                            Text(if (firstName.isEmpty()) "What would you like to do?" else "Hi, $firstName",
-                                color = AiText, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
+                            .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
+                                null, tint = AiBlue, modifier = Modifier.size(40.dp))
                             Text(when (mode) {
-                                "Notes" -> "Write a note, dictate it or attach a file. Notes stay on this device."
-                                "Auto" -> "Speak or type a command. Auto runs supported actions immediately."
-                                else -> "Control CastDoo by voice or text. Review each action before it runs."
-                            }, color = AiMuted, fontSize = 14.sp, lineHeight = 20.sp)
-                            Spacer(Modifier.height(8.dp))
-                            if (mode != "Notes") {
-                                option("Show settings") { submit("Show settings") }
-                                option("Enable noise cancellation") { submit("Enable noise cancellation") }
-                                option("Run studio setup") { submit("Run studio setup") }
-                            } else {
-                                option("Search saved notes") { panel = "Search chats" }
-                                option("Open memory") { panel = "Memory" }
-                            }
+                                "Bot" -> "Your local bot"
+                                "Notes" -> "Quick notes"
+                                else -> if (firstName.isBlank()) "What’s the plan?" else "Hi, $firstName"
+                            }, color = AiText, fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
+                            Text(when (mode) {
+                                "Bot" -> "Type / for commands. Sent commands run immediately on this phone."
+                                "Notes" -> "Write, dictate or attach a file. Notes stay on this phone."
+                                "Auto" -> "Speak or type to change your CastDoo settings immediately."
+                                else -> "Tell me what to set up. You’ll see the steps before anything changes."
+                            }, color = AiMuted, fontSize = 16.sp, lineHeight = 24.sp)
+                            if (mode != "Notes") Text(if (bot) "Try /status" else "Try a studio setup",
+                                color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(AiPanel).clickable {
+                                    draft = if (bot) "/status" else "Run studio setup"
+                                }.padding(16.dp))
                         }
                     } else {
                         val results = chats.optJSONObject(current)?.optJSONObject("results")
@@ -297,7 +274,7 @@ internal fun CastDooNewAiPopup(
                             itemsIndexed(messages) { index, m ->
                                 val response = results?.has(index.toString()) == true
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
-                                    if (response) Text("CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    if (response) Text(if (bot) "CastDoo Bot" else "CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(bottom = 4.dp))
                                     Text(m, color = AiText, fontSize = 16.sp, lineHeight = 24.sp,
                                         modifier = Modifier.widthIn(max = 312.dp)
@@ -313,24 +290,28 @@ internal fun CastDooNewAiPopup(
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("Agent", "Auto", "Notes").forEach { label ->
-                        val chosen = mode == label
-                        Text(label, color = if (chosen) AiBlue else AiMuted,
-                            fontSize = 14.sp, fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (chosen) AiPanel else Color.Transparent)
-                                .selectable(selected = chosen, onClick = {
-                                    if (label == "Auto" && !chosen) panel = "Enable Auto?" else selectMode(label)
-                                }).padding(horizontal = 12.dp, vertical = 12.dp))
+                if (mode != "Notes" && draft.startsWith("/")) {
+                    val matches = CastDooBot.hints(draft, routines)
+                    if (matches.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)
+                        .padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp)).background(AiPanel)) {
+                        items(matches) { hint ->
+                            Row(Modifier.fillMaxWidth().clickable { draft = hint.example }
+                                .heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(hint.example, color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f))
+                                Text(hint.summary, color = AiMuted, fontSize = 12.sp, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            }
+                        }
                     }
-                    Text("Commands", color = AiBlue, fontSize = 14.sp,
-                        modifier = Modifier.clickable { panel = "Commands" }.padding(12.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    iconButton(Icons.Outlined.Add, "Attach a file to a note") {
+                    if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
+                        if (draft.isEmpty()) draft = "/" else panel = "Commands"
+                    } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
                         runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
                     }
                     BasicTextField(value = draft, onValueChange = { draft = it },
@@ -341,23 +322,24 @@ internal fun CastDooNewAiPopup(
                             Box {
                                 if (draft.isEmpty()) Text(when (mode) {
                                     "Notes" -> "Write a note"
+                                    "Bot" -> "Type / or speak"
                                     "Auto" -> "Run command"
                                     else -> "Ask CastDoo"
                                 }, color = AiMuted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 field()
                             }
                         })
-                    iconButton(Icons.Outlined.Mic, "Voice input") {
+                    iconButton(CreatorIcons.Microphone, "Voice input") {
                         runCatching {
                             voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto") "Speak a command to run now" else "Speak to CastDoo"))
+                                .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto" || bot) "Speak a command to run now" else "Speak to CastDoo"))
                         }.onFailure { toast = "Speech recognition unavailable" }
                     }
                     val canSend = draft.isNotBlank()
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
                         .clickable(enabled = canSend) { submit(draft) }, contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.ArrowUpward, if (mode == "Notes") "Save note" else "Submit command",
+                        Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
                             tint = if (canSend) Color.White else AiMuted)
                     }
                 }
@@ -386,7 +368,8 @@ internal fun CastDooNewAiPopup(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(NewAiName, color = AiText, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            iconButton(Icons.Outlined.Search, "Search chats") { panel = "Search chats" }
+                            iconButton(if (black) CreatorIcons.Sun else CreatorIcons.Moon, "Switch theme") { onBlack(!black) }
+                            iconButton(CreatorIcons.MagnifyingGlass, "Search chats") { panel = "Search chats" }
                         }
                         LazyColumn(Modifier.weight(1f)) {
                             items(NewAiMenu) { item ->
@@ -414,7 +397,7 @@ internal fun CastDooNewAiPopup(
                                     .padding(horizontal = 20.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Outlined.Edit, contentDescription = null, tint = AiText, modifier = Modifier.size(18.dp))
+                                Icon(CreatorIcons.NotePencil, contentDescription = null, tint = AiText, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("New chat", color = AiText, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                             }
@@ -438,7 +421,7 @@ internal fun CastDooNewAiPopup(
                             .background(AiPanel).verticalScroll(rememberScrollState()).padding(16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            iconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { panel = "" }
+                            iconButton(CreatorIcons.ArrowLeft, "Back") { panel = "" }
                             Text(panel, color = AiText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                         }
                         @Composable fun action(label: String, click: () -> Unit) {
@@ -542,6 +525,22 @@ internal fun CastDooNewAiPopup(
                                 save { it.put("chats", chats) }
                                 openChat()
                             }
+                            "Mode" -> {
+                                listOf("Agent" to "Review actions before applying them",
+                                    "Bot" to "Run slash commands on this phone",
+                                    "Auto" to "Run spoken or typed requests immediately",
+                                    "Notes" to "Write or dictate without running commands").forEach { (id, hint) ->
+                                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .background(if (id == mode) AiPanelHigh else Color.Transparent).clickable {
+                                            if (id == "Auto" && id != mode) panel = "Enable Auto?"
+                                            else { selectMode(id); panel = "" }
+                                        }.padding(12.dp)) {
+                                        Text(if (id == "Bot") "Command Bot" else id, color = if (id == mode) AiBlue else AiText,
+                                            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                        Text(hint, color = AiMuted, fontSize = 14.sp, lineHeight = 20.sp)
+                                    }
+                                }
+                            }
                             "Enable Auto?" -> {
                                 Text("Auto runs supported commands immediately when you tap send or finish speaking. Switch to Agent to review first.", color = AiText)
                                 action("Enable Auto") { selectMode("Auto"); panel = "" }
@@ -558,7 +557,7 @@ internal fun CastDooNewAiPopup(
                             "Commands" -> {
                                 Text("Tap an example to try it. Use “and” to combine actions. Put navigation last. Mic and game levels from 0% to 200% apply to a live stream right away.", color = AiMuted)
                                 action("Open automations") { panel = "Automations" }
-                                CreatorCommands.examples.forEach { example ->
+                                (if (bot) CastDooBot.hints("/", routines).map { it.example } else CreatorCommands.examples).forEach { example ->
                                     action(example) {
                                         if (mode == "Notes") selectMode("Agent")
                                         draft = example
@@ -588,7 +587,7 @@ internal fun CastDooNewAiPopup(
                                     BasicTextField(steps, { steps = it.take(512) }, Modifier.fillMaxWidth().heightIn(min = 72.dp),
                                         textStyle = TextStyle(color = AiText, fontSize = 16.sp), cursorBrush = SolidColor(AiBlue))
                                 }
-                                val plan = CreatorCommands.parse(steps)
+                                val plan = CastDooBot.plan(steps, emptyMap())
                                 if (steps.isNotBlank()) {
                                     Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = AiText,
                                         modifier = Modifier.padding(vertical = 12.dp))
@@ -599,7 +598,7 @@ internal fun CastDooNewAiPopup(
                                         !name.matches(Regex("[\\p{L}\\p{M}0-9]+(?: [\\p{L}\\p{M}0-9]+)*")) || name.length > 36 ->
                                             toast = "Use a short name with letters or numbers"
                                         name in routines || name in CreatorCommands.presets -> toast = "Choose a different name"
-                                        plan == null || steps.trim().startsWith("run ", true) -> toast = "Use commands from the list"
+                                        plan == null || steps.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
                                         else -> {
                                             save { it.put("automations", routinesJson.put(name, steps.trim())) }
                                             panel = "Automations"

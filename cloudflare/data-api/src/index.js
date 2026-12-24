@@ -1,3 +1,4 @@
+import { editorRequest } from "./editor.js";
 const SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr";
 const NEON_REGISTRY_URL = "https://br-dry-hill-bivm7x3v-castdooregistry.compute.c-5.ap-southeast-1.aws.neon.tech/";
@@ -325,6 +326,7 @@ async function handleRevenueCatWebhook(request,env){
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/v1/editor/backup" || url.pathname === "/v1/templates" || url.pathname.startsWith("/v1/templates/")) return editorRequest(request, env, verifyFirebaseIdToken);
     if (url.pathname === "/v1/subscriptions/verify") return handleSubscriptionVerify(request, env);
     if (url.pathname === "/v1/subscriptions/status") return handleSubscriptionStatus(request, env);
     if (url.pathname === "/v1/subscriptions/rtdn") return handlePlayRtdn(request, env);

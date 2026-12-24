@@ -36,7 +36,7 @@ internal fun readEditDuration(context: Context, uri: Uri, audio: Boolean = false
     } finally { retriever.release() }
 }
 
-private fun loadEditImage(context: Context, uri: Uri, limit: Int): Bitmap {
+internal fun loadEditImage(context: Context, uri: Uri, limit: Int): Bitmap {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     require(options.outWidth > 0 && options.outHeight > 0)
@@ -65,30 +65,61 @@ private fun gainProcessor(gain: Float) = ChannelMixingAudioProcessor().apply {
 }
 
 @OptIn(UnstableApi::class)
-private fun editEffects(context: Context, clip: EditClip, width: Int, height: Int, offsetMs: Long): Effects {
+private fun editEffects(context: Context, clip: EditClip, width: Int, height: Int, offsetMs: Long, options:EditOptions, preview:Boolean, previous:String): Effects {
     val audio = mutableListOf<AudioProcessor>()
     val video = mutableListOf<Effect>()
-    if (clip.volume != 1f && !clip.image) audio.add(gainProcessor(clip.volume))
-    if (clip.speed != 1f && !clip.image) {
+    val style=clip.style
+    val volume=if ("main" in options.muted || style.reverse || style.freezeAt>=0) 0f else clip.volume
+    if (volume != 1f && !clip.image) audio.add(gainProcessor(volume))
+    if ((clip.speed != 1f || style.rates.isNotEmpty()) && !clip.image) {
         val linked = Effects.createExperimentalSpeedChangingEffect(object : SpeedProvider {
-            override fun getSpeed(timeUs: Long) = clip.speed
-            override fun getNextSpeedChangeTimeUs(timeUs: Long) = C.TIME_UNSET
+            override fun getSpeed(timeUs: Long) = style.rates.lastOrNull { it.sourceMs*1000<=timeUs }?.speed ?: clip.speed
+            override fun getNextSpeedChangeTimeUs(timeUs: Long) =
+                style.rates.firstOrNull { it.sourceMs*1000>timeUs }?.let { it.sourceMs*1000 } ?: C.TIME_UNSET
         })
         audio.add(linked.first)
         video.add(linked.second)
     }
+    if (!clip.image) {
+        val pitch=when(style.voice) {
+            "Deep" -> .75f
+            "High" -> 1.4f
+            else -> if (!style.pitchLock) clip.speed.coerceIn(.5f,2f) else 1f
+        }
+        audio.add(androidx.media3.common.audio.SonicAudioProcessor().apply { setPitch(pitch); setOutputSampleRateHz(48000) })
+        if (style.gate || style.fadeAudio || style.voice=="Radio")
+            audio.add(StudioPcm(clip.length,style.fadeAudio,style.gate,style.voice=="Radio"))
+    }
+    if (style.reverse || style.freezeAt>=0) video.add(OverlayEffect(listOf(
+        FootageLayer(context,clip.uri,offsetMs,clip,width,height,true))))
     if (clip.rotation != 0 || clip.mirror) video.add(ScaleAndRotateTransformation.Builder()
         .setRotationDegrees(clip.rotation.toFloat()).setScale(if (clip.mirror) -1f else 1f, 1f).build())
-    video.add(Presentation.createForWidthAndHeight(width, height,
+    if (style.effect=="Blur") video.add(GaussianBlur(6f))
+    if (options.background!="Black" || style.mask!="None" || style.effect!="None" || style.transition=="Flash" || style.cutout)
+        video.add(EditorCompositor(clip,options,width,height,offsetMs))
+    else video.add(Presentation.createForWidthAndHeight(width, height,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
     fun localMs(us: Long) = (us / 1000L - offsetMs).coerceIn(0L, clip.length)
-    if (clip.zoom != 1f || clip.zoomEnd != 1f) video.add(object : MatrixTransformation {
+    if (clip.zoom != 1f || clip.zoomEnd != 1f || style.keys.isNotEmpty() ||
+        style.transition in listOf("Zoom","Slide") || previous=="Slide") video.add(object : MatrixTransformation {
         override fun getMatrix(presentationTimeUs: Long): Matrix {
-            val fraction = localMs(presentationTimeUs).toFloat() / clip.length
-            val scale = clip.zoom + (clip.zoomEnd - clip.zoom) * fraction
-            return Matrix().apply { setScale(scale, scale) }
+            val t=localMs(presentationTimeUs)
+            val key=style.at(t)
+            val entrance=if(previous=="Slide") (1f-t/300f).coerceIn(0f,1f) else 0f
+            val out=(1f-(clip.length-t)/300f).coerceIn(0f,1f)
+            val exit=if(style.transition=="Slide") out else 0f
+            val z=if(style.transition=="Zoom") 1f+out*out*.65f else 1f
+            val scale=(clip.zoom + (clip.zoomEnd - clip.zoom) * (t.toFloat()/clip.length))*key.scale*z
+            val ratio=width.toFloat()/height
+            return Matrix().apply {
+                setScale(scale*ratio,scale)
+                postRotate(key.rotation)
+                postScale(1f/ratio,1f)
+                postTranslate(2f*(key.x-.5f+entrance-exit),1f-2f*key.y)
+            }
         }
     })
+    if (style.lut.isNotBlank()) video.add(SingleColorLut.createFromCube(readCube(context,Uri.parse(style.lut))))
     when (clip.filter) {
         "Mono" -> video.add(RgbFilter.createGrayscaleFilter())
         "Invert" -> video.add(RgbFilter.createInvertedFilter())
@@ -105,43 +136,22 @@ private fun editEffects(context: Context, clip: EditClip, width: Int, height: In
     if (clip.saturation != 0f) video.add(HslAdjustment.Builder().adjustSaturation(clip.saturation).build())
 
     val layers = mutableListOf<TextureOverlay>()
-    if (clip.overlay.isNotBlank()) {
-        layers.add(object : BitmapOverlay() {
-            private val image by lazy { loadEditImage(context, Uri.parse(clip.overlay), 1024) }
-            override fun getBitmap(presentationTimeUs: Long) = image
-            override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
-                val scale = minOf(width.toFloat() / image.width, height.toFloat() / image.height) * clip.overlaySize
-                return OverlaySettings.Builder().setScale(scale, scale)
-                    .setBackgroundFrameAnchor(clip.overlayX, clip.overlayY).build()
-            }
-        })
-    }
-    if (clip.title.isNotBlank()) {
-        val color = when (clip.titleColor) {
-            "Gold" -> 0xFFFFDF62.toInt()
-            "Blue" -> 0xFF92DDFF.toInt()
-            "Pink" -> 0xFFFFABCE.toInt()
-            else -> android.graphics.Color.WHITE
-        }
-        val label = SpannableString(" " + clip.title.trim() + " ").apply {
-            setSpan(ForegroundColorSpan(color), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(BackgroundColorSpan(0x99000000.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        val measure = android.text.TextPaint().apply { textSize = 100f }
-        val lineWidth = label.lines().maxOf { measure.measureText(it) }.coerceAtLeast(1f)
-        val scale = minOf(minOf(width, height) * clip.titleSize / 1750f, width * .92f / lineWidth)
-        layers.add(TextOverlay.createStaticTextOverlay(label, OverlaySettings.Builder()
-            .setScale(scale, scale).setBackgroundFrameAnchor(0f, clip.titleY).build()))
-    }
+    if (clip.overlay.isNotBlank() && "overlay" !in options.muted)
+        layers.add(FootageLayer(context,clip.overlay,offsetMs,clip,width,height))
+    if ((clip.title.isNotBlank() || style.captions.isNotEmpty()) && "text" !in options.muted)
+        layers.add(CaptionLayer(clip,offsetMs,width,height))
     if (layers.isNotEmpty()) video.add(OverlayEffect(layers))
-    if (clip.fade) video.add(object : RgbMatrix {
+    if (clip.fade || style.transition=="Fade" || previous=="Fade") video.add(object : RgbMatrix {
         override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
             val t = localMs(presentationTimeUs)
             val ramp = minOf(400f, clip.length / 2f)
-            val a = (minOf(t, clip.length - t) / ramp).coerceIn(0f, 1f)
+            val intro = if (clip.fade || previous=="Fade") t/ramp else 1f
+            val outro = if (clip.fade || style.transition=="Fade") (clip.length-t)/ramp else 1f
+            val a = minOf(intro,outro).coerceIn(0f,1f)
             return floatArrayOf(a,0f,0f,0f, 0f,a,0f,0f, 0f,0f,a,0f, 0f,0f,0f,1f)
         }
     })
+    if(!preview && !clip.image) video.add(FrameDropEffect.createDefaultFrameDropEffect(options.fps.toFloat()))
     return Effects(audio, video)
 }
 
@@ -154,26 +164,27 @@ private fun clippedMedia(uri: String, start: Long, end: Long, duration: Long): M
 
 /** Build fresh effects per player or export. Stateful processors must never be shared. */
 @OptIn(UnstableApi::class)
-internal fun EditProject.composition(context: Context, preview: Boolean): Composition {
+internal suspend fun EditProject.composition(context: Context, preview: Boolean): Composition {
     val (w, h) = if (preview) copy(resolution = 480).frame() else frame()
     var offsetMs = 0L
-    val items = clips.map { clip ->
+    val items = clips.mapIndexed { i, clip ->
         val item = if (clip.image) MediaItem.Builder().setUri(clip.uri).setImageDurationMs(clip.length)
             .setMimeType(context.contentResolver.getType(Uri.parse(clip.uri))).build()
-        else clippedMedia(clip.uri, clip.start, clip.end, clip.duration)
-        val effects = editEffects(context, clip, w, h, offsetMs)
+        else clippedMedia(if(preview) previewSource(context,clip.uri) else clip.uri, clip.start, clip.end, clip.duration)
+        val effects = editEffects(context, clip, w, h, offsetMs, options, preview, clips.getOrNull(i-1)?.style?.transition.orEmpty())
         offsetMs += clip.length
         EditedMediaItem.Builder(item).setDurationUs((if (clip.image) clip.length else clip.duration) * 1000L)
-            .setFrameRate(30).setEffects(effects).build()
+            .setFrameRate(if(preview) minOf(options.fps,30) else options.fps).setEffects(effects).build()
     }
     val tracks = mutableListOf(EditedMediaItemSequence.Builder(items).build())
-    audio?.let { track ->
-        val bed = clippedMedia(track.uri, track.offset, track.duration, track.duration)
-        val audioItem = EditedMediaItem.Builder(bed).setDurationUs(track.duration * 1000L)
-            .setRemoveVideo(true).setEffects(Effects(listOf(gainProcessor(track.gain)), emptyList())).build()
-        tracks.add(EditedMediaItemSequence.Builder(audioItem).setIsLooping(true).build())
+    val bed=mixEditorAudio(context,this)
+    if (bed!=null) {
+        val item=EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(bed)))
+            .setDurationUs(duration*1000).setRemoveVideo(true).build()
+        tracks.add(EditedMediaItemSequence.Builder(item).build())
     }
     return Composition.Builder(tracks)
+        .setEffects(Effects(listOf(StudioPcm(duration, false, false, false, true)),emptyList()))
         .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
         .experimentalSetForceAudioTrack(true).build()
 }

@@ -29,7 +29,7 @@ internal fun ToolButton(text: String, active: Boolean = false, enabled: Boolean 
 }
 
 @Composable
-private fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>, session: EditorSession,
+internal fun Adjust(label: String, value: Float, range: ClosedFloatingPointRange<Float>, session: EditorSession,
                    onChange: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White, fontSize = 12.sp, modifier = Modifier.width(112.dp))
@@ -42,7 +42,7 @@ private fun seconds(ms: Long): String = String.format(Locale.US, "%.2f s", ms / 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EditorTools(session: EditorSession, tool: String, pick: (String) -> Unit) {
+internal fun EditorTools(session: EditorSession, tool: String, pick: (String) -> Unit, scope:kotlinx.coroutines.CoroutineScope) {
     val p = session.project
     val clip = session.current ?: return
     val index = session.index
@@ -51,12 +51,17 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
         Text("$tool   ·   Clip ${index + 1} of ${p.clips.size}", fontSize = 14.sp,
             color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+        if(session.locked && tool!="Tracks" && tool!="Audio") {
+            ToolButton("Unlock track"){ session.options(p.options.copy(locked=p.options.locked-session.track)) }
+            return@Column
+        }
         key(tool) {
+            ExtraTools(session,tool,pick,scope)
             when (tool) {
                 "Edit" -> {
                     ToolRow {
                         ToolButton("Split") { session.split() }
-                        ToolButton("Duplicate") { session.change(p.replace(index, clip, clip), first + clip.length) }
+                        ToolButton("Duplicate") { session.change(p.replace(index, clip, clip.copy(id=java.util.UUID.randomUUID().toString())), first + clip.length) }
                         ToolButton("Delete") { session.change(p.replace(index), first) }
                         ToolButton("Move left", enabled = index > 0) { session.move(-1) }
                         ToolButton("Move right", enabled = index < p.clips.lastIndex) { session.move(1) }
@@ -76,7 +81,7 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
                             },
                             onValueChangeFinished = session::commit, valueRange = 0f..clip.duration.toFloat()
                         )
-                        val cursor = clip.start + ((session.position - first) * clip.speed).roundToLong()
+                        val cursor = clip.start + clip.timeMap(session.position-first,true)
                         ToolRow {
                             ToolButton("Set start", enabled = cursor <= clip.end - 100) { session.edit(clip.copy(start = cursor), resetHead = true) }
                             ToolButton("Set end", enabled = cursor >= clip.start + 100) { session.edit(clip.copy(end = cursor)) }
@@ -97,31 +102,6 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
                         ToolButton("Mirror", clip.mirror) { session.edit(clip.copy(mirror = !clip.mirror)) }
                     }
                 }
-                "Audio" -> {
-                    if (!clip.image) {
-                        Adjust("Clip ${(clip.volume * 100).roundToInt()}%", clip.volume, 0f..2f, session) {
-                            session.edit(clip.copy(volume = it), true)
-                        }
-                    }
-                    ToolRow {
-                        if (!clip.image) ToolButton(if (clip.volume == 0f) "Unmute" else "Mute", clip.volume == 0f) {
-                            session.edit(clip.copy(volume = if (clip.volume == 0f) 1f else 0f))
-                        }
-                        ToolButton(if (track == null) "Add audio" else "Replace audio") { pick("audio") }
-                        ToolButton("Extract from video") { pick("extract") }
-                        if (track != null) ToolButton("Remove audio") { session.change(p.copy(audio = null)) }
-                    }
-                    if (track != null) {
-                        Text("Audio repeats to fit the timeline.", fontSize = 12.sp)
-                        Adjust("Mix ${(track.gain * 100).roundToInt()}%", track.gain, 0f..2f, session) {
-                            session.change(p.copy(audio = track.copy(gain = it)), continuous = true)
-                        }
-                        if (track.duration > 2000) Adjust("Start ${seconds(track.offset)}", track.offset.toFloat(),
-                            0f..(track.duration - 1000).toFloat(), session) {
-                            session.change(p.copy(audio = track.copy(offset = it.roundToLong())), continuous = true)
-                        }
-                    }
-                }
                 "Text" -> {
                     var label by remember(index, clip.title) { mutableStateOf(clip.title) }
                     OutlinedTextField(label, { label = it.take(120) }, Modifier.fillMaxWidth(),
@@ -138,7 +118,7 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
                 }
                 "Overlay" -> {
                     ToolRow {
-                        ToolButton(if (clip.overlay.isEmpty()) "Add image or sticker" else "Replace image") { pick("overlay") }
+                        ToolButton(if (clip.overlay.isEmpty()) "Add video or image" else "Replace image") { pick("overlay") }
                         if (clip.overlay.isNotEmpty()) ToolButton("Remove") { session.edit(clip.copy(overlay = "")) }
                     }
                     if (clip.overlay.isNotEmpty()) {
@@ -150,9 +130,9 @@ internal fun EditorTools(session: EditorSession, tool: String, pick: (String) ->
                 "Speed" -> {
                     Text("Output length · ${seconds(clip.length)}", fontSize = 12.sp)
                     ToolRow {
-                        listOf(.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f).forEach { speed ->
+                        listOf(.1f,.25f, .5f, .75f, 1f, 1.25f, 1.5f, 2f, 3f, 4f, 8f, 16f, 32f, 100f).forEach { speed ->
                             ToolButton("${speed}×", clip.speed == speed) {
-                                session.edit(clip.copy(speed = speed), resetHead = true)
+                                session.edit(clip.copy(speed = speed,style=clip.style.copy(rates=emptyList())), resetHead = true)
                             }
                         }
                     }
