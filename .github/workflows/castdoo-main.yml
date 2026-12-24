@@ -122,7 +122,7 @@ jobs:
             -PstreamforgeBuildNumber="$VERSION_CODE" \
             -PstreamforgeVersionName="$VERSION_NAME" \
             -PstreamforgeAppTrack="$RELEASE_TRACK" \
-            -PstreamforgeApkAbiSplit=true \
+            -PstreamforgeApkAbiSplit=false \
             -PplayStoreKeystore="$CASTDOO_KEYSTORE" \
             -PplayStoreStorePassword="$STORE_PASSWORD" \
             -PplayStoreKeyAlias="$KEY_ALIAS" \
