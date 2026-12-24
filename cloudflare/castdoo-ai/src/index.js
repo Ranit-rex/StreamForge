@@ -40,9 +40,16 @@ export default {
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
     const level=["low","medium","high"].includes(body.thinking)?body.thinking:"medium";
     const messages=Array.isArray(body.messages)?body.messages.slice(-20):[];
-    if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>12000)) return json({error:"invalid_messages"},400);
+    const validText=m=>typeof m.content==="string" && m.content.length<=12000;
+    const validImage=m=>m.role==="user" && Array.isArray(m.content) && m.content.length===2 &&
+      m.content[0]?.type==="text" && typeof m.content[0].text==="string" && m.content[0].text.length<=12000 &&
+      m.content[1]?.type==="image_url" && typeof m.content[1].image_url?.url==="string" &&
+      /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(m.content[1].image_url.url) &&
+      m.content[1].image_url.url.length<=2200000;
+    if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||!(validText(m)||validImage(m)))) return json({error:"invalid_messages"},400);
+    const hasImage=messages.some(m=>Array.isArray(m.content));
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
-    const model=pickModel(level,pool.length);
+    const model=hasImage?"meta-llama/llama-4-scout-17b-16e-instruct":pickModel(level,pool.length);
     const safeMessages=[{role:"system",content:"You are CastDoo AI. Answer clearly and accurately. Never claim to have performed actions on the device unless a trusted tool confirms it."},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
