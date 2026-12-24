@@ -244,8 +244,7 @@ internal fun CastDooNewAiPopup(
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             selectMode("Notes")
-            draft = "$draft
-$uri".trim()
+            draft = "$draft\n$uri".trim()
         }.onFailure { toast = "Could not keep access to this file" }
     }
     LaunchedEffect(toast) {
@@ -563,15 +562,13 @@ Commands run locally. No model credits used.",
                                 action("Automations") { panel = "Automations" }
                                 action("Copy chat") {
                                     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("
-")))
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("\n")))
                                     toast = "Chat copied"
                                 }
                                 if (messages.isNotEmpty()) {
                                     action("Share chat text") {
                                         launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                            .putExtra(Intent.EXTRA_TEXT, messages.joinToString("
-")), null))
+                                            .putExtra(Intent.EXTRA_TEXT, messages.joinToString("\n")), null))
                                     }
                                     action("Delete current chat") { panel = "Delete chat?" }
                                 }
