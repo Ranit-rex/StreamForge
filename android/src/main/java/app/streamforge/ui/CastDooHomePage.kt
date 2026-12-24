@@ -107,6 +107,12 @@ internal fun CastDooHomePage(
             }
         }
 
+        if (aiEnabled) {
+            HomeDestination(
+                "CastDoo AI", "Open chats and tools", Icons.Outlined.AutoAwesome,
+                Modifier.fillMaxWidth(), onClick = onOpenAi
+            )
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeDestination(
                 "Scenes", "Design your stream", Icons.Outlined.ViewQuilt,
@@ -125,12 +131,6 @@ internal fun CastDooHomePage(
             HomeDestination(
                 "Guide", "See how features work", Icons.Outlined.Book,
                 Modifier.weight(1f), onClick = onOpenGuide
-            )
-        }
-        if (aiEnabled) {
-            HomeDestination(
-                "CastDoo AI", "Your creator assistant", Icons.Outlined.AutoAwesome,
-                Modifier.fillMaxWidth(), onClick = onOpenAi
             )
         }
         Surface(

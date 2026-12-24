@@ -76,14 +76,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.ui.platform.LocalContext
+import com.google.firebase.auth.FirebaseAuth
+import org.json.JSONArray
+import org.json.JSONObject
 
-// UI-only preview of a new AI assistant. Nothing here talks to a network or a model.
-// Rename the assistant in one place:
 private const val NewAiName = "CastDoo AI"
-private const val NewAiModelLabel = "Preview"
-private const val NewAiSampleUsage = 72 // sample value for the usage ring until real usage is wired in
-private const val NewAiPreviewReply = "AI isn't connected yet. This is a preview of the interface."
 
 private val AiBlack = Color(0xFF000000)
 private val AiPanel = Color(0xFF1C1C1E)
@@ -115,37 +123,80 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
         CastDooMyProfile.name.trim().split(' ').filter { it.isNotBlank() }.take(2)
             .joinToString("") { it.take(1).uppercase() }.ifBlank { "CD" }
     }
-    val messages = remember { mutableStateListOf<NewAiMessage>() }
-    val recents = remember { mutableStateListOf<String>() }
-    var draft by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val uid = FirebaseAuth.getInstance().currentUser?.uid
+    val prefs = remember(uid) { context.getSharedPreferences("creator_notes_${uid ?: "guest"}", 0) }
+    var data by remember(prefs) { mutableStateOf(JSONObject(prefs.getString("workspace", "{}") ?: "{}")) }
+    var current by remember(prefs) { mutableStateOf(data.optString("active")) }
+    var draft by remember(prefs) { mutableStateOf(data.optString("draft")) }
     var drawerOpen by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf("") }
+    var input by remember(panel) { mutableStateOf("") }
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-
+    val chats = data.optJSONObject("chats") ?: JSONObject()
+    val recents = chats.keys().asSequence().sortedByDescending { chats.getJSONObject(it).optLong("time") }.toList()
+    fun lines(id: String): List<String> {
+        val array = chats.optJSONObject(id)?.optJSONArray("notes") ?: return emptyList()
+        return List(array.length()) { array.getString(it) }
+    }
+    val messages = lines(current)
+    fun save(change: (JSONObject) -> Unit) {
+        val next = JSONObject(data.toString())
+        change(next)
+        next.put("active", current).put("draft", draft)
+        prefs.edit().putString("workspace", next.toString()).apply()
+        data = next
+    }
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        onDispose { prefs.edit().putString("workspace", data.put("draft", draft).toString()).apply() }
+    }
+    fun openChat(id: String = "") {
+        val drafts = data.optJSONObject("drafts") ?: JSONObject()
+        drafts.put(current, draft)
+        data.put("drafts", drafts)
+        current = id
+        draft = drafts.optString(id)
+        drawerOpen = false
+        panel = ""
+        save {}
+    }
+    fun send() {
+        val note = draft.trim()
+        if (note.isEmpty()) return
+        if (current.isEmpty()) {
+            data.optJSONObject("drafts")?.remove("")
+            current = java.util.UUID.randomUUID().toString()
+        }
+        val chat = chats.optJSONObject(current) ?: JSONObject()
+        val notes = chat.optJSONArray("notes") ?: JSONArray()
+        draft = ""
+        save { it.put("chats", chats.put(current, chat.put("notes", notes.put(note)).put("time", System.currentTimeMillis()))) }
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    fun launch(intent: Intent) {
+        try { context.startActivity(intent) }
+        catch (_: Exception) { toast = "No compatible app available" }
+    }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
+            draft = "$draft $it".trim()
+        }
+    }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            draft = "$draft\n$uri".trim()
+        }.onFailure { toast = "Could not keep access to this file" }
+    }
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(1800)
+            android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
             toast = null
         }
     }
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
-    }
-
-    fun send() {
-        val text = draft.trim()
-        if (text.isEmpty()) return
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        if (messages.isEmpty()) recents.add(0, text.take(40))
-        messages.add(NewAiMessage(true, text))
-        messages.add(NewAiMessage(false, NewAiPreviewReply))
-        draft = ""
-    }
-
-    fun newChat() {
-        messages.clear()
-        draft = ""
-        drawerOpen = false
+    LaunchedEffect(current, messages.size) {
+        if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
     }
 
     Dialog(
@@ -153,41 +204,17 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnClickOutside = false,
-            decorFitsSystemWindows = true,
+            decorFitsSystemWindows = false,
         ),
     ) {
         Surface(Modifier.fillMaxSize(), color = AiBlack) {
-            Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(bottom = 10.dp)) {
                 Column(Modifier.fillMaxSize()) {
-                    // Top bar
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        RoundIconButton(Icons.Outlined.Menu, "Open menu") {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            drawerOpen = true
-                        }
-                        Column(
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                Modifier.size(64.dp).clip(CircleShape).background(AiPanel),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Box(
-                                Modifier.clip(RoundedCornerShape(50)).background(AiPanel)
-                                    .clickable { toast = "Model picker is coming soon" }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            ) {
-                                Text("$NewAiName $NewAiModelLabel", color = AiText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                        UsageRing(NewAiSampleUsage) { toast = "Usage tracking is coming soon" }
+                    Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onDismiss)
+                        RoundIconButton(Icons.Outlined.Menu, "Open menu") { drawerOpen = true }
+                        Text(NewAiName, color = AiText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        RoundIconButton(Icons.Outlined.BarChart, "Usage & limits") { panel = "Usage & limits" }
                     }
 
                     // Conversation / greeting
@@ -210,7 +237,14 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                items(messages) { m -> MessageBubble(m) }
+                                items(messages) { m ->
+                                    MessageBubble(NewAiMessage(true, m))
+                                    m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
+                                        Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
+                                            launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                        }.padding(10.dp))
+                                    }
+                                }
                             }
                         }
                     }
@@ -224,14 +258,14 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                         ) {
                             Box(
                                 Modifier.size(40.dp).clip(CircleShape).background(AiPanelHigh)
-                                    .clickable { toast = "Attachments are coming soon" },
+                                    .clickable { runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" } },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.Outlined.Add, contentDescription = "Add", tint = AiText, modifier = Modifier.size(22.dp))
                             }
                             Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 9.dp)) {
                                 if (draft.isEmpty()) {
-                                    Text("Ask $NewAiName", color = AiMuted, fontSize = 16.sp)
+                                    Text("Write a note", color = AiMuted, fontSize = 16.sp)
                                 }
                                 BasicTextField(
                                     value = draft,
@@ -243,11 +277,14 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                                 )
                             }
                             Box(
-                                Modifier.size(40.dp).clip(CircleShape).clickable { toast = "Reasoning level is coming soon" },
+                                Modifier.size(40.dp).clip(CircleShape).clickable { panel = "Reasoning" },
                                 contentAlignment = Alignment.Center,
                             ) { GaugeGlyph() }
                             Box(
-                                Modifier.size(40.dp).clip(CircleShape).clickable { toast = "Voice input is coming soon" },
+                                Modifier.size(40.dp).clip(CircleShape).clickable { runCatching {
+                                        voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+                                    }.onFailure { toast = "Speech recognition unavailable" } },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.Outlined.Mic, contentDescription = "Voice", tint = AiText, modifier = Modifier.size(22.dp))
@@ -261,14 +298,14 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                             ) {
                                 Icon(
                                     Icons.Outlined.ArrowUpward,
-                                    contentDescription = "Send",
+                                    contentDescription = "Save note",
                                     tint = if (canSend) AiBlack else AiMuted,
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
                         Text(
-                            "$NewAiName can make mistakes.",
+                            "AI is off • Notes stay on this device",
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                             color = AiMuted.copy(alpha = 0.7f),
                             fontSize = 11.sp,
@@ -301,41 +338,22 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(NewAiName, color = AiText, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                RoundIconButton(Icons.Outlined.Search, "Search chats") { toast = "Search is coming soon" }
+                                RoundIconButton(Icons.Outlined.Search, "Search chats") { panel = "Search chats" }
                             }
-                            NewAiMenu.forEach { item ->
-                                Row(
-                                    Modifier.fillMaxWidth().clickable { toast = "${item.label} is coming soon" }
-                                        .padding(horizontal = 20.dp, vertical = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(item.icon, contentDescription = null, tint = AiText, modifier = Modifier.size(24.dp))
-                                    Spacer(Modifier.width(16.dp))
-                                    Text(item.label, color = AiText, fontSize = 17.sp)
-                                }
-                            }
-                            Text("Recents", color = AiMuted, fontSize = 14.sp, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
                             LazyColumn(Modifier.weight(1f)) {
-                                if (recents.isEmpty()) {
-                                    item {
-                                        Text(
-                                            "Chats you start here will show up in this list.",
-                                            color = AiMuted.copy(alpha = 0.8f),
-                                            fontSize = 14.sp,
-                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                                        )
+                                items(NewAiMenu) { item ->
+                                    Row(Modifier.fillMaxWidth().clickable { panel = item.label }.padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(item.icon, contentDescription = null, tint = AiText)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(item.label, color = AiText, fontSize = 17.sp)
                                     }
                                 }
-                                items(recents) { title ->
-                                    Text(
-                                        title,
-                                        color = AiText,
-                                        fontSize = 16.sp,
-                                        maxLines = 1,
+                                item { Text("Recents", color = AiMuted, modifier = Modifier.padding(14.dp)) }
+                                items(recents) { id ->
+                                    Text(lines(id).firstOrNull().orEmpty(), color = AiText, maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.fillMaxWidth().clickable { drawerOpen = false }
-                                            .padding(horizontal = 20.dp, vertical = 11.dp),
-                                    )
+                                        modifier = Modifier.fillMaxWidth().clickable { openChat(id) }.padding(14.dp))
                                 }
                             }
                             Row(
@@ -344,7 +362,7 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                             ) {
                                 Row(
                                     Modifier.clip(RoundedCornerShape(50)).background(AiPanel)
-                                        .clickable { newChat() }
+                                        .clickable { openChat() }
                                         .padding(horizontal = 20.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -355,7 +373,7 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                                 Spacer(Modifier.weight(1f))
                                 Box(
                                     Modifier.size(44.dp).clip(CircleShape).background(AiGreen)
-                                        .clickable { drawerOpen = false; onDismiss() },
+                                        .clickable { panel = "Profile" },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(initials, color = AiBlack, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -365,16 +383,128 @@ internal fun CastDooNewAiPopup(onDismiss: () -> Unit) {
                     }
                 }
 
-                AnimatedVisibility(
-                    toast != null,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    Box(Modifier.clip(RoundedCornerShape(50)).background(AiPanelHigh).padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        Text(toast.orEmpty(), color = AiText, fontSize = 13.sp)
+                if (panel.isNotEmpty()) {
+                    Dialog(onDismissRequest = { panel = "" }) {
+                        Column(
+                            Modifier.fillMaxWidth().imePadding().clip(RoundedCornerShape(20.dp))
+                                .background(AiPanel).verticalScroll(rememberScrollState()).padding(16.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RoundIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { panel = "" }
+                                Text(panel, color = AiText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            }
+                            @Composable fun action(label: String, click: () -> Unit) {
+                                Text(label, color = AiText, modifier = Modifier.fillMaxWidth()
+                                    .clickable(onClick = click).padding(12.dp))
+                            }
+                            val value = input.trim()
+                            if (panel in listOf("Search chats", "Projects", "Memory", "Upcoming", "Connections", "Shared links")) {
+                                val hint = when (panel) {
+                                    "Search chats" -> "Find a message or project"
+                                    "Projects" -> "Project name"
+                                    "Memory" -> "Save a personal note"
+                                    "Upcoming" -> "Event title"
+                                    "Connections", "Shared links" -> "https://…"
+                                    else -> ""
+                                }
+                                Box(Modifier.fillMaxWidth().background(AiPanelHigh, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                                    if (input.isEmpty()) Text(hint, color = AiMuted)
+                                    BasicTextField(input, { input = it }, Modifier.fillMaxWidth(),
+                                        textStyle = TextStyle(color = AiText, fontSize = 16.sp), cursorBrush = SolidColor(AiBlue))
+                                }
+                            }
+                            when (panel) {
+                                "Search chats" -> {
+                                    val hits = recents.filter { id -> lines(id).any { it.contains(value, true) } }
+                                    if (hits.isEmpty()) Text("No matching chats", color = AiMuted)
+                                    hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100)) { openChat(id) } }
+                                }
+                                "Usage & limits" -> Text(
+                                    "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes\n${data.toString().toByteArray().size} bytes saved locally\nAI is off. No model credits used.",
+                                    color = AiText
+                                )
+                                "Projects" -> {
+                                    if (value.isNotEmpty()) action("Create project") {
+                                        openChat(java.util.UUID.randomUUID().toString())
+                                        draft = "Project • $value"
+                                        send()
+                                    }
+                                    recents.filter { lines(it).firstOrNull()?.startsWith("Project • ") == true }.forEach { id ->
+                                        action(lines(id).first()) { openChat(id) }
+                                    }
+                                }
+                                "Upcoming" -> {
+                                    action("Schedule in calendar") {
+                                        launch(Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                                            .putExtra(android.provider.CalendarContract.Events.TITLE, value))
+                                    }
+                                    action("View calendar") {
+                                        launch(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")))
+                                    }
+                                }
+                                "Connections", "Shared links", "Memory" -> {
+                                    val key = panel
+                                    val links = key != "Memory"
+                                    val entries = data.optJSONArray(key) ?: JSONArray()
+                                    if (key == "Connections") Text("Save shortcuts to your creator services.", color = AiMuted)
+                                    if (value.isNotEmpty()) action("Save") {
+                                        if (links && (!value.startsWith("https://") || Uri.parse(value).host.isNullOrBlank())) {
+                                            toast = "Enter a valid HTTPS address"
+                                        } else {
+                                            save { it.put(key, entries.put(value)) }
+                                            input = ""
+                                        }
+                                    }
+                                    repeat(entries.length()) { index ->
+                                        val entry = entries.getString(index)
+                                        Text(entry, color = AiText, modifier = Modifier.padding(top = 12.dp))
+                                        if (links) {
+                                            action("Open") { launch(Intent(Intent.ACTION_VIEW, Uri.parse(entry))) }
+                                            action("Share") { launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, entry), null)) }
+                                        } else action("Insert into draft") {
+                                            draft = "$draft $entry".trim()
+                                            drawerOpen = false
+                                            panel = ""
+                                        }
+                                        action("Remove") { save { it.put(key, entries.apply { remove(index) }) } }
+                                    }
+                                }
+                                "Tools" -> {
+                                    action("New chat") { openChat() }
+                                    action("Copy chat") {
+                                        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("Chat", messages.joinToString("\n")))
+                                        toast = "Chat copied"
+                                    }
+                                    if (messages.isNotEmpty()) {
+                                        action("Share chat text") {
+                                            launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                                .putExtra(Intent.EXTRA_TEXT, messages.joinToString("\n")), null))
+                                        }
+                                        action("Delete current chat") { panel = "Delete chat?" }
+                                    }
+                                }
+                                "Delete chat?" -> action("Delete permanently") {
+                                    chats.remove(current)
+                                    draft = ""
+                                    save { it.put("chats", chats) }
+                                    openChat()
+                                }
+                                "Reasoning" -> {
+                                    Text("Saved preference only. AI is off.", color = AiMuted)
+                                    listOf("Quick", "Balanced", "Deep").forEach { mode ->
+                                        action(if (mode == data.optString("mode", "Balanced")) "✓ $mode" else mode) {
+                                            save { it.put("mode", mode) }
+                                            panel = ""
+                                        }
+                                    }
+                                }
+                                "Profile" -> Text(CastDooMyProfile.name.ifBlank { "CastDoo" }, color = AiText)
+                            }
+                        }
                     }
                 }
+
             }
         }
     }
@@ -387,23 +517,6 @@ private fun RoundIconButton(icon: ImageVector, description: String, onClick: () 
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = description, tint = AiText, modifier = Modifier.size(24.dp))
-    }
-}
-
-@Composable
-private fun UsageRing(value: Int, onClick: () -> Unit) {
-    Box(
-        Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val stroke = 4.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
-            drawArc(AiPanelHigh, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
-            drawArc(AiBlue, -90f, 360f * value.coerceIn(0, 100) / 100f, false, Offset(inset, inset), arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        }
-        Text("$value", color = AiText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

@@ -245,14 +245,13 @@ fun StreamForgeApp(
             selectedTab = 6
         }
     }
-    var previousAiTab by remember { mutableIntStateOf(0) }
     var showNewAi by remember { mutableStateOf(false) }
     // Home keeps its own scroll position; every other page opens at the top instead of inheriting it.
     val homeScroll = rememberScrollState()
     val pageScroll = remember(selectedTab) { androidx.compose.foundation.ScrollState(0) }
     LaunchedEffect(aiEnabled) {
         prefs.edit().putBoolean("ai_enabled", aiEnabled).apply()
-        if (!aiEnabled && selectedTab == 5) selectedTab = previousAiTab.coerceIn(0, 15)
+        if (!aiEnabled) showNewAi = false
     }
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
     val chatRequest = CastDooChatBridge.openWith
@@ -481,7 +480,7 @@ fun StreamForgeApp(
                 Column(
                     Modifier.fillMaxSize().fillMaxWidth()
                         .then(if (false) Modifier.background(CastDooChatBackground) else Modifier)
-                        .statusBarsPadding()
+                        .statusBarsPadding().navigationBarsPadding()
                         .then(if (selectedTab == 2 || selectedTab == 5 || selectedTab == 6 || selectedTab == 9 || selectedTab == 19 || selectedTab == 21) Modifier else Modifier.verticalScroll(if (selectedTab == 16) homeScroll else pageScroll))
                         .padding(
                             start = when (selectedTab) { 2 -> 8.dp; 5 -> 0.dp; else -> 14.dp },
@@ -554,7 +553,7 @@ fun StreamForgeApp(
                             isRecording = isRecording,
                             aiEnabled = aiEnabled,
                             onNavigate = { selectedTab = it },
-                            onOpenAi = { previousAiTab = 16; selectedTab = 5 },
+                            onOpenAi = { showNewAi = true },
                             onOpenGuide = { selectedTab = 21 },
                             onOpenHelp = { selectedTab = 19 },
                             onStartRecording = {
@@ -566,10 +565,6 @@ fun StreamForgeApp(
                                 if (!isStreaming) destinationExpanded = true
                             }
                         )
-                        5 -> if (aiEnabled) PlayoviaAiPage(
-                            onBack = { selectedTab = previousAiTab },
-                            appContext = "section=CastDoo, streaming=$isStreaming, recording=$isRecording, bitrateKbps=$bitrate, resolution=$liveResolution, fps=$liveFps, quality=${selectedQuality.label}"
-                        ) else Box(Modifier.fillMaxSize())
                         6 -> Box(
                             Modifier.weight(1f, fill = true).fillMaxWidth().fillMaxHeight()
                         ) {
@@ -590,7 +585,7 @@ fun StreamForgeApp(
                         12 -> CastDooNotificationsPanel()
                         13 -> CastDooAccountProfileScreen(onOpenSettings = { selectedTab = 4 }, onOpenSubscription = { selectedTab = 17 })
                         7 -> DestinationsPanel()
-                        8 -> MoreToolsPanel(aiEnabled = aiEnabled, onNavigate = { selectedTab = it }, onOpenNewAi = { showNewAi = true })
+                        8 -> MoreToolsPanel { selectedTab = it }
                         4 -> {
                         SettingsPanel(
                             uiThemeMode = uiThemeMode,
@@ -951,7 +946,7 @@ fun StreamForgeApp(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
-                            .padding(bottom = 1.dp)
+                            .padding(bottom = 10.dp)
                             .border(1.dp, CastDooPalette.Rule, RoundedCornerShape(50)),
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
                         shape = RoundedCornerShape(50),
@@ -994,7 +989,6 @@ fun StreamForgeApp(
                                     DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
                                     DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
                                     DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
-                                    DropdownMenuItem(text = { Text("New AI (preview)") }, onClick = { showQuickMenu = false; showNewAi = true })
                                     DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
                                 }
                             }
@@ -1014,12 +1008,12 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (selectedTab != 5 && aiEnabled) {
-                BoxWithConstraints(Modifier.fillMaxSize()) {
+            if (aiEnabled && !keyboardOpen && !compactMode) {
+                BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
                     val maxX = with(density) { (maxWidth - fabSize - 12.dp).toPx() }.coerceAtLeast(0f)
-                    val maxY = with(density) { (maxHeight - 150.dp).toPx() }.coerceAtLeast(0f)
+                    val maxY = with(density) { (maxHeight - 150.dp).toPx().coerceAtLeast(12.dp.toPx()) }
                     val minY = with(density) { 12.dp.toPx() }
                     LaunchedEffect(maxX, maxY) {
                         if (!aiPosition.x.isFinite() || !aiPosition.y.isFinite()) {
@@ -1030,8 +1024,7 @@ fun StreamForgeApp(
                     }
                     FloatingActionButton(
                         onClick = {
-                            previousAiTab = selectedTab
-                            selectedTab = 5
+                            showNewAi = true
                         },
                         modifier = Modifier
                             .offset {
@@ -2056,21 +2049,13 @@ private fun CaptureModeCard(title: String, detail: String, selected: Boolean, mo
 }
 
 @Composable
-private fun MoreToolsPanel(aiEnabled: Boolean, onNavigate: (Int) -> Unit, onOpenNewAi: () -> Unit) {
+private fun MoreToolsPanel(onNavigate: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionHeading("WORKSPACE", "More tools")
         Text("Everything beyond your main broadcast controls, grouped in one place.", color = Muted, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("▤", "Recordings", "Play, export & delete", Modifier.weight(1f)) { onNavigate(3) }
             QuickTile("⚙", "Settings", "Quality & behaviour", Modifier.weight(1f)) { onNavigate(4) }
-        }
-        if (aiEnabled) {
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                QuickTile("✦", "AI Copilot", "Connect your AI model", Modifier.fillMaxWidth()) { onNavigate(5) }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            QuickTile("✦", "New AI (preview)", "Interface preview, not connected yet", Modifier.fillMaxWidth()) { onOpenNewAi() }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             QuickTile("▧", "Photo & Thumbnail", "Layers, crop & text", Modifier.fillMaxWidth()) { onNavigate(15) }
