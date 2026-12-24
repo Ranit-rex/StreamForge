@@ -7,6 +7,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
@@ -140,6 +143,12 @@ internal fun CastDooNewAiPopup(
     var htmlPreview by remember { mutableStateOf<String?>(null) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
+    fun formattedReply(value: String) = buildAnnotatedString {
+        value.split("**").forEachIndexed { index, part ->
+            if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF5A8FE8))) { append(part) }
+            else append(part)
+        }
+    }
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
@@ -428,7 +437,7 @@ internal fun CastDooNewAiPopup(
                                         val chunks = m.split("```")
                                         chunks.forEachIndexed { chunkIndex, chunk ->
                                             if (chunkIndex % 2 == 0) {
-                                                if (chunk.isNotBlank()) Text(chunk.trim(), color = AiText, fontSize = 16.sp, lineHeight = 24.sp)
+                                                if (chunk.isNotBlank()) Text(formattedReply(chunk.trim()), color = AiText, fontSize = 14.sp, lineHeight = 21.sp)
                                             } else {
                                                 val language = chunk.substringBefore("\n").trim().lowercase()
                                                 val code = chunk.substringAfter("\n", chunk).trim()
@@ -436,7 +445,7 @@ internal fun CastDooNewAiPopup(
                                                     .clip(RoundedCornerShape(12.dp)).background(AiPanel).padding(12.dp)) {
                                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                         Text(language.ifBlank { "Code" }, color = AiMuted, modifier = Modifier.weight(1f))
-                                                        Text("Copy", color = AiBlue, modifier = Modifier.clickable {
+                                                        Text("⧉", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable {
                                                             context.getSystemService(android.content.ClipboardManager::class.java)
                                                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("Code", code))
                                                             toast = "Code copied"
@@ -448,7 +457,7 @@ internal fun CastDooNewAiPopup(
                                                 }
                                             }
                                         }
-                                    } else Text(m, color = AiText, fontSize = 16.sp, lineHeight = 24.sp,
+                                    } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 14.sp, lineHeight = 21.sp,
                                         modifier = Modifier.widthIn(max = 312.dp)
                                             .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
                                             .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
@@ -461,7 +470,7 @@ internal fun CastDooNewAiPopup(
                                                 ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
                                             toast = "Copied"
                                         }.padding(8.dp))
-                                        Text("Share", color = AiBlue, modifier = Modifier.clickable {
+                                        Text("↗", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable {
                                             launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
                                                 .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
                                         }.padding(8.dp))
