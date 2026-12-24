@@ -648,8 +648,7 @@ Commands run locally. No model credits used.",
                                 }
                                 val plan = CastDooBot.plan(steps, emptyMap())
                                 if (steps.isNotBlank()) {
-                                    Text(plan?.joinToString("
-") { it.description } ?: "Check the command names and order.", color = AiText,
+                                    Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = AiText,
                                         modifier = Modifier.padding(vertical = 12.dp))
                                 }
                                 action("Save routine") {
