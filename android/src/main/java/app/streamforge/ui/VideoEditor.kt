@@ -1,235 +1,312 @@
 package app.streamforge.ui
 
-import android.content.ContentValues
-import android.media.MediaMetadataRetriever
-import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
+import android.content.Intent
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.media3.transformer.EditedMediaItem
-import androidx.media3.transformer.ExportException
-import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.Transformer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileInputStream
-import java.io.OutputStream
 import java.util.Locale
+import kotlin.math.roundToLong
 
-private val EditorBg = CastDooPalette.LightBackground
-private val EditorPanel = CastDooPalette.LightSurface
-private val EditorAccent = CastDooPalette.Accent
+private val editAccent = Color(0xFF9AC2FF)
+private val editPanel = Color(0xFF181818)
+private val editMuted = Color(0xFFB6B9C2)
+private val editTools = listOf(
+    "Edit" to Icons.Outlined.ContentCut, "Canvas" to Icons.Outlined.AspectRatio,
+    "Audio" to Icons.Outlined.GraphicEq, "Text" to Icons.Outlined.Title,
+    "Overlay" to Icons.Outlined.Layers, "Speed" to Icons.Outlined.Speed,
+    "Filters" to Icons.Outlined.AutoAwesome, "Adjust" to Icons.Outlined.Tune,
+    "Motion" to Icons.Outlined.Animation
+)
+
+private fun clock(ms: Long) = String.format(Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
 @OptIn(UnstableApi::class)
 @Composable
-fun VideoEditorPanel() {
+internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var source by remember { mutableStateOf<Uri?>(null) }
-    var durationMs by remember { mutableLongStateOf(0L) }
-    var startMs by remember { mutableFloatStateOf(0f) }
-    var endMs by remember { mutableFloatStateOf(0f) }
-    var removeAudio by remember { mutableStateOf(false) }
-    var exporting by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Import a video to start editing.") }
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
-    var transformer by remember { mutableStateOf<Transformer?>(null) }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            source = uri
-            durationMs = runCatching {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
-                val length = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                retriever.release()
-                length
-            }.getOrDefault(0L).coerceAtLeast(1000L)
-            startMs = 0f
-            endMs = durationMs.toFloat()
-            message = "Video loaded · ${formatEditorTime(durationMs)}"
-        }
-    }
-
-    DisposableEffect(source) {
-        val uri = source
-        if (uri != null) {
-            val next = ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(uri))
-                prepare()
-                playWhenReady = false
+    val session = remember(user) { EditorSession(context.applicationContext, user) }
+    val output = rememberEditorOutput()
+    val project = session.project
+    var tool by remember { mutableStateOf("Edit") }
+    var dialog by remember { mutableStateOf("") }
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner, session) {
+        val watcher = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                session.pause()
+                session.commit()
             }
-            player = next
         }
+        owner.lifecycle.addObserver(watcher)
         onDispose {
-            player?.release()
-            player = null
+            owner.lifecycle.removeObserver(watcher)
+            session.commit()
         }
     }
-    DisposableEffect(Unit) { onDispose { transformer?.cancel() } }
-
-    fun exportVideo() {
-        val uri = source ?: return
-        if (exporting) return
-        exporting = true
-        message = "Preparing export…"
-        scope.launch {
-            val output = File(context.cacheDir, "streamforge_edit_${System.currentTimeMillis()}.mp4")
-            try {
-                val clipping = MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(startMs.toLong())
-                    .setEndPositionMs(endMs.toLong())
-                    .build()
-                val mediaItem = MediaItem.Builder().setUri(uri).setClippingConfiguration(clipping).build()
-                val edited = EditedMediaItem.Builder(mediaItem).setRemoveAudio(removeAudio).build()
-                val instance = Transformer.Builder(context).addListener(object : Transformer.Listener {
-                    override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: ExportResult) {
-                        scope.launch {
-                            try {
-                                val saved = withContext(Dispatchers.IO) { saveEditorExport(context, output) }
-                                message = if (saved != null) "Export complete · saved to Movies/CastDoo" else "Export finished, but gallery save failed."
-                            } catch (error: Exception) {
-                                message = "Save failed: ${error.message ?: "unknown error"}"
-                            } finally {
-                                exporting = false
-                                output.delete()
-                                transformer = null
+    LaunchedEffect(project, output.running) {
+        if (!output.running) session.preview()
+    }
+    val clips = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        scope.launch { session.importFiles(uris, "clips") }
+    }
+    val audio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { scope.launch { session.importFiles(listOf(it), "audio") } }
+    }
+    val overlay = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { scope.launch { session.importFiles(listOf(it), "overlay") } }
+    }
+    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri ->
+        if (uri != null) output.start(session.project, uri)
+    }
+    fun pick(kind: String) {
+        session.pause()
+        runCatching {
+            when (kind) {
+                "audio" -> audio.launch(arrayOf("audio/*"))
+                "overlay" -> overlay.launch(arrayOf("image/*"))
+                else -> clips.launch(arrayOf("video/*", "image/*"))
+            }
+        }.onFailure { session.problem = "No file picker available." }
+    }
+    fun leave() {
+        when {
+            output.saving -> Unit
+            output.running -> dialog = "Cancel export?"
+            else -> onBack()
+        }
+    }
+    BackHandler { leave() }
+    LaunchedEffect(session.problem, output.message) {
+        val message = session.problem.ifEmpty { output.message }
+        if (message.isNotEmpty()) {
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+            session.problem = ""
+            output.message = ""
+        }
+    }
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = editAccent, onPrimary = Color(0xFF102C50), surface = editPanel,
+        surfaceVariant = Color(0xFF272727), onSurface = Color.White, onSurfaceVariant = editMuted
+    )) {
+        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+            BoxWithConstraints(Modifier.fillMaxSize().creatorSafeArea()) {
+                val previewHeight = (maxHeight * .36f).coerceIn(164.dp, 420.dp)
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = ::leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                        Text("Video Editor", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (!output.running && !session.loading) {
+                            IconButton(onClick = session::undo, enabled = session.canUndo) { Icon(Icons.AutoMirrored.Filled.Undo, "Undo") }
+                            IconButton(onClick = session::redo, enabled = session.canRedo) { Icon(Icons.AutoMirrored.Filled.Redo, "Redo") }
+                            if (project.clips.isNotEmpty()) Button(
+                                onClick = { session.pause(); dialog = "Export MP4" },
+                                contentPadding = PaddingValues(horizontal = 16.dp), shape = RoundedCornerShape(12.dp)
+                            ) { Text("Export") }
+                        }
+                    }
+                    if (output.running || session.loading) {
+                        Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(when {
+                                session.loading -> "Importing clips…"
+                                output.saving -> "Saving MP4…"
+                                output.progress > 0 -> "Exporting ${output.progress}%"
+                                else -> "Preparing export…"
+                            }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(16.dp))
+                            if (output.progress > 0 && !output.saving)
+                                LinearProgressIndicator(progress = { output.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                            else LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if (output.running && !output.saving) {
+                                Text("Keep CastDoo open while it renders your video.", color = editMuted,
+                                    modifier = Modifier.padding(vertical = 16.dp))
+                                OutlinedButton(onClick = { dialog = "Cancel export?" }) { Text("Cancel export") }
+                            }
+                        }
+                    } else if (project.clips.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(24.dp),
+                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Outlined.VideoLibrary, null, tint = editAccent, modifier = Modifier.size(48.dp))
+                            Spacer(Modifier.height(16.dp))
+                            Text("Start a new edit", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            Text("Choose videos and photos for your timeline. CastDoo saves your draft on this device.",
+                                color = editMuted, lineHeight = 20.sp, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
+                            Button(onClick = { pick("clips") }, modifier = Modifier.fillMaxWidth().height(48.dp),
+                                shape = RoundedCornerShape(16.dp)) { Text("Add videos and photos") }
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+                            Box(Modifier.fillMaxWidth().height(previewHeight).background(Color.Black), contentAlignment = Alignment.Center) {
+                                AndroidView(
+                                    factory = { PlayerView(it).apply { useController = false } },
+                                    update = { it.player = session.player },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${clock(session.position)}  /  ${clock(project.duration)}", fontSize = 12.sp, color = editMuted,
+                                    modifier = Modifier.weight(1f))
+                                IconButton(onClick = session::toggle, enabled = session.player != null) {
+                                    Icon(if (session.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                                        if (session.playing) "Pause" else "Play")
+                                }
+                                IconButton(onClick = session::split) { Icon(Icons.Outlined.ContentCut, "Split at playhead") }
+                                IconButton(onClick = { pick("clips") }) { Icon(Icons.Outlined.Add, "Add clips") }
+                                IconButton(onClick = { session.pause(); dialog = "Clear timeline?" }) {
+                                    Icon(Icons.Outlined.DeleteSweep, "Clear timeline")
+                                }
+                            }
+                            ClipStrip(session)
+                            Slider(value = session.position.toFloat(), onValueChange = { session.seek(it.roundToLong()) },
+                                valueRange = 0f..project.duration.toFloat(), modifier = Modifier.padding(horizontal = 16.dp))
+                            EditorTools(session, tool, ::pick)
+                        }
+                        Row(Modifier.fillMaxWidth().background(editPanel).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+                            editTools.forEach { (name, icon) ->
+                                val ink = if (tool == name) editAccent else editMuted
+                                Column(Modifier.width(72.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(if (tool == name) Color(0xFF272727) else Color.Transparent)
+                                    .clickable { session.commit(); tool = name }.padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp))
+                                    Text(name, color = ink, fontSize = 12.sp, fontWeight = if (tool == name) FontWeight.Bold else FontWeight.Normal)
+                                }
                             }
                         }
                     }
-                    override fun onError(composition: androidx.media3.transformer.Composition, exportResult: ExportResult, exportException: ExportException) {
-                        exporting = false
-                        transformer = null
-                        message = "Export failed: ${exportException.message ?: "unsupported video"}"
-                        output.delete()
-                    }
-                }).build()
-                transformer = instance
-                instance.start(edited, output.absolutePath)
-            } catch (error: Exception) {
-                exporting = false
-                message = "Could not export: ${error.message ?: error.javaClass.simpleName}"
-                output.delete()
+                }
             }
         }
-    }
 
-    Column(Modifier.fillMaxWidth().background(EditorBg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Video editor", color = CastDooPalette.LightText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                Text("Trim · Preview · Export", color = CastDooPalette.Muted, fontSize = 11.sp)
-            }
-            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp)) {
-                Text("ON-DEVICE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-            }
-        }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (source == null) {
-                    Box(Modifier.fillMaxWidth().height(190.dp).background(CastDooPalette.Ink, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("▣", color = EditorAccent, fontSize = 34.sp)
-                            Text("Import a video to preview it", color = Color.White, fontSize = 12.sp)
+        if (dialog.isNotBlank()) {
+            AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
+                text = {
+                    when (dialog) {
+                        "Export MP4" -> Column {
+                            val (w, h) = project.frame()
+                            Text("$w × $h   ·   ${clock(project.duration)}   ·   H.264")
+                            Text("Resolution", modifier = Modifier.padding(top = 16.dp))
+                            ToolRow {
+                                EditProject.sizes.forEach { size ->
+                                    ToolButton(if (size == 2160) "4K" else "${size}p", size == project.resolution) {
+                                        session.change(project.copy(resolution = size))
+                                    }
+                                }
+                            }
+                            Text("High resolutions depend on your phone’s encoder. Source files stay unchanged.", color = editMuted, fontSize = 14.sp)
                         }
+                        "Clear timeline?" -> Text("Remove the clips and audio from this draft? Your source files stay on your device.")
+                        else -> Text("The unfinished export will be discarded. Your draft will stay saved.")
                     }
-                } else {
-                    AndroidView(
-                        modifier = Modifier.fillMaxWidth().height(210.dp),
-                        factory = { viewContext -> PlayerView(viewContext).apply { useController = true; this.player = player } },
-                        update = { it.player = player }
-                    )
-                }
-                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (source == null) "＋  IMPORT VIDEO" else "CHANGE VIDEO", fontWeight = FontWeight.Black)
-                }
-            }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        when (dialog) {
+                            "Export MP4" -> {
+                                session.commit()
+                                if (android.os.Build.VERSION.SDK_INT >= 29) output.start(project)
+                                else runCatching { saveAs.launch("CastDoo_Edit_${System.currentTimeMillis()}.mp4") }
+                                    .onFailure { session.problem = "No file picker available" }
+                            }
+                            "Clear timeline?" -> session.change(EditProject(), 0)
+                            else -> output.cancel()
+                        }
+                        dialog = ""
+                    }) { Text(when (dialog) { "Export MP4" -> "Export"; "Clear timeline?" -> "Clear"; else -> "Cancel export" }) }
+                }, dismissButton = { TextButton(onClick = { dialog = "" }) { Text("Back") } })
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Timeline and trim", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(formatEditorTime(startMs.toLong()), color = EditorAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.weight(1f))
-                    Text(formatEditorTime(endMs.toLong()), color = CastDooPalette.Muted, fontSize = 11.sp)
-                }
-                Slider(value = startMs, onValueChange = { startMs = it.coerceAtMost(endMs - 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
-                Slider(value = endMs.coerceIn(0f, durationMs.coerceAtLeast(1000L).toFloat()), onValueChange = { endMs = it.coerceAtLeast(startMs + 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
-                Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = CastDooPalette.Muted, fontSize = 10.sp)
-                HorizontalDivider(color = CastDooPalette.Surface)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Original audio", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Remove source video's sound", color = CastDooPalette.Muted, fontSize = 10.sp)
+        output.completed?.let { uri ->
+            fun open(intent: Intent) {
+                runCatching { context.startActivity(intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+                    .onFailure { session.problem = "No compatible app found" }
+            }
+            AlertDialog(onDismissRequest = { output.completed = null }, title = { Text("Video saved") },
+                text = { Text("Your MP4 is ready. You can keep editing the draft.") },
+                confirmButton = { TextButton(onClick = { output.completed = null }) { Text("Done") } },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")) }) { Text("Play") }
+                        TextButton(onClick = {
+                            open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("video/mp4")
+                                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null))
+                        }) { Text("Share") }
                     }
-                    Switch(checked = removeAudio, onCheckedChange = { removeAudio = it }, enabled = source != null && !exporting)
-                }
-            }
+                })
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("Export", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("MP4 · Original resolution · Processed on your phone", color = CastDooPalette.Muted, fontSize = 10.sp)
-                Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
-                    Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
-                }
-                if (exporting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EditorAccent)
-                Text(message, color = CastDooPalette.Muted, fontSize = 10.sp)
-            }
-        }
-        Text("Source files stay on your device. Exports are saved in Movies/CastDoo.", color = CastDooPalette.Muted, fontSize = 9.sp)
     }
 }
 
-private suspend fun saveEditorExport(context: android.content.Context, file: File): Uri? = withContext(Dispatchers.IO) {
-    if (!file.exists() || file.length() == 0L) return@withContext null
-    val values = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, "CastDoo_Edit_${System.currentTimeMillis()}.mp4")
-        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
-            put(MediaStore.Video.Media.IS_PENDING, 1)
+@Composable
+private fun ClipStrip(session: EditorSession) {
+    val context = LocalContext.current
+    val state = rememberLazyListState()
+    val selected = session.index
+    LaunchedEffect(selected) {
+        if (selected >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == selected })
+            state.scrollToItem(selected)
+    }
+    LazyRow(Modifier.fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        itemsIndexed(session.project.clips) { index, clip ->
+            val preview by produceState<Bitmap?>(null, clip.uri, clip.start) {
+                value = null
+                kotlinx.coroutines.delay(150)
+                value = withContext(Dispatchers.IO) { editThumbnail(context, clip) }
+            }
+            val active = selected == index
+            val shape = RoundedCornerShape(8.dp)
+            Box(Modifier.width((80 + clip.length / 120f).coerceAtMost(200f).dp).height(64.dp).clip(shape)
+                .background(editPanel).border(if (active) 2.dp else 1.dp, if (active) editAccent else Color.DarkGray, shape)
+                .clickable { session.seek(session.project.startOf(index)) }) {
+                preview?.let { Image(it.asImageBitmap(), "Clip ${index + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                Text("${index + 1} · ${clock(clip.length)}", fontSize = 12.sp, color = Color.White,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                        .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp))
+                if (active) {
+                    val fraction = (session.position - session.project.startOf(index)).toFloat() / clip.length
+                    Canvas(Modifier.fillMaxSize()) {
+                        val x = size.width * fraction
+                        drawLine(Color.White, androidx.compose.ui.geometry.Offset(x, 0f),
+                            androidx.compose.ui.geometry.Offset(x, size.height), strokeWidth = 2.dp.toPx())
+                    }
+                }
+            }
         }
     }
-    val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext null
-    try {
-        context.contentResolver.openOutputStream(uri)?.use { output: OutputStream -> FileInputStream(file).use { input -> input.copyTo(output) } }
-            ?: throw IllegalStateException("Gallery destination unavailable")
-        if (android.os.Build.VERSION.SDK_INT >= 29) {
-            val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
-            context.contentResolver.update(uri, done, null, null)
-        }
-        uri
-    } catch (error: Exception) {
-        context.contentResolver.delete(uri, null, null)
-        throw error
-    }
-}
-
-private fun formatEditorTime(ms: Long): String {
-    val seconds = (ms / 1000L).coerceAtLeast(0L)
-    return String.format(Locale.US, "%02d:%02d", seconds / 60L, seconds % 60L)
 }

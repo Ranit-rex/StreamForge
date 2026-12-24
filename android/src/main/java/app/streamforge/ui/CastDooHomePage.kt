@@ -37,7 +37,8 @@ import androidx.compose.ui.unit.sp
 internal fun CastDooHomePage(
     isStreaming: Boolean,
     isRecording: Boolean,
-    aiEnabled: Boolean,
+    betaTester: Boolean,
+    onOpenEditor: () -> Unit,
     onNavigate: (Int) -> Unit,
     onOpenAi: () -> Unit,
     onOpenGuide: () -> Unit,
@@ -107,10 +108,14 @@ internal fun CastDooHomePage(
             }
         }
 
-        if (aiEnabled) {
+        if (betaTester) {
             HomeDestination(
-                "CastDoo AI", "Open chats and tools", Icons.Outlined.AutoAwesome,
+                "CastDoo AI", "Voice commands and automations", Icons.Outlined.AutoAwesome,
                 Modifier.fillMaxWidth(), onClick = onOpenAi
+            )
+            HomeDestination(
+                "Video Editor", "Edit clips, add text and mix audio", Icons.Outlined.VideoLibrary,
+                Modifier.fillMaxWidth(), onClick = onOpenEditor
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

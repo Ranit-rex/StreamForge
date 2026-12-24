@@ -237,7 +237,27 @@ fun StreamForgeApp(
     var selectedCreatorId by remember { mutableStateOf(initialCreatorId.orEmpty()) }
     var selectedTab by remember { mutableIntStateOf(if (!initialCreatorId.isNullOrBlank()) 13 else if (prefs.getBoolean("open_party_tab", false)) 9 else 16) }
     var chatConversationOpen by remember { mutableStateOf(false) }
-    var aiEnabled by remember { mutableStateOf(prefs.getBoolean("ai_enabled", true)) }
+    val betaAuth = remember { FirebaseAuth.getInstance() }
+    var betaUser by remember { mutableStateOf(betaAuth.currentUser?.uid) }
+    DisposableEffect(betaAuth) {
+        val listener = FirebaseAuth.AuthStateListener { betaUser = it.currentUser?.uid }
+        betaAuth.addAuthStateListener(listener)
+        onDispose { betaAuth.removeAuthStateListener(listener) }
+    }
+    val betaKey = "creator_beta_" + (betaUser ?: "guest")
+    var betaTester by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey, false)) }
+    var aiEnabled by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_shortcut", true)) }
+    var aiBlack by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_black", false)) }
+    var showNewAi by remember(betaKey, betaTester) { mutableStateOf(false) }
+    var showEditor by remember(betaKey, betaTester) { mutableStateOf(false) }
+    val setShortcut: (Boolean) -> Unit = {
+        aiEnabled = it
+        prefs.edit().putBoolean(betaKey + "_shortcut", it).apply()
+    }
+    val setAiBlack: (Boolean) -> Unit = {
+        aiBlack = it
+        prefs.edit().putBoolean(betaKey + "_black", it).apply()
+    }
     LaunchedEffect(Unit) {
         if (prefs.getBoolean("open_party_tab", false)) prefs.edit().putBoolean("open_party_tab", false).apply()
         if (prefs.getBoolean("open_chat_tab", false)) {
@@ -245,14 +265,9 @@ fun StreamForgeApp(
             selectedTab = 6
         }
     }
-    var showNewAi by remember { mutableStateOf(false) }
     // Home keeps its own scroll position; every other page opens at the top instead of inheriting it.
     val homeScroll = rememberScrollState()
     val pageScroll = remember(selectedTab) { androidx.compose.foundation.ScrollState(0) }
-    LaunchedEffect(aiEnabled) {
-        prefs.edit().putBoolean("ai_enabled", aiEnabled).apply()
-        if (!aiEnabled) showNewAi = false
-    }
     LaunchedEffect(Unit) { CastDooChatBridge.unread = totalUnread(CastDooChatStore.load(context)) }
     val chatRequest = CastDooChatBridge.openWith
     LaunchedEffect(chatRequest) { if (chatRequest != null) selectedTab = 13 }
@@ -302,8 +317,13 @@ fun StreamForgeApp(
             @Suppress("DEPRECATION")
             run { window.statusBarColor = android.graphics.Color.TRANSPARENT; window.navigationBarColor = android.graphics.Color.TRANSPARENT }
             WindowInsetsControllerCompat(window, systemBarView).apply {
-                isAppearanceLightStatusBars = effectiveThemeMode != "black"
-                isAppearanceLightNavigationBars = effectiveThemeMode != "black"
+                val lightBars = when {
+                    showNewAi -> !aiBlack
+                    showEditor -> false
+                    else -> effectiveThemeMode != "black"
+                }
+                isAppearanceLightStatusBars = lightBars
+                isAppearanceLightNavigationBars = lightBars
             }
         }
     }
@@ -412,6 +432,85 @@ fun StreamForgeApp(
     }
 
     LaunchedEffect(isStreaming, isRecording) { CastDooFeedback.muted = isStreaming || isRecording }
+
+    fun executeCreatorPlan(plan: List<CreatorAction>): String {
+        if (!betaTester || betaUser != betaAuth.currentUser?.uid) return "Beta Tester is off."
+        val config = setOf(CreatorControl.NOISE, CreatorControl.ADAPTIVE, CreatorControl.QUALITY, CreatorControl.RATE, CreatorControl.FPS)
+        if (plan.any { it.control in config } && (StreamService.streaming.value ||
+                StreamService.recording.value || StreamService.studioPreviewReady.value)) {
+            return "Stop the preview, live stream or recording before changing stream settings. No changes made."
+        }
+        val result = mutableListOf<String>()
+        val edit = prefs.edit()
+        // A manual bitrate overrides the preset default even if spoken first.
+        for (step in plan.sortedBy { if (it.control == CreatorControl.QUALITY) 0 else 1 }) {
+            val on = step.value == "on"
+            when (step.control) {
+                CreatorControl.NOISE -> {
+                    audioEnhancements = on
+                    edit.putBoolean("audio_enhancements", on)
+                }
+                CreatorControl.ADAPTIVE -> {
+                    adaptiveBitrate = on
+                    edit.putBoolean("adaptive_bitrate", on)
+                }
+                CreatorControl.AWAKE -> {
+                    keepScreenAwake = on
+                    edit.putBoolean("keep_screen_awake", on)
+                    val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    (context as? Activity)?.window?.let { if (on) it.addFlags(flag) else it.clearFlags(flag) }
+                }
+                CreatorControl.SHORTCUT -> setShortcut(on)
+                CreatorControl.CHAT_THEME -> setAiBlack(step.value == "black")
+                CreatorControl.THEME -> uiThemeMode = step.value
+                CreatorControl.FPS -> {
+                    selectedStreamFps = step.value.toInt()
+                    edit.putInt("stream_fps", selectedStreamFps)
+                }
+                CreatorControl.QUALITY -> {
+                    selectedQuality = qualityOptions.first { it.label == step.value }
+                    targetBitrateMbps = selectedQuality.bitrate / 1_000_000f
+                    edit.putInt("quality_index", qualityOptions.indexOf(selectedQuality))
+                        .putFloat("video_bitrate_mbps", targetBitrateMbps)
+                }
+                CreatorControl.RATE -> {
+                    targetBitrateMbps = step.value.toFloat()
+                    edit.putFloat("video_bitrate_mbps", targetBitrateMbps)
+                }
+                CreatorControl.NAVIGATE -> {
+                    showNewAi = false
+                    if (step.value == "Video editor") showEditor = true
+                    else selectedTab = when (step.value) {
+                        "Studio" -> 0
+                        "Scenes" -> 2
+                        "Recordings" -> 3
+                        "Settings" -> 4
+                        "Chat" -> 6
+                        "Party" -> 9
+                        "Notifications" -> 12
+                        "Photo editor" -> 15
+                        "Help" -> 19
+                        "Guide" -> 21
+                        else -> 16
+                    }
+                }
+                CreatorControl.STATUS -> {
+                    fun state(enabled: Boolean) = if (enabled) "on" else "off"
+                    result += "Stream · ${selectedQuality.label} at $selectedStreamFps FPS · $targetBitrateMbps Mbps\n" +
+                        "Adaptive bitrate ${state(adaptiveBitrate)} · Noise cancellation ${state(audioEnhancements)}\n" +
+                        "Keep screen awake ${state(keepScreenAwake)} · Floating AI ${state(aiEnabled)}"
+                    continue
+                }
+            }
+            result += step.description
+        }
+        edit.apply()
+        if (plan.any { it.control in config }) result += "Saved for your next session."
+        if (plan.last().control == CreatorControl.NAVIGATE && result.size > 1) {
+            android.widget.Toast.makeText(context, result.joinToString(" · "), android.widget.Toast.LENGTH_SHORT).show()
+        }
+        return result.joinToString("\n")
+    }
 
     val castDooFontFamily = remember {
         FontFamily(android.graphics.Typeface.create("sans-serif-rounded", android.graphics.Typeface.NORMAL))
@@ -551,7 +650,8 @@ fun StreamForgeApp(
                         16 -> CastDooHomePage(
                             isStreaming = isStreaming,
                             isRecording = isRecording,
-                            aiEnabled = aiEnabled,
+                            betaTester = betaTester,
+                            onOpenEditor = { showEditor = true },
                             onNavigate = { selectedTab = it },
                             onOpenAi = { showNewAi = true },
                             onOpenGuide = { selectedTab = 21 },
@@ -575,7 +675,6 @@ fun StreamForgeApp(
                         14 -> CastDooChatPage(onHome = { selectedTab = 16 })
                         10 -> ChatIntegrationPanel()
                         9 -> PartyVoicePanel(Modifier.weight(1f))
-                        11 -> VideoEditorPanel()
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 13 })
@@ -646,7 +745,12 @@ fun StreamForgeApp(
                                 }
                             },
                             aiEnabled = aiEnabled,
-                            onAiEnabled = { aiEnabled = it },
+                            onAiEnabled = setShortcut,
+                            betaTester = betaTester,
+                            onBetaTester = {
+                                betaTester = it
+                                prefs.edit().putBoolean(betaKey, it).apply()
+                            },
                              brightness = colorBrightness, contrast = colorContrast,
                             saturation = colorSaturation, sharpness = colorSharpness,
                             onColor = { b, c, s, sh ->
@@ -1008,7 +1112,7 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (aiEnabled && !keyboardOpen && !compactMode) {
+            if (betaTester && aiEnabled && !showNewAi && !showEditor && !keyboardOpen && !compactMode) {
                 BoxWithConstraints(Modifier.fillMaxSize().navigationBarsPadding().statusBarsPadding()) {
                     val density = LocalDensity.current
                     val fabSize = 56.dp
@@ -1056,7 +1160,17 @@ fun StreamForgeApp(
                     }
                 }
             }
-            if (showNewAi) CastDooNewAiPopup(onDismiss = { showNewAi = false })
+            // Host both workspaces in the edge-to-edge activity. Full-screen dialogs on some
+            // Android 15 phones measure taller than the visible window and lose bottom insets.
+            if (betaTester && !compactMode) key(betaKey) {
+                if (showNewAi) CastDooNewAiPopup(
+                    black = aiBlack,
+                    onBlack = setAiBlack,
+                    onDismiss = { showNewAi = false },
+                    execute = { plan -> executeCreatorPlan(plan) }
+                )
+                if (showEditor) VideoEditorPanel(betaKey, onBack = { showEditor = false })
+            }
             if (showRecordingConfirm) {
                 var recPage by remember { mutableIntStateOf(0) }
                 val lastPage = 3
@@ -1638,6 +1752,7 @@ private fun SettingsPanel(
     audioBitrateKbps: Float, onAudioBitrate: (Float) -> Unit,
     audioEnhancements: Boolean, onAudioEnhancements: (Boolean) -> Unit,
     keepScreenAwake: Boolean, onKeepScreenAwake: (Boolean) -> Unit,
+    betaTester: Boolean, onBetaTester: (Boolean) -> Unit,
     aiEnabled: Boolean, onAiEnabled: (Boolean) -> Unit,
     brightness: Float, contrast: Float, saturation: Float, sharpness: Float,
     onColor: (Float, Float, Float, Float) -> Unit
@@ -1692,6 +1807,25 @@ private fun SettingsPanel(
         }
         selectedLogo = id
         logoPrefs.edit().putString("app_logo", id).apply()
+    }
+    SectionHeading("EARLY ACCESS", "Beta Tester")
+    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Beta Tester", color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Try CastDoo AI and Video Editor on Home. Turning this off keeps your drafts.", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                }
+                Switch(checked = betaTester, onCheckedChange = onBetaTester)
+            }
+            if (betaTester) {
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Floating AI shortcut", color = AppText, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = aiEnabled, onCheckedChange = onAiEnabled)
+                }
+            }
+        }
     }
     SectionHeading("APP IDENTITY", "Choose your CastDoo icon")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
@@ -1760,16 +1894,6 @@ private fun SettingsPanel(
             Text("Your theme and accent are saved on this device.", color = Muted, fontSize = 10.sp)
         }
     }
-    SectionHeading("AI ASSISTANT", "Resource usage")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("AI assistant", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("When disabled, the AI page and floating shortcut stay unloaded.", color = Muted, fontSize = 10.sp)
-            }
-            Switch(checked = aiEnabled, onCheckedChange = onAiEnabled)
-        }
-    }
     SectionHeading("OUTPUT", "Video & encoder settings")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1819,7 +1943,7 @@ private fun SettingsPanel(
     val analyticsContext = androidx.compose.ui.platform.LocalContext.current
     val analyticsPrefs = remember(analyticsContext) { analyticsContext.getSharedPreferences("castdoo_testing_analytics", android.content.Context.MODE_PRIVATE) }
     var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false)) }
-    SectionHeading("BETA TESTING", "Optional usage analytics")
+    SectionHeading("PRIVACY", "Optional usage analytics")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
