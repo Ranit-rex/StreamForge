@@ -42,7 +42,8 @@ export default {
     const messages=Array.isArray(body.messages)?body.messages.slice(-20):[];
     if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||typeof m.content!=="string"||m.content.length>12000)) return json({error:"invalid_messages"},400);
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
-    const model=pickModel(level,pool.length);\n    const safeMessages=[{role:"system",content:"You are CastDoo AI. Answer clearly and accurately. Never claim to have performed actions on the device unless a trusted tool confirms it."},...messages.map(m=>({role:m.role,content:m.content}))];
+    const model=pickModel(level,pool.length);
+    const safeMessages=[{role:"system",content:"You are CastDoo AI. Answer clearly and accurately. Never claim to have performed actions on the device unless a trusted tool confirms it."},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
     const seed=new Uint32Array(1);crypto.getRandomValues(seed);
