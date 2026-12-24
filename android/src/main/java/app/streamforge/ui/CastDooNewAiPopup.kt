@@ -126,7 +126,9 @@ internal fun CastDooNewAiPopup(
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Agent") ?: "Agent") }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
-    val bot = mode == "Bot"\n    var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }\n    var aiBusy by remember { mutableStateOf(false) }
+    val bot = mode == "Bot"
+    var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
+    var aiBusy by remember { mutableStateOf(false) }
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
@@ -157,7 +159,8 @@ internal fun CastDooNewAiPopup(
         if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
         aiBusy = true
         val history = JSONArray()
-        // Local device-command output is not trusted AI chat history.\n        history.put(JSONObject().put("role", "user").put("content", question))
+        // Local device-command output is not trusted AI chat history.
+        history.put(JSONObject().put("role", "user").put("content", question))
         user.getIdToken(false).addOnCompleteListener { tokenTask ->
             val token = if (tokenTask.isSuccessful) tokenTask.result?.token else null
             if (token.isNullOrBlank()) {
@@ -241,7 +244,8 @@ internal fun CastDooNewAiPopup(
         if (uri != null) runCatching {
             context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             selectMode("Notes")
-            draft = "$draft\n$uri".trim()
+            draft = "$draft
+$uri".trim()
         }.onFailure { toast = "Could not keep access to this file" }
     }
     LaunchedEffect(toast) {
@@ -288,7 +292,8 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))\n                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
+                    Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
+                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -500,7 +505,9 @@ internal fun CastDooNewAiPopup(
                                 hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100)) { openChat(id) } }
                             }
                             "Usage & limits" -> Text(
-                                "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes\n${data.toString().toByteArray().size} bytes saved locally\nCommands run locally. No model credits used.",
+                                "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes
+${data.toString().toByteArray().size} bytes saved locally
+Commands run locally. No model credits used.",
                                 color = AiText
                             )
                             "Projects" -> {
@@ -556,13 +563,15 @@ internal fun CastDooNewAiPopup(
                                 action("Automations") { panel = "Automations" }
                                 action("Copy chat") {
                                     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("\n")))
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("
+")))
                                     toast = "Chat copied"
                                 }
                                 if (messages.isNotEmpty()) {
                                     action("Share chat text") {
                                         launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                            .putExtra(Intent.EXTRA_TEXT, messages.joinToString("\n")), null))
+                                            .putExtra(Intent.EXTRA_TEXT, messages.joinToString("
+")), null))
                                     }
                                     action("Delete current chat") { panel = "Delete chat?" }
                                 }
@@ -573,7 +582,12 @@ internal fun CastDooNewAiPopup(
                                 save { it.put("chats", chats) }
                                 openChat()
                             }
-                            "Thinking" -> {\n                                listOf("low" to "Fast • shorter answers", "medium" to "Balanced", "high" to "Deep • longer answers").forEach { (level, label) ->\n                                    action(label) { thinking = level; prefs.edit().putString("ai_thinking", level).apply(); panel = "" }\n                                }\n                            }\n                            "Mode" -> {
+                            "Thinking" -> {
+                                listOf("low" to "Fast • shorter answers", "medium" to "Balanced", "high" to "Deep • longer answers").forEach { (level, label) ->
+                                    action(label) { thinking = level; prefs.edit().putString("ai_thinking", level).apply(); panel = "" }
+                                }
+                            }
+                            "Mode" -> {
                                 listOf("Agent" to "Review actions before applying them",
                                     "Bot" to "Run slash commands on this phone",
                                     "Auto" to "Run spoken or typed requests immediately",
@@ -637,7 +651,8 @@ internal fun CastDooNewAiPopup(
                                 }
                                 val plan = CastDooBot.plan(steps, emptyMap())
                                 if (steps.isNotBlank()) {
-                                    Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = AiText,
+                                    Text(plan?.joinToString("
+") { it.description } ?: "Check the command names and order.", color = AiText,
                                         modifier = Modifier.padding(vertical = 12.dp))
                                 }
                                 action("Save routine") {
