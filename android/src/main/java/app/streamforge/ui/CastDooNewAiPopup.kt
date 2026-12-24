@@ -504,9 +504,7 @@ internal fun CastDooNewAiPopup(
                                 hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100)) { openChat(id) } }
                             }
                             "Usage & limits" -> Text(
-                                "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes
-${data.toString().toByteArray().size} bytes saved locally
-Commands run locally. No model credits used.",
+                                "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes\n${data.toString().toByteArray().size} bytes saved locally\nCommands run locally. No model credits used.",
                                 color = AiText
                             )
                             "Projects" -> {
