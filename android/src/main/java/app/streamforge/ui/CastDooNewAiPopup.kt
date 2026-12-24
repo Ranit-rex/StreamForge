@@ -53,6 +53,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import android.content.Intent
+import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -142,10 +143,12 @@ internal fun CastDooNewAiPopup(
     var aiElapsed by remember { mutableStateOf(0L) }
     var htmlPreview by remember { mutableStateOf<String?>(null) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
+    val tts = remember(context) { TextToSpeech(context) { } }
+    androidx.compose.runtime.DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
     LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
     fun formattedReply(value: String) = buildAnnotatedString {
         value.split("**").forEachIndexed { index, part ->
-            if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color(0xFF5A8FE8))) { append(part) }
+            if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (black) Color.White else Color(0xFF252525))) { append(part) }
             else append(part)
         }
     }
@@ -461,19 +464,29 @@ internal fun CastDooNewAiPopup(
                                         modifier = Modifier.widthIn(max = 312.dp)
                                             .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
                                             .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
-                                    if (response) Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (response) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("▢", color = AiMuted, fontSize = 22.sp, modifier = Modifier.clickable {
+                                                context.getSystemService(android.content.ClipboardManager::class.java)
+                                                    ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
+                                                toast = "Copied"
+                                            }.padding(8.dp))
+                                            Text("♧", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable { toast = "Thanks for your feedback" }.padding(8.dp))
+                                            Text("♧", color = AiMuted, fontSize = 20.sp, modifier = Modifier.rotate(180f).clickable { toast = "Feedback received" }.padding(8.dp))
+                                            Text("◖))", color = AiMuted, fontSize = 15.sp, modifier = Modifier.clickable {
+                                                if (tts.isSpeaking) tts.stop() else tts.speak(m, TextToSpeech.QUEUE_FLUSH, null, "reply-$index")
+                                            }.padding(8.dp))
+                                            Text("↗", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable {
+                                                launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
+                                                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
+                                            }.padding(8.dp))
+                                            Text("Translate", color = AiMuted, fontSize = 11.sp, modifier = Modifier.clickable {
+                                                draft = "Translate into Hindi:\n" + m.take(4000)
+                                            }.padding(6.dp))
+                                        }
                                         val elapsed = timings?.optLong(index.toString(), -1L) ?: -1L
                                         if (elapsed >= 0L) Text("Replied in ${"%.1f".format(java.util.Locale.US, elapsed / 1000.0)}s",
-                                            color = AiMuted, fontSize = 11.sp)
-                                        Text("Copy", color = AiBlue, modifier = Modifier.clickable {
-                                            context.getSystemService(android.content.ClipboardManager::class.java)
-                                                ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
-                                            toast = "Copied"
-                                        }.padding(8.dp))
-                                        Text("↗", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable {
-                                            launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
-                                                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
-                                        }.padding(8.dp))
+                                            color = AiMuted, fontSize = 10.sp)
                                     }
                                     m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
                                         Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
