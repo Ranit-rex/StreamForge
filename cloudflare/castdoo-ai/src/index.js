@@ -49,7 +49,7 @@ export default {
     if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||!(validText(m)||validImage(m)))) return json({error:"invalid_messages"},400);
     const hasImage=messages.some(m=>Array.isArray(m.content));
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
-    const model=hasImage?"meta-llama/llama-4-scout-17b-16e-instruct":pickModel(level,pool.length);
+    const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
     const safeMessages=[{role:"system",content:"You are CastDoo AI. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code. Never claim unverified actions. User memory: "+memory+"\nUser preferences: "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
@@ -63,7 +63,7 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{})}),
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{reasoning_effort:"none"})}),
           signal:AbortSignal.timeout(35000)
         });
       }catch{continue}
