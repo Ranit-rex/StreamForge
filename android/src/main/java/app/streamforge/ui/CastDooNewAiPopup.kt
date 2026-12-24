@@ -357,10 +357,48 @@ internal fun CastDooNewAiPopup(
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
                                     if (response) Text(if (bot) "CastDoo Bot" else "CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(bottom = 4.dp))
-                                    Text(m, color = AiText, fontSize = 16.sp, lineHeight = 24.sp,
+                                    if (response && m.contains("```")) {
+                                        val chunks = m.split("```")
+                                        chunks.forEachIndexed { chunkIndex, chunk ->
+                                            if (chunkIndex % 2 == 0) {
+                                                if (chunk.isNotBlank()) Text(chunk.trim(), color = AiText, fontSize = 16.sp, lineHeight = 24.sp)
+                                            } else {
+                                                val language = chunk.substringBefore("\n").trim().lowercase()
+                                                val code = chunk.substringAfter("\n", chunk).trim()
+                                                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                                                    .clip(RoundedCornerShape(12.dp)).background(AiPanel).padding(12.dp)) {
+                                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(language.ifBlank { "Code" }, color = AiMuted, modifier = Modifier.weight(1f))
+                                                        Text("Copy", color = AiBlue, modifier = Modifier.clickable {
+                                                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Code", code))
+                                                            toast = "Code copied"
+                                                        }.padding(8.dp))
+                                                        if (language in setOf("html", "htm")) Text("▶ Preview", color = AiBlue,
+                                                            modifier = Modifier.clickable { htmlPreview = code }.padding(8.dp))
+                                                    }
+                                                    Text(code, color = AiText, fontSize = 13.sp, lineHeight = 19.sp)
+                                                }
+                                            }
+                                        }
+                                    } else Text(m, color = AiText, fontSize = 16.sp, lineHeight = 24.sp,
                                         modifier = Modifier.widthIn(max = 312.dp)
                                             .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
                                             .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
+                                    if (response) Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val elapsed = timings?.optLong(index.toString(), -1L) ?: -1L
+                                        if (elapsed >= 0L) Text("Replied in ${"%.1f".format(java.util.Locale.US, elapsed / 1000.0)}s",
+                                            color = AiMuted, fontSize = 11.sp)
+                                        Text("Copy", color = AiBlue, modifier = Modifier.clickable {
+                                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                                ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
+                                            toast = "Copied"
+                                        }.padding(8.dp))
+                                        Text("Share", color = AiBlue, modifier = Modifier.clickable {
+                                            launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
+                                                .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
+                                        }.padding(8.dp))
+                                    }
                                     m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
                                         Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
                                             launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
