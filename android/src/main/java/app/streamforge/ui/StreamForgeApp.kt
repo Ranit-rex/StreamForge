@@ -994,6 +994,7 @@ fun StreamForgeApp(
                                     DropdownMenuItem(text = { Text("Activity") }, onClick = { showQuickMenu = false; selectedTab = 20 })
                                     DropdownMenuItem(text = { Text("Membership") }, onClick = { showQuickMenu = false; selectedTab = 17 })
                                     DropdownMenuItem(text = { Text("Help centre") }, onClick = { showQuickMenu = false; selectedTab = 19 })
+                                    DropdownMenuItem(text = { Text("New AI (preview)") }, onClick = { showQuickMenu = false; showNewAi = true })
                                     DropdownMenuItem(text = { Text("Recordings") }, onClick = { showQuickMenu = false; selectedTab = 3 })
                                 }
                             }
