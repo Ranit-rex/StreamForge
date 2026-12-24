@@ -52,9 +52,8 @@ android {
    if (playStoreKeystore != null) signingConfig = signingConfigs.getByName("playStore")
    // Controlled R8 pass: keep Party/WebRTC/streaming runtime entry points intact
    // while allowing the remaining app code to be obfuscated and reduced.
-   // Resource shrinking stays disabled until device-level regression tests pass.
    isMinifyEnabled = true
-   isShrinkResources = false
+   isShrinkResources = true
    proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
   }
  }
@@ -72,6 +71,7 @@ android {
    }
   }
  }
+ packaging { jniLibs { useLegacyPackaging = true } }
  buildFeatures {
   compose = true
   buildConfig = true

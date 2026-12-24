@@ -63,7 +63,7 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
     val project = session.project
     var tool by remember { mutableStateOf("Edit") }
     var dialog by remember { mutableStateOf("") }
-    var hub by remember { mutableStateOf(project.clips.isEmpty()) }
+    var hub by remember { mutableStateOf(true) }
     var full by remember { mutableStateOf(false) }
     fun choose(name:String,id:String=when(name) {
         "Text","Captions"->"text"
@@ -130,10 +130,10 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
         when {
             full -> full=false
             session.loading -> session.analysis?.cancel()
-            hub && project.clips.isNotEmpty() -> hub=false
+            hub -> onBack()
             output.saving -> Unit
             output.running -> dialog = "Cancel export?"
-            else -> onBack()
+            else -> {session.pause();session.commit();hub=true}
         }
     }
     BackHandler { leave() }
@@ -145,11 +145,12 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
             output.message = ""
         }
     }
-    MaterialTheme(colorScheme = darkColorScheme(
+    val home=(hub || project.clips.isEmpty()) && !output.running && !session.loading
+    MaterialTheme(colorScheme = if(home) lightColorScheme(primary=Color(0xFF126288),surface=Color.White) else darkColorScheme(
         primary = editAccent, onPrimary = Color(0xFF102C50), surface = editPanel,
         surfaceVariant = Color(0xFF272727), onSurface = Color.White, onSurfaceVariant = editMuted
     )) {
-        Surface(Modifier.fillMaxSize(), color = Color.Black) {
+        Surface(Modifier.fillMaxSize(), color = if(home) Color.White else Color.Black) {
             BoxWithConstraints(Modifier.fillMaxSize().creatorSafeArea()) {
                 val previewHeight = (maxHeight * .36f).coerceIn(164.dp, 420.dp)
                 Column(Modifier.fillMaxSize()) {
@@ -159,13 +160,12 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                         Text(if(editing) project.ratio else "Video Editor",fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=1,
                             overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).clickable(enabled=editing) { choose("Canvas") })
                         if(!output.running && !session.loading) {
-                            if(editing) IconButton(onClick={session.pause();session.commit();hub=true}) {Icon(CreatorIcons.FolderOpen,"Projects, templates and backup")}
-                            if(!hub || project.clips.isEmpty()) {
-                                IconButton(onClick=session::undo,enabled=session.canUndo) {Icon(CreatorIcons.ArrowUUpLeft,"Undo")}
-                                IconButton(onClick=session::redo,enabled=session.canRedo) {Icon(CreatorIcons.ArrowUUpRight,"Redo")}
+                            if(editing) {
+                                IconButton(onClick={session.pause();dialog="Drafts"}) {Icon(CreatorIcons.FolderOpen,"Save draft")}
+                                IconButton(onClick={session.pause();dialog="Layers"}) {Icon(CreatorIcons.Stack,"Layer manager")}
                             }
                             if(editing) Button(onClick={session.pause();dialog="Export MP4"},enabled=session.missing.isEmpty(),
-                                contentPadding=PaddingValues(horizontal=12.dp),shape=RoundedCornerShape(12.dp)) { Text("Export") }
+                                contentPadding=PaddingValues(horizontal=12.dp),shape=RoundedCornerShape(12.dp)) { Text("${project.resolution}p ↑") }
                         }
                     }
                     if (output.running || session.loading) {
@@ -211,10 +211,18 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                             EditStage(session,"",Modifier.weight(1f).fillMaxWidth())
                             Transport(session,true,{full=false},::pick,{})
                         } else {
-                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
-                            EditStage(session,tool,Modifier.fillMaxWidth().height(previewHeight))
+                        Column(Modifier.fillMaxWidth().weight(1f)) {
+                            EditStage(session,tool,Modifier.fillMaxWidth().height(minOf(previewHeight,maxHeight*.35f)))
                             Transport(session,false,{full=true},::pick,{dialog="Clear timeline?"})
-                            ClipStrip(session){ choose("Edit") }
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            ClipStrip(session,{choose("Edit")},{pick("clips")})
+                            ToolRow {
+                                Spacer(Modifier.width(4.dp))
+                                ToolButton("+ Audio"){choose("Audio");pick("audio")}
+                                ToolButton("+ Layer"){session.pause();dialog="Layers"}
+                                ToolButton("Crop"){choose("Canvas")}
+                                ToolButton("Delete",enabled="main" !in project.options.locked){session.change(project.replace(session.index),project.startOf(session.index))}
+                            }
                             TrackOverview(session) { id ->
                                 when(id) {
                                     "main"->choose("Edit")
@@ -226,16 +234,17 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
                             Slider(value=session.position.toFloat(),onValueChange={session.seek(session.snap(it.roundToLong()))},
                                 enabled=!session.isComposing,valueRange=0f..project.duration.toFloat(),modifier=Modifier.padding(horizontal=16.dp))
                             EditorTools(session,tool,::pick,scope)
+                            }
                         }
                         Row(Modifier.fillMaxWidth().background(editPanel).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                             editTools.forEach { (name, icon) ->
                                 val ink = if (tool == name) editAccent else editMuted
-                                Column(Modifier.width(72.dp).clip(RoundedCornerShape(12.dp))
+                                Column(Modifier.width(58.dp).clip(RoundedCornerShape(12.dp))
                                     .background(if (tool == name) Color(0xFF272727) else Color.Transparent)
                                     .clickable { choose(name) }.padding(vertical = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp))
-                                    Text(name, color = ink, fontSize = 12.sp, fontWeight = if (tool == name) FontWeight.Bold else FontWeight.Normal)
+                                    Text(name, color = ink, fontSize = 11.sp, maxLines=1, fontWeight = if (tool == name) FontWeight.Bold else FontWeight.Normal)
                                 }
                             }
                         }
@@ -245,7 +254,18 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
         }
 
         }
-        if (dialog == "Drafts") {
+        if(dialog=="Layers") {
+            AlertDialog(onDismissRequest={dialog=""},title={Text("Layers")},text={
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ToolRow {
+                        ToolButton("+ Video / photo",enabled="overlay" !in project.options.locked) {dialog="";choose("Overlay");pick("overlay")}
+                        ToolButton("+ Text"){dialog="";choose("Text")}
+                        ToolButton("+ Voice"){dialog="";choose("Audio","voice")}
+                    }
+                    ExtraTools(session,"Tracks",::pick,scope)
+                }
+            },confirmButton={TextButton(onClick={dialog=""}){Text("Done")}})
+        } else if (dialog == "Drafts") {
             EditDrafts(session) { dialog = "";hub=false }
         } else if (dialog.isNotBlank()) {
             AlertDialog(onDismissRequest = { dialog = "" }, title = { Text(dialog) },
@@ -294,7 +314,7 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ClipStrip(session: EditorSession, choose:()->Unit) {
+private fun ClipStrip(session: EditorSession, choose:()->Unit,add:()->Unit) {
     val context = LocalContext.current
     val state = rememberLazyListState()
     val selected = session.index
@@ -329,27 +349,33 @@ private fun ClipStrip(session: EditorSession, choose:()->Unit) {
                 }
             }
         }
+        item {
+            FilledIconButton(onClick=add,modifier=Modifier.padding(vertical=8.dp).size(48.dp),
+                shape=RoundedCornerShape(10.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White,contentColor=Color.Black)) {
+                Icon(CreatorIcons.Plus,"Append videos or photos")
+            }
+        }
     }
 }
 
 @Composable
 private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit,pick:(String)->Unit,clear:()->Unit) {
-    Row(Modifier.fillMaxWidth().padding(start=12.dp),verticalAlignment=Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(editorClock(s.position),fontSize=13.sp)
-            Text(editorClock(s.project.duration),fontSize=11.sp,color=editMuted)
+    Box(Modifier.fillMaxWidth().height(52.dp)) {
+        Row(Modifier.align(Alignment.CenterStart)) {
+            IconButton(onClick=toggle) { Icon(if(full) CreatorIcons.ArrowsIn else CreatorIcons.ArrowsOut,"Fullscreen") }
+            if(!full) IconButton(onClick=s::mark){Icon(CreatorIcons.Flag,"Beat marker")}
         }
-        IconButton(onClick=s::toggle,enabled=s.player!=null) {
-            Icon(if(s.playing) CreatorIcons.Pause else CreatorIcons.Play,if(s.playing) "Pause" else "Play")
+        Row(Modifier.align(Alignment.Center)) {
+            IconButton(onClick=s::toggle,enabled=s.player!=null) {
+                Icon(if(s.playing) CreatorIcons.Pause else CreatorIcons.Play,if(s.playing) "Pause" else "Play")
+            }
+            IconButton(onClick={s.seek(0)}) { Icon(Icons.Outlined.Stop,"Stop and rewind") }
         }
-        if(!full) {
-            IconButton(onClick=s::mark) {Icon(CreatorIcons.Flag,"Toggle beat marker",
-                tint=if(s.project.options.markers.any { kotlin.math.abs(it-s.position)<80 }) editAccent else Color.White)}
-            IconButton(onClick=s::split){Icon(CreatorIcons.Scissors,"Split")}
-            IconButton(onClick={pick("clips")}){Icon(CreatorIcons.Plus,"Add clips")}
-            IconButton(onClick={s.pause();clear()}){Icon(CreatorIcons.Trash,"Clear timeline")}
+        if(!full) Row(Modifier.align(Alignment.CenterEnd)) {
+            IconButton(onClick=s::undo,enabled=s.canUndo){Icon(CreatorIcons.ArrowUUpLeft,"Undo")}
+            IconButton(onClick=s::redo,enabled=s.canRedo){Icon(CreatorIcons.ArrowUUpRight,"Redo")}
         }
-        IconButton(onClick=toggle) {Icon(if(full) CreatorIcons.ArrowsIn else CreatorIcons.ArrowsOut,"Toggle fullscreen")}
     }
+    Text(editorClock(s.position)+" / "+editorClock(s.project.duration),color=editMuted,fontSize=11.sp,modifier=Modifier.padding(start=12.dp))
     if(full) Slider(s.position.toFloat(),{s.seek(it.roundToLong())},valueRange=0f..s.project.duration.toFloat())
 }

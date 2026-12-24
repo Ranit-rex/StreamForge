@@ -167,6 +167,8 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$AAPT" dump badging "$TARGET" | grep -F "package: name='com.castdoo.app'"
           "$APKSIGNER" verify "$TARGET"
+          stat -c "APK bytes %s" "$TARGET"
+          unzip -lv "$TARGET" | grep -E "lib/.*so$|tflite|classes.*dex$" || true
           echo "Verified signed CastDoo APK: $TARGET"
       - name: Upload Main APK (raw .apk artifact)
         uses: actions/upload-artifact@v7

@@ -94,6 +94,7 @@ private fun editEffects(context: Context, clip: EditClip, width: Int, height: In
         FootageLayer(context,clip.uri,offsetMs,clip,width,height,true))))
     if (clip.rotation != 0 || clip.mirror) video.add(ScaleAndRotateTransformation.Builder()
         .setRotationDegrees(clip.rotation.toFloat()).setScale(if (clip.mirror) -1f else 1f, 1f).build())
+    if(style.cropX>0 || style.cropY>0) video.add(Crop(style.cropX-1,1-style.cropX,style.cropY-1,1-style.cropY))
     if (style.effect=="Blur") video.add(GaussianBlur(6f))
     if (options.background!="Black" || style.mask!="None" || style.effect!="None" || style.transition=="Flash" || style.cutout)
         video.add(EditorCompositor(clip,options,width,height,offsetMs))

@@ -1,6 +1,9 @@
 package app.streamforge.ui
 
 import android.os.Build
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,37 +28,62 @@ internal fun EditorHub(session:EditorSession, scope:CoroutineScope, pick:(String
     val p=session.project
     var confirm by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<EditTemplate?>(null) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(vertical=12.dp), horizontalArrangement=Arrangement.SpaceBetween) {
-            listOf("Projects","Templates","Me").forEach { tab ->
-                Column(Modifier.clickable { page=tab }.padding(vertical=8.dp)) {
-                    Text(tab,fontSize=17.sp,color=if(tab==page) editAccent else editMuted,fontWeight=FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    if(tab==page) Box(Modifier.width(24.dp).height(3.dp).background(editAccent,RoundedCornerShape(4.dp)))
+    val editMuted=Color(0xFF586372)
+    val editPanel=Color(0xFFF2F5F8)
+    val editAccent=Color(0xFF08698B)
+    var query by remember {mutableStateOf("")}
+    var searchOpen by remember {mutableStateOf(false)}
+    Column(Modifier.fillMaxSize()) {
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=16.dp)) {
+        if(page=="Projects") {
+            Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                listOf("Search" to CreatorIcons.MagnifyingGlass,"Drafts" to CreatorIcons.FolderOpen,
+                    "Templates" to CreatorIcons.Layout,"Backup" to CreatorIcons.User).forEach { (name,icon)->
+                    Column(Modifier.weight(1f).clickable {
+                        when(name) {
+                            "Search" -> {searchOpen=!searchOpen;query=""}
+                            "Drafts" -> openDrafts()
+                            "Templates" -> page=name
+                            else -> page="Me"
+                        }
+                    },horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().height(52.dp).background(editPanel,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
+                            Icon(icon,null)
+                        }
+                        Text(name,fontSize=12.sp)
+                    }
                 }
             }
-        }
-        if(page=="Projects") {
-            Button(onClick={
-                if(p.clips.isEmpty()) { close();pick("clips") } else confirm="Start a new project?"
-            }, modifier=Modifier.fillMaxWidth().height(100.dp),shape=RoundedCornerShape(20.dp)) {
-                Icon(CreatorIcons.Plus,null)
+            if(searchOpen) OutlinedTextField(query,{query=it},singleLine=true,placeholder={Text("Search projects")},modifier=Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth().padding(vertical=12.dp).height(108.dp).clip(RoundedCornerShape(16.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF52DFEF),Color(0xFFBAF2FF),Color(0xFF72B8FF))))
+                .clickable {pick("new")},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                Icon(CreatorIcons.Plus,"Create project")
                 Spacer(Modifier.width(8.dp))
-                Text("New project",fontSize=18.sp)
+                Text("New project",fontSize=18.sp,fontWeight=FontWeight.Bold)
             }
-            Text("Drafts",fontWeight=FontWeight.Bold,fontSize=20.sp,modifier=Modifier.padding(top=28.dp,bottom=8.dp))
-            if(p.clips.isNotEmpty()) ListItem(
-                headlineContent={Text(p.options.title)},supportingContent={Text("Continue editing   ·   ${p.ratio}   ·   ${editorClock(p.duration)}")},
-                leadingContent={Icon(CreatorIcons.FilmStrip,null,tint=editAccent)},
-                modifier=Modifier.clip(RoundedCornerShape(16.dp)).clickable { close() })
-            Text("Your timeline saves automatically on this phone. Keep source files in place.",
-                fontSize=14.sp,color=editMuted,modifier=Modifier.padding(vertical=12.dp))
-            OutlinedButton(onClick=openDrafts,modifier=Modifier.fillMaxWidth()) {
-                Icon(CreatorIcons.FolderOpen,null);Spacer(Modifier.width(8.dp))
-                Text("Manage drafts (${session.savedNames.size})")
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Text("Projects",fontSize=19.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                TextButton(onClick=openDrafts){Text("Manage")}
             }
-            session.savedNames.take(12).forEach { name ->
-                TextButton(onClick={ session.openCopy(name);close() }) { Text(name) }
+            if(p.clips.isNotEmpty() && p.options.title.contains(query,true))
+                ProjectEntry(p,p.options.title,"Current draft"){close()}
+            if(p.clips.isEmpty() && session.savedNames.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(vertical=64.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Icon(CreatorIcons.FilmStrip,null,tint=editMuted,modifier=Modifier.size(36.dp))
+                    Text("Your projects will appear here",color=editMuted)
+                }
+            }
+            session.savedNames.filter { it.contains(query,true) }.forEach { name ->
+                key(name) {
+                    val draft by produceState<EditProject?>(null,name,p.projectId) {
+                        value=withContext(Dispatchers.IO){session.draft(name)}
+                    }
+                    draft?.let { d ->
+                        if(d.projectId!=p.projectId || !name.endsWith(" · "+p.projectId.take(8)))
+                            ProjectEntry(d,name,"Saved"){session.openCopy(name);close()}
+                    }
+                }
             }
         } else if(page=="Templates") {
             var list by remember { mutableStateOf(defaultTemplates) }
@@ -105,6 +133,12 @@ internal fun EditorHub(session:EditorSession, scope:CoroutineScope, pick:(String
             OutlinedButton(onClick={confirm="Restore cloud copy?"},modifier=Modifier.fillMaxWidth()) { Text("Restore and relink") }
             TextButton(onClick={ confirm="Delete cloud copy?" }){Text("Delete cloud copy",color=Color(0xFFFF9F99))}
         }
+    }
+      NavigationBar(containerColor=Color.White,windowInsets=WindowInsets(0,0,0,0)) {
+          listOf("Projects" to CreatorIcons.Scissors,"Templates" to CreatorIcons.Layout,"Me" to CreatorIcons.User).forEach { (tab,icon)->
+              NavigationBarItem(selected=tab==page,onClick={page=tab},icon={Icon(icon,null)},label={Text(tab)})
+          }
+      }
     }
     if(confirm.isNotEmpty()) AlertDialog(onDismissRequest={confirm="";selected=null},title={Text(confirm)},text={
         Text(when {
@@ -174,5 +208,25 @@ internal fun ExportSettings(session:EditorSession, output:EditorOutput, close:()
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ProjectEntry(p:EditProject,name:String,status:String,open:()->Unit) {
+    val context=LocalContext.current
+    val c=p.clips.firstOrNull() ?:return
+    val image by produceState<android.graphics.Bitmap?>(null,c.uri,c.start) {
+        value=withContext(Dispatchers.IO){runCatching {cachedFrame(context,c)}.getOrNull()}
+    }
+    Row(Modifier.fillMaxWidth().clickable(onClick=open).padding(vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+        Box(Modifier.size(76.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFEFF3F6)),contentAlignment=Alignment.Center) {
+            image?.let { Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop) }
+                ?: Icon(CreatorIcons.FilmStrip,null)
+        }
+        Column(Modifier.weight(1f).padding(horizontal=14.dp)) {
+            Text(name,fontWeight=FontWeight.SemiBold,maxLines=2)
+            Text(status+"   ·   "+editorClock(p.duration)+"   ·   "+p.ratio,fontSize=12.sp,color=Color(0xFF586372))
+        }
+        Icon(CreatorIcons.Play,"Open project")
     }
 }

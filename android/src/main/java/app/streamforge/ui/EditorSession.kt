@@ -106,6 +106,15 @@ internal class EditorSession(private val context: Context, val user: String) {
         savedNames = (savedNames + name).sorted()
     }
 
+    fun draft(name:String)=runCatching { EditProject.decode(library.getString(name,null).orEmpty()) }.getOrNull()
+
+    private fun archive(next:EditProject) {
+        if(project.clips.isEmpty() || next.projectId==project.projectId) return
+        val label=project.options.title+" · "+project.projectId.take(8)
+        library.edit().putString(label,project.encode()).apply()
+        savedNames=(listOf(label)+savedNames).distinct()
+    }
+
     fun openCopy(name: String) {
         val copy = runCatching { EditProject.decode(library.getString(name, null).orEmpty()) }.getOrNull()
         if (copy == null) problem = "This draft could not be read."
@@ -136,6 +145,7 @@ internal class EditorSession(private val context: Context, val user: String) {
     }
     private fun restore(snapshot: EditSnapshot) {
         pause()
+        archive(snapshot.project)
         project = snapshot.project
         position = snapshot.position.coerceIn(0L, (project.duration - 1).coerceAtLeast(0))
         save()
@@ -165,6 +175,7 @@ internal class EditorSession(private val context: Context, val user: String) {
         if (next == project) return
         if (pending == null) pending = snapshot()
         pause()
+        archive(next)
         project = next
         position = time.coerceIn(0L, (project.duration - 1).coerceAtLeast(0))
         if (!continuous) commit()

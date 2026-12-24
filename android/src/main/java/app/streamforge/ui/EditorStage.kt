@@ -59,7 +59,7 @@ internal fun EditStage(session:EditorSession,tool:String,modifier:Modifier) {
     }
     LaunchedEffect(transform.isTransformInProgress) { if(!transform.isTransformInProgress) session.commit() }
     Box(modifier.background(Color(0xff101114)),contentAlignment=Alignment.Center) {
-        val gestures=tool in listOf("Motion","Text","Captions","Overlay")
+        val gestures=tool in listOf("Motion","Text","Captions","Overlay","Edit","Canvas")
         Box(Modifier.aspectRatio(w.toFloat()/h).onSizeChanged { bounds=it }.transformable(transform,enabled=gestures && !session.playing)) {
             AndroidView(factory={PlayerView(it).apply {useController=false;setKeepContentOnPlayerReset(true)}},
                 update={it.player=session.player},modifier=Modifier.fillMaxSize())
@@ -74,12 +74,12 @@ internal fun EditStage(session:EditorSession,tool:String,modifier:Modifier) {
                     }
                     drawRect(line,Offset(size.width*.06f,size.height*.08f),Size(size.width*.88f,size.height*.84f),style=Stroke(1.dp.toPx()))
                 }
-                if(gestures) {
+                if(gestures && (tool!="Edit" || transform.isTransformInProgress)) {
                     val c=session.current ?: return@Canvas
                     val k=c.style.at(session.localTime())
-                    val x=when(tool){"Motion"->k.x;"Overlay"->(c.overlayX+1)/2;else->c.style.titleX}*size.width
-                    val y=when(tool){"Motion"->k.y;"Overlay"->(1-c.overlayY)/2;else->(1-c.titleY)/2}*size.height
-                    val r=when(tool){"Motion"->k.scale/2;"Overlay"->c.overlaySize/2;else->.2f*c.titleSize}
+                    val x=when(tool){"Edit","Canvas","Motion"->k.x;"Overlay"->(c.overlayX+1)/2;else->c.style.titleX}*size.width
+                    val y=when(tool){"Edit","Canvas","Motion"->k.y;"Overlay"->(1-c.overlayY)/2;else->(1-c.titleY)/2}*size.height
+                    val r=when(tool){"Edit","Canvas","Motion"->k.scale/2;"Overlay"->c.overlaySize/2;else->.2f*c.titleSize}
                     val dx=r*size.width
                     val dy=if(tool=="Text" || tool=="Captions") size.height*.065f else r*size.height
                     drawRect(editAccent,Offset(x-dx,y-dy),Size(2*dx,2*dy),style=Stroke(1.dp.toPx()))

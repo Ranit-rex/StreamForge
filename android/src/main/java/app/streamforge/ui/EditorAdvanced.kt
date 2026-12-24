@@ -58,6 +58,10 @@ internal fun ExtraTools(s:EditorSession,tool:String,pick:(String)->Unit,scope:Co
             Choices("Cut|Fade|Slide|Zoom|Flash",a.transition) { s.style(a.copy(transition=it)) }
         }
         "Canvas" -> {
+            Text("Drag to move • Pinch to resize • Twist to rotate",color=editMuted,fontSize=12.sp)
+            Adjust("Crop sides",a.cropX,0f..0.9f,s){s.style(a.copy(cropX=it),true)}
+            Adjust("Crop top/bottom",a.cropY,0f..0.9f,s){s.style(a.copy(cropY=it),true)}
+            ToolButton("Reset framing"){s.style(a.copy(cropX=0f,cropY=0f,keys=emptyList()))}
             ToolRow {
                 listOf("Black","White","Blur").forEach { name ->
                     ToolButton(name,o.background==name){s.options(o.copy(background=name,backgroundUri=""))}

@@ -31,7 +31,7 @@ internal data class ClipStyle(
     val rates:List<RatePoint> = emptyList(), val pitchLock:Boolean = true,
     val pipVideo:Boolean = false, val pipLength:Long = 0L, val lut:String = "",
     val gate:Boolean = false, val fadeAudio:Boolean = false, val voice:String = "Natural",
-    val cutout:Boolean = false, val titleX:Float = .5f, val freezeAt:Long = -1L
+    val cutout:Boolean = false, val titleX:Float = .5f, val freezeAt:Long = -1L, val cropX:Float=0f,val cropY:Float=0f
 ) {
     fun at(ms:Long): FrameKey {
         if (keys.isEmpty()) return FrameKey(ms,.5f,.5f,1f,0f)
@@ -59,7 +59,7 @@ internal data class ClipStyle(
         .put("rates",JSONArray(rates.map { JSONArray().put(it.sourceMs).put(it.speed) }))
         .put("pitchLock",pitchLock).put("pipVideo",pipVideo).put("pipLength",pipLength).put("lut",lut)
         .put("gate",gate).put("fadeAudio",fadeAudio).put("voice",voice).put("cutout",cutout)
-        .put("titleX",titleX).put("freezeAt",freezeAt)
+        .put("titleX",titleX).put("freezeAt",freezeAt).put("cropX",cropX).put("cropY",cropY)
 
     companion object {
         fun read(o:JSONObject):ClipStyle = with(o) {
@@ -75,7 +75,7 @@ internal data class ClipStyle(
                 float("feather"),getBoolean("invert"),getBoolean("reverse"),
                 List(r.length()) { i -> with(r.getJSONArray(i)) { RatePoint(getLong(0),getDouble(1).toFloat().coerceIn(.1f,100f)) } },
                 getBoolean("pitchLock"),getBoolean("pipVideo"),getLong("pipLength"),getString("lut"),
-                getBoolean("gate"),getBoolean("fadeAudio"),getString("voice"),getBoolean("cutout"),float("titleX"),getLong("freezeAt"))
+                getBoolean("gate"),getBoolean("fadeAudio"),getString("voice"),getBoolean("cutout"),float("titleX"),getLong("freezeAt"),optDouble("cropX",0.0).toFloat(),optDouble("cropY",0.0).toFloat())
         }
     }
 }
