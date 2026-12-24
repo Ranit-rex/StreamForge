@@ -305,6 +305,30 @@ internal fun CastDooNewAiPopup(
             Icon(icon, contentDescription = description, tint = AiText, modifier = Modifier.size(24.dp))
         }
     }
+    if (htmlPreview != null) Dialog(onDismissRequest = { htmlPreview = null }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 600.dp)
+            .clip(RoundedCornerShape(16.dp)).background(surface).padding(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("HTML preview • local sandbox", color = AiText, modifier = Modifier.weight(1f))
+                Text("Close", color = AiBlue, modifier = Modifier.clickable { htmlPreview = null }.padding(8.dp))
+            }
+            val html = htmlPreview ?: ""
+            AndroidView(factory = { ctx ->
+                WebView(ctx).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.domStorageEnabled = false
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse =
+                            WebResourceResponse("text/plain", "UTF-8", java.io.ByteArrayInputStream(ByteArray(0)))
+                    }
+                    loadDataWithBaseURL("https://castdoo-preview.invalid/", html, "text/html", "UTF-8", null)
+                }
+            }, modifier = Modifier.fillMaxWidth().weight(1f))
+        }
+    }
     Surface(Modifier.fillMaxSize(), color = surface) {
         Box(Modifier.fillMaxSize().creatorSafeArea()) {
             Column(Modifier.fillMaxSize()) {
@@ -404,6 +428,13 @@ internal fun CastDooNewAiPopup(
                                             launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                         }.padding(12.dp))
                                     }
+                                }
+                            }
+                            if (aiBusy) item {
+                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                                    Text("Thinking…", color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${"%.1f".format(java.util.Locale.US, aiElapsed / 1000.0)}s elapsed",
+                                        color = AiMuted, fontSize = 12.sp)
                                 }
                             }
                         }
