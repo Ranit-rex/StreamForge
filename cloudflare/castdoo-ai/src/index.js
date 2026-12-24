@@ -63,7 +63,7 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{reasoning_effort:"none"})}),
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{})}),
           signal:AbortSignal.timeout(35000)
         });
       }catch{continue}
