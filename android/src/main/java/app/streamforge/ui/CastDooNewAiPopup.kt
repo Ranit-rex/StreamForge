@@ -137,6 +137,7 @@ internal fun CastDooNewAiPopup(
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
     var htmlPreview by remember { mutableStateOf<String?>(null) }
+    var selectedImage by remember { mutableStateOf<Uri?>(null) }
     LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
@@ -176,12 +177,14 @@ internal fun CastDooNewAiPopup(
     }
     fun askAi(question: String) {
         if (aiBusy) return
+        val imageUri = selectedImage
+        selectedImage = null
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
         aiBusy = true
         aiStarted = System.currentTimeMillis()
         aiElapsed = 0L
-        send(question, clear = draft.trim() == question)
+        send(if (imageUri == null) question else "[Image attached] $question", clear = draft.trim() == question)
         val requestChatId = current
         val history = JSONArray()
         // Local device-command output is not trusted AI chat history.
@@ -204,6 +207,28 @@ internal fun CastDooNewAiPopup(
                             conn.doOutput = true
                             conn.setRequestProperty("Authorization", "Bearer $token")
                             conn.setRequestProperty("Content-Type", "application/json")
+                            if (imageUri != null) {
+                                val resolver = context.contentResolver
+                                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                resolver.openInputStream(imageUri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException("Invalid image")
+                                val sample = maxOf(1, maxOf(bounds.outWidth, bounds.outHeight) / 1200)
+                                val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                                val bitmap = resolver.openInputStream(imageUri)?.use {
+                                    android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                                } ?: throw IllegalArgumentException("Cannot read image")
+                                val out = java.io.ByteArrayOutputStream()
+                                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out)
+                                bitmap.recycle()
+                                if (out.size() > 1500000) throw IllegalArgumentException("Image too large")
+                                val encoded = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                                val content = JSONArray()
+                                    .put(JSONObject().put("type", "text").put("text", question.ifBlank { "Describe this image." }))
+                                    .put(JSONObject().put("type", "image_url")
+                                        .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$encoded")))
+                                history.put(0, JSONObject().put("role", "user").put("content", content))
+                                history.remove(1)
+                            }
                             val body = JSONObject().put("thinking", thinking).put("messages", history).toString()
                             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                             val status = conn.responseCode
@@ -265,6 +290,9 @@ internal fun CastDooNewAiPopup(
             if (mode == "Notes") draft = "$draft $it".trim()
             else submit(it)
         }
+    }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) selectedImage = uri
     }
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) runCatching {
@@ -456,10 +484,16 @@ internal fun CastDooNewAiPopup(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+                if (selectedImage != null && mode == "Chat") Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
+                    Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
+                }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (mode != "Notes" && mode != "Chat") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
+                    if (mode == "Chat") iconButton(CreatorIcons.Paperclip, "Attach image") {
+                        imagePicker.launch("image/*")
+                    } else if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
                         if (draft.isEmpty()) draft = "/" else panel = "Commands"
                     } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
                         runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
@@ -486,9 +520,9 @@ internal fun CastDooNewAiPopup(
                                 .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto" || bot) "Speak a command to run now" else "Speak to CastDoo"))
                         }.onFailure { toast = "Speech recognition unavailable" }
                     }
-                    val canSend = draft.isNotBlank() && !aiBusy
+                    val canSend = (draft.isNotBlank() || (mode == "Chat" && selectedImage != null)) && !aiBusy
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
-                        .clickable(enabled = canSend) { submit(draft) }, contentAlignment = Alignment.Center) {
+                        .clickable(enabled = canSend) { if (mode == "Chat") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
                             tint = if (canSend) Color.White else AiMuted)
                     }
