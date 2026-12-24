@@ -71,6 +71,7 @@ private val NewAiMenu = listOf(
     NewAiMenuItem("Projects", CreatorIcons.FolderOpen),
     NewAiMenuItem("Usage & limits", CreatorIcons.ChartBar),
     NewAiMenuItem("Memory", CreatorIcons.Bookmark),
+    NewAiMenuItem("AI instructions", CreatorIcons.SlidersHorizontal),
     NewAiMenuItem("Upcoming", CreatorIcons.Clock),
     NewAiMenuItem("Connections", CreatorIcons.Link),
     NewAiMenuItem("Shared links", CreatorIcons.Share),
@@ -238,7 +239,11 @@ internal fun CastDooNewAiPopup(
                                         .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$encoded")))
                                 history.put(history.length() - 1, JSONObject().put("role", "user").put("content", content))
                             }
-                            val body = JSONObject().put("thinking", thinking).put("messages", history).toString()
+                            val body = JSONObject().put("thinking", thinking).put("messages", history)
+                                .put("memory", (data.optJSONArray("Memory") ?: JSONArray()).let { entries ->
+                                    (0 until entries.length()).joinToString("; ") { entries.optString(it) }.take(800)
+                                })
+                                .put("instructions", prefs.getString("ai_instructions", "") ?: "").toString()
                             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                             val status = conn.responseCode
                             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
@@ -249,6 +254,7 @@ internal fun CastDooNewAiPopup(
                                 "provider_not_configured" -> "AI provider keys are not configured yet."
                                 "provider_rate_limited" -> "AI is busy. Please retry shortly."
                                 "unauthorized" -> "Session expired. Please sign in again."
+                                "provider_error" -> "Image/AI provider error ${payload.optInt("provider_status")}: ${payload.optString("provider_code")}. Try again."
                                 else -> "AI unavailable (HTTP $status). Try again later."
                             }
                         } finally { conn.disconnect() }
@@ -622,12 +628,13 @@ internal fun CastDooNewAiPopup(
                                 .clickable(onClick = click).padding(12.dp))
                         }
                         val value = input.trim()
-                        if (panel in listOf("New automation", "Search chats", "Projects", "Memory", "Upcoming", "Connections", "Shared links")) {
+                        if (panel in listOf("New automation", "Search chats", "Projects", "Memory", "AI instructions", "Upcoming", "Connections", "Shared links")) {
                             val hint = when (panel) {
                                 "New automation" -> "Routine name"
                                 "Search chats" -> "Find a message or project"
                                 "Projects" -> "Project name"
                                 "Memory" -> "Save a personal note"
+                                "AI instructions" -> "How should CastDoo AI respond?"
                                 "Upcoming" -> "Event title"
                                 "Connections", "Shared links" -> "https://…"
                                 else -> ""
@@ -639,6 +646,14 @@ internal fun CastDooNewAiPopup(
                             }
                         }
                         when (panel) {
+                            "AI instructions" -> {
+                                Text("Saved locally and included with AI requests.", color = AiMuted)
+                                action("Save instructions") {
+                                    prefs.edit().putString("ai_instructions", value.take(1000)).apply()
+                                    panel = ""
+                                    toast = "Instructions saved"
+                                }
+                            }
                             "Search chats" -> {
                                 val hits = recents.filter { id -> lines(id).any { it.contains(value, true) } }
                                 if (hits.isEmpty()) Text("No matching chats", color = AiMuted)
