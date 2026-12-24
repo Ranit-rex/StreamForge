@@ -152,12 +152,12 @@ internal fun VideoEditorPanel(user: String, onBack: () -> Unit) {
     )) {
         Surface(Modifier.fillMaxSize(), color = if(home) Color.White else Color.Black) {
             BoxWithConstraints(Modifier.fillMaxSize().creatorSafeArea()) {
-                val previewHeight = (maxHeight * .35f).coerceAtMost(420.dp)
+                val previewHeight = (maxHeight * .42f).coerceAtMost(440.dp)
                 Column(Modifier.fillMaxSize()) {
                     if(!full) Row(Modifier.fillMaxWidth().padding(end=12.dp),verticalAlignment=Alignment.CenterVertically) {
                         IconButton(onClick=::leave){Icon(CreatorIcons.ArrowLeft,"Back")}
                         val editing=project.clips.isNotEmpty() && !hub
-                        Text(if(editing) project.ratio else "Video Editor",fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=1,
+                        Text(if(editing) "▣  ${project.ratio}  ▾" else "Video Editor",fontWeight=FontWeight.SemiBold,fontSize=16.sp,maxLines=1,
                             overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f).clickable(enabled=editing) { choose("Canvas") })
                         if(!output.running && !session.loading) {
                             if(editing) {
@@ -360,13 +360,13 @@ private fun ClipStrip(session: EditorSession, choose:()->Unit,add:()->Unit) {
 
 @Composable
 private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit) {
-    Box(Modifier.fillMaxWidth().height(52.dp)) {
+    Box(Modifier.fillMaxWidth().height(58.dp).background(Color(0xFF191B20))) {
         Row(Modifier.align(Alignment.CenterStart)) {
             IconButton(onClick=toggle) { Icon(if(full) CreatorIcons.ArrowsIn else CreatorIcons.ArrowsOut,"Fullscreen") }
             if(!full) IconButton(onClick=s::mark){Icon(CreatorIcons.Flag,"Beat marker")}
         }
         Row(Modifier.align(Alignment.Center)) {
-            IconButton(onClick=s::toggle,enabled=s.player!=null) {
+            FilledIconButton(onClick=s::toggle,enabled=s.player!=null,modifier=Modifier.size(46.dp),colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White,contentColor=Color.Black)) {
                 Icon(if(s.playing) CreatorIcons.Pause else CreatorIcons.Play,if(s.playing) "Pause" else "Play")
             }
             IconButton(onClick={s.seek(0)}) { Icon(Icons.Outlined.Stop,"Stop and rewind") }
@@ -376,6 +376,6 @@ private fun Transport(s:EditorSession,full:Boolean,toggle:()->Unit) {
             IconButton(onClick=s::redo,enabled=s.canRedo){Icon(CreatorIcons.ArrowUUpRight,"Redo")}
         }
     }
-    Text(editorClock(s.position)+" / "+editorClock(s.project.duration),color=editMuted,fontSize=11.sp,modifier=Modifier.padding(start=12.dp))
+    Text(editorClock(s.position)+" / "+editorClock(s.project.duration),color=editMuted,fontSize=11.sp,modifier=Modifier.fillMaxWidth().background(Color(0xFF191B20)).padding(start=12.dp,bottom=5.dp))
     if(full) Slider(s.position.toFloat(),{s.seek(it.roundToLong())},valueRange=0f..s.project.duration.toFloat())
 }
