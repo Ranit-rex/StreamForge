@@ -6,6 +6,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -129,6 +134,10 @@ internal fun CastDooNewAiPopup(
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
     var aiBusy by remember { mutableStateOf(false) }
+    var aiStarted by remember { mutableStateOf(0L) }
+    var aiElapsed by remember { mutableStateOf(0L) }
+    var htmlPreview by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
@@ -153,11 +162,27 @@ internal fun CastDooNewAiPopup(
         save { it.put("chats", chats.put(current, chat.put("notes", notes).put("time", System.currentTimeMillis()))) }
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
+    fun addAiReply(chatId: String, reply: String, elapsed: Long) {
+        val chat = chats.optJSONObject(chatId) ?: return
+        val notes = chat.optJSONArray("notes") ?: return
+        val index = notes.length()
+        val results = chat.optJSONObject("results") ?: JSONObject()
+        results.put(index.toString(), true)
+        val timings = chat.optJSONObject("timings") ?: JSONObject()
+        timings.put(index.toString(), elapsed)
+        notes.put(reply)
+        chat.put("notes", notes).put("results", results).put("timings", timings)
+        save { it.put("chats", chats.put(chatId, chat.put("time", System.currentTimeMillis()))) }
+    }
     fun askAi(question: String) {
         if (aiBusy) return
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
         aiBusy = true
+        aiStarted = System.currentTimeMillis()
+        aiElapsed = 0L
+        send(question, clear = draft.trim() == question)
+        val requestChatId = current
         val history = JSONArray()
         // Local device-command output is not trusted AI chat history.
         history.put(JSONObject().put("role", "user").put("content", question))
@@ -165,7 +190,7 @@ internal fun CastDooNewAiPopup(
             val token = if (tokenTask.isSuccessful) tokenTask.result?.token else null
             if (token.isNullOrBlank()) {
                 aiBusy = false
-                send(question, "Sign-in session expired. Please sign in again.", draft.trim() == question)
+                addAiReply(requestChatId, "Sign-in session expired. Please sign in again.", System.currentTimeMillis() - aiStarted)
             } else {
                 val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
                 kotlin.concurrent.thread(name = "CastDooAiRequest") {
@@ -196,7 +221,7 @@ internal fun CastDooNewAiPopup(
                     } catch (_: Exception) { "Network error. Check your connection and retry." }
                     mainHandler.post {
                         aiBusy = false
-                        send(question, answer, draft.trim() == question)
+                        addAiReply(requestChatId, answer, System.currentTimeMillis() - aiStarted)
                     }
                 }
             }
@@ -323,6 +348,7 @@ internal fun CastDooNewAiPopup(
                         }
                     } else {
                         val results = chats.optJSONObject(current)?.optJSONObject("results")
+                        val timings = chats.optJSONObject(current)?.optJSONObject("timings")
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
