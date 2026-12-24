@@ -106,10 +106,10 @@ internal fun TrackOverview(session:EditorSession, open:(String)->Unit) {
         "voice"->o.voice!=null
         "sfx"->o.sfx!=null
         else->true
-    } }
+    } || id in listOf("text","overlay","audio") }
     val starts=remember(p.clips) { p.clips.runningFold(0L) { n,c -> n+c.length } }
-    Column(Modifier.padding(horizontal=12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start=56.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+    Column(Modifier.fillMaxWidth().background(Color(0xFF17191E)).padding(horizontal=8.dp,vertical=8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start=64.dp,bottom=6.dp),horizontalArrangement=Arrangement.SpaceBetween) {
             for(i in 0..4) Text(editorClock(p.duration*i/4).substringBefore('.'),fontSize=10.sp,color=editMuted)
         }
         active.forEach { (name,id) ->
@@ -126,10 +126,10 @@ internal fun TrackOverview(session:EditorSession, open:(String)->Unit) {
                         runCatching { waveform(context,track.uri,track.offset,track.trimEnd) }.getOrDefault(emptyList())
                     }
                 }
-                Row(Modifier.fillMaxWidth().height(26.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Text(name,modifier=Modifier.width(56.dp).clickable { open(id) },fontSize=12.sp,
+                Row(Modifier.fillMaxWidth().height(if(id=="main") 64.dp else 44.dp).padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(if(id=="main") "▣ Video" else if(id=="text") "+ Text" else if(id=="overlay") "+ Layer" else if(id=="audio") "+ Music" else name,modifier=Modifier.width(64.dp).clickable { open(id) },fontSize=11.sp,
                         color=if(session.track==id) Color.White else tint)
-                    Canvas(Modifier.weight(1f).height(22.dp).clip(RoundedCornerShape(4.dp)).background(editPanel)
+                    Canvas(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(Color(0xFF292D35))
                         .pointerInput(id,p.duration,session.isComposing) {
                             detectTapGestures { point -> if(!session.isComposing) {
                                 session.seek(session.snap((point.x/size.width*session.project.duration).roundToLong()))
@@ -138,7 +138,7 @@ internal fun TrackOverview(session:EditorSession, open:(String)->Unit) {
                         }) {
                         fun x(ms:Long)=ms.toFloat()/p.duration*size.width
                         fun block(start:Long,end:Long) {
-                            drawRect(tint.copy(alpha=tint.alpha*.4f),Offset(x(start),1f),Size(max(1f,x(end-start)-2),size.height-2))
+                            drawRect(tint.copy(alpha=tint.alpha*.52f),Offset(x(start),1f),Size(max(1f,x(end-start)-2),size.height-2))
                         }
                         if(track!=null) {
                             val duration=((track.trimEnd-track.offset)/track.speed).toLong().coerceAtLeast(1)
