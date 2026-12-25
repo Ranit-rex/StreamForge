@@ -67,9 +67,9 @@ private object CutThumbs {
 }
 
 private const val RowGap = 4
-private val ClipHeight = 52.dp
-private val RowHeight = 28.dp
-private val WaveHeight = 18.dp
+private val ClipHeight = 44.dp
+private val RowHeight = 25.dp
+private val WaveHeight = 16.dp
 private const val MaxItemPx = 60_000f   // Compose cannot lay out a node wider than ~262k px
 
 /** Greedy lane assignment so overlapping layers/audio sit on their own rows. */
@@ -90,9 +90,9 @@ internal class CutTimelineActions(
 @Composable
 private fun RowAdd(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        modifier.padding(end = 6.dp).size(24.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xE6FFFFFF)).clickable(onClick = onClick),
+        modifier.padding(end = 4.dp).height(24.dp).width(48.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xE6FFFFFF)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { androidx.compose.material3.Icon(icon, label, tint = Color.Black, modifier = Modifier.size(17.dp)) }
+    ) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { androidx.compose.material3.Icon(icon, label, tint = Color.Black, modifier = Modifier.size(15.dp)); androidx.compose.material3.Icon(Icons.Outlined.Add, label, tint = Color.Black, modifier = Modifier.size(17.dp)) } }
 }
 
 @Composable
@@ -189,7 +189,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (musicLanes.isEmpty()) Placeholder("Tap to add music", xOf(0), width, actions.addMusic)
                         lane.forEach { a -> if (visible(a.start, a.length)) AudioBlock(session, a, pxPerMs, xOf(a.start), wOf(a.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add music", Modifier.align(Alignment.CenterEnd), actions.addMusic)
+                        if (i == 0) RowAdd(Icons.Outlined.MusicNote, "Add music", Modifier.align(Alignment.CenterEnd), actions.addMusic)
                     }
                 }
                 // Text / subtitles
@@ -198,7 +198,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", xOf(0), width, actions.addText)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add text", Modifier.align(Alignment.CenterEnd), actions.addText)
+                        if (i == 0) RowAdd(Icons.Outlined.TextFields, "Add text", Modifier.align(Alignment.CenterEnd), actions.addText)
                     }
                 }
                 // Stickers and photo overlays
@@ -207,7 +207,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker, video or photo", xOf(0), width, actions.addOverlay)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add sticker or overlay", Modifier.align(Alignment.CenterEnd), actions.addOverlay)
+                        if (i == 0) RowAdd(Icons.Outlined.Layers, "Add sticker or overlay", Modifier.align(Alignment.CenterEnd), actions.addOverlay)
                     }
                 }
                 // Main video track
@@ -222,7 +222,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         Box(Modifier.offset { IntOffset(xOf(total).roundToInt() + 8, 0) }.size(width = 3.dp, height = ClipHeight)
                             .background(cutPanelHigh, RoundedCornerShape(2.dp)))
                     }
-                    RowAdd(Icons.Outlined.Add, "Add clip", Modifier.align(Alignment.CenterEnd), actions.addClip)
+                    RowAdd(Icons.Outlined.Videocam, "Add clip", Modifier.offset { IntOffset(xOf(total).roundToInt().coerceIn(0, (width - 52).coerceAtLeast(0)), 0) }, actions.addClip)
                 }
                 // Sound of the video track
                 Box(Modifier.fillMaxWidth().height(WaveHeight)) {
