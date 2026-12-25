@@ -299,7 +299,7 @@ async function route(req,env){
   const [x,s]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first(),env.DB.prepare("SELECT COUNT(*) n FROM infra_status_current").first()]);
   return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
  }
- const buildRelease=u.pathname.match(/^\\/api\\/releases\\/builds\\/(stable|beta)$/);
+ const buildRelease=/^\/api\/releases\/builds\/(stable|beta)$/.exec(u.pathname);
  if(req.method==="GET"&&buildRelease){
   const track=buildRelease[1],dbBuild=mongoDb?await mongoDb.collection("app_release_builds").findOne({_id:track}).catch(()=>null):null;
   try{
