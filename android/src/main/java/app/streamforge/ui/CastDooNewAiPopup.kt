@@ -148,6 +148,14 @@ internal fun CastDooNewAiPopup(
     var htmlPreview by remember { mutableStateOf<String?>(null) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     val tts = remember(context) { TextToSpeech(context) { } }
+    var pingSpeaking by remember { mutableStateOf(false) }
+    LaunchedEffect(tts, mode) {
+        while (mode == "Agent") {
+            pingSpeaking = tts.isSpeaking
+            kotlinx.coroutines.delay(160)
+        }
+        pingSpeaking = false
+    }
     androidx.compose.runtime.DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
     LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
     fun formattedReply(value: String) = buildAnnotatedString {
@@ -408,7 +416,7 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    if (mode == "Agent") PingMascot(size = 39.dp, working = aiBusy)
+                    if (mode == "Agent") PingMascot(size = 39.dp, working = aiBusy, speaking = pingSpeaking)
                     Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
@@ -419,9 +427,9 @@ internal fun CastDooNewAiPopup(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        PingMascot(size = 104.dp, working = aiBusy)
+                        PingMascot(size = 104.dp, working = aiBusy, speaking = pingSpeaking)
                         Text("PING", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(if (aiBusy) "Thinking…" else "Always here for you", color = AiMuted, fontSize = 12.sp)
+                        Text(if (pingSpeaking) "Speaking…" else if (aiBusy) "Thinking…" else "Always here for you", color = AiMuted, fontSize = 12.sp)
                     }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
