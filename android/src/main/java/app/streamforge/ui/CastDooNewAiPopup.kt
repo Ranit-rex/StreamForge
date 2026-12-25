@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -600,7 +602,7 @@ internal fun CastDooNewAiPopup(
                 listOf("Chat", "Agent", "Options").forEach { destination ->
                     val active = (destination == "Options" && drawerOpen) || (destination != "Options" && mode == destination)
                     val icon = when(destination) {
-                        "Chat" -> CreatorIcons.House
+                        "Chat" -> Icons.Default.Home
                         "Agent" -> CreatorIcons.Sparkle
                         else -> CreatorIcons.SlidersHorizontal
                     }
