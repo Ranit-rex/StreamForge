@@ -108,7 +108,7 @@ internal fun CastDooNewAiPopup(
     var draft by remember(prefs) { mutableStateOf(data.optString("draft")) }
     var drawerOpen by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf("") }
-    var input by remember(panel) { mutableStateOf("") }
+    var input by remember(panel) { mutableStateOf(if (panel == "AI instructions") prefs.getString("ai_instructions", "") ?: "" else "") }
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val chats = data.optJSONObject("chats") ?: JSONObject()
@@ -160,6 +160,13 @@ internal fun CastDooNewAiPopup(
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
+    var pingGreetingIndex by remember { mutableStateOf(0) }
+    LaunchedEffect(mode, aiBusy) {
+        if (mode == "Agent" && !aiBusy) while (true) {
+            kotlinx.coroutines.delay(11000)
+            pingGreetingIndex = (pingGreetingIndex + 1) % 5
+        }
+    }
     var htmlPreview by remember { mutableStateOf<String?>(null) }
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     val tts = remember(context) { TextToSpeech(context) { } }
@@ -470,7 +477,7 @@ if (messages.isEmpty()) {
                             itemsIndexed(messages) { index, m ->
                                 val response = results?.has(index.toString()) == true
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
-                                    if (response) Text(if (bot) "CastDoo Bot" else "CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    if (response) Text(if (bot) "CastDoo Bot" else if (mode == "Agent") "CastDoo PING" else "CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(bottom = 4.dp))
                                     if (response && m.contains("```")) {
                                         val chunks = m.split("```")
@@ -532,10 +539,23 @@ if (messages.isEmpty()) {
                                 }
                             }
                             if (aiBusy) item {
-                                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                                    Text("Thinking…", color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("${"%.1f".format(java.util.Locale.US, aiElapsed / 1000.0)}s elapsed",
-                                        color = AiMuted, fontSize = 12.sp)
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(if (mode == "Agent") "CastDoo PING" else "CastDoo AI",
+                                        color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Column(
+                                        Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp))
+                                            .background(AiPanel).padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(if (mode == "Agent") "PING is typing…" else "Thinking…",
+                                            color = AiMuted, fontSize = 13.sp)
+                                        Box(Modifier.fillMaxWidth(.87f).height(9.dp)
+                                            .clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
+                                        Box(Modifier.fillMaxWidth(.58f).height(9.dp)
+                                            .clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
+                                        Text("●  ●  ●", color = AiBlue, fontSize = 13.sp)
+                                    }
                                 }
                             }
                         }
@@ -559,7 +579,9 @@ if (messages.isEmpty()) {
                                 .background(Color(0xFF343039)).padding(horizontal = 14.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                if (pingSpeaking) "Speaking…" else if (aiBusy) "Thinking…" else "PING",
+                                if (pingSpeaking) "PING is speaking…" else if (aiBusy) {
+                                    if (aiElapsed < 1800) "PING is reading…" else if (aiElapsed < 5500) "PING is thinking…" else "PING is typing…"
+                                } else listOf("PING", "Hi, I’m PING!", "Here with you ✨", "Ready when you are", "What’s next?")[pingGreetingIndex],
                                 color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -747,7 +769,7 @@ if (messages.isEmpty()) {
                                 "Search chats" -> "Find a message or project"
                                 "Projects" -> "Project name"
                                 "Memory" -> "Save a personal note"
-                                "AI instructions" -> "How should CastDoo AI respond?"
+                                "AI instructions" -> "Set your preferred tone, style and response rules"
                                 "Upcoming" -> "Event title"
                                 "Connections", "Shared links" -> "https://…"
                                 else -> ""
@@ -760,7 +782,14 @@ if (messages.isEmpty()) {
                         }
                         when (panel) {
                             "AI instructions" -> {
-                                Text("Saved locally and included with AI requests.", color = AiMuted)
+                                Text("Customize PING and CastDoo AI • tone, language, length and behavior. Applied to future replies.", color = AiMuted)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf("Friendly", "Direct", "Rude", "Professional").forEach { style ->
+                                        Text(style, color = AiBlue, fontSize = 12.sp,
+                                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(AiPanelHigh)
+                                                .clickable { input = "Respond in a ${style.lowercase()} tone. " + input }.padding(8.dp))
+                                    }
+                                }
                                 action("Save instructions") {
                                     prefs.edit().putString("ai_instructions", value.take(1000)).apply()
                                     panel = ""
