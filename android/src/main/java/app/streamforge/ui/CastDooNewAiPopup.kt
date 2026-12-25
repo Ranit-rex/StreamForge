@@ -466,17 +466,17 @@ internal fun CastDooNewAiPopup(
                                             .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
                                     if (response) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text("▢", color = AiMuted, fontSize = 22.sp, modifier = Modifier.clickable {
+                                            Icon(CreatorIcons.Copy, contentDescription = "Copy reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
                                                 context.getSystemService(android.content.ClipboardManager::class.java)
                                                     ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
                                                 toast = "Copied"
                                             }.padding(8.dp))
-                                            Text("♧", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable { toast = "Thanks for your feedback" }.padding(8.dp))
-                                            Text("♧", color = AiMuted, fontSize = 20.sp, modifier = Modifier.rotate(180f).clickable { toast = "Feedback received" }.padding(8.dp))
-                                            Text("◖))", color = AiMuted, fontSize = 15.sp, modifier = Modifier.clickable {
+                                            Icon(CreatorIcons.ThumbsUp, contentDescription = "Good response", tint = AiMuted, modifier = Modifier.size(36.dp).clickable { toast = "Thanks for your feedback" }.padding(8.dp))
+                                            Icon(CreatorIcons.ThumbsDown, contentDescription = "Bad response", tint = AiMuted, modifier = Modifier.size(36.dp).clickable { toast = "Feedback received" }.padding(8.dp))
+                                            Icon(CreatorIcons.SpeakerHigh, contentDescription = "Read aloud", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
                                                 if (tts.isSpeaking) tts.stop() else tts.speak(m, TextToSpeech.QUEUE_FLUSH, null, "reply-$index")
                                             }.padding(8.dp))
-                                            Text("↗", color = AiMuted, fontSize = 20.sp, modifier = Modifier.clickable {
+                                            Icon(CreatorIcons.Share, contentDescription = "Share reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
                                                 launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
                                                     .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
                                             }.padding(8.dp))
