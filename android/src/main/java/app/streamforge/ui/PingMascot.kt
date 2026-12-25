@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
  * Uses Compose Canvas instead of decoding an animated image every frame.
  */
 @Composable
-internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
+internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false, speaking: Boolean = false, celebrating: Boolean = false) {
     val transition = rememberInfiniteTransition(label = "ping-motion")
     val bob by transition.animateFloat(
         initialValue = 0f, targetValue = -0.055f,
@@ -32,7 +32,7 @@ internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
     )
     val pulse by transition.animateFloat(
         initialValue = 1f, targetValue = 1.035f,
-        animationSpec = infiniteRepeatable(tween(if (working) 650 else 1300), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(if (working) 450 else if (speaking) 600 else if (celebrating) 500 else 1300), RepeatMode.Reverse),
         label = "ping-breathe"
     )
     val bead by transition.animateFloat(
@@ -40,6 +40,8 @@ internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
         animationSpec = infiniteRepeatable(tween(800), RepeatMode.Reverse),
         label = "ping-bead"
     )
+    val sway by transition.animateFloat(initialValue = -2f, targetValue = 2f,
+        animationSpec = infiniteRepeatable(tween(if (speaking) 280 else 1100), RepeatMode.Reverse), label = "ping-sway")
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
@@ -55,7 +57,7 @@ internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
             close()
         }
         val center = Offset(.51f*w, (.53f+bob)*h)
-        rotate(0f, center) {
+        rotate(if (speaking) sway * 2f else if (celebrating) sway * 3f else sway, center) {
             drawPath(body, Brush.linearGradient(listOf(Color(0xFF6AEFFF),Color(0xFF7A9CFF),Color(0xFFB65BFF),Color(0xFF6426DB)),
                 start = Offset(.12f*w,.22f*h), end = Offset(.75f*w,.96f*h)))
             drawOval(Brush.radialGradient(listOf(Color(0xFFDFD7FF).copy(alpha=.65f), Color.Transparent),
@@ -71,12 +73,16 @@ internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
             drawCircle(Color.White,radius=.018f*w,center=Offset(.68f*w,.525f*h))
             val smile=Path().apply {
                 moveTo(.49f*w,.71f*h)
-                quadraticTo(.54f*w,.79f*h,.61f*w,.71f*h)
+                quadraticTo(.54f*w,(if (speaking) .83f else .79f)*h,.61f*w,.71f*h)
             }
             drawPath(smile,eye,style=Stroke(width=.028f*w,cap=androidx.compose.ui.graphics.StrokeCap.Round))
         }
         drawCircle(Brush.radialGradient(listOf(Color(0xFFFFD1C2),Color(0xFFFF4757),Color(0xFFCB163F))),
             radius=.068f*w,center=Offset(.89f*w,(.10f+bead)*h))
         drawCircle(Color.White.copy(alpha=.7f),radius=.017f*w,center=Offset(.87f*w,(.075f+bead)*h))
+        if (celebrating) {
+            drawCircle(Color(0xFFFFB3E5),radius=.018f*w,center=Offset(.12f*w,.17f*h))
+            drawCircle(Color(0xFF8EEBFF),radius=.022f*w,center=Offset(.84f*w,.36f*h))
+        }
     }
 }
