@@ -188,7 +188,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     val project = session.project
 
     DisposableEffect(exporter) { onDispose { exporter.cancel() } }
-    LaunchedEffect(project.clips, project.ratio, session.epoch) { session.preview() }
+    LaunchedEffect(session.previewRevision, project.ratio, session.epoch) { session.preview() }
     // Players lose their surface when the app goes to the background; rebuild them when we are back.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -470,8 +470,23 @@ private fun CutPreview(session: CutSession) {
             if (project.clips.isEmpty()) {
                 Text("Add a clip to start", color = cutMuted, modifier = Modifier.align(Alignment.Center))
             } else {
+                // Apply the drag delta immediately on the already-decoded preview.
+                // The expensive Media3 composition is rebuilt only once after gesture commit.
+                val liveClip = project.clips.getOrNull(project.clipAt(session.position))
+                val bakedClip = session.renderedClips.firstOrNull { it.id == liveClip?.id }
+                val liveScale = if (liveClip != null && bakedClip != null)
+                    liveClip.zoom / bakedClip.zoom.coerceAtLeast(.01f) else 1f
+                val liveDx = if (liveClip != null && bakedClip != null)
+                    (liveClip.tx - bakedClip.tx) * wPx else 0f
+                val liveDy = if (liveClip != null && bakedClip != null)
+                    (bakedClip.ty - liveClip.ty) * hPx else 0f
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        scaleX = liveScale
+                        scaleY = liveScale
+                        translationX = liveDx
+                        translationY = liveDy
+                    },
                     factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK); setKeepContentOnPlayerReset(true) } },
                     update = { it.player = session.player },
                 )
