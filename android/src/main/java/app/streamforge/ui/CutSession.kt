@@ -78,6 +78,12 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     /** Bumped to make the preview rebuild (after play-again or coming back to the app). */
     var epoch by mutableStateOf(0)
         private set
+    /** Composition changes only after an edit is committed, not on every drag frame. */
+    var previewRevision by mutableIntStateOf(0)
+        private set
+    /** Clip poses currently baked into the displayed player; live gestures render only their delta. */
+    var renderedClips by mutableStateOf(initial.clips)
+        private set
     @Volatile private var suspended = false
     private var endedOnce = false
     private var lastSeekAt = 0L
@@ -110,6 +116,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         undoStack.add(before)
         if (undoStack.size > 60) undoStack.removeAt(0)
         redoStack.clear()
+        if (before.clips != project.clips) previewRevision++
         save()
     }
 
@@ -269,6 +276,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
             if (position > 0) instance.seekTo(position)
             val old = player
             player = instance
+            renderedClips = snapshot.clips
             handedOver = true
             if (playing) instance.play()
             runCatching { old?.release() }
