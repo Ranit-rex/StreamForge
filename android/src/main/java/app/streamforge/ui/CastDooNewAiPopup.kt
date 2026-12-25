@@ -126,6 +126,7 @@ internal fun CastDooNewAiPopup(
         onDispose { prefs.edit().putString("workspace", data.put("draft", draft).toString()).apply() }
     }
     fun openChat(id: String = "") {
+        if (prefs.getString("controlMode", "Chat") == "Agent") return
         val drafts = data.optJSONObject("drafts") ?: JSONObject()
         drafts.put(current, draft)
         data.put("drafts", drafts)
@@ -137,6 +138,7 @@ internal fun CastDooNewAiPopup(
     }
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Chat") ?: "Chat") }
+    LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
@@ -157,8 +159,16 @@ internal fun CastDooNewAiPopup(
     val routinesJson = data.optJSONObject("automations") ?: JSONObject()
     val routines = routinesJson.keys().asSequence().associateWith { routinesJson.getString(it) }
     fun selectMode(next: String) {
+        if (mode == next) return
+        val drafts = data.optJSONObject("drafts") ?: JSONObject()
+        drafts.put(current, draft)
+        if (mode != "Agent") prefs.edit().putString("lastNormalChatId", current).apply()
+        current = if (next == "Agent") "ping_permanent_conversation" else
+            if (mode == "Agent") prefs.getString("lastNormalChatId", "") ?: "" else current
+        draft = drafts.optString(current)
         mode = next
         prefs.edit().putString("controlMode", next).apply()
+        save { it.put("drafts", drafts) }
     }
     fun send(note: String = draft.trim(), answer: String? = null, clear: Boolean = true) {
         if (note.isEmpty()) return
@@ -295,7 +305,7 @@ internal fun CastDooNewAiPopup(
         drawerOpen = false
         when {
             !explicit && mode == "Notes" -> send(text)
-            !explicit && mode == "Chat" -> askAi(text)
+            !explicit && (mode == "Chat" || mode == "Agent") -> askAi(text)
             text.lowercase() in setOf("commands", "help", "/help") -> panel = "Commands"
             else -> {
                 val plan = CastDooBot.plan(text, routines)
@@ -393,48 +403,23 @@ internal fun CastDooNewAiPopup(
                     iconButton(CreatorIcons.ArrowLeft, "Back", onDismiss)
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { panel = "Mode" }
                         .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (bot) "Command Bot" else if (mode == "Agent") "CastDoo Agent" else mode,
+                        Text(if (bot) "Command Bot" else if (mode == "Agent") "PING" else mode,
                             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiText, maxLines = 1,
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
                     Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
-                    iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
+                    if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (mode == "Agent") {
-                        Column(
-                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                                .padding(horizontal = 22.dp, vertical = 24.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(Modifier.size(82.dp).clip(CircleShape).background(AiPanel), contentAlignment = Alignment.Center) {
-                                Icon(CreatorIcons.Sparkle, "CastDoo Agent", tint = AiBlue, modifier = Modifier.size(42.dp))
-                            }
-                            Text("CastDoo Agent", color = AiText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                            Text("Your personal AI workspace", color = AiMuted, fontSize = 14.sp)
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Plan a task", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Describe what you need. CastDoo can help plan the steps and prepare drafts. Sending emails and background execution are not connected yet.", color = AiMuted, fontSize = 14.sp, lineHeight = 21.sp)
-                                Text("Start planning  →", color = AiBlue, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        selectMode("Chat")
-                                        draft = "Help me plan a task step by step. Ask for the required details, and don't claim any action was executed."
-                                    }.padding(vertical = 9.dp))
-                            }
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Agent capabilities", color = AiText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                Text("• Task planning and drafting\n• Creator workflow suggestions\n• Review before action\n• Scheduled execution — coming later", color = AiMuted, fontSize = 14.sp, lineHeight = 24.sp)
-                            }
-                        }
-                    } else if (messages.isEmpty()) {
+if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
                                 null, tint = AiBlue, modifier = Modifier.size(40.dp))
                             Text(when (mode) {
+                                "Agent" -> "Hi, I’m PING!"
                                 "Bot" -> "Your local bot"
                                 "Notes" -> "Quick notes"
                                 "Chat" -> "Ask CastDoo AI"
@@ -447,7 +432,7 @@ internal fun CastDooNewAiPopup(
                                 "Auto" -> "Speak or type to change your CastDoo settings immediately."
                                 else -> "Tell me what to set up. You’ll see the steps before anything changes."
                             }, color = AiMuted, fontSize = 16.sp, lineHeight = 24.sp)
-                            if (mode != "Notes") Text(if (bot) "Try /status" else if (mode == "Chat") "What can you help me build?" else "Try a studio setup",
+                            if (mode != "Notes") Text(if (bot) "Try /status" else if (mode == "Chat" || mode == "Agent") "What can you help me build?" else "Try a studio setup",
                                 color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(AiPanel).clickable {
                                     draft = if (bot) "/status" else if (mode == "Chat") "What can you help me build?" else "Run studio setup"
@@ -556,7 +541,7 @@ internal fun CastDooNewAiPopup(
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    if (mode == "Chat") iconButton(CreatorIcons.Paperclip, "Attach image") {
+                    if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
                         imagePicker.launch("image/*")
                     } else if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
                         if (draft.isEmpty()) draft = "/" else panel = "Commands"
@@ -585,9 +570,9 @@ internal fun CastDooNewAiPopup(
                                 .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto" || bot) "Speak a command to run now" else "Speak to CastDoo"))
                         }.onFailure { toast = "Speech recognition unavailable" }
                     }
-                    val canSend = (draft.isNotBlank() || (mode == "Chat" && selectedImage != null)) && !aiBusy
+                    val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
-                        .clickable(enabled = canSend) { if (mode == "Chat") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
+                        .clickable(enabled = canSend) { if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
                             tint = if (canSend) Color.White else AiMuted)
                     }
