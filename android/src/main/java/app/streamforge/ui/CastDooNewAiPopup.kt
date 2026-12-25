@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,15 +140,10 @@ internal fun CastDooNewAiPopup(
     }
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Chat") ?: "Chat") }
-    var chatWasAtBottom by remember { mutableStateOf(true) }
-    LaunchedEffect(keyboardVisible, mode, current) {
-        if (!keyboardVisible) snapshotFlow {
-            val layout = listState.layoutInfo
-            layout.totalItemsCount == 0 || (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 2
-        }.collect { chatWasAtBottom = it }
-    }
-    LaunchedEffect(keyboardVisible) {
-        if (keyboardVisible && chatWasAtBottom && messages.isNotEmpty()) {
+    // Opening the keyboard always jumps to the latest chat in every mode.
+    // Keep following new messages while the keyboard is open.
+    LaunchedEffect(keyboardVisible, current, mode, messages.size) {
+        if (keyboardVisible && messages.isNotEmpty()) {
             listState.scrollToItem(messages.lastIndex)
         }
     }
