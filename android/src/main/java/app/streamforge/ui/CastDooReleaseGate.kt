@@ -22,7 +22,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-private const val CASTDOO_ADMIN_API = "https://castdoo-admin-api.gameyt444.workers.dev"
+private const val CASTDOO_ADMIN_API = "https://castdoo-version-api.mranit66.workers.dev"
 private const val RELEASE_PREFS = "castdoo_release_policy"
 
 private data class ReleaseInfo(
