@@ -408,6 +408,7 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
+                    if (mode == "Agent") PingMascot(size = 39.dp, working = aiBusy)
                     Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
@@ -416,7 +417,8 @@ internal fun CastDooNewAiPopup(
 if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
+                            if (mode == "Agent") PingMascot(size = 94.dp, working = aiBusy)
+                            else Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
                                 null, tint = AiBlue, modifier = Modifier.size(40.dp))
                             Text(when (mode) {
                                 "Agent" -> "Hi, I’m PING!"
