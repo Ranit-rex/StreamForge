@@ -66,10 +66,10 @@ private object CutThumbs {
     val cache = LruCache<String, Bitmap>(120)
 }
 
-private const val RowGap = 6
-private val ClipHeight = 62.dp
-private val RowHeight = 34.dp
-private val WaveHeight = 22.dp
+private const val RowGap = 4
+private val ClipHeight = 52.dp
+private val RowHeight = 28.dp
+private val WaveHeight = 18.dp
 private const val MaxItemPx = 60_000f   // Compose cannot lay out a node wider than ~262k px
 
 /** Greedy lane assignment so overlapping layers/audio sit on their own rows. */
@@ -88,13 +88,11 @@ internal class CutTimelineActions(
 )
 
 @Composable
-private fun RailIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, centre: Float, onClick: () -> Unit) {
-    val density = LocalDensity.current
+private fun RowAdd(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     Box(
-        Modifier.offset { IntOffset((centre - with(density) { 64.dp.toPx() }).roundToInt(), 0) }.size(44.dp)
-            .clip(CircleShape).clickable(onClick = onClick),
+        modifier.padding(end = 6.dp).size(24.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xE6FFFFFF)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { androidx.compose.material3.Icon(icon, label, tint = Color(0xFFB9BDC9), modifier = Modifier.size(30.dp)) }
+    ) { androidx.compose.material3.Icon(icon, label, tint = Color.Black, modifier = Modifier.size(17.dp)) }
 }
 
 @Composable
@@ -102,7 +100,7 @@ private fun Placeholder(text: String, originX: Float, width: Int, onClick: () ->
     val density = LocalDensity.current
     val w = (width - originX + 400f).coerceIn(0f, 4000f)
     Box(
-        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.width(with(density) { w.toDp() }).fillMaxHeight()
+        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.requiredWidth(with(density) { w.toDp() }).fillMaxHeight()
             .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)).background(cutRow).clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, color = Color(0xFF8C909C), fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp), maxLines = 1) }
@@ -191,7 +189,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (musicLanes.isEmpty()) Placeholder("Tap to add music", xOf(0), width, actions.addMusic)
                         lane.forEach { a -> if (visible(a.start, a.length)) AudioBlock(session, a, pxPerMs, xOf(a.start), wOf(a.length)) }
-                        if (i == 0) RailIcon(Icons.Outlined.LibraryMusic, "Add music", centre, actions.addMusic)
+                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add music", Modifier.align(Alignment.CenterEnd), actions.addMusic)
                     }
                 }
                 // Text / subtitles
@@ -200,16 +198,16 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", xOf(0), width, actions.addText)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RailIcon(Icons.Outlined.Title, "Add text", centre, actions.addText)
+                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add text", Modifier.align(Alignment.CenterEnd), actions.addText)
                     }
                 }
                 // Stickers and photo overlays
                 val overlayLanes = lanes(project.layers.filter { it.kind != LayerKind.TEXT }, { it.start }, { it.end })
                 (if (overlayLanes.isEmpty()) listOf(emptyList<CutLayer>()) else overlayLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker / Overlay", xOf(0), width, actions.addOverlay)
+                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker, video or photo", xOf(0), width, actions.addOverlay)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RailIcon(Icons.Outlined.PhotoLibrary, "Add sticker or overlay", centre, actions.addOverlay)
+                        if (i == 0) RowAdd(Icons.Outlined.Add, "Add sticker or overlay", Modifier.align(Alignment.CenterEnd), actions.addOverlay)
                     }
                 }
                 // Main video track
@@ -224,7 +222,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         Box(Modifier.offset { IntOffset(xOf(total).roundToInt() + 8, 0) }.size(width = 3.dp, height = ClipHeight)
                             .background(cutPanelHigh, RoundedCornerShape(2.dp)))
                     }
-                    RailIcon(Icons.Outlined.VideoLibrary, "Add clip", centre, actions.addClip)
+                    RowAdd(Icons.Outlined.Add, "Add clip", Modifier.align(Alignment.CenterEnd), actions.addClip)
                 }
                 // Sound of the video track
                 Box(Modifier.fillMaxWidth().height(WaveHeight)) {
@@ -234,7 +232,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         start += clip.length
                         if (!clip.image && visible(begin, clip.length)) ClipWave(clip, xOf(begin), wOf(clip.length))
                     }
-                    RailIcon(if (actions.muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, "Mute video sound", centre, actions.toggleMute)
+                    RowAdd(if (actions.muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, "Mute video sound", Modifier.align(Alignment.CenterEnd), actions.toggleMute)
                 }
             }
             Ruler(session, pxPerMs, centre)
@@ -250,7 +248,7 @@ private fun ClipWave(clip: CutClip, x: Float, width: androidx.compose.ui.unit.Dp
     val wave by produceState(emptyList<Float>(), clip.uri, clip.trimStart, clip.trimEnd) {
         value = withContext(Dispatchers.IO) { runCatching { waveform(context, clip.uri, clip.trimStart, clip.trimEnd, 90) }.getOrDefault(emptyList()) }
     }
-    Canvas(Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(width).fillMaxHeight().padding(horizontal = 1.dp)) {
+    Canvas(Modifier.offset { IntOffset(x.roundToInt(), 0) }.requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)) {
         val gold = Color(0xFFB8962E)
         drawRect(gold.copy(alpha = .18f))
         if (wave.isEmpty() || clip.volume == 0f) return@Canvas
@@ -265,7 +263,7 @@ private fun ClipWave(clip: CutClip, x: Float, width: androidx.compose.ui.unit.Dp
 @Composable
 private fun Ruler(session: CutSession, pxPerMs: Float, centre: Float) {
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9EA2AF.toInt() } }
-    Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(20.dp)) {
         val steps = longArrayOf(100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000, 120000)
         val step = steps.firstOrNull { it * pxPerMs >= 80f } ?: steps.last()
         paint.textSize = 12.dp.toPx()
@@ -320,7 +318,7 @@ private fun ClipBlock(session: CutSession, clip: CutClip, index: Int, pxPerMs: F
         value = list
     }
     Box(
-        Modifier.offset { IntOffset((x + dragDx).roundToInt(), 0) }.width(width).fillMaxHeight()
+        Modifier.offset { IntOffset((x + dragDx).roundToInt(), 0) }.requiredWidth(width).fillMaxHeight()
             .graphicsLayer { alpha = if (lifted) .85f else 1f; scaleY = if (lifted) 1.06f else 1f }
             .padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(7.dp))
@@ -378,15 +376,17 @@ private fun LayerBlock(session: CutSession, layer: CutLayer, pxPerMs: Float, x: 
     val selected = session.selKind == CutSel.LAYER && session.selId == layer.id
     val tint = when (layer.kind) { LayerKind.TEXT -> cutPink; LayerKind.STICKER -> Color(0xFFFFC857); LayerKind.IMAGE -> cutAccent; LayerKind.VIDEO -> Color(0xFFB38BFF) }
     Box(
-        Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(width).fillMaxHeight().padding(horizontal = 1.dp)
+        Modifier.offset { IntOffset(x.roundToInt(), 0) }.requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(6.dp)).background(tint.copy(alpha = .30f))
             .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else tint.copy(alpha = .7f), RoundedCornerShape(6.dp))
             .pointerInput(layer.id) { detectTapGestures { session.select(CutSel.LAYER, layer.id) } }
-            .then(if (selected) Modifier.pointerInput(layer.id) {
-                detectHorizontalDragGestures(onDragEnd = { session.commit() }, onDragCancel = { session.commit() }) { change, dx ->
-                    change.consume(); session.moveLayer(layer.id, (dx / pxPerMs).toLong())
-                }
-            } else Modifier),
+            .pointerInput(layer.id) {
+                // Long-press then drag moves the layer in time; a plain swipe still scrubs the timeline.
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { session.select(CutSel.LAYER, layer.id) },
+                    onDragEnd = { session.commit() }, onDragCancel = { session.commit() },
+                ) { change, drag -> change.consume(); session.moveLayer(layer.id, (drag.x / pxPerMs).toLong()) }
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -419,15 +419,16 @@ private fun AudioBlock(session: CutSession, a: CutAudio, pxPerMs: Float, x: Floa
         value = withContext(Dispatchers.IO) { runCatching { waveform(context, a.uri, a.trimStart, a.trimEnd, 80) }.getOrDefault(emptyList()) }
     }
     Box(
-        Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(width).fillMaxHeight().padding(horizontal = 1.dp)
+        Modifier.offset { IntOffset(x.roundToInt(), 0) }.requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(6.dp)).background(cutGreen.copy(alpha = .22f))
             .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else cutGreen.copy(alpha = .6f), RoundedCornerShape(6.dp))
             .pointerInput(a.id) { detectTapGestures { session.select(CutSel.AUDIO, a.id) } }
-            .then(if (selected) Modifier.pointerInput(a.id) {
-                detectHorizontalDragGestures(onDragEnd = { session.commit() }, onDragCancel = { session.commit() }) { change, dx ->
-                    change.consume(); session.moveAudio(a.id, (dx / pxPerMs).toLong())
-                }
-            } else Modifier),
+            .pointerInput(a.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { session.select(CutSel.AUDIO, a.id) },
+                    onDragEnd = { session.commit() }, onDragCancel = { session.commit() },
+                ) { change, drag -> change.consume(); session.moveAudio(a.id, (drag.x / pxPerMs).toLong()) }
+            },
     ) {
         Canvas(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 4.dp)) {
             if (wave.isEmpty()) return@Canvas

@@ -188,6 +188,44 @@ private class CutVideoOverlay(private val context: Context, private val layer: C
     }
 }
 
+/** Frame-sized bitmap that paints the canvas background everywhere except the clip's own rectangle. */
+internal fun renderBackgroundBitmap(bg: CutBackground, w: Int, h: Int, shownAspect: Float): Bitmap {
+    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h.toFloat(), bg.top, bg.bottom, android.graphics.Shader.TileMode.CLAMP)
+    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+    val frame = w.toFloat() / h
+    val vw: Float; val vh: Float
+    if (shownAspect > frame) { vw = w.toFloat(); vh = w / shownAspect } else { vh = h.toFloat(); vw = h * shownAspect }
+    val clear = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) }
+    canvas.drawRect((w - vw) / 2f, (h - vh) / 2f, (w + vw) / 2f, (h + vh) / 2f, clear)
+    return out
+}
+
+/** Paints the chosen background over the letterbox bars, per clip, for the length of that clip. */
+@OptIn(UnstableApi::class)
+private class CutBackgroundOverlay(private val project: CutProject, private val w: Int, private val h: Int) : BitmapOverlay() {
+    private val bg = cutBackground(project.bg)
+    private val cache = HashMap<Int, Bitmap>()
+    private val blank = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+    private fun indexAt(us: Long) = project.clipAt(us / 1000)
+    private fun barsFor(i: Int): Boolean {
+        val c = project.clips.getOrNull(i) ?: return false
+        val a = c.shownAspect
+        return a > 0f && !c.fill && !c.moved && kotlin.math.abs(a - w.toFloat() / h) > 0.01f
+    }
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
+        val i = indexAt(presentationTimeUs)
+        if (!barsFor(i)) return blank
+        return cache.getOrPut(i) { renderBackgroundBitmap(bg, w, h, project.clips[i].shownAspect) }
+    }
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val i = indexAt(presentationTimeUs)
+        return OverlaySettings.Builder().setAlphaScale(if (barsFor(i)) 1f else 0f).build()
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Composition (preview + export)
 // ---------------------------------------------------------------------------------------------
@@ -218,6 +256,12 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
     if (clip.cropped) video.add(Crop(-1f + 2f * clip.cropL, 1f - 2f * clip.cropR, -1f + 2f * clip.cropB, 1f - 2f * clip.cropT))
     video.add(Presentation.createForWidthAndHeight(w, h,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
+    if (clip.moved) {
+        val z = clip.zoom; val dx = clip.tx * 2f; val dy = clip.ty * 2f
+        video.add(object : MatrixTransformation {
+            override fun getMatrix(presentationTimeUs: Long) = android.graphics.Matrix().apply { setScale(z, z); postTranslate(dx, dy) }
+        })
+    }
     if (clip.transition == "Zoom" || clip.transition == "Slide" || previous == "Slide" || previous == "Zoom") {
         val length = clip.length
         val out = clip.transition
@@ -315,6 +359,7 @@ internal suspend fun CutProject.composition(context: Context, shortEdge: Int, fp
                 .setDurationUs(duration * 1000L).setRemoveVideo(true).build()
             sequences.add(EditedMediaItemSequence.Builder(item).build())
         }
+        if (bg != "Black") compositionVideo.add(OverlayEffect(listOf(CutBackgroundOverlay(this, w, h))))
         if (layers.isNotEmpty()) compositionVideo.add(OverlayEffect(layers.map { if (it.kind == LayerKind.VIDEO) CutVideoOverlay(context, it, w, h) else CutLayerOverlay(context, it, w, h) }))
     }
     return Composition.Builder(sequences)

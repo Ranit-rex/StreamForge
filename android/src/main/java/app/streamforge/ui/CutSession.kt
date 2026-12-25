@@ -75,6 +75,11 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     private val music = mutableMapOf<String, ExoPlayer>()
     /** One muted player per video overlay, kept in sync with the playhead (shown by the preview). */
     val overlayPlayers = mutableStateMapOf<String, ExoPlayer>()
+    /** Bumped to make the preview rebuild (after play-again or coming back to the app). */
+    var epoch by mutableStateOf(0)
+        private set
+    @Volatile private var suspended = false
+    private var endedOnce = false
     private var lastSeekAt = 0L
     private var seekPending = false
 
@@ -179,8 +184,15 @@ internal class CutSession(private val context: Context, initial: CutProject) {
 
     fun toggle() {
         val p = player ?: return
-        if (p.playWhenReady && p.playbackState != Player.STATE_ENDED) { pause(); return }
-        if (p.playbackState == Player.STATE_ENDED || position >= project.duration - 1) { p.seekTo(0); position = 0 }
+        if (p.playWhenReady && p.playbackState != Player.STATE_ENDED && !endedOnce) { pause(); return }
+        if (endedOnce || p.playbackState == Player.STATE_ENDED || position >= project.duration - 1) {
+            // A finished composition player will not reliably restart, so build a fresh one from the start.
+            endedOnce = false
+            if (position >= project.duration - 100) position = 0
+            playing = true
+            epoch++
+            return
+        }
         p.play()
         playing = true
     }
@@ -234,7 +246,8 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     /** Rebuilds the preview whenever the main track or canvas changes, then follows the playhead. */
     suspend fun preview() {
         if (project.clips.isEmpty()) return
-        delay(250)
+        suspended = false
+        delay(if (playing) 0 else 250)
         val snapshot = project
         val instance = runCatching { CompositionPlayer.Builder(context).build() }.getOrElse {
             message = "Could not start preview on this device."
@@ -258,13 +271,13 @@ internal class CutSession(private val context: Context, initial: CutProject) {
             if (playing) instance.play()
             runCatching { old?.release() }
             var frame = 0
-            while (true) {
+            while (!suspended) {
                 withFrameNanos { }
                 val live = instance.playWhenReady && instance.playbackState != Player.STATE_ENDED
                 if (playing && !live) playing = false
                 if (instance.isPlaying || instance.playbackState == Player.STATE_ENDED)
                     position = instance.currentPosition.coerceIn(0L, max(0L, project.duration - 1))
-                if (instance.playbackState == Player.STATE_ENDED) playing = false
+                if (instance.playbackState == Player.STATE_ENDED) { playing = false; endedOnce = true }
                 if (frame++ % 4 == 0) { syncMusic(); syncOverlays() }
             }
         } catch (cancel: CancellationException) {
@@ -276,6 +289,22 @@ internal class CutSession(private val context: Context, initial: CutProject) {
             if (!handedOver) runCatching { instance.release() }
         }
     }
+
+    /** App went to the background: free every player (their surfaces die with the window). */
+    fun suspendPreview() {
+        suspended = true
+        playing = false
+        runCatching { player?.pause() }
+        runCatching { player?.release() }
+        player = null
+        music.values.forEach { runCatching { it.release() } }
+        music.clear()
+        overlayPlayers.values.forEach { runCatching { it.release() } }
+        overlayPlayers.clear()
+    }
+
+    /** App is back on screen: rebuild the preview at the same playhead. */
+    fun resumePreview() { epoch++ }
 
     fun release() {
         commit()
@@ -304,7 +333,11 @@ internal class CutSession(private val context: Context, initial: CutProject) {
                         val image = context.contentResolver.getType(uri)?.startsWith("image/") == true
                         val ms = if (image) 3000L else readEditDuration(context, uri)
                         retain(uri)
-                        CutClip(uri = uri.toString(), image = image, sourceMs = ms)
+                        val aspect = runCatching {
+                            if (image) loadEditImage(context, uri, 256).let { it.width.toFloat() / it.height }
+                            else inspectSource(context, uri).let { p -> if (p.rotation % 180 != 0) p.height.toFloat() / p.width else p.width.toFloat() / p.height }
+                        }.getOrDefault(0f)
+                        CutClip(uri = uri.toString(), image = image, sourceMs = ms, aspect = aspect)
                     }.getOrNull()
                 }
             }
@@ -507,6 +540,43 @@ internal class CutSession(private val context: Context, initial: CutProject) {
                 val b = c.copy(id = UUID.randomUUID().toString(), trimStart = srcCut)
                 change(project.copy(clips = project.clips.flatMap { if (it.id == c.id) listOf(a, b) else listOf(it) }))
             }
+        }
+    }
+
+    /** Remove everything before ([left]) or after the playhead from the selected item. */
+    fun cutSide(left: Boolean) {
+        val t = position
+        when (selKind) {
+            CutSel.LAYER -> selectedLayer?.let { l ->
+                if (t <= l.start + 200 || t >= l.end - 200) { message = "Move the playhead inside the layer first."; return }
+                updateLayer(l.id) {
+                    if (left) it.copy(start = t, length = it.end - t, srcStart = it.srcStart + (t - it.start), keys = emptyList())
+                    else it.copy(length = t - it.start)
+                }
+            }
+            CutSel.AUDIO -> selectedAudio?.let { a ->
+                if (t <= a.start + 200 || t >= a.end - 200) { message = "Move the playhead inside the audio first."; return }
+                updateAudio(a.id) {
+                    if (left) it.copy(start = t, trimStart = it.trimStart + (t - it.start))
+                    else it.copy(trimEnd = it.trimStart + (t - it.start))
+                }
+            }
+            else -> {
+                val i = if (selKind == CutSel.CLIP) project.clips.indexOfFirst { it.id == selId } else project.clipAt(t)
+                val c = project.clips.getOrNull(i) ?: return
+                val local = t - project.startOf(i)
+                if (local < 150 || local > c.length - 150) { message = "Move the playhead at least 0.15s from the clip edge."; return }
+                val src = c.trimStart + (local * c.speed).toLong()
+                updateClip(c.id) { if (left) it.copy(trimStart = src) else it.copy(trimEnd = src) }
+                if (left) position = project.startOf(i)
+            }
+        }
+    }
+
+    /** Drag / pinch on the preview moves and zooms the selected main-track clip. */
+    fun transformClip(id: String, dxFrac: Float, dyFrac: Float, zoom: Float) {
+        updateClip(id, continuous = true) {
+            it.copy(tx = (it.tx + dxFrac).coerceIn(-1.5f, 1.5f), ty = (it.ty - dyFrac).coerceIn(-1.5f, 1.5f), zoom = (it.zoom * zoom).coerceIn(.2f, 6f))
         }
     }
 
