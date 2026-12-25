@@ -413,12 +413,22 @@ internal fun CastDooNewAiPopup(
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
+                if (mode == "Agent") {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        PingMascot(size = 104.dp, working = aiBusy)
+                        Text("PING", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(if (aiBusy) "Thinking…" else "Always here for you", color = AiMuted, fontSize = 12.sp)
+                    }
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
 if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (mode == "Agent") PingMascot(size = 94.dp, working = aiBusy)
-                            else Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
+                            if (mode != "Agent") Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
                                 null, tint = AiBlue, modifier = Modifier.size(40.dp))
                             Text(when (mode) {
                                 "Agent" -> "Hi, I’m PING!"
@@ -560,6 +570,7 @@ if (messages.isEmpty()) {
                                     "Notes" -> "Write a note"
                                     "Bot" -> "Type / or speak"
                                     "Auto" -> "Run command"
+                                    "Agent" -> "Ask PING"
                                     else -> "Ask CastDoo"
                                 }, color = AiMuted, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 field()
@@ -579,7 +590,6 @@ if (messages.isEmpty()) {
                             tint = if (canSend) Color.White else AiMuted)
                     }
                 }
-            }
             // Three primary AI destinations below the chat composer.
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
@@ -609,6 +619,7 @@ if (messages.isEmpty()) {
                         Text(destination, color = if(active) AiText else AiMuted, fontSize = 11.sp)
                     }
                 }
+            }
             }
             // Drawer scrim
             AnimatedVisibility(drawerOpen, enter = fadeIn(), exit = fadeOut()) {
