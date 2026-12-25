@@ -540,7 +540,6 @@ if (messages.isEmpty()) {
                             }
                         }
                     }
-                }
                 // Overlay PING on top of the chat, never reserving a separate content row.
                 if (mode == "Agent") {
                     Column(
@@ -565,6 +564,7 @@ if (messages.isEmpty()) {
                             )
                         }
                     }
+                }
                 }
                 if (mode != "Notes" && mode != "Chat" && draft.startsWith("/")) {
                     val matches = CastDooBot.hints(draft, routines)
