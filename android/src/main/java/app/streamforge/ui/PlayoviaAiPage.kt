@@ -71,7 +71,7 @@ import java.util.UUID
 private const val PLAYOVIA_AI_CHAT_URL = "https://streamforge-cloudflare-voice.mranit66.workers.dev/api/ai/chat"
 private const val NOTICE = "Notice"
 
-private enum class AiTab(val label: String) { Chat("Chat"), Tools("Tools"), Schedule("Schedule"), History("History") }
+private enum class AiTab(val label: String) { Chat("Chat"), Agent("Agent"), Options("Options"), Tools("Tools"), Schedule("Schedule"), History("History") }
 
 private val SCENE_PROMPT = "Design a stream scene for: %s\n" +
     "Reply with ONLY one JSON object, no prose: {\"name\":\"short name\",\"layers\":[{\"kind\":\"background|text|timer|camera|screen|frame\"," +
@@ -292,26 +292,46 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
             }
         }
 
-        // Tabs
-        Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                AiTab.values().forEach { t ->
-                    val on = tab == t
-                    val bg by animateColorAsState(if (on) CastDooPalette.LightSurface else Color.Transparent, tween(180), label = "ai-tab")
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(19.dp)).background(bg)
-                            .castDooPress(cue = CastDooCue.Select) { tab = t }.padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(t.label, color = if (on) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
+                AiTab.Agent -> Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Spacer(Modifier.height(18.dp))
+                    AiOrb(78)
+                    Text("CastDoo Agent", color = CastDooPalette.Text, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                    Text("Your personal creator assistant", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    AiCard {
+                        Text("Agent workspace", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Plan tasks, prepare emails and organize creator workflows in one place. Connected actions and scheduled execution will be enabled after account permissions and a secure task runner are ready.", color = CastDooPalette.Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                        AiButton("Draft a task with AI") {
+                            prompt = "Help me plan a task. Ask for the recipient, action, date and time, then prepare a confirmation checklist. Do not claim any action was executed."
+                            tab = AiTab.Chat
+                        }
+                    }
+                    AiCard {
+                        Text("Floating agent", color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text("A compact draggable assistant that can stay above CastDoo. System-wide overlay requires Android permission and will be added with the agent execution service.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                        Text("Design preview · Not active yet", color = CastDooPalette.Accent, fontSize = 12.sp)
+                    }
+                    AiCard {
+                        Text("Upcoming capabilities", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Scheduled reminders  •  Email drafts and sending with approval  •  Multi-step workflows  •  Task history", color = CastDooPalette.Muted, fontSize = 13.sp, lineHeight = 20.sp)
+                    }
+                }
+                AiTab.Options -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    AiCard {
+                        Text("AI options", color = CastDooPalette.Text, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Manage AI tools and your saved work.", color = CastDooPalette.Muted, fontSize = 13.sp)
+                    }
+                    AiCard {
+                        AiButton("Tools and workflows", filled = false) { tab = AiTab.Tools }
+                        AiButton("Schedules and reminders", filled = false) { tab = AiTab.Schedule }
+                        AiButton("Chat history", filled = false) { tab = AiTab.History }
+                    }
+                }
                 AiTab.Chat -> {
                     if (messages.isEmpty()) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
@@ -494,6 +514,45 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                     }
                 }
             }
+        // Bottom navigation stays below the message composer, matching the three-icon reference.
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            color = CastDooPalette.SurfaceRaised,
+            shape = RoundedCornerShape(30.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf(AiTab.Chat, AiTab.Agent, AiTab.Options).forEach { item ->
+                    val selected = tab == item || (item == AiTab.Options && tab in listOf(AiTab.Tools, AiTab.Schedule, AiTab.History))
+                    Surface(
+                        onClick = { tab = item },
+                        color = if (selected) CastDooPalette.LightSurface else Color.Transparent,
+                        shape = RoundedCornerShape(23.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+                    ) {
+                        Column(
+                            Modifier.padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = when(item) {
+                                    AiTab.Chat -> Icons.Default.ArrowBack
+                                    AiTab.Agent -> Icons.Outlined.Search
+                                    else -> Icons.Outlined.Add
+                                },
+                                contentDescription = item.label,
+                                tint = if(selected) CastDooPalette.Accent else CastDooPalette.Muted,
+                                modifier = Modifier.size(23.dp)
+                            )
+                            Text(item.label, color = if(selected) CastDooPalette.Text else CastDooPalette.Muted, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }
