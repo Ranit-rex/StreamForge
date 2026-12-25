@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -110,6 +111,18 @@ internal fun CastDooNewAiPopup(
     var input by remember(panel) { mutableStateOf("") }
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    var chatWasAtBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(keyboardVisible, mode, current) {
+        if (!keyboardVisible) snapshotFlow {
+            val layout = listState.layoutInfo
+            layout.totalItemsCount == 0 || (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 2
+        }.collect { chatWasAtBottom = it }
+    }
+    LaunchedEffect(keyboardVisible) {
+        if (keyboardVisible && chatWasAtBottom && messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+        }
+    }
     val chats = data.optJSONObject("chats") ?: JSONObject()
     val recents = chats.keys().asSequence().sortedByDescending { chats.getJSONObject(it).optLong("time") }.toList()
     fun lines(id: String): List<String> {
@@ -423,16 +436,6 @@ internal fun CastDooNewAiPopup(
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (mode == "Agent" && !keyboardVisible) {
-                        Box(
-                            Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
-                                .size(104.dp).clip(CircleShape)
-                                .background(AiPanelHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            PingMascot(size = 94.dp, working = aiBusy, speaking = pingSpeaking)
-                        }
-                    }
 if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -538,6 +541,31 @@ if (messages.isEmpty()) {
                         }
                     }
                 }
+                // Overlay PING on top of the chat, never reserving a separate content row.
+                if (mode == "Agent") {
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        Box(
+                            Modifier.size(88.dp).clip(CircleShape)
+                                .background(Color(0xFF25212F)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PingMascot(size = 81.dp, working = aiBusy, speaking = pingSpeaking)
+                        }
+                        Box(
+                            Modifier.offset(y = (-7).dp).clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF343039)).padding(horizontal = 14.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                if (pingSpeaking) "Speaking…" else if (aiBusy) "Thinking…" else "PING",
+                                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
                 if (mode != "Notes" && mode != "Chat" && draft.startsWith("/")) {
                     val matches = CastDooBot.hints(draft, routines)
                     if (matches.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)
@@ -558,7 +586,7 @@ if (messages.isEmpty()) {
                     Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
                     Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
