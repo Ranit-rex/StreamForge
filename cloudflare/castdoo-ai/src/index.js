@@ -75,7 +75,7 @@ export default {
       let answer=result.choices?.[0]?.message?.content||"";
       // Provider models can hallucinate their own identity despite a system instruction.
       // Correct only false first-person GPT-4/ChatGPT identity claims; keep other content intact.
-      answer=answer.replace(/\\b(?:I am|I\x27m|I’m)\\s+(?:an?\\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\\s+(?:model|assistant))?\\b/gi,"I’m CastDoo AI");
+      answer=answer.replace(/\b(?:I am|I'm|I’m)\s+(?:an?\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\s+(?:model|assistant))?\b/gi,"I’m CastDoo AI");
       return json({answer,model,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
