@@ -24,8 +24,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -61,7 +65,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class CutPanel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY }
+private enum class CutPanel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY, TRIM, FX, QUALITY }
 
 /** CastDoo video editor entry point. Shows the project list, then the editor for the opened project. */
 @Composable
@@ -172,11 +176,20 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     var panel by remember { mutableStateOf(CutPanel.NONE) }
     var editingText by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var showHelp by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var ratioMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    var full by remember { mutableStateOf(false) }
     var exportSettings by remember { mutableStateOf(CutExportSettings()) }
     val project = session.project
 
     DisposableEffect(exporter) { onDispose { exporter.cancel() } }
     LaunchedEffect(project.clips, project.ratio) { session.preview() }
+    // Like CapCut, the first clip starts out selected so its tools are ready.
+    LaunchedEffect(project.clips.isNotEmpty()) {
+        if (project.clips.isNotEmpty() && session.selKind == CutSel.NONE) session.select(CutSel.CLIP, project.clips.first().id)
+    }
     LaunchedEffect(session.message, exporter.message) {
         val m = session.message.ifEmpty { exporter.message }
         if (m.isNotEmpty()) {
@@ -188,9 +201,9 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     BackHandler {
         when {
             exporter.running -> exporter.cancel()
+            full -> full = false
             panel != CutPanel.NONE -> { session.commit(); panel = CutPanel.NONE }
-            session.selKind != CutSel.NONE -> session.select(CutSel.NONE)
-            else -> onClose()
+            else -> { session.pause(); onClose() }
         }
     }
 
@@ -203,70 +216,111 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     val addPhoto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) session.addImageLayer(uri)
     }
+    fun pickClips() { session.pause(); addClips.launch(arrayOf("video/*", "image/*")) }
+    fun pickAudio() { session.pause(); addAudio.launch(arrayOf("audio/*")) }
+    fun pickPhoto() { session.pause(); addPhoto.launch(arrayOf("image/*")) }
+    val muted = project.clips.isNotEmpty() && project.clips.filter { !it.image }.all { it.volume == 0f }
+    val actions = CutTimelineActions(
+        addMusic = ::pickAudio,
+        addText = { session.addText(); editingText = true },
+        addOverlay = { session.pause(); panel = CutPanel.STICKERS },
+        addClip = ::pickClips,
+        toggleMute = {
+            val to = if (muted) 1f else 0f
+            session.change(project.copy(clips = project.clips.map { if (it.image) it else it.copy(volume = to) }))
+        },
+        muted = muted,
+    )
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(cutBg)) {
         // Top bar
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { session.pause(); onClose() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = cutText) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { session.pause(); onClose() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = cutText, modifier = Modifier.size(28.dp)) }
+            IconButton(onClick = { showHelp = true }) { Icon(Icons.Outlined.HelpOutline, "Help", tint = cutText, modifier = Modifier.size(26.dp)) }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { session.undo() }, enabled = session.canUndo) {
-                Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (session.canUndo) cutText else cutMuted.copy(alpha = .4f))
+            Box {
+                Row(Modifier.clip(RoundedCornerShape(50)).clickable { ratioMenu = true }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CropSquare, null, tint = cutText, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (project.ratioAuto) "Original" else project.ratio, color = cutText, fontSize = 18.sp)
+                    Icon(Icons.Filled.ArrowDropDown, null, tint = cutText)
+                }
+                DropdownMenu(ratioMenu, { ratioMenu = false }) {
+                    cutRatios.forEach { r -> DropdownMenuItem({ Text(r) }, { ratioMenu = false; session.change(project.copy(ratio = r, ratioAuto = false)) }) }
+                }
             }
-            IconButton(onClick = { session.redo() }, enabled = session.canRedo) {
-                Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (session.canRedo) cutText else cutMuted.copy(alpha = .4f))
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { moreMenu = true }) { Icon(Icons.Filled.MoreHoriz, "More", tint = cutText, modifier = Modifier.size(28.dp)) }
+                DropdownMenu(moreMenu, { moreMenu = false }) {
+                    DropdownMenuItem({ Text("Rename project") }, { moreMenu = false; renaming = true })
+                    DropdownMenuItem({ Text("Save draft") }, { moreMenu = false; session.commit(); session.saveNow(); session.message = "Draft saved" })
+                }
             }
-            Spacer(Modifier.width(4.dp))
             Box(
-                Modifier.clip(RoundedCornerShape(50)).background(if (project.clips.isEmpty()) cutPanelHigh else cutAccent)
-                    .clickable(enabled = project.clips.isNotEmpty()) { session.pause(); showExport = true }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) { Text("Export", color = if (project.clips.isEmpty()) cutMuted else Color(0xFF0B1B33), fontWeight = FontWeight.Bold, fontSize = 14.sp) }
-            Spacer(Modifier.width(8.dp))
+                Modifier.size(width = 52.dp, height = 40.dp).clip(RoundedCornerShape(8.dp)).background(if (project.clips.isEmpty()) cutPanelHigh else cutAccent)
+                    .clickable(enabled = project.clips.isNotEmpty()) { session.pause(); showExport = true },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.FileUpload, "Export", tint = Color.White, modifier = Modifier.size(26.dp)) }
+            Spacer(Modifier.width(6.dp))
         }
 
         // Preview
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             CutPreview(session)
             if (session.loading) CircularProgressIndicator(color = cutAccent)
+            IconButton(onClick = { full = !full }, modifier = Modifier.align(Alignment.BottomEnd)) {
+                Icon(if (full) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, "Full screen", tint = cutText, modifier = Modifier.size(30.dp))
+            }
         }
 
         // Transport
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(cutClockFine(session.position) + " / " + cutClockFine(project.duration), color = cutMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
-            IconButton(onClick = { session.toggle() }, enabled = project.clips.isNotEmpty() && session.player != null) {
-                Icon(if (session.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (session.playing) "Pause" else "Play", tint = cutText, modifier = Modifier.size(32.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(cutSeconds(session.position), color = cutText, fontSize = 15.sp)
+                Text("  / " + cutSeconds(project.duration), color = cutMuted, fontSize = 15.sp)
             }
-            Spacer(Modifier.weight(1f))
-            Box(Modifier.size(width = 40.dp, height = 1.dp))
-        }
-
-        // Timeline
-        Box(Modifier.fillMaxWidth().height(196.dp).background(cutBg)) {
-            if (project.clips.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Add a clip to start", color = cutMuted)
+            IconButton(onClick = {
+                val starts = project.clips.indices.map { project.startOf(it) }
+                session.seek(starts.lastOrNull { it < session.position - 300 } ?: 0L)
+            }) { Icon(Icons.Filled.SkipPrevious, "Previous clip", tint = cutText, modifier = Modifier.size(28.dp)) }
+            IconButton(onClick = { session.toggle() }, enabled = project.clips.isNotEmpty() && session.player != null, modifier = Modifier.size(56.dp)) {
+                Icon(if (session.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (session.playing) "Pause" else "Play", tint = cutText, modifier = Modifier.size(44.dp))
+            }
+            IconButton(onClick = {
+                val starts = project.clips.indices.map { project.startOf(it) } + project.duration
+                session.seek(starts.firstOrNull { it > session.position + 300 }?.let { it.coerceAtMost(project.duration - 1) } ?: project.duration)
+            }) { Icon(Icons.Filled.SkipNext, "Next clip", tint = cutText, modifier = Modifier.size(28.dp)) }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { panel = CutPanel.CANVAS }) { Icon(Icons.Outlined.Tune, "Canvas", tint = cutText) }
+                IconButton(onClick = { session.undo() }, enabled = session.canUndo) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, "Undo", tint = if (session.canUndo) cutText else cutMuted.copy(alpha = .4f))
                 }
-            } else CutTimeline(session, Modifier.fillMaxSize().padding(horizontal = 0.dp))
-            // Add-clip button sits at the right end, like CapCut.
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(top = 22.dp, end = 8.dp).size(40.dp).clip(RoundedCornerShape(10.dp))
-                    .background(Color.White).clickable { session.pause(); addClips.launch(arrayOf("video/*", "image/*")) },
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Add, "Add clip", tint = Color.Black) }
+                IconButton(onClick = { session.redo() }, enabled = session.canRedo) {
+                    Icon(Icons.AutoMirrored.Filled.Redo, "Redo", tint = if (session.canRedo) cutText else cutMuted.copy(alpha = .4f))
+                }
+            }
         }
 
-        // Tools
-        Surface(color = cutPanel, modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.navigationBarsPadding()) {
+        if (!full) {
+            // Timeline
+            Box(Modifier.fillMaxWidth().height(238.dp)) {
+                if (project.clips.isEmpty()) {
+                    Box(Modifier.fillMaxSize().clickable { pickClips() }, contentAlignment = Alignment.Center) {
+                        Text("Tap to add a video or photo", color = cutMuted, fontSize = 15.sp)
+                    }
+                } else CutTimeline(session, actions, Modifier.fillMaxSize())
+            }
+            // Tools
+            Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
                 if (panel == CutPanel.NONE) {
-                    ToolBar(session, addClips = { addClips.launch(arrayOf("video/*", "image/*")) }, addAudio = { addAudio.launch(arrayOf("audio/*")) },
-                        addPhoto = { addPhoto.launch(arrayOf("image/*")) }, open = { panel = it }, editText = { editingText = true },
-                        addText = { session.addText(); editingText = true })
+                    ToolBar(session, addClips = ::pickClips, addAudio = ::pickAudio, addPhoto = ::pickPhoto, open = { panel = it },
+                        editText = { editingText = true }, addText = { session.addText(); editingText = true })
                 } else {
-                    ToolPanel(session, panel, close = { session.commit(); panel = CutPanel.NONE })
+                    ToolPanel(session, panel, exportSettings, { exportSettings = it }, pickPhoto = ::pickPhoto, close = { session.commit(); panel = CutPanel.NONE })
                 }
             }
-        }
+        } else Spacer(Modifier.navigationBarsPadding())
     }
 
     if (editingText) {
@@ -276,6 +330,15 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
             session.updateLayer(layer.id) { it.copy(text = text.ifBlank { it.text }) }
         }, onCancel = { editingText = false }) else editingText = false
     }
+    if (renaming) RenameDialog(project.title, onDone = { name -> renaming = false; session.change(project.copy(title = name.ifBlank { project.title })) }, onCancel = { renaming = false })
+    if (showHelp) AlertDialog(
+        onDismissRequest = { showHelp = false }, containerColor = Color(0xFF24262C),
+        title = { Text("Touch controls", color = cutText) },
+        text = {
+            Text("• Drag the timeline left or right to scrub; pinch to zoom.\n• Tap a clip, text, sticker or sound to select it, then drag its ends to trim.\n• With a text, sticker or photo selected, drag, pinch and twist on the preview to move, resize and rotate it.\n• Long-press a video clip and drag to reorder.\n• Tap an empty area of the timeline to see the main tools.", color = cutMuted, fontSize = 14.sp)
+        },
+        confirmButton = { TextButton({ showHelp = false }) { Text("Got it") } },
+    )
     if (showExport || exporter.running || exporter.completed != null) {
         ExportDialog(session, exporter, exportSettings, { exportSettings = it }, onDismiss = { showExport = false; exporter.completed = null })
     }
@@ -302,6 +365,7 @@ private fun CutPreview(session: CutSession) {
     val project = session.project
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         val ratio = project.ratioValue
         val boxW = if (maxWidth / maxHeight > ratio) maxHeight * ratio else maxWidth
         val boxH = if (maxWidth / maxHeight > ratio) maxHeight else maxWidth / ratio
@@ -410,14 +474,20 @@ private fun LayerView(l: CutLayer, selected: Boolean, wPx: Float, hPx: Float) {
 
 @Composable
 private fun ToolButton(icon: ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val tint = if (enabled) Color(0xFFE6E8EF) else cutMuted.copy(alpha = .4f)
     Column(
-        Modifier.width(68.dp).clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp),
+        Modifier.width(82.dp).clickable(enabled = enabled, onClick = onClick).padding(vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, label, tint = if (enabled) cutText else cutMuted.copy(alpha = .4f), modifier = Modifier.size(24.dp))
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = if (enabled) cutText else cutMuted.copy(alpha = .4f), fontSize = 11.sp, maxLines = 1)
+        Icon(icon, label, tint = tint, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = tint, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+private fun BarDivider() {
+    Box(Modifier.padding(vertical = 22.dp, horizontal = 6.dp).width(1.dp).height(36.dp).background(cutPanelHigh))
 }
 
 @Composable
@@ -427,9 +497,6 @@ private fun ToolBar(
 ) {
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
-        if (session.selKind != CutSel.NONE) {
-            ToolButton(Icons.AutoMirrored.Filled.ArrowBack, "Back") { session.select(CutSel.NONE) }
-        }
         when (session.selKind) {
             CutSel.NONE -> {
                 ToolButton(Icons.Outlined.VideoLibrary, "Add clip", onClick = addClips)
@@ -438,22 +505,29 @@ private fun ToolBar(
                 ToolButton(Icons.Outlined.EmojiEmotions, "Stickers") { open(CutPanel.STICKERS) }
                 ToolButton(Icons.Outlined.AddPhotoAlternate, "Overlay", onClick = addPhoto)
                 ToolButton(Icons.Outlined.AspectRatio, "Canvas") { open(CutPanel.CANVAS) }
+                BarDivider()
+                ToolButton(Icons.Outlined.HighQuality, "Quality") { open(CutPanel.QUALITY) }
             }
             CutSel.CLIP -> {
                 val c = session.selectedClip
+                ToolButton(Icons.Outlined.ColorLens, "Filter") { open(CutPanel.FILTERS) }
+                ToolButton(Icons.Outlined.Straighten, "Trim") { open(CutPanel.TRIM) }
+                ToolButton(Icons.Outlined.AutoAwesome, "FX") { open(CutPanel.FX) }
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
+                BarDivider()
                 ToolButton(Icons.Outlined.Speed, "Speed", enabled = c?.image == false) { open(CutPanel.SPEED) }
                 ToolButton(Icons.Outlined.VolumeUp, "Volume", enabled = c?.image == false) { open(CutPanel.VOLUME) }
                 ToolButton(Icons.Outlined.Crop, "Crop") { open(CutPanel.CROP) }
+                ToolButton(Icons.Outlined.Tune, "Adjust") { open(CutPanel.ADJUST) }
                 ToolButton(Icons.Outlined.Rotate90DegreesCw, "Rotate") { c?.let { x -> session.updateClip(x.id) { it.copy(rotation = (it.rotation + 90) % 360) } } }
                 ToolButton(Icons.Outlined.Flip, "Mirror") { c?.let { x -> session.updateClip(x.id) { it.copy(mirror = !it.mirror) } } }
                 ToolButton(Icons.Outlined.FitScreen, if (c?.fill == true) "Fit" else "Fill") { c?.let { x -> session.updateClip(x.id) { it.copy(fill = !it.fill) } } }
-                ToolButton(Icons.Outlined.Palette, "Filters") { open(CutPanel.FILTERS) }
-                ToolButton(Icons.Outlined.Tune, "Adjust") { open(CutPanel.ADJUST) }
-                ToolButton(Icons.Outlined.AutoAwesome, if (c?.fade == true) "Fade off" else "Fade") { c?.let { x -> session.updateClip(x.id) { it.copy(fade = !it.fade) } } }
-                ToolButton(Icons.Outlined.GraphicEq, "Extract audio", enabled = c?.image == false) { c?.let { x -> scope.launch { session.extractAudio(x) } } }
+                ToolButton(Icons.Outlined.Gradient, if (c?.fade == true) "Fade on" else "Fade") { c?.let { x -> session.updateClip(x.id) { it.copy(fade = !it.fade) } } }
+                ToolButton(Icons.Outlined.GraphicEq, "Extract", enabled = c?.image == false) { c?.let { x -> scope.launch { session.extractAudio(x) } } }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
+                BarDivider()
+                ToolButton(Icons.Outlined.HighQuality, "Quality") { open(CutPanel.QUALITY) }
             }
             CutSel.LAYER -> {
                 val l = session.selectedLayer
@@ -467,8 +541,8 @@ private fun ToolBar(
             CutSel.AUDIO -> {
                 val a = session.selectedAudio
                 ToolButton(Icons.Outlined.VolumeUp, "Volume") { open(CutPanel.VOLUME) }
-                ToolButton(Icons.Outlined.AutoAwesome, if (a?.fadeIn == true) "Fade in ✓" else "Fade in") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeIn = !it.fadeIn) } } }
-                ToolButton(Icons.Outlined.AutoAwesome, if (a?.fadeOut == true) "Fade out ✓" else "Fade out") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeOut = !it.fadeOut) } } }
+                ToolButton(Icons.Outlined.Gradient, if (a?.fadeIn == true) "Fade in ✓" else "Fade in") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeIn = !it.fadeIn) } } }
+                ToolButton(Icons.Outlined.Gradient, if (a?.fadeOut == true) "Fade out ✓" else "Fade out") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeOut = !it.fadeOut) } } }
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
@@ -508,7 +582,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToolPanel(session: CutSession, panel: CutPanel, close: () -> Unit) {
+private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSettings, setQuality: (CutExportSettings) -> Unit, pickPhoto: () -> Unit, close: () -> Unit) {
     val clip = session.selectedClip
     val layer = session.selectedLayer
     val audio = session.selectedAudio
@@ -543,7 +617,7 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, close: () -> Unit) {
         } else close()
         CutPanel.CANVAS -> PanelFrame("Canvas", close) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                cutRatios.forEach { r -> Chip(r, session.project.ratio == r) { session.change(session.project.copy(ratio = r)) } }
+                cutRatios.forEach { r -> Chip(r, session.project.ratio == r) { session.change(session.project.copy(ratio = r, ratioAuto = false)) } }
             }
             Text("Use Fit or Fill on a clip to choose how it sits inside the canvas.", color = cutMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
@@ -566,12 +640,42 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, close: () -> Unit) {
             LabeledSlider("Opacity", layer.opacity, .05f..1f, "${(layer.opacity * 100).roundToInt()}%", { v -> session.updateLayer(layer.id, true) { it.copy(opacity = v) } }, { session.commit() })
         } else close()
         CutPanel.STICKERS -> PanelFrame("Stickers", close) {
+            Chip("Add a photo overlay", false) { close(); pickPhoto() }
+            Spacer(Modifier.height(6.dp))
             LazyVerticalGrid(GridCells.Fixed(8), Modifier.height(150.dp)) {
                 items(cutStickers) { e ->
                     Box(Modifier.aspectRatio(1f).clickable { session.addSticker(e); close() }, contentAlignment = Alignment.Center) {
                         Text(e, fontSize = 26.sp)
                     }
                 }
+            }
+        }
+        CutPanel.TRIM -> if (clip != null && !clip.image) PanelFrame("Trim", close) {
+            var range by remember(clip.id) { mutableStateOf(clip.trimStart.toFloat()..clip.trimEnd.toFloat()) }
+            RangeSlider(
+                value = range,
+                onValueChange = { r ->
+                    val minGap = 200f * clip.speed
+                    val fixed = if (r.endInclusive - r.start < minGap) range else r
+                    range = fixed
+                    session.updateClip(clip.id, true) { it.copy(trimStart = fixed.start.toLong(), trimEnd = fixed.endInclusive.toLong()) }
+                },
+                valueRange = 0f..clip.sourceMs.toFloat(),
+                onValueChangeFinished = { session.commit() },
+                colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = cutYellow, inactiveTrackColor = cutPanelHigh),
+            )
+            Text("${cutSeconds(clip.trimStart)}s – ${cutSeconds(clip.trimEnd)}s  ·  length ${cutSeconds(clip.length)}s", color = cutMuted, fontSize = 12.sp)
+        } else close()
+        CutPanel.FX -> if (clip != null) PanelFrame("FX", close) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                cutFx.forEach { f -> Chip(f, clip.fx == f) { session.updateClip(clip.id) { it.copy(fx = f) } } }
+            }
+        } else close()
+        CutPanel.QUALITY -> PanelFrame("Video quality", close) {
+            Text("Used when you export.", color = cutMuted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(480, 720, 1080).forEach { Chip("${it}p", quality.shortEdge == it) { setQuality(quality.copy(shortEdge = it)) } }
+                listOf(24, 30, 60).forEach { Chip("$it fps", quality.fps == it) { setQuality(quality.copy(fps = it)) } }
             }
         }
         CutPanel.NONE -> {}
@@ -624,7 +728,7 @@ private fun TextDialog(initial: String, onDone: (String) -> Unit, onCancel: () -
     var value by remember { mutableStateOf(if (initial == "Tap to edit") "" else initial) }
     AlertDialog(
         onDismissRequest = onCancel,
-        containerColor = cutPanel,
+        containerColor = Color(0xFF24262C),
         title = { Text("Text", color = cutText) },
         text = {
             OutlinedTextField(value, { value = it }, placeholder = { Text("Type something") }, minLines = 1, maxLines = 4,
@@ -636,10 +740,22 @@ private fun TextDialog(initial: String, onDone: (String) -> Unit, onCancel: () -
 }
 
 @Composable
+private fun RenameDialog(initial: String, onDone: (String) -> Unit, onCancel: () -> Unit) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onCancel, containerColor = Color(0xFF24262C),
+        title = { Text("Rename project", color = cutText) },
+        text = { OutlinedTextField(value, { value = it }, singleLine = true, colors = OutlinedTextFieldDefaults.colors(focusedTextColor = cutText, unfocusedTextColor = cutText, cursorColor = cutAccent)) },
+        confirmButton = { TextButton({ onDone(value.trim()) }) { Text("Save") } },
+        dismissButton = { TextButton(onCancel) { Text("Cancel", color = cutMuted) } },
+    )
+}
+
+@Composable
 private fun ExportDialog(session: CutSession, exporter: CutExporter, settings: CutExportSettings, change: (CutExportSettings) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = { if (!exporter.running) onDismiss() },
-        containerColor = cutPanel,
+        containerColor = Color(0xFF24262C),
         title = { Text(if (exporter.completed != null) "Saved" else "Export video", color = cutText) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -10,6 +10,8 @@ import kotlin.math.roundToInt
 /** Canvas presets, in the order they appear in the Canvas panel. */
 internal val cutRatios = listOf("9:16", "16:9", "1:1", "4:5", "4:3", "3:4", "21:9")
 
+internal val cutFx = listOf("None", "Soft blur", "Blur", "Heavy blur")
+
 internal val cutFilters = listOf("None", "Vivid", "Warm", "Cool", "Film", "Mono", "Invert")
 
 internal val cutTextColors = listOf(0xFFFFFFFF, 0xFF000000, 0xFFFFDF62, 0xFFFF6B9A, 0xFF7FB2FF, 0xFF6EE7A8, 0xFFFF7A59, 0xFFB38BFF)
@@ -41,6 +43,7 @@ internal data class CutClip(
     val contrast: Float = 0f,
     val saturation: Float = 0f,
     val fade: Boolean = false,
+    val fx: String = "None",
 ) {
     /** Length on the timeline, after speed. */
     val length: Long get() = max(100L, ((trimEnd - trimStart) / speed).toLong())
@@ -92,6 +95,7 @@ internal data class CutProject(
     val layers: List<CutLayer> = emptyList(),
     val audios: List<CutAudio> = emptyList(),
     val updated: Long = System.currentTimeMillis(),
+    val ratioAuto: Boolean = true,
 ) {
     val duration: Long get() = clips.sumOf { it.length }
     fun startOf(index: Int) = clips.take(index).sumOf { it.length }
@@ -114,14 +118,14 @@ internal data class CutProject(
     val ratioValue: Float get() = ratio.split(':').let { it[0].toFloat() / it[1].toFloat() }
 
     fun encode(): String = JSONObject().apply {
-        put("v", 1); put("id", id); put("title", title); put("ratio", ratio); put("updated", updated)
+        put("v", 1); put("id", id); put("title", title); put("ratio", ratio); put("updated", updated); put("ratioAuto", ratioAuto)
         put("clips", JSONArray().also { arr -> clips.forEach { c -> arr.put(JSONObject().apply {
             put("id", c.id); put("uri", c.uri); put("image", c.image); put("sourceMs", c.sourceMs)
             put("trimStart", c.trimStart); put("trimEnd", c.trimEnd); put("speed", c.speed.toDouble()); put("volume", c.volume.toDouble())
             put("cropL", c.cropL.toDouble()); put("cropT", c.cropT.toDouble()); put("cropR", c.cropR.toDouble()); put("cropB", c.cropB.toDouble())
             put("rotation", c.rotation); put("mirror", c.mirror); put("fill", c.fill); put("filter", c.filter)
             put("brightness", c.brightness.toDouble()); put("contrast", c.contrast.toDouble()); put("saturation", c.saturation.toDouble())
-            put("fade", c.fade)
+            put("fade", c.fade); put("fx", c.fx)
         }) } })
         put("layers", JSONArray().also { arr -> layers.forEach { l -> arr.put(JSONObject().apply {
             put("id", l.id); put("kind", l.kind.name); put("text", l.text); put("uri", l.uri)
@@ -147,7 +151,7 @@ internal data class CutProject(
                     c.optLong("trimStart", 0), c.optLong("trimEnd", src), c.f("speed", 1f), c.f("volume", 1f),
                     c.f("cropL", 0f), c.f("cropT", 0f), c.f("cropR", 0f), c.f("cropB", 0f),
                     c.optInt("rotation"), c.optBoolean("mirror"), c.optBoolean("fill"), c.optString("filter", "None"),
-                    c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"))
+                    c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"), c.optString("fx", "None"))
             } }.orEmpty()
             val layers = o.optJSONArray("layers")?.let { a -> List(a.length()) { i ->
                 val l = a.getJSONObject(i)
@@ -164,7 +168,7 @@ internal data class CutProject(
                     x.optBoolean("fadeIn"), x.optBoolean("fadeOut"))
             } }.orEmpty()
             return CutProject(o.getString("id"), o.optString("title", "Untitled"), o.optString("ratio", "9:16").takeIf { it in cutRatios } ?: "9:16",
-                clips, layers, audios, o.optLong("updated", System.currentTimeMillis()))
+                clips, layers, audios, o.optLong("updated", System.currentTimeMillis()), o.optBoolean("ratioAuto", true))
         }
     }
 }
@@ -174,3 +178,5 @@ internal fun cutClock(ms: Long): String {
     return String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60)
 }
 internal fun cutClockFine(ms: Long): String = String.format(java.util.Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
+
+internal fun cutSeconds(ms: Long): String = String.format(java.util.Locale.US, "%.2f", ms / 1000f)

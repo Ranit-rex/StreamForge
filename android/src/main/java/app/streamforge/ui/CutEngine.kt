@@ -30,6 +30,7 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
 import androidx.media3.effect.Crop
+import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.HslAdjustment
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
@@ -167,6 +168,11 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
     if (clip.cropped) video.add(Crop(-1f + 2f * clip.cropL, 1f - 2f * clip.cropR, -1f + 2f * clip.cropB, 1f - 2f * clip.cropT))
     video.add(Presentation.createForWidthAndHeight(w, h,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
+    when (clip.fx) {
+        "Soft blur" -> video.add(GaussianBlur(2.5f))
+        "Blur" -> video.add(GaussianBlur(6f))
+        "Heavy blur" -> video.add(GaussianBlur(12f))
+    }
     when (clip.filter) {
         "Mono" -> video.add(RgbFilter.createGrayscaleFilter())
         "Invert" -> video.add(RgbFilter.createInvertedFilter())

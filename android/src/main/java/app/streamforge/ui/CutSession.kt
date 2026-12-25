@@ -130,6 +130,9 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         save()
     }
 
+    /** Write the draft immediately (used by "Save draft"). */
+    fun saveNow() { runCatching { CutStore.save(context, project) } }
+
     private fun save() {
         val snapshot = project
         writer?.cancel()
