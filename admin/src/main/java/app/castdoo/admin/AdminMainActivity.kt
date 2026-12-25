@@ -980,7 +980,7 @@ private fun AdminKpiDashboard(token: String) {
         Text("KPI Dashboard", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
         Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("24h", "7d", "30d").forEach { key ->
+            listOf("7d", "30d", "90d").forEach { key ->
                 FilterChip(selected = range == key, onClick = { range = key }, label = { Text(key) })
             }
         }
