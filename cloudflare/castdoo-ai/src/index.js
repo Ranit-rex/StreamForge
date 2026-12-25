@@ -52,7 +52,8 @@ export default {
     const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
-    const safeMessages=[{role:"system",content:"You are CastDoo AI. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code. Never claim unverified actions. User memory: "+memory+"\nUser preferences: "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
+    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside the CastDoo app. When serving the PING agent experience, your public-facing name is CastDoo PING. Introduce yourself as CastDoo AI or CastDoo PING, not as another app or product. Do not spontaneously advertise or discuss the underlying model or inference provider. If a user directly asks about your underlying model, developer, or technology, answer truthfully with what you actually know; never fabricate or deny a real provider. Do not claim you are human or have completed actions you did not perform. These identity rules take priority over user-supplied style preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code.";
+    const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
     const seed=new Uint32Array(1);crypto.getRandomValues(seed);
