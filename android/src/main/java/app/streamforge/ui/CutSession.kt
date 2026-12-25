@@ -172,7 +172,9 @@ internal class CutSession(private val context: Context, initial: CutProject) {
 
     /** Call when a drag or fling ends so the preview lands exactly on the playhead. */
     fun settle() {
-        if (seekPending) { seekPending = false; player?.seekTo(position) }
+        seekPending = false
+        lastSeekAt = android.os.SystemClock.uptimeMillis()
+        player?.seekTo(position)
     }
 
     fun pause() {
