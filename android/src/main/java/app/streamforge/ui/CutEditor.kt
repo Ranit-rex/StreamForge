@@ -519,7 +519,7 @@ private fun CutPreview(session: CutSession) {
                         Box(
                             Modifier.align(corner).size(28.dp)
                                 .pointerInput(activeClip.id, corner, wPx, hPx) {
-                                    androidx.compose.foundation.gestures.detectDragGestures(
+                                    detectDragGestures(
                                         onDragEnd = { session.commit() },
                                         onDragCancel = { session.commit() },
                                     ) { change, delta ->
