@@ -347,7 +347,7 @@ private fun AdminRoot(
                             Triple("settings", "Settings", Icons.Filled.Settings)
                         )
                         val activeRoot = when (section) {
-                            "overview", "analytics" -> "overview"
+                            "overview", "analytics", "kpis" -> "overview"
                             "users", "subscriptions", "max_memberships", "membership_access" -> "users"
                             "push", "announcements", "campaigns" -> "push"
                             "reports", "devices", "audit", "support", "support_calls" -> "reports"
@@ -388,7 +388,7 @@ private fun AdminRoot(
                     else -> "settings"
                 }
                 val subItems = when (activeRoot) {
-                    "overview" -> listOf("overview" to "Overview", "analytics" to "Analytics")
+                    "overview" -> listOf("overview" to "Overview", "kpis" to "KPI Dashboard", "analytics" to "Analytics")
                     "users" -> listOf("users" to "Accounts", "subscriptions" to "Plus", "max_memberships" to "Max", "membership_access" to "Access")
                     "push" -> listOf("push" to "Push", "announcements" to "Announcements", "campaigns" to "Campaigns")
                     "reports" -> listOf("reports" to "Reports", "support" to "Support chat", "support_calls" to "Call support", "devices" to "Devices", "audit" to "Audit")
@@ -408,6 +408,7 @@ private fun AdminRoot(
                 }
                 when (section) {
                     "analytics" -> AdminAnalytics(token)
+                    "kpis" -> AdminKpiDashboard(token)
                     "community" -> AdminCommunityServers(token)
                     "users" -> AdminUsers(token)
                     "subscriptions" -> AdminSubscriptions(token)
@@ -938,6 +939,97 @@ private fun AdminBrandMark() {
         )
     }
 }
+@Composable
+private fun AdminKpiDashboard(token: String) {
+    var summary by remember { mutableStateOf(JSONObject()) }
+    var trends by remember { mutableStateOf(JSONObject()) }
+    var summaryLoaded by remember { mutableStateOf(false) }
+    var trendsLoaded by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Loading live KPI sources…") }
+    var range by remember { mutableStateOf("7d") }
+    LaunchedEffect(token, range) {
+        while (true) {
+            adminRequest(token, "GET", "/api/analytics/summary", JSONObject()) { ok, data ->
+                summaryLoaded = ok
+                if (ok) summary = data else status = "Summary unavailable: " + data.optString("error", "API error")
+            }
+            adminRequest(token, "GET", "/api/analytics/trends?range=" + range, JSONObject()) { ok, data ->
+                trendsLoaded = ok
+                if (ok) {
+                    trends = data
+                    status = "Live backend · refreshed " + java.text.SimpleDateFormat("hh:mm a", Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+                    }.format(java.util.Date()) + " IST"
+                } else status = "Trends unavailable: " + data.optString("error", "API error")
+            }
+            delay(30_000)
+        }
+    }
+    val totals = trends.optJSONObject("totals") ?: JSONObject()
+    val series = trends.optJSONArray("series") ?: JSONArray()
+    val totalUsers = if (summaryLoaded && summary.has("totalUsers")) summary.optInt("totalUsers") else null
+    val activeUsers = if (trendsLoaded && totals.has("activeUsers")) totals.optInt("activeUsers") else null
+    val newUsers = if (trendsLoaded && totals.has("firstSeenUsers")) totals.optInt("firstSeenUsers") else null
+    val sent = if (trendsLoaded && totals.has("pushSent")) totals.optInt("pushSent") else null
+    val failed = if (trendsLoaded && totals.has("pushFailed")) totals.optInt("pushFailed") else null
+    fun value(number: Int?) = number?.toString() ?: "—"
+    fun ratio(n: Int?, d: Int?) = if (n == null || d == null || d <= 0) "—" else String.format(Locale.US, "%.1f%%", n * 100.0 / d)
+    val labels = (0 until series.length()).map { series.optJSONObject(it)?.optString("label", "") ?: "" }
+    fun values(key: String) = (0 until series.length()).map { series.optJSONObject(it)?.optDouble(key, 0.0)?.toFloat() ?: 0f }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("KPI Dashboard", color = Color(0xFF1E1F27), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(status, color = Color(0xFF53566A), fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("24h", "7d", "30d").forEach { key ->
+                FilterChip(selected = range == key, onClick = { range = key }, label = { Text(key) })
+            }
+        }
+        Text("AUDIENCE", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Registered users", value(totalUsers), Modifier.weight(1f))
+            MetricTile("Active users", value(activeUsers), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("New users", value(newUsers), Modifier.weight(1f))
+            MetricTile("Active / registered", ratio(activeUsers, totalUsers), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Observed users", if (summaryLoaded && summary.has("observedUsers")) summary.optInt("observedUsers").toString() else "—", Modifier.weight(1f))
+            MetricTile("24h active", if (summaryLoaded && summary.has("activeUsers24h")) summary.optInt("activeUsers24h").toString() else "—", Modifier.weight(1f))
+        }
+        Text("ENGAGEMENT", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("App events", if (trendsLoaded && totals.has("appEvents")) totals.optInt("appEvents").toString() else "—", Modifier.weight(1f))
+            MetricTile("Events / active", if (activeUsers != null && activeUsers > 0 && totals.has("appEvents"))
+                String.format(Locale.US, "%.1f", totals.optDouble("appEvents") / activeUsers) else "—", Modifier.weight(1f))
+        }
+        Text("NOTIFICATIONS", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Push sent", value(sent), Modifier.weight(1f))
+            MetricTile("Push failed", value(failed), Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Recorded send rate", ratio(sent, if (sent != null && failed != null) sent + failed else null), Modifier.weight(1f))
+            MetricTile("Push tokens", if (summaryLoaded && summary.has("registeredPushTokens")) summary.optInt("registeredPushTokens").toString() else "—", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Registered devices", if (summaryLoaded && summary.has("registeredDevices")) summary.optInt("registeredDevices").toString() else "—", Modifier.weight(1f))
+            MetricTile("Disabled tokens", if (summaryLoaded && summary.has("disabledPushTokens")) summary.optInt("disabledPushTokens").toString() else "—", Modifier.weight(1f))
+        }
+        Text("SUPPORT", color = Color(0xFF246FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricTile("Reports in range", if (trendsLoaded && totals.has("supportReports")) totals.optInt("supportReports").toString() else "—", Modifier.weight(1f))
+            MetricTile("Open reports", if (summaryLoaded && summary.has("reportsOpen")) summary.optInt("reportsOpen").toString() else "—", Modifier.weight(1f))
+        }
+        if (trendsLoaded && series.length() > 0) {
+            TrendCard("Active users", "Distinct users with recorded activity", values("activeUsers"), labels, "users", Color(0xFF1F7157))
+            TrendCard("New users", "First observed by telemetry", values("newUsers"), labels, "users", Color(0xFF246FE5))
+            TrendCard("App events", "Recorded events, not time spent", values("appEvents"), labels, "events", Color(0xFF93551F))
+        }
+        AdminCard("Data quality", "All KPI values come from the existing authenticated analytics APIs. A dash means data unavailable, not zero. Active / registered is a period activity ratio, not retention. Push send rate uses recorded sent and failed deliveries, not guaranteed device receipt. Total users source: " + (if (summaryLoaded) summary.optString("totalUsersSource", "unspecified") else "unavailable") + ".")
+    }
+}
+
 @Composable
 private fun AdminAnalytics(token: String) {
     var summary by remember { mutableStateOf(JSONObject()) }
