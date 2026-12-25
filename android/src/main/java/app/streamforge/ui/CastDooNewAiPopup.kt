@@ -62,6 +62,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONArray
@@ -98,6 +99,7 @@ internal fun CastDooNewAiPopup(
             .joinToString("") { it.take(1).uppercase() }.ifBlank { "CD" }
     }
     val context = LocalContext.current
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     val prefs = remember(uid) { context.getSharedPreferences("creator_notes_${uid ?: "guest"}", 0) }
     var data by remember(prefs) { mutableStateOf(JSONObject(prefs.getString("workspace", "{}") ?: "{}")) }
@@ -407,7 +409,7 @@ internal fun CastDooNewAiPopup(
     Surface(Modifier.fillMaxSize(), color = surface) {
         Box(Modifier.fillMaxSize().creatorSafeArea()) {
             Column(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!keyboardVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     iconButton(CreatorIcons.ArrowLeft, "Back", onDismiss)
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { panel = "Mode" }
                         .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -416,23 +418,21 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    if (mode == "Agent") PingMascot(size = 39.dp, working = aiBusy, speaking = pingSpeaking)
                     Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
-                if (mode == "Agent") {
-                    Column(
-                        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        PingMascot(size = 104.dp, working = aiBusy, speaking = pingSpeaking)
-                        Text("PING", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Text(if (pingSpeaking) "Speaking…" else if (aiBusy) "Thinking…" else "Always here for you", color = AiMuted, fontSize = 12.sp)
-                    }
-                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (mode == "Agent" && !keyboardVisible) {
+                        Box(
+                            Modifier.align(Alignment.TopCenter).padding(top = 6.dp)
+                                .size(104.dp).clip(CircleShape)
+                                .background(AiPanelHigh),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            PingMascot(size = 94.dp, working = aiBusy, speaking = pingSpeaking)
+                        }
+                    }
 if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -598,9 +598,9 @@ if (messages.isEmpty()) {
                             tint = if (canSend) Color.White else AiMuted)
                     }
                 }
-            // Three primary AI destinations below the chat composer.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+            // Compact icon-only navigation; hidden while typing.
+            if (!keyboardVisible) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -612,19 +612,18 @@ if (messages.isEmpty()) {
                         else -> CreatorIcons.SlidersHorizontal
                     }
                     Column(
-                        Modifier.weight(1f).padding(horizontal = 6.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                        Modifier.weight(1f).padding(horizontal = 3.dp)
+                            .clip(RoundedCornerShape(14.dp))
                             .background(if(active) AiPanelHigh else Color.Transparent)
                             .clickable {
                                 if(destination == "Options") drawerOpen = true
                                 else { drawerOpen = false; selectMode(destination) }
                             }
-                            .padding(vertical = 9.dp),
+                            .padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Icon(icon, destination, tint = if(active) AiText else AiMuted, modifier = Modifier.size(25.dp))
-                        Text(destination, color = if(active) AiText else AiMuted, fontSize = 11.sp)
+                        Icon(icon, destination, tint = if(active) AiText else AiMuted, modifier = Modifier.size(21.dp))
                     }
                 }
             }
