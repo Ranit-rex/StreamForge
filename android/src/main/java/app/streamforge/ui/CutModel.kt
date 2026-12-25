@@ -22,7 +22,17 @@ internal val cutStickers = listOf(
     "👍", "🙌", "💪", "🎬", "🎵", "🎮", "📍", "⚡", "🌈", "☀️", "🌙", "🎁", "👑", "🚀", "✅", "❗",
 )
 
-internal enum class LayerKind { TEXT, STICKER, IMAGE }
+internal enum class LayerKind { TEXT, STICKER, IMAGE, VIDEO }
+
+internal val cutTransitions = listOf("None", "Fade", "Zoom", "Slide")
+internal val cutAnims = listOf("None", "Fade", "Pop", "Slide up", "Slide left")
+internal val cutFonts = listOf("Sans", "Serif", "Mono", "Script")
+
+/** One keyframe of a layer: absolute pose at [t] ms after the layer starts. */
+internal data class CutKey(val t: Long, val x: Float, val y: Float, val scale: Float, val alpha: Float)
+
+/** Where a layer is, how big (multiplier of its base size) and how opaque, at one moment. */
+internal data class CutPose(val x: Float, val y: Float, val scale: Float, val alpha: Float)
 
 /** A clip on the main video track. Crop values are the fraction removed from each edge (0..0.9). */
 internal data class CutClip(
@@ -44,6 +54,7 @@ internal data class CutClip(
     val saturation: Float = 0f,
     val fade: Boolean = false,
     val fx: String = "None",
+    val transition: String = "None",
 ) {
     /** Length on the timeline, after speed. */
     val length: Long get() = max(100L, ((trimEnd - trimStart) / speed).toLong())
@@ -66,8 +77,44 @@ internal data class CutLayer(
     val bold: Boolean = true,
     val outline: Boolean = false,
     val box: Boolean = false,
+    val font: String = "Sans",
+    val animIn: String = "None",
+    val animOut: String = "None",
+    val keys: List<CutKey> = emptyList(),
+    val srcStart: Long = 0,
+    val sourceMs: Long = 0,
+    val aspect: Float = 1.7778f,
 ) {
     val end get() = start + length
+
+    /** Pose at an absolute project time: keyframes (or the base pose) then the in/out animation. */
+    fun poseAt(ms: Long): CutPose {
+        val t = (ms - start).coerceIn(0L, length)
+        var px = x; var py = y; var ps = 1f; var pa = opacity
+        if (keys.isNotEmpty()) {
+            val sorted = keys.sortedBy { it.t }
+            val before = sorted.lastOrNull { it.t <= t }
+            val after = sorted.firstOrNull { it.t >= t }
+            val a = before ?: after!!
+            val b = after ?: before!!
+            val f = if (b.t == a.t) 0f else ((t - a.t).toFloat() / (b.t - a.t)).coerceIn(0f, 1f)
+            val e = f * f * (3 - 2 * f)
+            px = a.x + (b.x - a.x) * e; py = a.y + (b.y - a.y) * e
+            ps = a.scale + (b.scale - a.scale) * e; pa = a.alpha + (b.alpha - a.alpha) * e
+        }
+        fun apply(type: String, p: Float) {
+            val q = p.coerceIn(0f, 1f)
+            when (type) {
+                "Fade" -> pa *= q
+                "Pop" -> { ps *= .6f + .4f * q; pa *= q }
+                "Slide up" -> { py += (1f - q) * .12f; pa *= q }
+                "Slide left" -> { px += (1f - q) * .15f; pa *= q }
+            }
+        }
+        apply(animIn, t / 400f)
+        apply(animOut, (length - t) / 400f)
+        return CutPose(px, py, ps, pa.coerceIn(0f, 1f))
+    }
 }
 
 /** Music, voice or sound effect. [start] is where it begins on the timeline. */
@@ -125,13 +172,18 @@ internal data class CutProject(
             put("cropL", c.cropL.toDouble()); put("cropT", c.cropT.toDouble()); put("cropR", c.cropR.toDouble()); put("cropB", c.cropB.toDouble())
             put("rotation", c.rotation); put("mirror", c.mirror); put("fill", c.fill); put("filter", c.filter)
             put("brightness", c.brightness.toDouble()); put("contrast", c.contrast.toDouble()); put("saturation", c.saturation.toDouble())
-            put("fade", c.fade); put("fx", c.fx)
+            put("fade", c.fade); put("fx", c.fx); put("transition", c.transition)
         }) } })
         put("layers", JSONArray().also { arr -> layers.forEach { l -> arr.put(JSONObject().apply {
             put("id", l.id); put("kind", l.kind.name); put("text", l.text); put("uri", l.uri)
             put("start", l.start); put("length", l.length); put("x", l.x.toDouble()); put("y", l.y.toDouble())
             put("size", l.size.toDouble()); put("rotation", l.rotation.toDouble()); put("color", l.color)
             put("opacity", l.opacity.toDouble()); put("bold", l.bold); put("outline", l.outline); put("box", l.box)
+            put("font", l.font); put("animIn", l.animIn); put("animOut", l.animOut)
+            put("srcStart", l.srcStart); put("sourceMs", l.sourceMs); put("aspect", l.aspect.toDouble())
+            put("keys", JSONArray().also { ka -> l.keys.forEach { k -> ka.put(JSONObject().apply {
+                put("t", k.t); put("x", k.x.toDouble()); put("y", k.y.toDouble()); put("s", k.scale.toDouble()); put("a", k.alpha.toDouble())
+            }) } })
         }) } })
         put("audios", JSONArray().also { arr -> audios.forEach { a -> arr.put(JSONObject().apply {
             put("id", a.id); put("uri", a.uri); put("name", a.name); put("sourceMs", a.sourceMs)
@@ -151,14 +203,17 @@ internal data class CutProject(
                     c.optLong("trimStart", 0), c.optLong("trimEnd", src), c.f("speed", 1f), c.f("volume", 1f),
                     c.f("cropL", 0f), c.f("cropT", 0f), c.f("cropR", 0f), c.f("cropB", 0f),
                     c.optInt("rotation"), c.optBoolean("mirror"), c.optBoolean("fill"), c.optString("filter", "None"),
-                    c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"), c.optString("fx", "None"))
+                    c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"), c.optString("fx", "None"), c.optString("transition", "None"))
             } }.orEmpty()
             val layers = o.optJSONArray("layers")?.let { a -> List(a.length()) { i ->
                 val l = a.getJSONObject(i)
                 CutLayer(l.getString("id"), runCatching { LayerKind.valueOf(l.getString("kind")) }.getOrDefault(LayerKind.TEXT),
                     l.optString("text"), l.optString("uri"), l.getLong("start"), l.optLong("length", 3000),
                     l.f("x", .5f), l.f("y", .5f), l.f("size", .08f), l.f("rotation", 0f), l.optInt("color", -1),
-                    l.f("opacity", 1f), l.optBoolean("bold", true), l.optBoolean("outline"), l.optBoolean("box"))
+                    l.f("opacity", 1f), l.optBoolean("bold", true), l.optBoolean("outline"), l.optBoolean("box"),
+                    l.optString("font", "Sans"), l.optString("animIn", "None"), l.optString("animOut", "None"),
+                    l.optJSONArray("keys")?.let { ka -> List(ka.length()) { j -> ka.getJSONObject(j).let { k -> CutKey(k.getLong("t"), k.f("x", .5f), k.f("y", .5f), k.f("s", 1f), k.f("a", 1f)) } } }.orEmpty(),
+                    l.optLong("srcStart", 0), l.optLong("sourceMs", 0), l.f("aspect", 1.7778f))
             } }.orEmpty()
             val audios = o.optJSONArray("audios")?.let { a -> List(a.length()) { i ->
                 val x = a.getJSONObject(i)

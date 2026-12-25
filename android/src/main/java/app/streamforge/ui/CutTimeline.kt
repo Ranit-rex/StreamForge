@@ -38,7 +38,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.max
@@ -91,11 +97,11 @@ private fun RailIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
 }
 
 @Composable
-private fun Placeholder(text: String, centre: Float, width: Int, onClick: () -> Unit) {
+private fun Placeholder(text: String, originX: Float, width: Int, onClick: () -> Unit) {
     val density = LocalDensity.current
-    val w = (width - centre).coerceAtLeast(0f)
+    val w = (width - originX + 400f).coerceIn(0f, 4000f)
     Box(
-        Modifier.offset { IntOffset(centre.roundToInt() + 6, 0) }.width(with(density) { w.toDp() }).fillMaxHeight()
+        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.width(with(density) { w.toDp() }).fillMaxHeight()
             .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)).background(cutRow).clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, color = Color(0xFF8C909C), fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp), maxLines = 1) }
@@ -109,13 +115,31 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
     val slop = LocalViewConfiguration.current.touchSlop
     val density = LocalDensity.current
     val total = max(project.duration, 1000L)
+    val scope = rememberCoroutineScope()
+    var fling by remember { mutableStateOf<Job?>(null) }
+    fun release(velocityX: Float) {
+        // Finger velocity (px/s) -> timeline speed (ms/s), then let it coast and slow down like a list.
+        val msPerSecond = -velocityX / pxPerMs
+        if (abs(msPerSecond) < 200f) { session.settle(); return }
+        fling = scope.launch {
+            AnimationState(initialValue = session.position.toFloat(), initialVelocity = msPerSecond)
+                .animateDecay(exponentialDecay(frictionMultiplier = 1.4f)) {
+                    session.scrub(value.toLong())
+                    if (value <= 0f || value >= session.project.duration - 1f) cancelAnimation()
+                }
+            session.settle()
+        }
+    }
 
     Box(
         modifier.fillMaxWidth().onSizeChanged { width = it.width }
             .pointerInput(Unit) { detectTapGestures { session.select(CutSel.NONE) } }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    awaitFirstDown()
+                    val down = awaitFirstDown()
+                    fling?.cancel()
+                    val tracker = VelocityTracker()
+                    tracker.addPointerInputChange(down)
                     var passed = false
                     var pinching = false
                     var acc = Offset.Zero
@@ -137,11 +161,13 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                                 else if (abs(acc.y) > slop) break
                             }
                             if (passed) {
-                                session.seek(session.position - (pan.x / pxPerMs).toLong())
+                                event.changes.forEach { tracker.addPointerInputChange(it) }
+                                session.scrub(session.position - (pan.x / pxPerMs).toLong())
                                 event.changes.forEach { it.consume() }
                             }
                         }
                     }
+                    if (passed && !pinching) release(tracker.calculateVelocity().x) else session.settle()
                 }
             },
     ) {
@@ -162,7 +188,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                 val musicLanes = lanes(project.audios, { it.start }, { it.end })
                 (if (musicLanes.isEmpty()) listOf(emptyList<CutAudio>()) else musicLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (musicLanes.isEmpty()) Placeholder("Tap to add music", centre, width, actions.addMusic)
+                        if (musicLanes.isEmpty()) Placeholder("Tap to add music", xOf(0), width, actions.addMusic)
                         lane.forEach { a -> if (visible(a.start, a.length)) AudioBlock(session, a, pxPerMs, xOf(a.start), wOf(a.length)) }
                         if (i == 0) RailIcon(Icons.Outlined.LibraryMusic, "Add music", centre, actions.addMusic)
                     }
@@ -171,7 +197,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                 val textLanes = lanes(project.layers.filter { it.kind == LayerKind.TEXT }, { it.start }, { it.end })
                 (if (textLanes.isEmpty()) listOf(emptyList<CutLayer>()) else textLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", centre, width, actions.addText)
+                        if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", xOf(0), width, actions.addText)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
                         if (i == 0) RailIcon(Icons.Outlined.Title, "Add text", centre, actions.addText)
                     }
@@ -180,7 +206,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                 val overlayLanes = lanes(project.layers.filter { it.kind != LayerKind.TEXT }, { it.start }, { it.end })
                 (if (overlayLanes.isEmpty()) listOf(emptyList<CutLayer>()) else overlayLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker / Overlay", centre, width, actions.addOverlay)
+                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker / Overlay", xOf(0), width, actions.addOverlay)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
                         if (i == 0) RailIcon(Icons.Outlined.PhotoLibrary, "Add sticker or overlay", centre, actions.addOverlay)
                     }
@@ -331,7 +357,7 @@ private fun ClipBlock(session: CutSession, clip: CutClip, index: Int, pxPerMs: F
         }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .18f)))
         Text(
-            cutSeconds(clip.length) + if (clip.speed != 1f) "  ${trimFloat(clip.speed)}x" else "",
+            cutSeconds(clip.length) + (if (clip.speed != 1f) "  ${trimFloat(clip.speed)}x" else "") + (if (clip.transition != "None") "  ⇄ ${clip.transition}" else ""),
             color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = 3.dp),
         )
@@ -349,7 +375,7 @@ internal fun trimFloat(v: Float): String = if (v == v.toInt().toFloat()) v.toInt
 @Composable
 private fun LayerBlock(session: CutSession, layer: CutLayer, pxPerMs: Float, x: Float, width: androidx.compose.ui.unit.Dp) {
     val selected = session.selKind == CutSel.LAYER && session.selId == layer.id
-    val tint = when (layer.kind) { LayerKind.TEXT -> cutPink; LayerKind.STICKER -> Color(0xFFFFC857); LayerKind.IMAGE -> cutAccent }
+    val tint = when (layer.kind) { LayerKind.TEXT -> cutPink; LayerKind.STICKER -> Color(0xFFFFC857); LayerKind.IMAGE -> cutAccent; LayerKind.VIDEO -> Color(0xFFB38BFF) }
     Box(
         Modifier.offset { IntOffset(x.roundToInt(), 0) }.width(width).fillMaxHeight().padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(6.dp)).background(tint.copy(alpha = .30f))
@@ -363,10 +389,20 @@ private fun LayerBlock(session: CutSession, layer: CutLayer, pxPerMs: Float, x: 
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
-            when (layer.kind) { LayerKind.IMAGE -> "Photo"; else -> layer.text.ifBlank { "Text" } },
+            when (layer.kind) { LayerKind.IMAGE -> "Photo"; LayerKind.VIDEO -> "Video"; else -> layer.text.ifBlank { "Text" } },
             color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip,
             modifier = Modifier.padding(horizontal = 18.dp),
         )
+        if (layer.keys.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {
+            layer.keys.forEach { k ->
+                val cx = k.t * pxPerMs
+                val r = 4.dp.toPx()
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx, size.height / 2 - r); lineTo(cx + r, size.height / 2); lineTo(cx, size.height / 2 + r); lineTo(cx - r, size.height / 2); close()
+                }
+                drawPath(path, Color.White)
+            }
+        }
         if (selected) {
             Handle(Modifier.align(Alignment.CenterStart), Color.White, { session.trimLayer(layer.id, true, (it / pxPerMs).toLong()) }, { session.commit() })
             Handle(Modifier.align(Alignment.CenterEnd), Color.White, { session.trimLayer(layer.id, false, (it / pxPerMs).toLong()) }, { session.commit() })

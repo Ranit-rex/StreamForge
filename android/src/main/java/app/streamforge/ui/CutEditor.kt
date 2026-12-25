@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +66,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class CutPanel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY, TRIM, FX, QUALITY }
+private enum class CutPanel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY, TRIM, FX, QUALITY, TRANSITION, ANIM }
 
 /** CastDoo video editor entry point. Shows the project list, then the editor for the opened project. */
 @Composable
@@ -214,11 +215,46 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
         if (uri != null) scope.launch { session.importAudio(uri, displayName(context, uri)) }
     }
     val addPhoto = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) session.addImageLayer(uri)
+        if (uri != null) scope.launch { session.addOverlayMedia(uri) }
     }
     fun pickClips() { session.pause(); addClips.launch(arrayOf("video/*", "image/*")) }
     fun pickAudio() { session.pause(); addAudio.launch(arrayOf("audio/*")) }
-    fun pickPhoto() { session.pause(); addPhoto.launch(arrayOf("image/*")) }
+    fun pickPhoto() { session.pause(); addPhoto.launch(arrayOf("video/*", "image/*")) }
+    var recorder by remember { mutableStateOf<android.media.MediaRecorder?>(null) }
+    var recordFile by remember { mutableStateOf<java.io.File?>(null) }
+    var recordFrom by remember { mutableLongStateOf(0L) }
+    fun stopRecording() {
+        val r = recorder ?: return
+        val f = recordFile
+        recorder = null
+        runCatching { r.stop() }.onFailure { f?.delete(); recordFile = null }
+        runCatching { r.release() }
+        session.pause()
+        if (f != null && recordFile != null && f.length() > 0) scope.launch { session.addRecording(f, recordFrom) }
+        recordFile = null
+    }
+    fun startRecording() {
+        runCatching {
+            session.pause()
+            val dir = java.io.File(context.filesDir, "cut").apply { mkdirs() }
+            val f = java.io.File(dir, "voice_${System.nanoTime()}.m4a")
+            val r = if (android.os.Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(context) else android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setAudioSamplingRate(44100)
+            r.setAudioEncodingBitRate(128_000)
+            r.setOutputFile(f.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r; recordFile = f; recordFrom = session.position
+            session.toggle()   // play the video while recording, like CapCut
+        }.onFailure { session.message = "Could not start the microphone." }
+    }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording() else session.message = "Allow the microphone to record a voiceover."
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { recorder?.stop() }; runCatching { recorder?.release() }; recorder = null } }
     val muted = project.clips.isNotEmpty() && project.clips.filter { !it.image }.all { it.volume == 0f }
     val actions = CutTimelineActions(
         addMusic = ::pickAudio,
@@ -313,9 +349,22 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
             }
             // Tools
             Box(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                if (panel == CutPanel.NONE) {
+                if (recorder != null) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(Color.Red))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Recording voiceover…", color = cutText, modifier = Modifier.weight(1f))
+                        Box(Modifier.clip(RoundedCornerShape(50)).background(Color.Red).clickable { stopRecording() }.padding(horizontal = 22.dp, vertical = 10.dp)) {
+                            Text("Stop", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                } else if (panel == CutPanel.NONE) {
                     ToolBar(session, addClips = ::pickClips, addAudio = ::pickAudio, addPhoto = ::pickPhoto, open = { panel = it },
-                        editText = { editingText = true }, addText = { session.addText(); editingText = true })
+                        editText = { editingText = true }, addText = { session.addText(); editingText = true },
+                        record = {
+                            if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startRecording()
+                            else micPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                        })
                 } else {
                     ToolPanel(session, panel, exportSettings, { exportSettings = it }, pickPhoto = ::pickPhoto, close = { session.commit(); panel = CutPanel.NONE })
                 }
@@ -376,7 +425,7 @@ private fun CutPreview(session: CutSession) {
                 .pointerInput(wPx, hPx) {
                     detectTapGestures(onTap = { at ->
                         val hit = session.project.layers.lastOrNull { l ->
-                            session.position >= l.start && session.position < l.end && layerHit(l, at, wPx, hPx)
+                            session.position >= l.start && session.position < l.end && layerHit(l, l.poseAt(session.position), at, wPx, hPx)
                         }
                         if (hit != null) session.select(CutSel.LAYER, hit.id)
                         else if (session.selKind == CutSel.LAYER) session.select(CutSel.NONE)
@@ -393,15 +442,7 @@ private fun CutPreview(session: CutSession) {
                             val ev = awaitPointerEvent()
                             val zoom = ev.calculateZoom(); val rot = ev.calculateRotation(); val pan = ev.calculatePan()
                             if (zoom != 1f || rot != 0f || pan != Offset.Zero) {
-                                val id = session.selId
-                                session.updateLayer(id, continuous = true) { l ->
-                                    l.copy(
-                                        x = (l.x + pan.x / wPx).coerceIn(0f, 1f),
-                                        y = (l.y + pan.y / hPx).coerceIn(0f, 1f),
-                                        size = (l.size * zoom).coerceIn(.02f, if (l.kind == LayerKind.IMAGE) 1.5f else .6f),
-                                        rotation = l.rotation + rot,
-                                    )
-                                }
+                                session.transformLayer(session.selId, pan.x / wPx, pan.y / hPx, zoom, rot)
                                 moved = true
                                 ev.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
@@ -421,7 +462,7 @@ private fun CutPreview(session: CutSession) {
             }
             project.layers.forEach { l ->
                 if (session.position >= l.start && session.position < l.end) {
-                    LayerView(l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx)
+                    LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx)
                 }
             }
         }
@@ -430,30 +471,44 @@ private fun CutPreview(session: CutSession) {
 
 private fun androidx.compose.ui.input.pointer.PointerInputChange.positionChanged() = position != previousPosition
 
-private fun layerHit(l: CutLayer, at: Offset, w: Float, h: Float): Boolean {
-    val cx = l.x * w; val cy = l.y * h
+private fun layerHit(l: CutLayer, pose: CutPose, at: Offset, w: Float, h: Float): Boolean {
+    val cx = pose.x * w; val cy = pose.y * h
     val halfW: Float; val halfH: Float
     when (l.kind) {
-        LayerKind.IMAGE -> { halfW = l.size * w / 2; halfH = halfW }
-        LayerKind.STICKER -> { halfW = l.size * h * .8f; halfH = halfW }
-        LayerKind.TEXT -> { halfW = max(l.size * h * .6f * max(1, l.text.lines().maxOf { it.length }) / 2f, l.size * h); halfH = l.size * h * .7f * l.text.lines().size }
+        LayerKind.IMAGE -> { halfW = l.size * w * pose.scale / 2; halfH = halfW }
+        LayerKind.VIDEO -> { halfW = l.size * w * pose.scale / 2; halfH = halfW / l.aspect }
+        LayerKind.STICKER -> { halfW = l.size * h * .8f * pose.scale; halfH = halfW }
+        LayerKind.TEXT -> { halfW = max(l.size * h * .6f * max(1, l.text.lines().maxOf { it.length }) / 2f, l.size * h) * pose.scale; halfH = l.size * h * .7f * l.text.lines().size * pose.scale }
     }
     val pad = 24f
     return kotlin.math.abs(at.x - cx) <= halfW + pad && kotlin.math.abs(at.y - cy) <= halfH + pad
 }
 
+@OptIn(UnstableApi::class)
 @Composable
-private fun LayerView(l: CutLayer, selected: Boolean, wPx: Float, hPx: Float) {
+private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: Float, hPx: Float) {
     val density = LocalDensity.current
+    val pose = l.poseAt(session.position)
     val frame = if (selected) Modifier.border(1.dp, Color.White, RoundedCornerShape(4.dp)).padding(4.dp) else Modifier
-    Box(Modifier.fillMaxSize().centerAt(l.x * wPx, l.y * hPx, (wPx * .9f).toInt())) {
-        Box(Modifier.graphicsLayer { rotationZ = l.rotation; alpha = l.opacity }.then(frame)) {
+    Box(Modifier.fillMaxSize().centerAt(pose.x * wPx, pose.y * hPx, (wPx * .9f).toInt())) {
+        Box(Modifier.graphicsLayer { rotationZ = l.rotation; alpha = pose.alpha; scaleX = pose.scale; scaleY = pose.scale }.then(frame)) {
             when (l.kind) {
                 LayerKind.IMAGE -> AsyncImage(l.uri, null, Modifier.width(with(density) { (l.size * wPx).toDp() }), contentScale = ContentScale.FillWidth)
+                LayerKind.VIDEO -> {
+                    val player = session.overlayPlayers[l.id]
+                    Box(Modifier.width(with(density) { (l.size * wPx).toDp() }).aspectRatio(l.aspect).background(Color.Black)) {
+                        if (player != null) AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM } },
+                            update = { it.player = player },
+                        )
+                    }
+                }
                 else -> {
                     val fontSp = with(density) { (l.size * hPx).toSp() }
                     val base = TextStyle(
                         color = Color(l.color), fontSize = fontSp, textAlign = TextAlign.Center,
+                        fontFamily = when (l.font) { "Serif" -> FontFamily.Serif; "Mono" -> FontFamily.Monospace; "Script" -> FontFamily.Cursive; else -> FontFamily.SansSerif },
                         fontWeight = if (l.bold && l.kind == LayerKind.TEXT) FontWeight.Bold else FontWeight.Normal,
                         shadow = if (l.outline && l.kind == LayerKind.TEXT) androidx.compose.ui.graphics.Shadow(Color.Black, Offset(0f, 0f), 10f) else null,
                     )
@@ -493,7 +548,7 @@ private fun BarDivider() {
 @Composable
 private fun ToolBar(
     session: CutSession, addClips: () -> Unit, addAudio: () -> Unit, addPhoto: () -> Unit,
-    open: (CutPanel) -> Unit, editText: () -> Unit, addText: () -> Unit,
+    open: (CutPanel) -> Unit, editText: () -> Unit, addText: () -> Unit, record: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
@@ -501,6 +556,7 @@ private fun ToolBar(
             CutSel.NONE -> {
                 ToolButton(Icons.Outlined.VideoLibrary, "Add clip", onClick = addClips)
                 ToolButton(Icons.Outlined.MusicNote, "Audio", onClick = addAudio)
+                ToolButton(Icons.Outlined.Mic, "Voice", onClick = record)
                 ToolButton(Icons.Outlined.TextFields, "Text", onClick = addText)
                 ToolButton(Icons.Outlined.EmojiEmotions, "Stickers") { open(CutPanel.STICKERS) }
                 ToolButton(Icons.Outlined.AddPhotoAlternate, "Overlay", onClick = addPhoto)
@@ -519,10 +575,12 @@ private fun ToolBar(
                 ToolButton(Icons.Outlined.VolumeUp, "Volume", enabled = c?.image == false) { open(CutPanel.VOLUME) }
                 ToolButton(Icons.Outlined.Crop, "Crop") { open(CutPanel.CROP) }
                 ToolButton(Icons.Outlined.Tune, "Adjust") { open(CutPanel.ADJUST) }
+                ToolButton(Icons.Outlined.SwapHoriz, if (c?.transition == "None" || c == null) "Transition" else c.transition) { open(CutPanel.TRANSITION) }
                 ToolButton(Icons.Outlined.Rotate90DegreesCw, "Rotate") { c?.let { x -> session.updateClip(x.id) { it.copy(rotation = (it.rotation + 90) % 360) } } }
                 ToolButton(Icons.Outlined.Flip, "Mirror") { c?.let { x -> session.updateClip(x.id) { it.copy(mirror = !it.mirror) } } }
                 ToolButton(Icons.Outlined.FitScreen, if (c?.fill == true) "Fit" else "Fill") { c?.let { x -> session.updateClip(x.id) { it.copy(fill = !it.fill) } } }
                 ToolButton(Icons.Outlined.Gradient, if (c?.fade == true) "Fade on" else "Fade") { c?.let { x -> session.updateClip(x.id) { it.copy(fade = !it.fade) } } }
+                ToolButton(Icons.Outlined.AcUnit, "Freeze", enabled = c?.image == false) { scope.launch { session.freezeFrame() } }
                 ToolButton(Icons.Outlined.GraphicEq, "Extract", enabled = c?.image == false) { c?.let { x -> scope.launch { session.extractAudio(x) } } }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
@@ -531,9 +589,12 @@ private fun ToolBar(
             }
             CutSel.LAYER -> {
                 val l = session.selectedLayer
-                ToolButton(Icons.Outlined.TextFields, "Edit", enabled = l?.kind != LayerKind.IMAGE && l?.kind != null, onClick = editText)
+                ToolButton(Icons.Outlined.TextFields, "Edit", enabled = l?.kind == LayerKind.TEXT || l?.kind == LayerKind.STICKER, onClick = editText)
                 ToolButton(Icons.Outlined.Palette, "Style", enabled = l?.kind == LayerKind.TEXT) { open(CutPanel.TEXT_STYLE) }
                 ToolButton(Icons.Outlined.Tune, "Opacity") { open(CutPanel.OPACITY) }
+                ToolButton(Icons.Outlined.Timeline, "Keyframe") { session.addKeyframe() }
+                if (l?.keys?.isNotEmpty() == true) ToolButton(Icons.Outlined.Close, "Clear keys") { session.clearKeyframes() }
+                ToolButton(Icons.Outlined.Animation, "Animation") { open(CutPanel.ANIM) }
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
@@ -629,6 +690,9 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
                         .clickable { session.updateLayer(layer.id) { it.copy(color = col) } })
                 }
             }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cutFonts.forEach { f -> Chip(f, layer.font == f) { session.updateLayer(layer.id) { it.copy(font = f) } } }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Chip("Bold", layer.bold) { session.updateLayer(layer.id) { it.copy(bold = !it.bold) } }
                 Chip("Outline", layer.outline) { session.updateLayer(layer.id) { it.copy(outline = !it.outline) } }
@@ -640,7 +704,7 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
             LabeledSlider("Opacity", layer.opacity, .05f..1f, "${(layer.opacity * 100).roundToInt()}%", { v -> session.updateLayer(layer.id, true) { it.copy(opacity = v) } }, { session.commit() })
         } else close()
         CutPanel.STICKERS -> PanelFrame("Stickers", close) {
-            Chip("Add a photo overlay", false) { close(); pickPhoto() }
+            Chip("Add a video or photo overlay", false) { close(); pickPhoto() }
             Spacer(Modifier.height(6.dp))
             LazyVerticalGrid(GridCells.Fixed(8), Modifier.height(150.dp)) {
                 items(cutStickers) { e ->
@@ -678,6 +742,22 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
                 listOf(24, 30, 60).forEach { Chip("$it fps", quality.fps == it) { setQuality(quality.copy(fps = it)) } }
             }
         }
+        CutPanel.TRANSITION -> if (clip != null) PanelFrame("Transition", close) {
+            Text("Plays between this clip and the next one.", color = cutMuted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                cutTransitions.forEach { t -> Chip(t, clip.transition == t) { session.updateClip(clip.id) { it.copy(transition = t) } } }
+            }
+        } else close()
+        CutPanel.ANIM -> if (layer != null) PanelFrame("Animation", close) {
+            Text("In", color = cutMuted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cutAnims.forEach { a -> Chip(a, layer.animIn == a) { session.updateLayer(layer.id) { it.copy(animIn = a) } } }
+            }
+            Text("Out", color = cutMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cutAnims.forEach { a -> Chip(a, layer.animOut == a) { session.updateLayer(layer.id) { it.copy(animOut = a) } } }
+            }
+        } else close()
         CutPanel.NONE -> {}
     }
 }

@@ -32,6 +32,7 @@ import androidx.media3.effect.Contrast
 import androidx.media3.effect.Crop
 import androidx.media3.effect.GaussianBlur
 import androidx.media3.effect.HslAdjustment
+import androidx.media3.effect.MatrixTransformation
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
@@ -73,54 +74,77 @@ import kotlin.math.roundToInt
 // Layers → bitmaps (export). The preview draws the same layers with Compose, using the same maths.
 // ---------------------------------------------------------------------------------------------
 
-/** Draws one layer on a transparent canvas the size of the output frame. */
+/** Drawing helpers shared with the preview: font name -> Android typeface family. */
+internal fun cutTypeface(layer: CutLayer): Typeface = Typeface.create(
+    when (layer.font) { "Serif" -> "serif"; "Mono" -> "monospace"; "Script" -> "cursive"; else -> "sans-serif" },
+    if (layer.bold && layer.kind == LayerKind.TEXT) Typeface.BOLD else Typeface.NORMAL,
+)
+
+/**
+ * Draws one text/sticker/photo layer as a tight, already-rotated bitmap at output pixel size.
+ * Position, size and opacity are applied later through the overlay settings so they can be animated.
+ */
 internal fun renderLayerBitmap(context: Context, layer: CutLayer, w: Int, h: Int): Bitmap {
-    val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(out)
-    val cx = layer.x * w
-    val cy = layer.y * h
-    canvas.save()
-    canvas.rotate(layer.rotation, cx, cy)
-    when (layer.kind) {
-        LayerKind.IMAGE -> {
+    // 1) draw the content upright
+    val content: Bitmap = when (layer.kind) {
+        LayerKind.IMAGE, LayerKind.VIDEO -> {
             val src = runCatching { loadEditImage(context, Uri.parse(layer.uri), 1600) }.getOrNull()
-            if (src != null) {
-                val dw = layer.size * w
-                val dh = dw * src.height / src.width
-                canvas.drawBitmap(src, null, android.graphics.RectF(cx - dw / 2, cy - dh / 2, cx + dw / 2, cy + dh / 2), Paint(Paint.FILTER_BITMAP_FLAG))
-            }
+                ?: return Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+            val dw = max(2, (layer.size * w).roundToInt())
+            val dh = max(2, (dw.toFloat() * src.height / src.width).roundToInt())
+            Bitmap.createScaledBitmap(src, dw, dh, true)
         }
         else -> {
             val value = layer.text.ifBlank { " " }
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = layer.size * h
                 color = layer.color
-                typeface = Typeface.create("sans-serif", if (layer.bold && layer.kind == LayerKind.TEXT) Typeface.BOLD else Typeface.NORMAL)
+                typeface = cutTypeface(layer)
             }
             val maxWidth = (w * .9f).toInt()
             val natural = kotlin.math.ceil(value.lines().maxOf { paint.measureText(it) }.toDouble()).toInt().coerceIn(12, maxWidth)
             val layout = StaticLayout.Builder.obtain(value, 0, value.length, paint, natural)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(8).build()
-            canvas.translate(cx - layout.width / 2f, cy - layout.height / 2f)
+            val pad = (layer.size * h * .3f).roundToInt()
+            val bmp = Bitmap.createBitmap(layout.width + pad * 2, layout.height + pad, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
             if (layer.box && layer.kind == LayerKind.TEXT) {
-                val pad = layer.size * h * .3f
-                canvas.drawRoundRect(-pad, -pad / 2, layout.width + pad, layout.height + pad / 2, pad, pad,
+                c.drawRoundRect(0f, 0f, bmp.width.toFloat(), bmp.height.toFloat(), pad.toFloat(), pad.toFloat(),
                     Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3000000.toInt() })
             }
+            c.translate(pad.toFloat(), pad / 2f)
             if (layer.outline && layer.kind == LayerKind.TEXT) {
                 val fill = paint.color
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = layer.size * h * .14f
                 paint.color = Color.BLACK
-                layout.draw(canvas)
+                layout.draw(c)
                 paint.style = Paint.Style.FILL
                 paint.color = fill
             }
-            layout.draw(canvas)
+            layout.draw(c)
+            bmp
         }
     }
-    canvas.restore()
+    if (kotlin.math.abs(layer.rotation) < 0.5f) return content
+    // 2) rotate into a bitmap just big enough for the turned content
+    val rad = Math.toRadians(layer.rotation.toDouble())
+    val cw = content.width; val ch = content.height
+    val rw = kotlin.math.ceil(kotlin.math.abs(cw * kotlin.math.cos(rad)) + kotlin.math.abs(ch * kotlin.math.sin(rad))).toInt()
+    val rh = kotlin.math.ceil(kotlin.math.abs(cw * kotlin.math.sin(rad)) + kotlin.math.abs(ch * kotlin.math.cos(rad))).toInt()
+    val out = Bitmap.createBitmap(max(2, rw), max(2, rh), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    canvas.rotate(layer.rotation, out.width / 2f, out.height / 2f)
+    canvas.drawBitmap(content, (out.width - cw) / 2f, (out.height - ch) / 2f, Paint(Paint.FILTER_BITMAP_FLAG))
     return out
+}
+
+private fun layerSettings(layer: CutLayer, presentationTimeUs: Long, scale: Float): OverlaySettings {
+    val ms = presentationTimeUs / 1000
+    if (ms < layer.start || ms >= layer.end) return OverlaySettings.Builder().setAlphaScale(0f).build()
+    val pose = layer.poseAt(ms)
+    return OverlaySettings.Builder().setScale(scale * pose.scale, scale * pose.scale).setAlphaScale(pose.alpha)
+        .setBackgroundFrameAnchor(2f * pose.x - 1f, 1f - 2f * pose.y).build()
 }
 
 @OptIn(UnstableApi::class)
@@ -131,10 +155,36 @@ private class CutLayerOverlay(private val context: Context, private val layer: C
         if (existing != null) return existing
         return renderLayerBitmap(context, layer, w, h).also { bitmap = it }
     }
-    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings = layerSettings(layer, presentationTimeUs, 1f)
+}
+
+/** A video placed over the main video (picture in picture). Frames are read one by one while exporting. */
+@OptIn(UnstableApi::class)
+private class CutVideoOverlay(private val context: Context, private val layer: CutLayer, private val w: Int, private val h: Int) : BitmapOverlay() {
+    private var reader: android.media.MediaMetadataRetriever? = null
+    private var picture: Bitmap? = null
+    private var mark = Long.MIN_VALUE
+    private val blank = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+    private fun speed() = 1f
+    override fun getBitmap(presentationTimeUs: Long): Bitmap {
         val ms = presentationTimeUs / 1000
-        val visible = ms >= layer.start && ms < layer.end
-        return OverlaySettings.Builder().setAlphaScale(if (visible) layer.opacity.coerceIn(0f, 1f) else 0f).build()
+        if (ms < layer.start || ms >= layer.end) return picture ?: blank
+        val source = (layer.srcStart + (ms - layer.start)).coerceIn(0L, max(0L, layer.sourceMs - 1))
+        if (kotlin.math.abs(source - mark) < 20 && picture != null) return picture!!
+        val data = reader ?: android.media.MediaMetadataRetriever().also { reader = it; it.setDataSource(context, Uri.parse(layer.uri)) }
+        val edge = (layer.size * w * 1.5f).toInt().coerceIn(240, 1440)
+        val frame = if (android.os.Build.VERSION.SDK_INT >= 27)
+            data.getScaledFrameAtTime(source * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST, edge, edge)
+        else data.getFrameAtTime(source * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)
+        if (frame != null) { picture = frame; mark = source }
+        return picture ?: blank
+    }
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings {
+        val b = picture ?: return OverlaySettings.Builder().setAlphaScale(0f).build()
+        return layerSettings(layer, presentationTimeUs, (layer.size * w) / b.width)
+    }
+    override fun release() {
+        try { reader?.release() } finally { super.release() }
     }
 }
 
@@ -148,7 +198,7 @@ private fun gainProcessor(gain: Float) = ChannelMixingAudioProcessor().apply {
 }
 
 @OptIn(UnstableApi::class)
-private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int, export: Boolean): Effects {
+private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int, export: Boolean, previous: String): Effects {
     val audio = mutableListOf<AudioProcessor>()
     val video = mutableListOf<Effect>()
     if (!clip.image) {
@@ -168,6 +218,39 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
     if (clip.cropped) video.add(Crop(-1f + 2f * clip.cropL, 1f - 2f * clip.cropR, -1f + 2f * clip.cropB, 1f - 2f * clip.cropT))
     video.add(Presentation.createForWidthAndHeight(w, h,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
+    if (clip.transition == "Zoom" || clip.transition == "Slide" || previous == "Slide" || previous == "Zoom") {
+        val length = clip.length
+        val out = clip.transition
+        val into = previous
+        video.add(object : MatrixTransformation {
+            override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+                val t = (presentationTimeUs / 1000L - offsetMs).coerceIn(0L, length)
+                val leaving = (1f - (length - t) / 300f).coerceIn(0f, 1f)
+                val entering = (1f - t / 300f).coerceIn(0f, 1f)
+                var scale = 1f
+                var shift = 0f
+                if (out == "Zoom") scale *= 1f + leaving * leaving * .5f
+                if (into == "Zoom") scale *= 1f + entering * entering * .5f * -.4f + 0f
+                if (out == "Slide") shift -= leaving
+                if (into == "Slide") shift += entering
+                return android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(2f * shift, 0f) }
+            }
+        })
+    }
+    if (clip.transition == "Fade" || previous == "Fade") {
+        val length = clip.length
+        val out = clip.transition == "Fade"
+        val into = previous == "Fade"
+        video.add(object : RgbMatrix {
+            override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+                val t = (presentationTimeUs / 1000L - offsetMs).coerceIn(0L, length)
+                var a = 1f
+                if (out) a = min(a, ((length - t) / 350f).coerceIn(0f, 1f))
+                if (into) a = min(a, (t / 350f).coerceIn(0f, 1f))
+                return floatArrayOf(a, 0f, 0f, 0f, 0f, a, 0f, 0f, 0f, 0f, a, 0f, 0f, 0f, 0f, 1f)
+            }
+        })
+    }
     when (clip.fx) {
         "Soft blur" -> video.add(GaussianBlur(2.5f))
         "Blur" -> video.add(GaussianBlur(6f))
@@ -209,15 +292,15 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
 internal suspend fun CutProject.composition(context: Context, shortEdge: Int, fps: Int, export: Boolean): Composition {
     val (w, h) = frame(shortEdge)
     var offset = 0L
-    val items = clips.map { clip ->
+    val items = clips.mapIndexed { index, clip ->
         val media = if (clip.image) MediaItem.Builder().setUri(clip.uri).setImageDurationMs(clip.length)
-            .setMimeType(context.contentResolver.getType(Uri.parse(clip.uri))).build()
+            .setMimeType(if (clip.uri.endsWith(".png")) MimeTypes.IMAGE_PNG else (context.contentResolver.getType(Uri.parse(clip.uri)) ?: MimeTypes.IMAGE_JPEG)).build()
         else {
             val cut = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(clip.trimStart)
             if (clip.trimEnd < clip.sourceMs) cut.setEndPositionMs(clip.trimEnd)
             MediaItem.Builder().setUri(clip.uri).setClippingConfiguration(cut.build()).build()
         }
-        val effects = clipEffects(clip, w, h, offset, fps, export)
+        val effects = clipEffects(clip, w, h, offset, fps, export, clips.getOrNull(index - 1)?.transition ?: "None")
         offset += clip.length
         EditedMediaItem.Builder(media)
             .setDurationUs((if (clip.image) clip.length else clip.sourceMs) * 1000L)
@@ -232,7 +315,7 @@ internal suspend fun CutProject.composition(context: Context, shortEdge: Int, fp
                 .setDurationUs(duration * 1000L).setRemoveVideo(true).build()
             sequences.add(EditedMediaItemSequence.Builder(item).build())
         }
-        if (layers.isNotEmpty()) compositionVideo.add(OverlayEffect(layers.map { CutLayerOverlay(context, it, w, h) }))
+        if (layers.isNotEmpty()) compositionVideo.add(OverlayEffect(layers.map { if (it.kind == LayerKind.VIDEO) CutVideoOverlay(context, it, w, h) else CutLayerOverlay(context, it, w, h) }))
     }
     return Composition.Builder(sequences)
         .setEffects(Effects(emptyList(), compositionVideo))

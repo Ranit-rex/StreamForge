@@ -7,7 +7,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -71,6 +73,10 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var writer: Job? = null
     private val music = mutableMapOf<String, ExoPlayer>()
+    /** One muted player per video overlay, kept in sync with the playhead (shown by the preview). */
+    val overlayPlayers = mutableStateMapOf<String, ExoPlayer>()
+    private var lastSeekAt = 0L
+    private var seekPending = false
 
     val canUndo get() = undoStack.isNotEmpty()
     val canRedo get() = redoStack.isNotEmpty()
@@ -143,13 +149,32 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     fun seek(ms: Long) {
         pause()
         position = ms.coerceIn(0L, max(0L, project.duration - 1))
+        lastSeekAt = android.os.SystemClock.uptimeMillis()
         player?.seekTo(position)
+    }
+
+    /** Cheap playhead move for dragging and flinging: the player is only asked to seek every ~70 ms. */
+    fun scrub(ms: Long) {
+        if (playing) pause()
+        position = ms.coerceIn(0L, max(0L, project.duration - 1))
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastSeekAt >= 70) {
+            lastSeekAt = now
+            seekPending = false
+            player?.seekTo(position)
+        } else seekPending = true
+    }
+
+    /** Call when a drag or fling ends so the preview lands exactly on the playhead. */
+    fun settle() {
+        if (seekPending) { seekPending = false; player?.seekTo(position) }
     }
 
     fun pause() {
         player?.pause()
         playing = false
         music.values.forEach { it.pause() }
+        overlayPlayers.values.forEach { it.pause() }
     }
 
     fun toggle() {
@@ -158,6 +183,32 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         if (p.playbackState == Player.STATE_ENDED || position >= project.duration - 1) { p.seekTo(0); position = 0 }
         p.play()
         playing = true
+    }
+
+    private fun syncOverlays() {
+        val videos = project.layers.filter { it.kind == LayerKind.VIDEO }
+        val ids = videos.map { it.id }.toSet()
+        overlayPlayers.keys.filter { it !in ids }.forEach { overlayPlayers.remove(it)?.release() }
+        for (l in videos) {
+            val offset = position - l.start
+            val inRange = offset in 0 until l.length
+            val exo = overlayPlayers[l.id]
+            if (!inRange) { exo?.pause(); continue }
+            val p = exo ?: ExoPlayer.Builder(context).build().also {
+                it.volume = 0f
+                it.setMediaItem(MediaItem.fromUri(l.uri))
+                it.prepare()
+                overlayPlayers[l.id] = it
+            }
+            val want = l.srcStart + offset
+            if (playing) {
+                if (!p.isPlaying || abs(p.currentPosition - want) > 300) p.seekTo(want)
+                p.playWhenReady = true
+            } else {
+                p.playWhenReady = false
+                if (abs(p.currentPosition - want) > 60) p.seekTo(want)
+            }
+        }
     }
 
     private fun syncMusic() {
@@ -206,14 +257,15 @@ internal class CutSession(private val context: Context, initial: CutProject) {
             handedOver = true
             if (playing) instance.play()
             runCatching { old?.release() }
+            var frame = 0
             while (true) {
-                delay(60)
+                withFrameNanos { }
                 val live = instance.playWhenReady && instance.playbackState != Player.STATE_ENDED
                 if (playing && !live) playing = false
                 if (instance.isPlaying || instance.playbackState == Player.STATE_ENDED)
                     position = instance.currentPosition.coerceIn(0L, max(0L, project.duration - 1))
                 if (instance.playbackState == Player.STATE_ENDED) playing = false
-                syncMusic()
+                if (frame++ % 4 == 0) { syncMusic(); syncOverlays() }
             }
         } catch (cancel: CancellationException) {
             throw cancel
@@ -232,6 +284,8 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         player = null
         music.values.forEach { runCatching { it.release() } }
         music.clear()
+        overlayPlayers.values.forEach { runCatching { it.release() } }
+        overlayPlayers.clear()
         runCatching { CutStore.save(context, project) }
     }
 
@@ -297,11 +351,113 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         } finally { loading = false }
     }
 
-    fun addImageLayer(uri: Uri) {
+    /** Adds a photo or a video over the main track, at the playhead. */
+    suspend fun addOverlayMedia(uri: Uri) {
+        val image = context.contentResolver.getType(uri)?.startsWith("image/") == true
         retain(uri)
-        val layer = CutLayer(kind = LayerKind.IMAGE, uri = uri.toString(), start = position, length = min(4000L, max(1000L, project.duration - position)), size = .5f)
+        val room = max(1000L, project.duration - position)
+        val layer: CutLayer = if (image) {
+            CutLayer(kind = LayerKind.IMAGE, uri = uri.toString(), start = position, length = min(4000L, room), size = .5f)
+        } else {
+            loading = true
+            try {
+                val (ms, aspect) = withContext(Dispatchers.IO) {
+                    val ms = readEditDuration(context, uri)
+                    val probe = runCatching { inspectSource(context, uri) }.getOrNull()
+                    val a = probe?.let { p ->
+                        val turned = p.rotation % 180 != 0
+                        val w = if (turned) p.height else p.width
+                        val h = if (turned) p.width else p.height
+                        if (h > 0) w.toFloat() / h else 1.7778f
+                    } ?: 1.7778f
+                    ms to a
+                }
+                CutLayer(kind = LayerKind.VIDEO, uri = uri.toString(), start = position, length = min(ms, max(room, 2000L)),
+                    size = .5f, sourceMs = ms, aspect = aspect, y = .3f)
+            } catch (e: Exception) {
+                message = "Could not open this video. ${e.message.orEmpty()}"
+                return
+            } finally { loading = false }
+        }
         change(project.copy(layers = project.layers + layer))
         select(CutSel.LAYER, layer.id)
+    }
+
+    /** Moves the selected layer. With keyframes it edits the pose at the playhead, otherwise the base pose. */
+    fun transformLayer(id: String, dx: Float, dy: Float, zoom: Float, rotate: Float) {
+        val l = project.layers.firstOrNull { it.id == id } ?: return
+        if (l.keys.isEmpty()) {
+            updateLayer(id, continuous = true) {
+                it.copy(
+                    x = (it.x + dx).coerceIn(0f, 1f), y = (it.y + dy).coerceIn(0f, 1f),
+                    size = (it.size * zoom).coerceIn(.02f, if (it.kind == LayerKind.TEXT || it.kind == LayerKind.STICKER) .6f else 1.5f),
+                    rotation = it.rotation + rotate,
+                )
+            }
+        } else {
+            val t = (position - l.start).coerceIn(0L, l.length)
+            val pose = l.poseAt(position)
+            val key = CutKey(t, (pose.x + dx).coerceIn(0f, 1f), (pose.y + dy).coerceIn(0f, 1f), (pose.scale * zoom).coerceIn(.1f, 6f), pose.alpha)
+            updateLayer(id, continuous = true) { it.copy(keys = it.keys.filter { k -> abs(k.t - t) > 120 } + key) }
+        }
+    }
+
+    /** Adds (or refreshes) a keyframe at the playhead from the layer's current pose. */
+    fun addKeyframe() {
+        val l = selectedLayer ?: return
+        if (position < l.start || position >= l.end) { message = "Move the playhead inside the layer first."; return }
+        val t = position - l.start
+        val pose = l.poseAt(position)
+        val base = if (l.keys.isEmpty()) listOf(CutKey(0, pose.x, pose.y, pose.scale, pose.alpha)) else l.keys
+        val key = CutKey(t, pose.x, pose.y, pose.scale, pose.alpha)
+        updateLayer(l.id) { it.copy(keys = (base.filter { k -> abs(k.t - t) > 120 } + key).sortedBy { k -> k.t }) }
+        message = "Keyframe added. Drag the layer at another time to animate it."
+    }
+
+    fun clearKeyframes() { selectedLayer?.let { l -> updateLayer(l.id) { it.copy(keys = emptyList()) } } }
+
+    /** Turns the frame under the playhead into a still image clip, inserted at that point. */
+    suspend fun freezeFrame() {
+        val t = position
+        val i = if (selKind == CutSel.CLIP) project.clips.indexOfFirst { it.id == selId } else project.clipAt(t)
+        val c = project.clips.getOrNull(i) ?: return
+        if (c.image) { message = "This clip is already a photo."; return }
+        val local = t - project.startOf(i)
+        if (local < 150 || local > c.length - 150) { message = "Move the playhead at least 0.15s from the clip edge."; return }
+        val srcCut = c.trimStart + (local * c.speed).toLong()
+        loading = true
+        try {
+            val file = withContext(Dispatchers.IO) {
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(context, Uri.parse(c.uri))
+                    val frame = checkNotNull(retriever.getFrameAtTime(srcCut * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST))
+                    val out = File(File(context.filesDir, "cut").apply { mkdirs() }, "freeze_${UUID.randomUUID()}.png")
+                    out.outputStream().use { frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    out
+                } finally { retriever.release() }
+            }
+            val a = c.copy(trimEnd = srcCut)
+            val still = CutClip(uri = Uri.fromFile(file).toString(), image = true, sourceMs = 3000, trimEnd = 3000,
+                mirror = c.mirror, fill = c.fill, filter = c.filter, brightness = c.brightness, contrast = c.contrast, saturation = c.saturation)
+            val b = c.copy(id = UUID.randomUUID().toString(), trimStart = srcCut, transition = c.transition)
+            change(project.copy(clips = project.clips.flatMap { if (it.id == c.id) listOf(a.copy(transition = "None"), still, b) else listOf(it) }))
+            select(CutSel.CLIP, still.id)
+        } catch (e: Exception) {
+            message = "Could not freeze this frame."
+        } finally { loading = false }
+    }
+
+    /** A finished voice recording becomes an audio item that starts where recording began. */
+    suspend fun addRecording(file: File, startMs: Long) {
+        try {
+            val ms = withContext(Dispatchers.IO) { readEditDuration(context, Uri.fromFile(file), audio = true) }
+            val item = CutAudio(uri = Uri.fromFile(file).toString(), name = "Voice", sourceMs = ms, start = startMs)
+            change(project.copy(audios = project.audios + item))
+            select(CutSel.AUDIO, item.id)
+        } catch (e: Exception) {
+            message = "That recording was too short."
+        }
     }
 
     fun addText(text: String = "Tap to edit") {
@@ -332,7 +488,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         when (selKind) {
             CutSel.LAYER -> selectedLayer?.let { l ->
                 if (t <= l.start + 200 || t >= l.end - 200) { message = "Move the playhead inside the layer first."; return }
-                val b = l.copy(id = UUID.randomUUID().toString(), start = t, length = l.end - t)
+                val b = l.copy(id = UUID.randomUUID().toString(), start = t, length = l.end - t, srcStart = l.srcStart + (t - l.start), keys = emptyList())
                 change(project.copy(layers = project.layers.flatMap { if (it.id == l.id) listOf(l.copy(length = t - l.start), b) else listOf(it) }))
             }
             CutSel.AUDIO -> selectedAudio?.let { a ->
@@ -415,8 +571,13 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         updateLayer(id, continuous = true) { l ->
             if (fromStart) {
                 val s = (l.start + deltaMs).coerceIn(0L, l.end - 300)
-                l.copy(start = s, length = l.end - s)
-            } else l.copy(length = max(300L, l.length + deltaMs))
+                val moved = s - l.start
+                if (l.kind == LayerKind.VIDEO && l.srcStart + moved < 0) l
+                else l.copy(start = s, length = l.end - s, srcStart = if (l.kind == LayerKind.VIDEO) l.srcStart + moved else l.srcStart)
+            } else {
+                val cap = if (l.kind == LayerKind.VIDEO) l.sourceMs - l.srcStart else Long.MAX_VALUE
+                l.copy(length = (l.length + deltaMs).coerceIn(300L, max(300L, cap)))
+            }
         }
     }
 
