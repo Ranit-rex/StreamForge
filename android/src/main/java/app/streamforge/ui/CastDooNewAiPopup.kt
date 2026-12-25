@@ -401,7 +401,33 @@ internal fun CastDooNewAiPopup(
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (messages.isEmpty()) {
+                    if (mode == "Agent") {
+                        Column(
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                                .padding(horizontal = 22.dp, vertical = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.size(82.dp).clip(CircleShape).background(AiPanel), contentAlignment = Alignment.Center) {
+                                Icon(CreatorIcons.Sparkle, "CastDoo Agent", tint = AiBlue, modifier = Modifier.size(42.dp))
+                            }
+                            Text("CastDoo Agent", color = AiText, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                            Text("Your personal AI workspace", color = AiMuted, fontSize = 14.sp)
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("Plan a task", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Describe what you need. CastDoo can help plan the steps and prepare drafts. Sending emails and background execution are not connected yet.", color = AiMuted, fontSize = 14.sp, lineHeight = 21.sp)
+                                Text("Start planning  →", color = AiBlue, fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        selectMode("Chat")
+                                        draft = "Help me plan a task step by step. Ask for the required details, and don't claim any action was executed."
+                                    }.padding(vertical = 9.dp))
+                            }
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("Agent capabilities", color = AiText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("• Task planning and drafting\n• Creator workflow suggestions\n• Review before action\n• Scheduled execution — coming later", color = AiMuted, fontSize = 14.sp, lineHeight = 24.sp)
+                            }
+                        }
+                    } else if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(if (bot) CreatorIcons.Robot else if (mode == "Notes") CreatorIcons.NotePencil else CreatorIcons.Sparkle,
@@ -562,6 +588,36 @@ internal fun CastDooNewAiPopup(
                         .clickable(enabled = canSend) { if (mode == "Chat") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
                             tint = if (canSend) Color.White else AiMuted)
+                    }
+                }
+            }
+            // Three primary AI destinations below the chat composer.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                listOf("Chat", "Agent", "Options").forEach { destination ->
+                    val active = (destination == "Options" && drawerOpen) || (destination != "Options" && mode == destination)
+                    val icon = when(destination) {
+                        "Chat" -> CreatorIcons.House
+                        "Agent" -> CreatorIcons.Sparkle
+                        else -> CreatorIcons.SlidersHorizontal
+                    }
+                    Column(
+                        Modifier.weight(1f).padding(horizontal = 6.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if(active) AiPanelHigh else Color.Transparent)
+                            .clickable {
+                                if(destination == "Options") drawerOpen = true
+                                else { drawerOpen = false; selectMode(destination) }
+                            }
+                            .padding(vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(icon, destination, tint = if(active) AiText else AiMuted, modifier = Modifier.size(25.dp))
+                        Text(destination, color = if(active) AiText else AiMuted, fontSize = 11.sp)
                     }
                 }
             }
