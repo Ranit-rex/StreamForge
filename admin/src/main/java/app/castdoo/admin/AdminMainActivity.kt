@@ -830,7 +830,7 @@ private fun ReleaseManager(token: String) {
                                 updateType = "mini"
                                 currentRelease = "Latest APK found: build ${build.optInt("versionCode")} · review details and publish"
                             } else {
-                                currentRelease = "No published ${requestedTrack.uppercase()} APK build found. Build that channel APK first."
+                                currentRelease = "Auto-detection unavailable: ${build.optString("error", "No tagged APK release")}. Enter build details manually below."
                             }
                             loadingRelease = false
                         }
@@ -872,7 +872,7 @@ private fun ReleaseManager(token: String) {
         }
         OutlinedTextField(notes, { notes = it }, label = { Text("Release notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
         Button(
-            enabled = !loadingRelease && !publishing && validReleaseNumbers && updateUrl.startsWith("https://") && versionName.isNotBlank(),
+            enabled = !publishing && validReleaseNumbers && updateUrl.trim().startsWith("https://") && versionName.isNotBlank(),
             onClick = {
                 publishing = true
                 val json = JSONObject()
@@ -906,7 +906,7 @@ private fun ReleaseManager(token: String) {
         val adminMinimum = adminMinimumVersion.toIntOrNull()
         Button(
             enabled = !publishingAdminPolicy && adminMinimum != null && adminMinimum > 0 &&
-                adminMinimum <= BuildConfig.VERSION_CODE && adminUpdateUrl.startsWith("https://"),
+                adminUpdateUrl.trim().startsWith("https://"),
             onClick = {
                 publishingAdminPolicy = true
                 val currentAdminCode = BuildConfig.VERSION_CODE
