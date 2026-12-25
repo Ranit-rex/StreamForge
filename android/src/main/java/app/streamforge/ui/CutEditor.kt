@@ -314,7 +314,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
         }
 
         // Preview
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(0.72f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             CutPreview(session)
             if (session.loading) CircularProgressIndicator(color = cutAccent)
             IconButton(onClick = { full = !full }, modifier = Modifier.align(Alignment.BottomEnd)) {
@@ -352,7 +352,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
 
         if (!full) {
             // Timeline
-            Box(Modifier.fillMaxWidth().height(184.dp)) {
+            Box(Modifier.fillMaxWidth().height(260.dp)) {
                 if (project.clips.isEmpty()) {
                     Box(Modifier.fillMaxSize().clickable { pickClips() }, contentAlignment = Alignment.Center) {
                         Text("Tap to add a video or photo", color = cutMuted, fontSize = 15.sp)
@@ -454,7 +454,7 @@ private fun CutPreview(session: CutSession) {
                             val ev = awaitPointerEvent()
                             val zoom = ev.calculateZoom(); val rot = ev.calculateRotation(); val pan = ev.calculatePan()
                             val fingers = ev.changes.count { it.pressed }
-                            if (session.selKind == CutSel.CLIP && fingers < 2) continue
+                            if (session.selKind == CutSel.CLIP && fingers < 1) continue
                             if (zoom != 1f || rot != 0f || pan != Offset.Zero) {
                                 if (session.selKind == CutSel.LAYER) session.transformLayer(session.selId, pan.x / wPx, pan.y / hPx, zoom, rot)
                                 else session.transformClip(session.selId, pan.x / wPx, pan.y / hPx, zoom)
