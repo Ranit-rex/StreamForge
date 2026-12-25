@@ -495,6 +495,23 @@ private fun CutPreview(session: CutSession) {
                     }
                 }
             }
+            // Selection guides stay on top of the player surface, like the editor reference.
+            val activeClip = project.clips.getOrNull(project.clipAt(session.position))
+            if (activeClip != null && session.selKind == CutSel.CLIP && session.selId == activeClip.id) {
+                val aspect = activeClip.shownAspect.takeIf { it > 0f } ?: ratio
+                val guideW = if (aspect > ratio) boxW else boxH * aspect
+                val guideH = if (aspect > ratio) boxW / aspect else boxH
+                Box(
+                    Modifier.align(Alignment.Center)
+                        .offset(x = boxW * activeClip.tx, y = -boxH * activeClip.ty)
+                        .size(guideW * activeClip.zoom, guideH * activeClip.zoom)
+                        .border(2.dp, cutYellow, RoundedCornerShape(2.dp)),
+                ) {
+                    listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd).forEach { corner ->
+                        Box(Modifier.align(corner).size(9.dp).background(cutYellow, CircleShape))
+                    }
+                }
+            }
             project.layers.forEach { l ->
                 if (session.position >= l.start && session.position < l.end) {
                     LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx)
