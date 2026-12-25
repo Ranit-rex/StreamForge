@@ -43,6 +43,8 @@ internal fun PingMascot(size: Dp = 82.dp, working: Boolean = false) {
     Canvas(Modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
+        drawContext.transform.translate(0f, bob * h)
+        drawContext.transform.scale(pulse, pulse, Offset(.5f * w, .5f * h))
         val body = Path().apply {
             moveTo(.12f*w, .51f*h)
             cubicTo(.12f*w, .22f*h, .38f*w, .18f*h, .65f*w, .23f*h)
