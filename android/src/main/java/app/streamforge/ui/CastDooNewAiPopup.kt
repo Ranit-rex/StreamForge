@@ -118,18 +118,6 @@ internal fun CastDooNewAiPopup(
         return List(array.length()) { array.getString(it) }
     }
     val messages = lines(current)
-    var chatWasAtBottom by remember { mutableStateOf(true) }
-    LaunchedEffect(keyboardVisible, mode, current) {
-        if (!keyboardVisible) snapshotFlow {
-            val layout = listState.layoutInfo
-            layout.totalItemsCount == 0 || (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 2
-        }.collect { chatWasAtBottom = it }
-    }
-    LaunchedEffect(keyboardVisible) {
-        if (keyboardVisible && chatWasAtBottom && messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
-        }
-    }
     fun save(change: (JSONObject) -> Unit) {
         val next = JSONObject(data.toString())
         change(next)
@@ -153,6 +141,18 @@ internal fun CastDooNewAiPopup(
     }
     val focus = LocalFocusManager.current
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Chat") ?: "Chat") }
+    var chatWasAtBottom by remember { mutableStateOf(true) }
+    LaunchedEffect(keyboardVisible, mode, current) {
+        if (!keyboardVisible) snapshotFlow {
+            val layout = listState.layoutInfo
+            layout.totalItemsCount == 0 || (layout.visibleItemsInfo.lastOrNull()?.index ?: -1) >= layout.totalItemsCount - 2
+        }.collect { chatWasAtBottom = it }
+    }
+    LaunchedEffect(keyboardVisible) {
+        if (keyboardVisible && chatWasAtBottom && messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+        }
+    }
     LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
     val bot = mode == "Bot"
