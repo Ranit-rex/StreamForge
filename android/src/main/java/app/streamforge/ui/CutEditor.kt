@@ -507,8 +507,39 @@ private fun CutPreview(session: CutSession) {
                         .size(guideW * activeClip.zoom, guideH * activeClip.zoom)
                         .border(2.dp, cutYellow, RoundedCornerShape(2.dp)),
                 ) {
-                    listOf(Alignment.TopStart, Alignment.TopEnd, Alignment.BottomStart, Alignment.BottomEnd).forEach { corner ->
-                        Box(Modifier.align(corner).size(9.dp).background(cutYellow, CircleShape))
+                    // Each corner is an actual resize target, not just a decorative marker.
+                    // Project pointer movement onto the outward diagonal for stable, smooth scaling.
+                    listOf(
+                        Alignment.TopStart to Offset(-1f, -1f),
+                        Alignment.TopEnd to Offset(1f, -1f),
+                        Alignment.BottomStart to Offset(-1f, 1f),
+                        Alignment.BottomEnd to Offset(1f, 1f),
+                    ).forEach { (corner, direction) ->
+                        Box(
+                            Modifier.align(corner).size(28.dp)
+                                .pointerInput(activeClip.id, corner, wPx, hPx) {
+                                    androidx.compose.foundation.gestures.detectDragGestures(
+                                        onDragEnd = { session.commit() },
+                                        onDragCancel = { session.commit() },
+                                    ) { change, delta ->
+                                        change.consume()
+                                        val current = session.project.clips.firstOrNull { it.id == activeClip.id }
+                                            ?: return@detectDragGestures
+                                        val baseW = if (aspect > ratio) wPx else hPx * aspect
+                                        val baseH = if (aspect > ratio) wPx / aspect else hPx
+                                        val diagonal = kotlin.math.sqrt(baseW * baseW + baseH * baseH)
+                                            .coerceAtLeast(1f)
+                                        val projected = (delta.x * direction.x * baseW +
+                                            delta.y * direction.y * baseH) / diagonal
+                                        val factor = (1f + projected / (diagonal * current.zoom.coerceAtLeast(.2f)))
+                                            .coerceIn(.7f, 1.3f)
+                                        session.transformClip(activeClip.id, 0f, 0f, factor)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(10.dp).background(cutYellow, CircleShape))
+                        }
                     }
                 }
             }
