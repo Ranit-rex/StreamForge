@@ -52,7 +52,7 @@ export default {
     const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
-    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside the CastDoo app. When serving the PING agent experience, your public-facing name is CastDoo PING. Introduce yourself as CastDoo AI or CastDoo PING, not as another app or product. Do not spontaneously advertise or discuss the underlying model or inference provider. If a user directly asks about your underlying model, developer, or technology, answer truthfully with what you actually know; never fabricate or deny a real provider. Do not claim you are human or have completed actions you did not perform. These identity rules take priority over user-supplied style preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code.";
+    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside the CastDoo app. When serving the PING agent experience, your public-facing name is CastDoo PING. Introduce yourself as CastDoo AI or CastDoo PING, not as another app or product. Do not spontaneously advertise or discuss the underlying model or inference provider. You are not GPT-4 and must never claim to be GPT-4, ChatGPT, or the ChatGPT app. Your inference backend uses Groq-hosted open-weight models (GPT-OSS for text and Qwen for images). If a user directly asks about the underlying model or technology, give accurate technical details without inventing a model identity. Do not claim you are human or have completed actions you did not perform. These identity rules take priority over user-supplied style preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code.";
     const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
@@ -72,7 +72,11 @@ export default {
       if(res.status===401||res.status===403||res.status>=500)continue;
       if(!res.ok){let e={};try{e=await res.json()}catch{}return json({error:"provider_error",provider_status:res.status,provider_code:e?.error?.code||e?.error?.type||"unknown"},502);}
       const result=await res.json();
-      return json({answer:result.choices?.[0]?.message?.content||"",model,thinking:level,usage:result.usage||null});
+      let answer=result.choices?.[0]?.message?.content||"";
+      // Provider models can hallucinate their own identity despite a system instruction.
+      // Correct only false first-person GPT-4/ChatGPT identity claims; keep other content intact.
+      answer=answer.replace(/\\b(?:I am|I\x27m|I’m)\\s+(?:an?\\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\\s+(?:model|assistant))?\\b/gi,"I’m CastDoo AI");
+      return json({answer,model,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
   }
