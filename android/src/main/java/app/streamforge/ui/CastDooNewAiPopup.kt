@@ -111,6 +111,13 @@ internal fun CastDooNewAiPopup(
     var input by remember(panel) { mutableStateOf("") }
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val chats = data.optJSONObject("chats") ?: JSONObject()
+    val recents = chats.keys().asSequence().sortedByDescending { chats.getJSONObject(it).optLong("time") }.toList()
+    fun lines(id: String): List<String> {
+        val array = chats.optJSONObject(id)?.optJSONArray("notes") ?: return emptyList()
+        return List(array.length()) { array.getString(it) }
+    }
+    val messages = lines(current)
     var chatWasAtBottom by remember { mutableStateOf(true) }
     LaunchedEffect(keyboardVisible, mode, current) {
         if (!keyboardVisible) snapshotFlow {
@@ -123,13 +130,6 @@ internal fun CastDooNewAiPopup(
             listState.scrollToItem(messages.lastIndex)
         }
     }
-    val chats = data.optJSONObject("chats") ?: JSONObject()
-    val recents = chats.keys().asSequence().sortedByDescending { chats.getJSONObject(it).optLong("time") }.toList()
-    fun lines(id: String): List<String> {
-        val array = chats.optJSONObject(id)?.optJSONArray("notes") ?: return emptyList()
-        return List(array.length()) { array.getString(it) }
-    }
-    val messages = lines(current)
     fun save(change: (JSONObject) -> Unit) {
         val next = JSONObject(data.toString())
         change(next)
