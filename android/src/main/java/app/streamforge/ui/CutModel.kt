@@ -1,0 +1,176 @@
+package app.streamforge.ui
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/** Canvas presets, in the order they appear in the Canvas panel. */
+internal val cutRatios = listOf("9:16", "16:9", "1:1", "4:5", "4:3", "3:4", "21:9")
+
+internal val cutFilters = listOf("None", "Vivid", "Warm", "Cool", "Film", "Mono", "Invert")
+
+internal val cutTextColors = listOf(0xFFFFFFFF, 0xFF000000, 0xFFFFDF62, 0xFFFF6B9A, 0xFF7FB2FF, 0xFF6EE7A8, 0xFFFF7A59, 0xFFB38BFF)
+    .map { it.toInt() }
+
+internal val cutStickers = listOf(
+    "😀", "😂", "😍", "🥹", "😎", "🤩", "😭", "🔥", "💯", "❤️", "💙", "💖", "✨", "⭐", "🎉", "👏",
+    "👍", "🙌", "💪", "🎬", "🎵", "🎮", "📍", "⚡", "🌈", "☀️", "🌙", "🎁", "👑", "🚀", "✅", "❗",
+)
+
+internal enum class LayerKind { TEXT, STICKER, IMAGE }
+
+/** A clip on the main video track. Crop values are the fraction removed from each edge (0..0.9). */
+internal data class CutClip(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val image: Boolean,
+    val sourceMs: Long,
+    val trimStart: Long = 0,
+    val trimEnd: Long = sourceMs,
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val cropL: Float = 0f, val cropT: Float = 0f, val cropR: Float = 0f, val cropB: Float = 0f,
+    val rotation: Int = 0,
+    val mirror: Boolean = false,
+    val fill: Boolean = false,
+    val filter: String = "None",
+    val brightness: Float = 0f,
+    val contrast: Float = 0f,
+    val saturation: Float = 0f,
+    val fade: Boolean = false,
+) {
+    /** Length on the timeline, after speed. */
+    val length: Long get() = max(100L, ((trimEnd - trimStart) / speed).toLong())
+    val cropped get() = cropL > 0f || cropT > 0f || cropR > 0f || cropB > 0f
+}
+
+/** Text, sticker or image placed on top of the video. x/y are the centre in canvas fractions; size is a fraction of canvas height. */
+internal data class CutLayer(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: LayerKind,
+    val text: String = "",
+    val uri: String = "",
+    val start: Long,
+    val length: Long = 3000,
+    val x: Float = .5f, val y: Float = .5f,
+    val size: Float = .08f,
+    val rotation: Float = 0f,
+    val color: Int = 0xFFFFFFFF.toInt(),
+    val opacity: Float = 1f,
+    val bold: Boolean = true,
+    val outline: Boolean = false,
+    val box: Boolean = false,
+) {
+    val end get() = start + length
+}
+
+/** Music, voice or sound effect. [start] is where it begins on the timeline. */
+internal data class CutAudio(
+    val id: String = UUID.randomUUID().toString(),
+    val uri: String,
+    val name: String,
+    val sourceMs: Long,
+    val start: Long = 0,
+    val trimStart: Long = 0,
+    val trimEnd: Long = sourceMs,
+    val volume: Float = 1f,
+    val fadeIn: Boolean = false,
+    val fadeOut: Boolean = false,
+) {
+    val length get() = trimEnd - trimStart
+    val end get() = start + length
+}
+
+internal data class CutProject(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "Untitled",
+    val ratio: String = "9:16",
+    val clips: List<CutClip> = emptyList(),
+    val layers: List<CutLayer> = emptyList(),
+    val audios: List<CutAudio> = emptyList(),
+    val updated: Long = System.currentTimeMillis(),
+) {
+    val duration: Long get() = clips.sumOf { it.length }
+    fun startOf(index: Int) = clips.take(index).sumOf { it.length }
+    fun clipAt(ms: Long): Int {
+        var t = 0L
+        clips.forEachIndexed { i, c ->
+            t += c.length
+            if (ms < t) return i
+        }
+        return clips.lastIndex
+    }
+
+    /** Canvas size for a given short edge. */
+    fun frame(shortEdge: Int): Pair<Int, Int> {
+        val (a, b) = ratio.split(':').map(String::toInt)
+        val scale = shortEdge.toDouble() / min(a, b)
+        return (a * scale / 2).roundToInt() * 2 to (b * scale / 2).roundToInt() * 2
+    }
+
+    val ratioValue: Float get() = ratio.split(':').let { it[0].toFloat() / it[1].toFloat() }
+
+    fun encode(): String = JSONObject().apply {
+        put("v", 1); put("id", id); put("title", title); put("ratio", ratio); put("updated", updated)
+        put("clips", JSONArray().also { arr -> clips.forEach { c -> arr.put(JSONObject().apply {
+            put("id", c.id); put("uri", c.uri); put("image", c.image); put("sourceMs", c.sourceMs)
+            put("trimStart", c.trimStart); put("trimEnd", c.trimEnd); put("speed", c.speed.toDouble()); put("volume", c.volume.toDouble())
+            put("cropL", c.cropL.toDouble()); put("cropT", c.cropT.toDouble()); put("cropR", c.cropR.toDouble()); put("cropB", c.cropB.toDouble())
+            put("rotation", c.rotation); put("mirror", c.mirror); put("fill", c.fill); put("filter", c.filter)
+            put("brightness", c.brightness.toDouble()); put("contrast", c.contrast.toDouble()); put("saturation", c.saturation.toDouble())
+            put("fade", c.fade)
+        }) } })
+        put("layers", JSONArray().also { arr -> layers.forEach { l -> arr.put(JSONObject().apply {
+            put("id", l.id); put("kind", l.kind.name); put("text", l.text); put("uri", l.uri)
+            put("start", l.start); put("length", l.length); put("x", l.x.toDouble()); put("y", l.y.toDouble())
+            put("size", l.size.toDouble()); put("rotation", l.rotation.toDouble()); put("color", l.color)
+            put("opacity", l.opacity.toDouble()); put("bold", l.bold); put("outline", l.outline); put("box", l.box)
+        }) } })
+        put("audios", JSONArray().also { arr -> audios.forEach { a -> arr.put(JSONObject().apply {
+            put("id", a.id); put("uri", a.uri); put("name", a.name); put("sourceMs", a.sourceMs)
+            put("start", a.start); put("trimStart", a.trimStart); put("trimEnd", a.trimEnd)
+            put("volume", a.volume.toDouble()); put("fadeIn", a.fadeIn); put("fadeOut", a.fadeOut)
+        }) } })
+    }.toString()
+
+    companion object {
+        fun decode(text: String): CutProject {
+            val o = JSONObject(text)
+            fun JSONObject.f(k: String, d: Float) = optDouble(k, d.toDouble()).toFloat()
+            val clips = o.optJSONArray("clips")?.let { a -> List(a.length()) { i ->
+                val c = a.getJSONObject(i)
+                val src = c.getLong("sourceMs")
+                CutClip(c.getString("id"), c.getString("uri"), c.optBoolean("image"), src,
+                    c.optLong("trimStart", 0), c.optLong("trimEnd", src), c.f("speed", 1f), c.f("volume", 1f),
+                    c.f("cropL", 0f), c.f("cropT", 0f), c.f("cropR", 0f), c.f("cropB", 0f),
+                    c.optInt("rotation"), c.optBoolean("mirror"), c.optBoolean("fill"), c.optString("filter", "None"),
+                    c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"))
+            } }.orEmpty()
+            val layers = o.optJSONArray("layers")?.let { a -> List(a.length()) { i ->
+                val l = a.getJSONObject(i)
+                CutLayer(l.getString("id"), runCatching { LayerKind.valueOf(l.getString("kind")) }.getOrDefault(LayerKind.TEXT),
+                    l.optString("text"), l.optString("uri"), l.getLong("start"), l.optLong("length", 3000),
+                    l.f("x", .5f), l.f("y", .5f), l.f("size", .08f), l.f("rotation", 0f), l.optInt("color", -1),
+                    l.f("opacity", 1f), l.optBoolean("bold", true), l.optBoolean("outline"), l.optBoolean("box"))
+            } }.orEmpty()
+            val audios = o.optJSONArray("audios")?.let { a -> List(a.length()) { i ->
+                val x = a.getJSONObject(i)
+                val src = x.getLong("sourceMs")
+                CutAudio(x.getString("id"), x.getString("uri"), x.optString("name", "Audio"), src,
+                    x.optLong("start"), x.optLong("trimStart"), x.optLong("trimEnd", src), x.f("volume", 1f),
+                    x.optBoolean("fadeIn"), x.optBoolean("fadeOut"))
+            } }.orEmpty()
+            return CutProject(o.getString("id"), o.optString("title", "Untitled"), o.optString("ratio", "9:16").takeIf { it in cutRatios } ?: "9:16",
+                clips, layers, audios, o.optLong("updated", System.currentTimeMillis()))
+        }
+    }
+}
+
+internal fun cutClock(ms: Long): String {
+    val s = ms / 1000
+    return String.format(java.util.Locale.US, "%02d:%02d", s / 60, s % 60)
+}
+internal fun cutClockFine(ms: Long): String = String.format(java.util.Locale.US, "%02d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)

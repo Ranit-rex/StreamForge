@@ -1,6 +1,8 @@
 package app.streamforge.ui
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.*
 import android.net.Uri
 import androidx.media3.common.C
@@ -13,45 +15,12 @@ import kotlinx.coroutines.sync.withLock
 import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import kotlin.math.*
 
-@OptIn(UnstableApi::class)
-internal class StudioPcm(private val duration:Long,private val fade:Boolean,private val gate:Boolean,
-    private val radio:Boolean,private val limit:Boolean=false): BaseAudioProcessor() {
-    private var sample=0L
-    private var energy=0f
-    private val low=FloatArray(32)
-    private val high=FloatArray(32)
-    override fun onConfigure(input:AudioProcessor.AudioFormat):AudioProcessor.AudioFormat =
-        if(input.encoding==C.ENCODING_PCM_16BIT) input else AudioProcessor.AudioFormat.NOT_SET
-    override fun onFlush() { sample=0; energy=0f; low.fill(0f); high.fill(0f) }
-    override fun queueInput(inputBuffer:ByteBuffer) {
-        val out=replaceOutputBuffer(inputBuffer.remaining())
-        val count=inputAudioFormat.channelCount.coerceAtLeast(1)
-        while(inputBuffer.remaining()>=2) {
-            val t=(sample/count)*1000L/inputAudioFormat.sampleRate
-            val channel=(sample%count).toInt().coerceAtMost(31)
-            var x=inputBuffer.short/32768f
-            if (fade) x*=(min(t,duration-t)/450f).coerceIn(0f,1f)
-            if (gate) {
-                energy=max(abs(x),energy*.9996f)
-                x*=(energy/.027f).coerceIn(.08f,1f)
-            }
-            if (radio) {
-                low[channel]+=.045f*(x-low[channel])
-                high[channel]+=.44f*(x-high[channel])
-                x=(high[channel]-low[channel])*1.3f
-            }
-            if (limit && abs(x)>.85f) x=sign(x)*(.85f+.15f*tanh((abs(x)-.85f)/.15f))
-            out.putShort((x*32767f).roundToInt().coerceIn(-32768,32767).toShort())
-            sample++
-        }
-        out.flip()
-    }
-}
+// Generic media helpers shared by the editor: probing, caching, PCM decode, waveform.
 
 private val pcmMutex=Mutex()
-private val mixMutex=Mutex()
 private const val BYTES_MS=192L
 
 // Decode with MediaCodec in bounded chunks. Store interleaved PCM16 stereo at 48 kHz.
@@ -130,7 +99,6 @@ internal suspend fun editorPcm(context:Context,source:String):File=pcmMutex.with
         tmp.delete()
     }
 }
-
 internal suspend fun waveform(context:Context,uri:String,start:Long,end:Long,count:Int=96):List<Float> {
     val file=editorPcm(context,uri)
     val samples=ByteArray(4096)
@@ -144,70 +112,73 @@ internal suspend fun waveform(context:Context,uri:String,start:Long,end:Long,cou
         }
     }
 }
+internal data class SourceProbe(val width:Int,val height:Int,val rotation:Int,val fps:Int,
+    val codec:String,val channels:Int,val duration:Long) {
+    val portrait get() = if(rotation%180==0) height>width else width>height
+}
 
-private class Lane(val item:EditTrack,val file:RandomAccessFile,val repeat:Boolean) {
-    private val buf=ByteBuffer.allocate(65536).order(ByteOrder.LITTLE_ENDIAN)
-    private var base=-65536L
-    private var limit=0
-    private val stop=min(file.length()/4,item.trimEnd*48)
-    private val start=item.offset*48
-    fun sample(frame:Long,channel:Int):Float {
-        if(frame<item.place*48 || start>=stop) return 0f
-        val t=((frame-item.place*48)*item.speed.toDouble()).toLong()
-        if(!repeat && t>=stop-start) return 0f
-        val src=start+t%(stop-start)
-        val b=src*4+channel*2
-        if(b<base || b+2>base+limit) {
-            base=b
-            file.seek(b)
-            limit=file.read(buf.array())
-        }
-        if(limit<2) return 0f
-        val fade=if(item.fade) (min(src-start,stop-src)/14400f).coerceIn(0f,1f) else 1f
-        return buf.getShort((b-base).toInt())*item.gain*fade
+internal fun inspectSource(context:Context,uri:Uri):SourceProbe {
+    val e=MediaExtractor()
+    fun MediaFormat.number(k:String)=runCatching { getInteger(k) }.getOrDefault(0)
+    try {
+        e.setDataSource(context,uri,null)
+        val tracks=List(e.trackCount){e.getTrackFormat(it)}
+        val v=tracks.first { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/")==true }
+        val a=tracks.firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("audio/")==true }
+        return SourceProbe(v.number(MediaFormat.KEY_WIDTH), v.number(MediaFormat.KEY_HEIGHT),
+            v.number(MediaFormat.KEY_ROTATION),v.number(MediaFormat.KEY_FRAME_RATE),
+            v.getString(MediaFormat.KEY_MIME).orEmpty(),a?.number(MediaFormat.KEY_CHANNEL_COUNT) ?: 0,
+            v.getLong(MediaFormat.KEY_DURATION)/1000)
+    } finally { e.release() }
+}
+
+internal fun assetHash(bytes:ByteArray):String=MessageDigest.getInstance("SHA-256").digest(bytes)
+    .joinToString("") { "%02x".format(it) }
+
+internal fun editCache(context:Context,ext:String,identity:String):File {
+    val dir=File(context.cacheDir,"edit_v2").apply { mkdirs() }
+    val file=File(dir,assetHash(identity.toByteArray())+"."+ext)
+    if (file.exists()) file.setLastModified(System.currentTimeMillis())
+    return file
+}
+internal fun pruneEditorCache(context:Context) {
+    var total=0L
+    val now=System.currentTimeMillis()
+    File(context.cacheDir,"edit_v2").listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+        total+=it.length()
+        if ((total>512L*1024*1024 && now-it.lastModified()>60000) || now-it.lastModified()>7L*86_400_000) it.delete()
     }
 }
-
-internal suspend fun mixEditorAudio(context:Context,p:EditProject):File?=mixMutex.withLock {
-    val o=p.options
-    val tracks=mapOf("audio" to p.audio,"voice" to o.voice,"sfx" to o.sfx).filter { it.value!=null && it.key !in o.muted }
-    if (tracks.isEmpty()) return@withLock null
-    val f=editCache(context,"wav","$tracks;${p.duration};${o.duck}")
-    if (f.length()>44) return@withLock f
-    val tmp=File(f.path+".part")
-    val lanes=mutableMapOf<String,Lane>()
-    try {
-        for ((key,v) in tracks) {
-            val item=checkNotNull(v)
-            lanes[key]=Lane(item,RandomAccessFile(editorPcm(context,item.uri),"r"),key=="audio")
-        }
-        val bytes=p.duration*BYTES_MS
-        require(bytes in 4..Int.MAX_VALUE.toLong() && f.parentFile!!.usableSpace>bytes+16_000_000L) { "Free more space for audio" }
-        tmp.outputStream().buffered().use { output ->
-            val head=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
-            head.put("RIFF".toByteArray()).putInt(bytes.toInt()+36).put("WAVEfmt ".toByteArray()).putInt(16)
-                .putShort(1).putShort(2).putInt(48000).putInt(192000).putShort(4).putShort(16)
-                .put("data".toByteArray()).putInt(bytes.toInt())
-            output.write(head.array())
-            val buf=ByteBuffer.allocate(32768).order(ByteOrder.LITTLE_ENDIAN)
-            var envelope=0f
-            val voice=lanes["voice"];val music=lanes["audio"];val effects=lanes["sfx"]
-            for(frame in 0L until p.duration*48) {
-                if(buf.remaining()==0) {
-                    currentCoroutineContext().ensureActive()
-                    output.write(buf.array());buf.clear()
-                }
-                for(c in 0..1) {
-                    val v=voice?.sample(frame,c) ?: 0f
-                    envelope=max(abs(v),envelope*.99992f)
-                    val factor=if(o.duck) 1f-.72f*(envelope/2400f).coerceIn(0f,1f) else 1f
-                    val sum=v+(music?.sample(frame,c) ?: 0f)*factor+(effects?.sample(frame,c) ?: 0f)
-                    buf.putShort(sum.roundToInt().coerceIn(-32768,32767).toShort())
-                }
-            }
-            output.write(buf.array(),0,buf.position())
-        }
-        check(tmp.renameTo(f))
-        f
-    } finally { lanes.values.forEach { it.file.close() };tmp.delete() }
+internal fun readEditDuration(context: Context, uri: Uri, audio: Boolean = false): Long {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(context, uri)
+        val key = if (audio) MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO else MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO
+        require(retriever.extractMetadata(key) == "yes") { "No compatible track" }
+        val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+        require(duration >= 100) { "Clip is too short" }
+        duration
+    } finally { retriever.release() }
 }
+
+internal fun loadEditImage(context: Context, uri: Uri, limit: Int): Bitmap {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    require(options.outWidth > 0 && options.outHeight > 0)
+    options.inJustDecodeBounds = false
+    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > limit) options.inSampleSize *= 2
+    return requireNotNull(context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) })
+}
+
+/** One frame of a video (or the image itself) at [atMs], used for timeline thumbnails. */
+internal fun cutFrame(context: Context, uri: String, image: Boolean, atMs: Long, width: Int = 240, height: Int = 144): Bitmap? = runCatching {
+    val u = Uri.parse(uri)
+    if (image) loadEditImage(context, u, 256) else {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, u)
+            if (android.os.Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(atMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, height)
+            else retriever.getFrameAtTime(atMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+        } finally { retriever.release() }
+    }
+}.getOrNull()

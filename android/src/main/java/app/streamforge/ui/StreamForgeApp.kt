@@ -1193,7 +1193,7 @@ fun StreamForgeApp(
                     onDismiss = { showNewAi = false },
                     execute = { plan -> executeCreatorPlan(plan) }
                 )
-                if (showEditor) VideoEditorPanel(betaKey, onBack = { showEditor = false })
+                if (showEditor) CutEditorPanel(betaKey, onBack = { showEditor = false })
             }
             if (showRecordingConfirm) {
                 var recPage by remember { mutableIntStateOf(0) }
