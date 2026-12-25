@@ -33,6 +33,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
@@ -514,6 +517,7 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                     }
                 }
             }
+        }
         // Bottom navigation stays below the message composer, matching the three-icon reference.
         Surface(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -539,9 +543,9 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                         ) {
                             Icon(
                                 imageVector = when(item) {
-                                    AiTab.Chat -> Icons.Default.ArrowBack
-                                    AiTab.Agent -> Icons.Outlined.Search
-                                    else -> Icons.Outlined.Add
+                                    AiTab.Chat -> Icons.Default.Home
+                                    AiTab.Agent -> Icons.Outlined.AutoAwesome
+                                    else -> Icons.Outlined.GridView
                                 },
                                 contentDescription = item.label,
                                 tint = if(selected) CastDooPalette.Accent else CastDooPalette.Muted,
@@ -552,7 +556,6 @@ fun PlayoviaAiPage(onBack: () -> Unit, appContext: String) {
                     }
                 }
             }
-        }
         }
     }
 }
