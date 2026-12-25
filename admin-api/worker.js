@@ -299,8 +299,31 @@ async function route(req,env){
   const [x,s]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM infra_servers").first(),env.DB.prepare("SELECT COUNT(*) n FROM infra_status_current").first()]);
   return out({ok:true,service:"castdoo-admin-api",runtime:"cloudflare-workers",containers:false,d1Configured:true,configuredServers:x.n,liveStatuses:s.n,region:"APAC"});
  }
- const buildRelease=u.pathname.match(/^\/api\/releases\/builds\/(stable|beta)$/);
- if(req.method==="GET"&&buildRelease){try{const track=buildRelease[1],response=await fetch("https://api.github.com/repos/Ranit-rex/StreamForge/releases?per_page=50",{headers:{"Accept":"application/vnd.github+json","User-Agent":"CastDoo-Admin"}});if(!response.ok)return out({error:"Could not load APK builds from GitHub"},502);const releases=await response.json(),prefix="CastDoo-"+track+"-build-",items=releases.filter(x=>String(x.tag_name||"").startsWith("castdoo-"+track+"-build-")&&!x.draft).map(x=>{const asset=(x.assets||[]).find(a=>String(a.name||"").startsWith(prefix)&&String(a.name||"").toLowerCase().endsWith(".apk")),m=asset?String(asset.name).match(/build-(\\d+)\\.apk$/i):null;return asset&&m?{track,versionName:String(x.name||("CastDoo "+track+" build "+m[1])),versionCode:Number(m[1]),minimumVersionCode:1,updateType:"mini",forceUpdate:false,updateUrl:asset.browser_download_url,releaseNotes:String(x.body||"").slice(0,3000),publishedAt:x.published_at}:null;}).filter(Boolean).sort((a,b)=>b.versionCode-a.versionCode);if(!items.length)return out({error:"No published "+track+" APK build found"},404);return out(items[0]);}catch{return out({error:"Could not load APK build information"},502);}}
+ const buildRelease=u.pathname.match(/^\\/api\\/releases\\/builds\\/(stable|beta)$/);
+ if(req.method==="GET"&&buildRelease){
+  const track=buildRelease[1],dbBuild=mongoDb?await mongoDb.collection("app_release_builds").findOne({_id:track}).catch(()=>null):null;
+  try{
+   const headers={"Accept":"application/vnd.github+json","User-Agent":"CastDoo-Admin"};
+   const response=await fetch("https://api.github.com/repos/Ranit-rex/StreamForge/actions/workflows/castdoo-main.yml/runs?status=success&per_page=30",{headers});
+   if(!response.ok)throw new Error("GitHub build lookup HTTP "+response.status);
+   const runs=(await response.json()).workflow_runs||[];
+   for(const run of runs){
+    const artifactsResponse=await fetch("https://api.github.com/repos/Ranit-rex/StreamForge/actions/runs/"+run.id+"/artifacts?per_page=100",{headers});
+    if(!artifactsResponse.ok)continue;
+    const artifacts=(await artifactsResponse.json()).artifacts||[];
+    const found=artifacts.map(x=>({asset:x,match:String(x.name||"").match(/^CastDoo-(stable|beta)-APK-v(.+)-(\\d+)$/i)})).filter(x=>x.match&&x.match[1].toLowerCase()===track&&!x.asset.expired).sort((x,y)=>Number(y.match[3])-Number(x.match[3]))[0];
+    if(!found)continue;
+    const result={track,versionName:found.match[2],versionCode:Number(found.match[3]),minimumVersionCode:1,updateType:"mini",forceUpdate:false,updateUrl:"",releaseNotes:"",artifactName:found.asset.name,runUrl:run.html_url,artifactId:found.asset.id,source:"github-actions",publishedAt:run.updated_at};
+    if(mongoDb)await mongoDb.collection("app_release_builds").updateOne({_id:track},{$set:{...result,updatedAt:new Date()}},{upsert:true}).catch(e=>console.warn("release_build_cache_failed",String(e.message||e)));
+    return out(result);
+   }
+   if(dbBuild)return out({...dbBuild,_id:undefined,source:"mongodb-cache"});
+   return out({error:"No successful "+track+" APK artifact found in recent GitHub Actions runs"},404);
+  }catch(e){
+   if(dbBuild)return out({...dbBuild,_id:undefined,source:"mongodb-cache"});
+   return out({error:"Latest build lookup failed: "+String(e.message||e).slice(0,120)},502);
+  }
+ }
  const publicRelease=u.pathname.match(/^\/api\/releases\/(stable|beta|admin)$/);
  if(req.method==="GET"&&publicRelease){if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);const release=await mongoDb.collection("app_releases").findOne({_id:publicRelease[1]});return out(release||{track:publicRelease[1],versionName:"1.0.0",versionCode:1,minimumVersionCode:1,forceUpdate:false,updateUrl:"",releaseNotes:""});}
  if(req.method==="POST"&&u.pathname==="/api/infra/telemetry"){
