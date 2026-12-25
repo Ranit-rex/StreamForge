@@ -61,7 +61,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class Panel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY }
+private enum class CutPanel { NONE, SPEED, VOLUME, CROP, FILTERS, ADJUST, CANVAS, TEXT_STYLE, STICKERS, OPACITY }
 
 /** CastDoo video editor entry point. Shows the project list, then the editor for the opened project. */
 @Composable
@@ -169,7 +169,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val exporter = remember { CutExporter(context.applicationContext, scope) }
-    var panel by remember { mutableStateOf(Panel.NONE) }
+    var panel by remember { mutableStateOf(CutPanel.NONE) }
     var editingText by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
     var exportSettings by remember { mutableStateOf(CutExportSettings()) }
@@ -188,7 +188,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
     BackHandler {
         when {
             exporter.running -> exporter.cancel()
-            panel != Panel.NONE -> { session.commit(); panel = Panel.NONE }
+            panel != CutPanel.NONE -> { session.commit(); panel = CutPanel.NONE }
             session.selKind != CutSel.NONE -> session.select(CutSel.NONE)
             else -> onClose()
         }
@@ -258,12 +258,12 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
         // Tools
         Surface(color = cutPanel, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.navigationBarsPadding()) {
-                if (panel == Panel.NONE) {
+                if (panel == CutPanel.NONE) {
                     ToolBar(session, addClips = { addClips.launch(arrayOf("video/*", "image/*")) }, addAudio = { addAudio.launch(arrayOf("audio/*")) },
                         addPhoto = { addPhoto.launch(arrayOf("image/*")) }, open = { panel = it }, editText = { editingText = true },
                         addText = { session.addText(); editingText = true })
                 } else {
-                    ToolPanel(session, panel, close = { session.commit(); panel = Panel.NONE })
+                    ToolPanel(session, panel, close = { session.commit(); panel = CutPanel.NONE })
                 }
             }
         }
@@ -423,7 +423,7 @@ private fun ToolButton(icon: ImageVector, label: String, enabled: Boolean = true
 @Composable
 private fun ToolBar(
     session: CutSession, addClips: () -> Unit, addAudio: () -> Unit, addPhoto: () -> Unit,
-    open: (Panel) -> Unit, editText: () -> Unit, addText: () -> Unit,
+    open: (CutPanel) -> Unit, editText: () -> Unit, addText: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp)) {
@@ -435,21 +435,21 @@ private fun ToolBar(
                 ToolButton(Icons.Outlined.VideoLibrary, "Add clip", onClick = addClips)
                 ToolButton(Icons.Outlined.MusicNote, "Audio", onClick = addAudio)
                 ToolButton(Icons.Outlined.TextFields, "Text", onClick = addText)
-                ToolButton(Icons.Outlined.EmojiEmotions, "Stickers") { open(Panel.STICKERS) }
+                ToolButton(Icons.Outlined.EmojiEmotions, "Stickers") { open(CutPanel.STICKERS) }
                 ToolButton(Icons.Outlined.AddPhotoAlternate, "Overlay", onClick = addPhoto)
-                ToolButton(Icons.Outlined.AspectRatio, "Canvas") { open(Panel.CANVAS) }
+                ToolButton(Icons.Outlined.AspectRatio, "Canvas") { open(CutPanel.CANVAS) }
             }
             CutSel.CLIP -> {
                 val c = session.selectedClip
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
-                ToolButton(Icons.Outlined.Speed, "Speed", enabled = c?.image == false) { open(Panel.SPEED) }
-                ToolButton(Icons.Outlined.VolumeUp, "Volume", enabled = c?.image == false) { open(Panel.VOLUME) }
-                ToolButton(Icons.Outlined.Crop, "Crop") { open(Panel.CROP) }
+                ToolButton(Icons.Outlined.Speed, "Speed", enabled = c?.image == false) { open(CutPanel.SPEED) }
+                ToolButton(Icons.Outlined.VolumeUp, "Volume", enabled = c?.image == false) { open(CutPanel.VOLUME) }
+                ToolButton(Icons.Outlined.Crop, "Crop") { open(CutPanel.CROP) }
                 ToolButton(Icons.Outlined.Rotate90DegreesCw, "Rotate") { c?.let { x -> session.updateClip(x.id) { it.copy(rotation = (it.rotation + 90) % 360) } } }
                 ToolButton(Icons.Outlined.Flip, "Mirror") { c?.let { x -> session.updateClip(x.id) { it.copy(mirror = !it.mirror) } } }
                 ToolButton(Icons.Outlined.FitScreen, if (c?.fill == true) "Fit" else "Fill") { c?.let { x -> session.updateClip(x.id) { it.copy(fill = !it.fill) } } }
-                ToolButton(Icons.Outlined.Palette, "Filters") { open(Panel.FILTERS) }
-                ToolButton(Icons.Outlined.Tune, "Adjust") { open(Panel.ADJUST) }
+                ToolButton(Icons.Outlined.Palette, "Filters") { open(CutPanel.FILTERS) }
+                ToolButton(Icons.Outlined.Tune, "Adjust") { open(CutPanel.ADJUST) }
                 ToolButton(Icons.Outlined.AutoAwesome, if (c?.fade == true) "Fade off" else "Fade") { c?.let { x -> session.updateClip(x.id) { it.copy(fade = !it.fade) } } }
                 ToolButton(Icons.Outlined.GraphicEq, "Extract audio", enabled = c?.image == false) { c?.let { x -> scope.launch { session.extractAudio(x) } } }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
@@ -458,15 +458,15 @@ private fun ToolBar(
             CutSel.LAYER -> {
                 val l = session.selectedLayer
                 ToolButton(Icons.Outlined.TextFields, "Edit", enabled = l?.kind != LayerKind.IMAGE && l?.kind != null, onClick = editText)
-                ToolButton(Icons.Outlined.Palette, "Style", enabled = l?.kind == LayerKind.TEXT) { open(Panel.TEXT_STYLE) }
-                ToolButton(Icons.Outlined.Tune, "Opacity") { open(Panel.OPACITY) }
+                ToolButton(Icons.Outlined.Palette, "Style", enabled = l?.kind == LayerKind.TEXT) { open(CutPanel.TEXT_STYLE) }
+                ToolButton(Icons.Outlined.Tune, "Opacity") { open(CutPanel.OPACITY) }
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
             }
             CutSel.AUDIO -> {
                 val a = session.selectedAudio
-                ToolButton(Icons.Outlined.VolumeUp, "Volume") { open(Panel.VOLUME) }
+                ToolButton(Icons.Outlined.VolumeUp, "Volume") { open(CutPanel.VOLUME) }
                 ToolButton(Icons.Outlined.AutoAwesome, if (a?.fadeIn == true) "Fade in ✓" else "Fade in") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeIn = !it.fadeIn) } } }
                 ToolButton(Icons.Outlined.AutoAwesome, if (a?.fadeOut == true) "Fade out ✓" else "Fade out") { a?.let { x -> session.updateAudio(x.id) { it.copy(fadeOut = !it.fadeOut) } } }
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
@@ -508,19 +508,19 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToolPanel(session: CutSession, panel: Panel, close: () -> Unit) {
+private fun ToolPanel(session: CutSession, panel: CutPanel, close: () -> Unit) {
     val clip = session.selectedClip
     val layer = session.selectedLayer
     val audio = session.selectedAudio
     when (panel) {
-        Panel.SPEED -> if (clip != null) PanelFrame("Speed", close) {
+        CutPanel.SPEED -> if (clip != null) PanelFrame("Speed", close) {
             LabeledSlider("Speed", clip.speed, .25f..4f, trimFloat(clip.speed) + "x",
                 { v -> session.updateClip(clip.id, true) { it.copy(speed = ((v * 20).roundToInt() / 20f)) } }, { session.commit() })
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(.25f, .5f, 1f, 1.5f, 2f, 3f, 4f).forEach { s -> Chip(trimFloat(s) + "x", clip.speed == s) { session.updateClip(clip.id) { it.copy(speed = s) } } }
             }
         } else close()
-        Panel.VOLUME -> {
+        CutPanel.VOLUME -> {
             if (clip != null) PanelFrame("Volume", close) {
                 LabeledSlider("Volume", clip.volume, 0f..2f, "${(clip.volume * 100).roundToInt()}%",
                     { v -> session.updateClip(clip.id, true) { it.copy(volume = v) } }, { session.commit() })
@@ -529,25 +529,25 @@ private fun ToolPanel(session: CutSession, panel: Panel, close: () -> Unit) {
                     { v -> session.updateAudio(audio.id, true) { it.copy(volume = v) } }, { session.commit() })
             } else close()
         }
-        Panel.CROP -> if (clip != null) CropPanel(session, clip, close) else close()
-        Panel.FILTERS -> if (clip != null) PanelFrame("Filters", close) {
+        CutPanel.CROP -> if (clip != null) CropPanel(session, clip, close) else close()
+        CutPanel.FILTERS -> if (clip != null) PanelFrame("Filters", close) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 cutFilters.forEach { f -> Chip(f, clip.filter == f) { session.updateClip(clip.id) { it.copy(filter = f) } } }
             }
         } else close()
-        Panel.ADJUST -> if (clip != null) PanelFrame("Adjust", close) {
+        CutPanel.ADJUST -> if (clip != null) PanelFrame("Adjust", close) {
             LabeledSlider("Brightness", clip.brightness, -.5f..0.5f, "${(clip.brightness * 200).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(brightness = v) } }, { session.commit() })
             LabeledSlider("Contrast", clip.contrast, -.5f..0.5f, "${(clip.contrast * 200).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(contrast = v) } }, { session.commit() })
             LabeledSlider("Saturation", clip.saturation, -100f..100f, "${clip.saturation.roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(saturation = v) } }, { session.commit() })
             Chip("Reset", false) { session.updateClip(clip.id) { it.copy(brightness = 0f, contrast = 0f, saturation = 0f, filter = "None") } }
         } else close()
-        Panel.CANVAS -> PanelFrame("Canvas", close) {
+        CutPanel.CANVAS -> PanelFrame("Canvas", close) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 cutRatios.forEach { r -> Chip(r, session.project.ratio == r) { session.change(session.project.copy(ratio = r)) } }
             }
             Text("Use Fit or Fill on a clip to choose how it sits inside the canvas.", color = cutMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         }
-        Panel.TEXT_STYLE -> if (layer != null) PanelFrame("Text style", close) {
+        CutPanel.TEXT_STYLE -> if (layer != null) PanelFrame("Text style", close) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 cutTextColors.forEach { col ->
                     Box(Modifier.size(32.dp).clip(CircleShape).background(Color(col))
@@ -562,10 +562,10 @@ private fun ToolPanel(session: CutSession, panel: Panel, close: () -> Unit) {
             }
             LabeledSlider("Size", layer.size, .03f..0.3f, "${(layer.size * 100).roundToInt()}", { v -> session.updateLayer(layer.id, true) { it.copy(size = v) } }, { session.commit() })
         } else close()
-        Panel.OPACITY -> if (layer != null) PanelFrame("Opacity", close) {
+        CutPanel.OPACITY -> if (layer != null) PanelFrame("Opacity", close) {
             LabeledSlider("Opacity", layer.opacity, .05f..1f, "${(layer.opacity * 100).roundToInt()}%", { v -> session.updateLayer(layer.id, true) { it.copy(opacity = v) } }, { session.commit() })
         } else close()
-        Panel.STICKERS -> PanelFrame("Stickers", close) {
+        CutPanel.STICKERS -> PanelFrame("Stickers", close) {
             LazyVerticalGrid(GridCells.Fixed(8), Modifier.height(150.dp)) {
                 items(cutStickers) { e ->
                     Box(Modifier.aspectRatio(1f).clickable { session.addSticker(e); close() }, contentAlignment = Alignment.Center) {
@@ -574,7 +574,7 @@ private fun ToolPanel(session: CutSession, panel: Panel, close: () -> Unit) {
                 }
             }
         }
-        Panel.NONE -> {}
+        CutPanel.NONE -> {}
     }
 }
 
