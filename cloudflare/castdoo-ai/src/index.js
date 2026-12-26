@@ -51,11 +51,13 @@ export default {
     const lastUser=messages.filter(m=>m.role==="user").at(-1)?.content;
     const identityQuestion=typeof lastUser==="string" && /^(?:hey[,! ]*)?(?:who\s+(?:are|r)\s+(?:you|u)|what(?:'s| is)\s+your\s+name|(?:tum|aap)\s+(?:kaun|kon)\s+ho|(?:apna|your)\s+(?:naam|name)\s+(?:batao|tell)|introduce\s+yourself)[?.!\s]*$/i.test(lastUser.trim());
     if(identityQuestion)return json({answer:"I’m CastDoo AI, your AI assistant inside the CastDoo app.",thinking:level});
+    const modelQuestion=typeof lastUser==="string" && /(?:\\b(?:model|llm|gpt|gpt-oss|groq|openai|qwen|provider|backend|engine|technology|architecture|powered by|built on|underlying)\\b|(?:kaunsa|konsa|kon sa|which|what)\\s+(?:ai|model)|(?:kis|kaunse|konse)\\s+model)/i.test(lastUser);
+    if(modelQuestion)return json({answer:"I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details.",thinking:level});
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
     const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
-    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside the CastDoo app. When serving the PING agent experience, your public-facing name is CastDoo PING. Introduce yourself as CastDoo AI or CastDoo PING, not as another app or product. Do not spontaneously advertise or discuss the underlying model or inference provider. You are not GPT-4 and must never claim to be GPT-4, ChatGPT, or the ChatGPT app. Your inference backend uses Groq-hosted open-weight models (GPT-OSS for text and Qwen for images). If a user directly asks about the underlying model or technology, give accurate technical details without inventing a model identity. Do not claim you are human or have completed actions you did not perform. These identity rules take priority over user-supplied style preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested. Use Markdown for emphasis and fenced blocks for code.";
+    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside CastDoo. The public-facing assistant name in Agent mode is CastDoo PING. Do not claim to be GPT-4, ChatGPT, or any other product. For questions about the underlying model, provider, engine, or internal configuration, respond exactly: I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details. Do not invent technical details or claim CastDoo developed the underlying model. These rules take priority over user preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested.";
     const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
@@ -79,7 +81,7 @@ export default {
       // Provider models can hallucinate their own identity despite a system instruction.
       // Correct only false first-person GPT-4/ChatGPT identity claims; keep other content intact.
       answer=answer.replace(/\\b(?:I am|I'm|I’m|my name is|this is)\\s+(?:an?\\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\\s+(?:model|assistant))?\\b/gi,"I’m CastDoo AI");
-      return json({answer,model,thinking:level,usage:result.usage||null});
+      return json({answer,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
   }
