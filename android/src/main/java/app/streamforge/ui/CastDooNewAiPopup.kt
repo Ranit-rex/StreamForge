@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -168,6 +170,10 @@ internal fun CastDooNewAiPopup(
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
     var effortOpen by remember { mutableStateOf(false) }
+    var revealKey by remember { mutableStateOf("") }
+    var revealLen by remember { mutableStateOf(0) }
+    var revealTotal by remember { mutableStateOf(0) }
+    var pingCanEdit by remember { mutableStateOf(prefs.getBoolean("ping_can_edit", true)) }
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
@@ -249,6 +255,7 @@ internal fun CastDooNewAiPopup(
         val timings = chat.optJSONObject("timings") ?: JSONObject()
         timings.put(index.toString(), elapsed)
         notes.put(reply)
+        if (!reply.startsWith("[Generated image:")) { revealKey = chatId + "#" + index; revealLen = 0; revealTotal = reply.length }
         if (speakNextReply && voiceChatEnabled) {
             speakNextReply = false
             tts.language = speechLocale
@@ -382,6 +389,10 @@ internal fun CastDooNewAiPopup(
         }
     }
     fun runPlan(command: String, plan: List<CreatorAction>) {
+        if (mode == "Agent" && !pingCanEdit) {
+            send(command, "I don't have permission to change app settings. Turn on \"Allow PING to change app settings\" above the chat bar and ask again.", clear = draft.trim() == command)
+            pending = null; panel = ""; return
+        }
         val result = execute(plan)
         send(command, result, clear = draft.trim() == command)
         pending = null
@@ -551,8 +562,23 @@ internal fun CastDooNewAiPopup(
             toast = null
         }
     }
-    LaunchedEffect(current, messages.size) {
-        if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex)
+    // Always land on the end of the latest message when a chat opens or grows.
+    LaunchedEffect(current, messages.size, mode) {
+        if (messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+            listState.scrollBy(1_000_000f)
+        }
+    }
+    // Reveal a new reply quickly in chunks (about a second at most) instead of dropping it in at once.
+    LaunchedEffect(revealKey) {
+        if (revealKey.isEmpty()) return@LaunchedEffect
+        val total = revealTotal
+        val step = maxOf(4, total / 45)
+        while (revealLen < total) {
+            kotlinx.coroutines.delay(16)
+            revealLen = minOf(total, revealLen + step)
+            listState.scrollBy(1_000_000f)
+        }
     }
 
     BackHandler {
@@ -647,14 +673,15 @@ if (messages.isEmpty()) {
                     } else {
                         val results = chats.optJSONObject(current)?.optJSONObject("results")
                         val timings = chats.optJSONObject(current)?.optJSONObject("timings")
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(if (mode == "Agent") Modifier.background(if (black) Color(0xFF0B141A) else Color(0xFFECE5DD)) else Modifier),
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            itemsIndexed(messages) { index, m ->
+                            itemsIndexed(messages) { index, full ->
                                 val response = results?.has(index.toString()) == true
+                                val revealing = response && revealKey == current + "#" + index && revealLen < full.length
+                                val m = if (revealing) full.take(revealLen) else full
+                                val agentChat = mode == "Agent"
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
-                                    if (response && mode == "Agent") Text("CastDoo PING", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(bottom = 4.dp))
                                     val chatImageName = if (!response) chats.optJSONObject(current)?.optJSONObject("images")?.optString(index.toString()).orEmpty()
                                         else if (m.startsWith("[Generated image:") && m.endsWith("]")) m.removePrefix("[Generated image:").removeSuffix("]") else ""
                                     val chatBitmap = remember(chatImageName) {
@@ -692,11 +719,20 @@ if (messages.isEmpty()) {
                                                 }
                                             }
                                         }
+                                    } else if (agentChat) {
+                                        // WhatsApp-style bubbles: you on the right in green, PING on the left.
+                                        val mine = !response
+                                        val bubble = if (mine) (if (black) Color(0xFF005C4B) else Color(0xFFD9FDD3)) else (if (black) Color(0xFF202C33) else Color.White)
+                                        val ink = if (black && mine) Color.White else AiText
+                                        val shape = if (mine) RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp) else RoundedCornerShape(14.dp, 14.dp, 14.dp, 3.dp)
+                                        Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = ink, fontSize = 15.sp, lineHeight = 21.sp,
+                                            modifier = Modifier.widthIn(max = 300.dp).shadow(1.dp, shape).background(bubble, shape)
+                                                .padding(horizontal = 12.dp, vertical = 8.dp).animateContentSize())
                                     } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 14.sp, lineHeight = 21.sp,
-                                        modifier = Modifier.widthIn(max = 312.dp)
-                                            .background(if (response && mode != "Agent") Color.Transparent else if (mode == "Agent" && !response) Color(0xFFBBD7FA) else AiPanel, RoundedCornerShape(16.dp))
-                                            .padding(horizontal = if (response && mode != "Agent") 0.dp else 16.dp, vertical = 8.dp))
-                                    if (response) {
+                                        modifier = Modifier.widthIn(max = 312.dp).animateContentSize()
+                                            .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
+                                            .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
+                                    if (response && !revealing) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(CreatorIcons.Copy, contentDescription = "Copy reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
                                                 context.getSystemService(android.content.ClipboardManager::class.java)
@@ -819,10 +855,24 @@ if (messages.isEmpty()) {
                         Text("✕", color = AiMuted, modifier = Modifier.clickable { selectedImage = null }.padding(12.dp))
                     }
                 }
+                if (mode == "Agent") Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Allow PING to change app settings", color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(if (pingCanEdit) "PING can apply changes you ask for" else "PING will only chat, nothing is changed", color = AiMuted, fontSize = 11.sp)
+                    }
+                    androidx.compose.material3.Switch(checked = pingCanEdit, onCheckedChange = {
+                        pingCanEdit = it; prefs.edit().putBoolean("ping_can_edit", it).apply()
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    })
+                }
                 if (mode == "Chat" || mode == "Agent") AiEffortPanel(
                     ai, effortOpen, thinking,
                     onEffort = { next -> thinking = next; prefs.edit().putString("ai_thinking", next).apply() },
                     onOpenModels = { panel = "Model" },
+                    onClose = { effortOpen = false },
                 )
                 if (voiceSessionActive || voicePartial.isNotBlank()) Text(if (voiceSessionActive) "● ● ●  Listening · ${voicePartial.ifBlank { "Speak naturally in your language" }}" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 if (voiceError != null) Text(voiceError.orEmpty(), color = AiMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
@@ -861,9 +911,10 @@ if (messages.isEmpty()) {
                                     .aiClickable { effortOpen = !effortOpen }.padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(androidx.compose.material.icons.Icons.Outlined.Bolt, null, tint = AiBlue, modifier = Modifier.size(16.dp))
+                                val ultra = level == AiEffortLevels.lastIndex
+                                Icon(androidx.compose.material.icons.Icons.Outlined.Bolt, null, tint = if (ultra) AiUltra else AiBlue, modifier = Modifier.size(16.dp))
                                 Text("  Elora 2.5", color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text("  ${AiEffortNames[level]}", color = AiMuted, fontSize = 13.sp)
+                                Text("  ${AiEffortNames[level]}", color = if (ultra) AiUltra else AiMuted, fontSize = 13.sp, fontWeight = if (ultra) FontWeight.SemiBold else FontWeight.Normal)
                                 Icon(androidx.compose.material.icons.Icons.Outlined.ExpandMore, "Model and effort", tint = AiMuted,
                                     modifier = Modifier.size(18.dp).rotate(if (effortOpen) 180f else 0f))
                             }

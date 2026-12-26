@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -124,7 +125,7 @@ internal fun AiSheet(c: AiColors, title: String, onDismiss: () -> Unit, onBack: 
                     Modifier.fillMaxWidth().heightIn(max = 640.dp).imePadding()
                         .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
-                        .padding(bottom = 12.dp),
+                        .navigationBarsPadding().padding(bottom = 20.dp),
                 ) {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(c.panelHigh))
                     Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 22.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -235,6 +236,7 @@ internal fun AiStat(c: AiColors, value: String, label: String, modifier: Modifie
     }
 }
 
+internal val AiUltra = Color(0xFF8B5CF6)
 internal val AiEffortLevels = listOf("low", "medium", "high", "ultra")
 internal val AiEffortNames = listOf("Fast", "Medium", "High", "Ultra")
 private val AiEffortHints = listOf(
@@ -247,6 +249,7 @@ private val AiEffortHints = listOf(
 /** Pill track with a sliding thumb. Dragging follows the finger; letting go springs to the nearest step. */
 @Composable
 internal fun AiEffortSlider(c: AiColors, index: Int, onIndex: (Int) -> Unit) {
+    val fill by androidx.compose.animation.animateColorAsState(if (index == AiEffortLevels.lastIndex) AiUltra else c.accent, tween(300), label = "fill")
     val count = AiEffortLevels.size
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -290,7 +293,7 @@ internal fun AiEffortSlider(c: AiColors, index: Int, onIndex: (Int) -> Unit) {
                 },
         ) {
             // Filled part runs from the left edge to the far side of the thumb.
-            Box(Modifier.height(56.dp).width(with(density) { (padPx + shown * travel + thumbPx + padPx).toDp() }).clip(CircleShape).background(c.accent))
+            Box(Modifier.height(56.dp).width(with(density) { (padPx + shown * travel + thumbPx + padPx).toDp() }).clip(CircleShape).background(fill))
             repeat(count) { i ->
                 val x = padPx + thumbPx / 2f + travel * i / (count - 1)
                 val covered = x < padPx + shown * travel + thumbPx
@@ -312,22 +315,40 @@ internal fun AiEffortSlider(c: AiColors, index: Int, onIndex: (Int) -> Unit) {
  * and the effort slider with a one-line explanation of the chosen step.
  */
 @Composable
-internal fun AiEffortPanel(c: AiColors, open: Boolean, effort: String, onEffort: (String) -> Unit, onOpenModels: () -> Unit) {
+internal fun AiEffortPanel(c: AiColors, open: Boolean, effort: String, onEffort: (String) -> Unit, onOpenModels: () -> Unit, onClose: () -> Unit) {
+    var touches by remember { mutableStateOf(0) }
+    // Closes itself after 10 seconds without any touch or change.
+    LaunchedEffect(open, effort, touches) {
+        if (open) { kotlinx.coroutines.delay(10_000); onClose() }
+    }
     AnimatedVisibility(open, enter = expandVertically(tween(240)) + fadeIn(tween(200)), exit = shrinkVertically(tween(200)) + fadeOut(tween(120))) {
         val index = AiEffortLevels.indexOf(effort).coerceAtLeast(0)
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val tint = if (index == AiEffortLevels.lastIndex) AiUltra else c.accent
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) { awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); touches++ } }
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(width = 64.dp, height = 28.dp).clip(CircleShape).aiClickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ExpandMore, "Close effort panel", tint = c.muted, modifier = Modifier.size(26.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Bolt, null, tint = if (index >= 2) c.accent else c.muted, modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.Bolt, null, tint = if (index >= 2) tint else c.muted, modifier = Modifier.size(22.dp))
                 Row(
                     Modifier.weight(1f).clip(CircleShape).aiClickable(onClick = onOpenModels).padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Elora 2.5 ", color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text(AiEffortNames[index], color = c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(AiEffortNames[index], color = if (index == AiEffortLevels.lastIndex) AiUltra else c.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Icon(Icons.Outlined.ChevronRight, null, tint = c.muted, modifier = Modifier.size(20.dp))
                 }
                 Box(Modifier.size(40.dp).clip(CircleShape).aiClickable { onEffort("medium") }, contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Refresh, "Reset effort", tint = c.text, modifier = Modifier.size(22.dp))
+                }
+                Box(Modifier.size(40.dp).clip(CircleShape).aiClickable(onClick = onClose), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Close, "Cancel", tint = c.text, modifier = Modifier.size(22.dp))
                 }
             }
             AiEffortSlider(c, index) { onEffort(AiEffortLevels[it]) }
