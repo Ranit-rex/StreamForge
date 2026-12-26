@@ -162,7 +162,12 @@ internal fun CastDooNewAiPopup(
     // Keep following new messages while the keyboard is open.
     LaunchedEffect(keyboardVisible, current, mode, messages.size) {
         if (keyboardVisible && messages.isNotEmpty()) {
-            listState.requestScrollToItem(messages.lastIndex)
+            // Jump (no visible scroll) to the very end of the latest message once the list has resized for the keyboard.
+            listState.scrollToItem(messages.lastIndex)
+            listState.scrollBy(1_000_000f)
+            kotlinx.coroutines.delay(120)
+            listState.scrollToItem(messages.lastIndex)
+            listState.scrollBy(1_000_000f)
         }
     }
     LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
