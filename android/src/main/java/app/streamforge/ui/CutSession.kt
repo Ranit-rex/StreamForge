@@ -117,7 +117,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         undoStack.add(before)
         if (undoStack.size > 60) undoStack.removeAt(0)
         redoStack.clear()
-        if (before.clips != project.clips) previewRevision++
+        if (before.clips.map { it.copy(tx = 0f, ty = 0f, zoom = 1f) } != project.clips.map { it.copy(tx = 0f, ty = 0f, zoom = 1f) }) previewRevision++
         save()
     }
 
@@ -138,6 +138,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
 
     private fun afterRestore() {
         pause()
+        previewRevision++
         position = position.coerceIn(0L, max(0L, project.duration - 1))
         val still = when (selKind) {
             CutSel.CLIP -> project.clips.any { it.id == selId }

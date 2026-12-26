@@ -256,7 +256,7 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
     if (clip.cropped) video.add(Crop(-1f + 2f * clip.cropL, 1f - 2f * clip.cropR, -1f + 2f * clip.cropB, 1f - 2f * clip.cropT))
     video.add(Presentation.createForWidthAndHeight(w, h,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
-    if (clip.moved) {
+    if (clip.moved && export) {   // the preview applies the same pan/zoom live on screen, so moving a clip never rebuilds it
         val z = clip.zoom; val dx = clip.tx * 2f; val dy = clip.ty * 2f
         video.add(object : MatrixTransformation {
             override fun getMatrix(presentationTimeUs: Long) = android.graphics.Matrix().apply { setScale(z, z); postTranslate(dx, dy) }

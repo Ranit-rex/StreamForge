@@ -491,21 +491,14 @@ private fun CutPreview(session: CutSession) {
                 // Apply the drag delta immediately on the already-decoded preview.
                 // The expensive Media3 composition is rebuilt only once after gesture commit.
                 val liveClip = project.clips.getOrNull(project.clipAt(session.position))
-                val bakedClip = session.renderedClips.firstOrNull { it.id == liveClip?.id }
-                val liveScale = if (liveClip != null && bakedClip != null)
-                    liveClip.zoom / bakedClip.zoom.coerceAtLeast(.01f) else 1f
-                val liveDx = if (liveClip != null && bakedClip != null)
-                    (liveClip.tx - bakedClip.tx) * wPx else 0f
-                val liveDy = if (liveClip != null && bakedClip != null)
-                    (bakedClip.ty - liveClip.ty) * hPx else 0f
                 AndroidView(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val on = session.selKind == CutSel.CLIP
                         val z = if (on) live.z else 1f
-                        scaleX = liveScale * z
-                        scaleY = liveScale * z
-                        translationX = liveDx + if (on) live.x * wPx else 0f
-                        translationY = liveDy + if (on) live.y * hPx else 0f
+                        scaleX = (liveClip?.zoom ?: 1f) * z
+                        scaleY = (liveClip?.zoom ?: 1f) * z
+                        translationX = (liveClip?.tx ?: 0f) * wPx + if (on) live.x * wPx else 0f
+                        translationY = -(liveClip?.ty ?: 0f) * hPx + if (on) live.y * hPx else 0f
                     },
                     factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK); setKeepContentOnPlayerReset(true) } },
                     update = { it.player = session.player },
