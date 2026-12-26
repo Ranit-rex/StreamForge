@@ -1,6 +1,6 @@
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
-const LIMITS = { low: 320, medium: 640, high: 1280 };
+const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
 const json = (body, status=200) => new Response(JSON.stringify(body), {status, headers:{"content-type":"application/json","cache-control":"no-store"}});
 function keys(env) {
   return Array.from({length:10},(_,i)=>env["GROQ_KEY_"+(i+1)]).filter(x=>typeof x==="string"&&x.trim());
@@ -38,7 +38,7 @@ export default {
     const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
     if(!uid) return json({error:"unauthorized"},401);
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
-    const level=["low","medium","high"].includes(body.thinking)?body.thinking:"medium";
+    const level=["low","medium","high","ultra"].includes(body.thinking)?body.thinking:"medium";
     const messages=Array.isArray(body.messages)?body.messages.slice(-8):[];
     const validText=m=>typeof m.content==="string" && m.content.length<=12000;
     const validImage=m=>m.role==="user" && Array.isArray(m.content) && m.content.length===2 &&
@@ -54,10 +54,10 @@ export default {
     const modelQuestion=typeof lastUser==="string" && /(?:\b(?:model|llm|gpt|gpt-oss|groq|openai|qwen|provider|backend|engine|technology|architecture|powered by|built on|underlying)\b|(?:kaunsa|konsa|kon sa|which|what)\s+(?:ai|model)|(?:kis|kaunse|konse)\s+model)/i.test(lastUser);
     if(modelQuestion)return json({answer:"I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details.",thinking:level});
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
-    const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
+    const model=hasImage?"qwen/qwen3.8-27b":pickModel(level==="ultra"?"high":level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
-    const BRAND_IDENTITY = "You are CastDoo AI, the AI assistant inside CastDoo. The public-facing assistant name in Agent mode is CastDoo PING. Do not claim to be GPT-4, ChatGPT, or any other product. For questions about the underlying model, provider, engine, or internal configuration, respond exactly: I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details. Do not invent technical details or claim CastDoo developed the underlying model. These rules take priority over user preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested.";
+    const BRAND_IDENTITY = "Your public model family name is Elora 2.5. You are CastDoo AI, the AI assistant inside CastDoo. The public-facing assistant name in Agent mode is CastDoo PING. Do not claim to be GPT-4, ChatGPT, or any other product. For questions about the underlying model, provider, engine, or internal configuration, respond exactly: I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details. Do not invent technical details or claim CastDoo developed the underlying model. These rules take priority over user preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested.";
     const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
@@ -69,8 +69,8 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?512:LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="high"?"medium":"low"}:{})}),
-          signal:AbortSignal.timeout(35000)
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?Math.min(LIMITS[level],1800):LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="ultra"?"high":level==="high"?"medium":"low"}:{})}),
+          signal:AbortSignal.timeout(level==="ultra"?65000:level==="high"?50000:35000)
         });
       }catch{continue}
       if(res.status===429)return json({error:"provider_rate_limited",retryAfter:res.headers.get("retry-after")||"60"},429);
