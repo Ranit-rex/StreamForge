@@ -106,7 +106,7 @@ private fun Placeholder(text: String, originX: Float, width: Int, onClick: () ->
     val density = LocalDensity.current
     val w = (width - originX + 400f).coerceIn(0f, 4000f)
     Box(
-        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(with(density) { w.toDp() }).fillMaxHeight()
+        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.wrapContentWidth(unbounded = true, align = Alignment.Start).requiredWidth(with(density) { w.toDp() }).fillMaxHeight()
             .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)).background(cutRow).clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, color = Color(0xFF8C909C), fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp), maxLines = 1) }
@@ -270,7 +270,7 @@ private fun ClipWave(clip: CutClip, x: Float, width: androidx.compose.ui.unit.Dp
     val wave by produceState(emptyList<Float>(), clip.uri, clip.trimStart, clip.trimEnd) {
         value = withContext(Dispatchers.IO) { runCatching { waveform(context, clip.uri, clip.trimStart, clip.trimEnd, 90) }.getOrDefault(emptyList()) }
     }
-    Canvas(Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)) {
+    Canvas(Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentWidth(unbounded = true, align = Alignment.Start).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)) {
         val gold = Color(0xFFB8962E)
         drawRect(gold.copy(alpha = .18f))
         if (wave.isEmpty() || clip.volume == 0f) return@Canvas
@@ -340,7 +340,7 @@ private fun ClipBlock(session: CutSession, clip: CutClip, index: Int, pxPerMs: F
         value = list
     }
     Box(
-        Modifier.offset { IntOffset((x + dragDx).roundToInt(), 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(width).fillMaxHeight()
+        Modifier.offset { IntOffset((x + dragDx).roundToInt(), 0) }.wrapContentWidth(unbounded = true, align = Alignment.Start).requiredWidth(width).fillMaxHeight()
             .graphicsLayer { alpha = if (lifted) .85f else 1f; scaleY = if (lifted) 1.06f else 1f }
             .padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(7.dp))
@@ -398,7 +398,7 @@ private fun LayerBlock(session: CutSession, layer: CutLayer, pxPerMs: Float, x: 
     val selected = session.selKind == CutSel.LAYER && session.selId == layer.id
     val tint = when (layer.kind) { LayerKind.TEXT -> cutPink; LayerKind.STICKER -> Color(0xFFFFC857); LayerKind.IMAGE -> cutAccent; LayerKind.VIDEO -> Color(0xFFB38BFF) }
     Box(
-        Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
+        Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentWidth(unbounded = true, align = Alignment.Start).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(6.dp)).background(tint.copy(alpha = .30f))
             .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else tint.copy(alpha = .7f), RoundedCornerShape(6.dp))
             .pointerInput(layer.id) { detectTapGestures { session.select(CutSel.LAYER, layer.id) } }
@@ -441,7 +441,7 @@ private fun AudioBlock(session: CutSession, a: CutAudio, pxPerMs: Float, x: Floa
         value = withContext(Dispatchers.IO) { runCatching { waveform(context, a.uri, a.trimStart, a.trimEnd, 80) }.getOrDefault(emptyList()) }
     }
     Box(
-        Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
+        Modifier.offset { IntOffset(x.roundToInt(), 0) }.wrapContentWidth(unbounded = true, align = Alignment.Start).requiredWidth(width).fillMaxHeight().padding(horizontal = 1.dp)
             .clip(RoundedCornerShape(6.dp)).background(cutGreen.copy(alpha = .22f))
             .border(if (selected) 2.dp else 1.dp, if (selected) Color.White else cutGreen.copy(alpha = .6f), RoundedCornerShape(6.dp))
             .pointerInput(a.id) { detectTapGestures { session.select(CutSel.AUDIO, a.id) } }

@@ -422,11 +422,22 @@ private fun Modifier.centerAt(cx: Float, cy: Float, maxW: Int) = layout { m, c -
     layout(c.maxWidth, c.maxHeight) { p.place((cx - p.width / 2f).roundToInt(), (cy - p.height / 2f).roundToInt()) }
 }
 
+/** In-flight gesture on the preview, applied by graphicsLayer only: nothing recomposes while the finger moves. */
+@Stable
+private class LiveDelta {
+    var x by mutableFloatStateOf(0f)      // fraction of canvas width
+    var y by mutableFloatStateOf(0f)      // fraction of canvas height
+    var z by mutableFloatStateOf(1f)      // scale multiplier
+    var r by mutableFloatStateOf(0f)      // rotation in degrees
+    fun clear() { x = 0f; y = 0f; z = 1f; r = 0f }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun CutPreview(session: CutSession) {
     val project = session.project
     val density = LocalDensity.current
+    val live = remember { LiveDelta() }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (maxWidth <= 0.dp || maxHeight <= 0.dp) return@BoxWithConstraints
         val ratio = project.ratioValue
@@ -452,19 +463,25 @@ private fun CutPreview(session: CutSession) {
                     awaitEachGesture {
                         awaitFirstDown()
                         var moved = false
+                        live.clear()
                         do {
                             val ev = awaitPointerEvent()
                             val zoom = ev.calculateZoom(); val rot = ev.calculateRotation(); val pan = ev.calculatePan()
-                            val fingers = ev.changes.count { it.pressed }
-                            if (session.selKind == CutSel.CLIP && fingers < 1) continue
                             if (zoom != 1f || rot != 0f || pan != Offset.Zero) {
-                                if (session.selKind == CutSel.LAYER) session.transformLayer(session.selId, pan.x / wPx, pan.y / hPx, zoom, rot)
-                                else session.transformClip(session.selId, pan.x / wPx, pan.y / hPx, zoom)
+                                // Only the lightweight overlay state changes while dragging; the project is edited once, on release.
+                                live.x += pan.x / wPx; live.y += pan.y / hPx
+                                live.z = (live.z * zoom).coerceIn(.1f, 10f)
+                                if (session.selKind == CutSel.LAYER) live.r += rot
                                 moved = true
                                 ev.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         } while (ev.changes.any { it.pressed })
-                        if (moved) session.commit()
+                        if (moved) {
+                            if (session.selKind == CutSel.LAYER) session.transformLayer(session.selId, live.x, live.y, live.z, live.r)
+                            else session.transformClip(session.selId, live.x, live.y, live.z)
+                            session.commit()
+                            live.clear()
+                        }
                     }
                 },
         ) {
@@ -483,10 +500,12 @@ private fun CutPreview(session: CutSession) {
                     (bakedClip.ty - liveClip.ty) * hPx else 0f
                 AndroidView(
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        scaleX = liveScale
-                        scaleY = liveScale
-                        translationX = liveDx
-                        translationY = liveDy
+                        val on = session.selKind == CutSel.CLIP
+                        val z = if (on) live.z else 1f
+                        scaleX = liveScale * z
+                        scaleY = liveScale * z
+                        translationX = liveDx + if (on) live.x * wPx else 0f
+                        translationY = liveDy + if (on) live.y * hPx else 0f
                     },
                     factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; setShutterBackgroundColor(android.graphics.Color.BLACK); setKeepContentOnPlayerReset(true) } },
                     update = { it.player = session.player },
@@ -522,6 +541,7 @@ private fun CutPreview(session: CutSession) {
                     Modifier.align(Alignment.Center)
                         .offset(x = boxW * activeClip.tx, y = -boxH * activeClip.ty)
                         .size(guideW * activeClip.zoom, guideH * activeClip.zoom)
+                        .graphicsLayer { scaleX = live.z; scaleY = live.z; translationX = live.x * wPx; translationY = live.y * hPx }
                         .border(2.dp, cutYellow, RoundedCornerShape(2.dp)),
                 ) {
                     // Each corner is an actual resize target, not just a decorative marker.
@@ -536,21 +556,17 @@ private fun CutPreview(session: CutSession) {
                             Modifier.align(corner).size(28.dp)
                                 .pointerInput(activeClip.id, corner, wPx, hPx) {
                                     detectDragGestures(
-                                        onDragEnd = { session.commit() },
-                                        onDragCancel = { session.commit() },
+                                        onDragStart = { live.clear() },
+                                        onDragEnd = { session.transformClip(activeClip.id, 0f, 0f, live.z); session.commit(); live.clear() },
+                                        onDragCancel = { live.clear() },
                                     ) { change, delta ->
                                         change.consume()
-                                        val current = session.project.clips.firstOrNull { it.id == activeClip.id }
-                                            ?: return@detectDragGestures
                                         val baseW = if (aspect > ratio) wPx else hPx * aspect
                                         val baseH = if (aspect > ratio) wPx / aspect else hPx
-                                        val diagonal = kotlin.math.sqrt(baseW * baseW + baseH * baseH)
-                                            .coerceAtLeast(1f)
-                                        val projected = (delta.x * direction.x * baseW +
-                                            delta.y * direction.y * baseH) / diagonal
-                                        val factor = (1f + projected / (diagonal * current.zoom.coerceAtLeast(.2f)))
-                                            .coerceIn(.7f, 1.3f)
-                                        session.transformClip(activeClip.id, 0f, 0f, factor)
+                                        val diagonal = kotlin.math.sqrt(baseW * baseW + baseH * baseH).coerceAtLeast(1f)
+                                        val projected = (delta.x * direction.x * baseW + delta.y * direction.y * baseH) / diagonal
+                                        val total = ((session.project.clips.firstOrNull { it.id == activeClip.id }?.zoom ?: 1f) * live.z).coerceAtLeast(.2f)
+                                        live.z = (live.z * (1f + projected / (diagonal * total)).coerceIn(.7f, 1.3f)).coerceIn(.1f, 10f)
                                     }
                                 },
                             contentAlignment = Alignment.Center,
@@ -562,7 +578,7 @@ private fun CutPreview(session: CutSession) {
             }
             project.layers.forEach { l ->
                 if (session.position >= l.start && session.position < l.end) {
-                    LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx)
+                    LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx, live = live)
                 }
             }
         }
@@ -586,10 +602,19 @@ private fun layerHit(l: CutLayer, pose: CutPose, at: Offset, w: Float, h: Float)
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: Float, hPx: Float) {
+private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: Float, hPx: Float, live: LiveDelta) {
     val density = LocalDensity.current
     val pose = l.poseAt(session.position)
     val frame = if (selected) Modifier.border(1.dp, Color.White, RoundedCornerShape(4.dp)).padding(4.dp) else Modifier
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            if (selected) {
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(pose.x, pose.y)
+                translationX = live.x * wPx; translationY = live.y * hPx
+                scaleX = live.z; scaleY = live.z; rotationZ = live.r
+            }
+        },
+    ) {
     Box(Modifier.fillMaxSize().centerAt(pose.x * wPx, pose.y * hPx, (wPx * .9f).toInt())) {
         Box(Modifier.graphicsLayer { rotationZ = l.rotation; alpha = pose.alpha; scaleX = pose.scale; scaleY = pose.scale }.then(frame)) {
             when (l.kind) {
@@ -620,6 +645,7 @@ private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: 
                 }
             }
         }
+    }
     }
 }
 
