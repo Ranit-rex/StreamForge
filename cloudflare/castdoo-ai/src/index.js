@@ -48,6 +48,9 @@ export default {
       m.content[1].image_url.url.length<=2200000;
     if(!messages.length || messages.some(m=>!["user","assistant"].includes(m.role)||!(validText(m)||validImage(m)))) return json({error:"invalid_messages"},400);
     const hasImage=messages.some(m=>Array.isArray(m.content));
+    const lastUser=messages.filter(m=>m.role==="user").at(-1)?.content;
+    const identityQuestion=typeof lastUser==="string" && /^(?:hey[,! ]*)?(?:who\s+(?:are|r)\s+(?:you|u)|what(?:'s| is)\s+your\s+name|(?:tum|aap)\s+(?:kaun|kon)\s+ho|(?:apna|your)\s+(?:naam|name)\s+(?:batao|tell)|introduce\s+yourself)[?.!\s]*$/i.test(lastUser.trim());
+    if(identityQuestion)return json({answer:"I’m CastDoo AI, your AI assistant inside the CastDoo app.",thinking:level});
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
     const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
     const memory=typeof body.memory==="string"?body.memory.slice(0,800):"";
@@ -75,7 +78,7 @@ export default {
       let answer=result.choices?.[0]?.message?.content||"";
       // Provider models can hallucinate their own identity despite a system instruction.
       // Correct only false first-person GPT-4/ChatGPT identity claims; keep other content intact.
-      answer=answer.replace(/\b(?:I am|I'm|I’m)\s+(?:an?\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\s+(?:model|assistant))?\b/gi,"I’m CastDoo AI");
+      answer=answer.replace(/\\b(?:I am|I'm|I’m|my name is|this is)\\s+(?:an?\\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\\s+(?:model|assistant))?\\b/gi,"I’m CastDoo AI");
       return json({answer,model,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
