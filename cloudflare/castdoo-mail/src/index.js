@@ -108,6 +108,35 @@ export default {
         return json({ folder, messages: rows });
       } catch (_) { return json({ error: "Mailbox temporarily unavailable" }, 503); }
     }
+    if (request.method === "POST" && url.pathname === "/v1/mailbox") {
+      const authorization = request.headers.get("Authorization") || "";
+      if (!authorization.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
+      let user;
+      try { user = await verifyFirebaseIdToken(authorization.slice(7), env.FIREBASE_PROJECT_ID || PROJECT_ID); }
+      catch (_) { return json({ error: "Invalid or expired Firebase token" }, 401); }
+      if (user.email_verified !== true) return json({ error: "Verified Firebase email required" }, 403);
+      if (!env.DATABASE_URL) return json({ error: "Database not configured" }, 503);
+      if (Number(request.headers.get("Content-Length") || 0) > 2048) return json({ error: "Request too large" }, 413);
+      let input;
+      try { input = await request.json(); } catch (_) { return json({ error: "Invalid JSON" }, 400); }
+      const localPart = typeof input?.localPart === "string" ? input.localPart.trim().toLowerCase() : "";
+      if (!/^[a-z][a-z0-9._-]{2,29}$/.test(localPart) || /[._-]{2}/.test(localPart) || /[._-]$/.test(localPart))
+        return json({ error: "Invalid mailbox name" }, 400);
+      if (/^(admin|administrator|abuse|postmaster|support|security|billing|help|contact|root|system|noreply|no-reply|mail|info|webmaster|hostmaster|privacy|legal|staff|team|castdoo)$/.test(localPart))
+        return json({ error: "Reserved mailbox name" }, 400);
+      try {
+        const sql = await getMailDb(env);
+        const existing = await getMailbox(sql, user.sub);
+        if (existing) return json({ error: "Mailbox already assigned", address: existing.address }, 409);
+        const address = localPart + "@castdoo.com";
+        const rows = await sql`INSERT INTO castdoo_mail.mailboxes (firebase_uid, local_part, address, display_name)
+          VALUES (${user.sub}, ${localPart}, ${address}, ${localPart})
+          ON CONFLICT DO NOTHING RETURNING address, quota_bytes, used_bytes`;
+        if (!rows.length) return json({ error: "Mailbox name unavailable or already assigned" }, 409);
+        return json({ address: rows[0].address, quotaBytes: String(rows[0].quota_bytes),
+          usedBytes: String(rows[0].used_bytes) }, 201);
+      } catch (_) { return json({ error: "Mailbox provisioning unavailable" }, 503); }
+    }
     return json({ error: "Mail endpoints not enabled" }, 503);
   },
   async scheduled() { /* cleanup remains disabled until R2 + Neon transaction workflow is tested */ }
