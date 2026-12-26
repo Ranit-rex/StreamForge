@@ -5,6 +5,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -255,16 +257,22 @@ internal fun CastDooNewAiPopup(
         chat.put("notes", notes).put("results", results).put("timings", timings)
         save { it.put("chats", chats.put(chatId, chat.put("time", System.currentTimeMillis()))) }
     }
+    fun imageFile(name: String): java.io.File =
+        java.io.File(context.filesDir, "elora_chat_images").apply { mkdirs() }.resolve(name)
+    fun isImageRequest(message: String): Boolean =
+        Regex("(?i)\\\\b(generate|create|draw|make)\\\\b.{0,65}\\\\b(image|picture|photo|art|illustration|wallpaper|poster)\\\\b|\\\\b(image|picture|photo|art|illustration|wallpaper|poster)\\\\b.{0,40}\\\\b(generate|create|draw)\\\\b").containsMatchIn(message)
     fun askAi(question: String) {
         if (aiBusy) return
         val imageUri = selectedImage
         selectedImage = null
+        val generating = imageUri == null && isImageRequest(question)
         val user = FirebaseAuth.getInstance().currentUser
         if (user == null) { send(question, "Sign in to use CastDoo AI.", draft.trim() == question); return }
         aiBusy = true
         aiStarted = System.currentTimeMillis()
         aiElapsed = 0L
         send(if (imageUri == null) question else "[Image attached] $question", clear = draft.trim() == question)
+        val sentIndex = (chats.optJSONObject(current)?.optJSONArray("notes")?.length() ?: 1) - 1
         val requestChatId = current
         val history = JSONArray()
         // Use only saved Chat-mode exchanges, not device-control command outputs.
@@ -288,7 +296,7 @@ internal fun CastDooNewAiPopup(
                 val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
                 kotlin.concurrent.thread(name = "CastDooAiRequest") {
                     val answer = try {
-                        val conn = (java.net.URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/chat")
+                        val conn = (java.net.URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/" + if (generating) "image" else "chat")
                             .openConnection() as java.net.HttpURLConnection)
                         try {
                             conn.requestMethod = "POST"
@@ -298,6 +306,8 @@ internal fun CastDooNewAiPopup(
                             conn.setRequestProperty("Authorization", "Bearer $token")
                             conn.setRequestProperty("Content-Type", "application/json")
                             if (imageUri != null) {
+                                // Persist a compressed copy for the chat bubble after the picker URI expires.
+                                val savedName = java.util.UUID.randomUUID().toString() + ".jpg"
                                 val resolver = context.contentResolver
                                 val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                 resolver.openInputStream(imageUri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
@@ -311,6 +321,16 @@ internal fun CastDooNewAiPopup(
                                 bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, out)
                                 bitmap.recycle()
                                 if (out.size() > 1500000) throw IllegalArgumentException("Image too large")
+                                imageFile(savedName).writeBytes(out.toByteArray())
+                                mainHandler.post {
+                                    val chat = chats.optJSONObject(requestChatId)
+                                    if (chat != null) {
+                                        val images = chat.optJSONObject("images") ?: JSONObject()
+                                        images.put(sentIndex.toString(), savedName)
+                                        chat.put("images", images)
+                                        save { it.put("chats", chats.put(requestChatId, chat)) }
+                                    }
+                                }
                                 val encoded = android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
                                 val content = JSONArray()
                                     .put(JSONObject().put("type", "text").put("text", question.ifBlank { "Describe this image." }))
@@ -323,14 +343,29 @@ internal fun CastDooNewAiPopup(
                                     (0 until entries.length()).joinToString("; ") { entries.optString(it) }.take(800)
                                 })
                                 .put("instructions", prefs.getString("ai_instructions", "") ?: "").toString()
-                            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                            val requestBody = if (generating) JSONObject().put("prompt", question).toString() else body
+                            conn.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
                             val status = conn.responseCode
                             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
                             val response = stream?.bufferedReader()?.use { it.readText() } ?: "{}"
                             val payload = JSONObject(response)
-                            if (status in 200..299) payload.optString("answer").ifBlank { "No response from model." }
+                            if (status in 200..299 && generating) {
+                                val base64 = payload.optString("image")
+                                if (base64.isBlank()) "Image generation returned no image."
+                                else {
+                                    val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                                    if (bytes.size > 8_000_000) "Generated image is too large."
+                                    else {
+                                        val name = java.util.UUID.randomUUID().toString() + ".jpg"
+                                        imageFile(name).writeBytes(bytes)
+                                        "[Generated image:$name]"
+                                    }
+                                }
+                            } else if (status in 200..299) payload.optString("answer").ifBlank { "No response from model." }
                             else when (payload.optString("error")) {
                                 "provider_not_configured" -> "AI provider keys are not configured yet."
+                                "image_provider_not_configured" -> "Cloudflare image generation is not deployed yet."
+                                "image_generation_failed" -> "Cloudflare could not generate the image. Try again."
                                 "provider_rate_limited" -> "AI is busy. Please retry shortly."
                                 "unauthorized" -> "Session expired. Please sign in again."
                                 "provider_error" -> "Image/AI provider error ${payload.optInt("provider_status")}: ${payload.optString("provider_code")}. Try again."
@@ -620,7 +655,20 @@ if (messages.isEmpty()) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
                                     if (response && mode == "Agent") Text("CastDoo PING", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(bottom = 4.dp))
-                                    if (response && m.contains("```")) {
+                                    val chatImageName = if (!response) chats.optJSONObject(current)?.optJSONObject("images")?.optString(index.toString()).orEmpty()
+                                        else if (m.startsWith("[Generated image:") && m.endsWith("]")) m.removePrefix("[Generated image:").removeSuffix("]") else ""
+                                    val chatBitmap = remember(chatImageName) {
+                                        if (chatImageName.matches(Regex("[a-fA-F0-9-]{36}\\\\.jpg"))) runCatching {
+                                            android.graphics.BitmapFactory.decodeFile(imageFile(chatImageName).absolutePath)
+                                        }.getOrNull() else null
+                                    }
+                                    if (chatBitmap != null) Image(chatBitmap.asImageBitmap(),
+                                        if (response) "AI generated image" else "Uploaded image",
+                                        modifier = Modifier.widthIn(max = 300.dp).heightIn(max = 330.dp)
+                                            .clip(RoundedCornerShape(14.dp)))
+                                    if (response && m.startsWith("[Generated image:") && chatBitmap != null) {
+                                        Text("Image generated with Cloudflare AI", color = AiMuted, fontSize = 12.sp)
+                                    } else if (response && m.contains("```")) {
                                         val chunks = m.split("```")
                                         chunks.forEachIndexed { chunkIndex, chunk ->
                                             if (chunkIndex % 2 == 0) {
@@ -754,9 +802,22 @@ if (messages.isEmpty()) {
                     }
                     Spacer(Modifier.height(8.dp))
                 }
-                if (selectedImage != null && mode == "Chat") Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
-                    Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
+                if (selectedImage != null && (mode == "Chat" || mode == "Agent")) {
+                    val preview = remember(selectedImage) {
+                        runCatching {
+                            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 4 }
+                            context.contentResolver.openInputStream(selectedImage!!)?.use {
+                                android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                            }
+                        }.getOrNull()
+                    }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (preview != null) Image(preview.asImageBitmap(), "Selected image preview",
+                            modifier = Modifier.size(78.dp).clip(RoundedCornerShape(12.dp)))
+                        Text("Image ready to send", color = AiBlue, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                        Text("✕", color = AiMuted, modifier = Modifier.clickable { selectedImage = null }.padding(12.dp))
+                    }
                 }
                 if (mode == "Chat" || mode == "Agent") AiEffortPanel(
                     ai, effortOpen, thinking,
