@@ -83,6 +83,8 @@ private data class NewAiMenuItem(val label: String, val icon: ImageVector)
 private val NewAiMenu = listOf(
     NewAiMenuItem("Commands", CreatorIcons.TerminalWindow),
     NewAiMenuItem("Automations", CreatorIcons.Lightning),
+    NewAiMenuItem("EloraCode", CreatorIcons.TerminalWindow),
+    NewAiMenuItem("Repositories", CreatorIcons.FolderOpen),
     NewAiMenuItem("Projects", CreatorIcons.FolderOpen),
     NewAiMenuItem("Usage & limits", CreatorIcons.ChartBar),
     NewAiMenuItem("Memory", CreatorIcons.Bookmark),
@@ -826,11 +828,12 @@ if (messages.isEmpty()) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Chat", "Agent", "Options").forEach { destination ->
+                listOf("Chat", "Agent", "EloraCode", "Options").forEach { destination ->
                     val active = (destination == "Options" && drawerOpen) || (destination != "Options" && mode == destination)
                     val icon = when(destination) {
                         "Chat" -> Icons.Default.Home
                         "Agent" -> CreatorIcons.Sparkle
+                        "EloraCode" -> CreatorIcons.TerminalWindow
                         else -> CreatorIcons.SlidersHorizontal
                     }
                     Column(
@@ -839,6 +842,7 @@ if (messages.isEmpty()) {
                             .background(if(active) AiPanelHigh else Color.Transparent)
                             .clickable {
                                 if(destination == "Options") drawerOpen = true
+                                else if(destination == "EloraCode") { drawerOpen = false; panel = "EloraCode" }
                                 else { drawerOpen = false; selectMode(destination) }
                             }
                             .padding(vertical = 5.dp),
@@ -1138,6 +1142,51 @@ if (messages.isEmpty()) {
                                 }
                             }
                         }
+                        "EloraCode", "Repositories" -> {
+                            val root = remember(uid) { java.io.File(context.filesDir, "elora_repositories/" + (uid ?: "guest")).apply { mkdirs() } }
+                            var repoName by remember { mutableStateOf("my-project") }
+                            var fileName by remember { mutableStateOf("README.md") }
+                            var editor by remember { mutableStateOf("") }
+                            var selectedRepo by remember { mutableStateOf("") }
+                            AiNote(ai, "Local code repositories on this phone. No cloud sync or terminal execution yet.")
+                            AiField(ai, repoName, { repoName = it.take(48) }, "Repository name")
+                            AiButton(ai, "Create / open repository") {
+                                val name = repoName.trim()
+                                if (!name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) toast = "Invalid repository name"
+                                else {
+                                    java.io.File(root, name).mkdirs()
+                                    selectedRepo = name
+                                    toast = "Opened $name"
+                                }
+                            }
+                            root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { folder ->
+                                action("📁 " + folder.name) { selectedRepo = folder.name }
+                            }
+                            if (selectedRepo.isNotBlank()) {
+                                Text("Repository: $selectedRepo", color = AiText, fontWeight = FontWeight.Bold)
+                                AiField(ai, fileName, { fileName = it.take(80) }, "File name e.g. main.py")
+                                AiButton(ai, "Open file") {
+                                    if (!fileName.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) || fileName == "." || fileName == "..") toast = "Invalid filename"
+                                    else editor = java.io.File(java.io.File(root, selectedRepo), fileName).takeIf { it.isFile }?.readText()?.take(200000) ?: ""
+                                }
+                                AiField(ai, editor, { editor = it.take(200000) }, "Edit code", minHeight = 180)
+                                AiButton(ai, "Save local file") {
+                                    if (!fileName.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) || fileName == "." || fileName == "..") toast = "Invalid filename"
+                                    else {
+                                        java.io.File(java.io.File(root, selectedRepo), fileName).writeText(editor)
+                                        toast = "Saved $fileName locally"
+                                    }
+                                }
+                                AiButton(ai, "Ask Elora to edit this code") {
+                                    panel = ""
+                                    selectMode("Chat")
+                                    draft = "Improve this code from file $fileName in project $selectedRepo. Return revised code: " + editor.take(12000)
+                                }
+                                java.io.File(root, selectedRepo).listFiles()?.filter { it.isFile }?.forEach { file ->
+                                    action("📄 " + file.name) { fileName = file.name; editor = file.readText().take(200000) }
+                                }
+                            }
+                        }
                         "Automations" -> {
                             AiNote(ai, "Say “run” and the routine name, or run one from here.")
                             AiButton(ai, "Create automation") { panel = "New automation" }
@@ -1157,10 +1206,23 @@ if (messages.isEmpty()) {
                         "New automation" -> {
                             var steps by remember { mutableStateOf("") }
                             field()
-                            AiNote(ai, "Combine supported commands with “and”.")
-                            AiField(ai, steps, { steps = it.take(512) }, "Set 720p and 30 fps and open studio", minHeight = 88)
-                            val plan = CastDooBot.plan(steps, emptyMap())
-                            if (steps.isNotBlank()) AiCard(ai) {
+                            AiNote(ai, "Add supported CastDoo action blocks or describe the steps in natural language.")
+                            val blocks = remember { mutableStateListOf<String>() }
+                            blocks.forEachIndexed { index, block ->
+                                AiCard(ai) {
+                                    Text("${index + 1}. $block", color = AiText)
+                                    AiChip(ai, "Remove") { blocks.removeAt(index) }
+                                }
+                            }
+                            AiChips {
+                                AiChip(ai, "+ 720p") { blocks.add("set 720p") }
+                                AiChip(ai, "+ 30 fps") { blocks.add("set 30 fps") }
+                                AiChip(ai, "+ Studio") { blocks.add("open studio") }
+                            }
+                            AiField(ai, steps, { steps = it.take(512) }, "Or describe workflow in words", minHeight = 88)
+                            val workflow = if (steps.isNotBlank()) steps else blocks.joinToString(" and ")
+                            val plan = CastDooBot.plan(workflow, emptyMap())
+                            if (workflow.isNotBlank()) AiCard(ai) {
                                 Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = ai.text, fontSize = 15.sp, lineHeight = 21.sp)
                             }
                             AiButton(ai, "Save routine") {
@@ -1169,9 +1231,9 @@ if (messages.isEmpty()) {
                                     !name.matches(Regex("[\\p{L}\\p{M}0-9]+(?: [\\p{L}\\p{M}0-9]+)*")) || name.length > 36 ->
                                         toast = "Use a short name with letters or numbers"
                                     name in routines || name in CreatorCommands.presets -> toast = "Choose a different name"
-                                    plan == null || steps.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
+                                    plan == null || workflow.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
                                     else -> {
-                                        save { it.put("automations", routinesJson.put(name, steps.trim())) }
+                                        save { it.put("automations", routinesJson.put(name, workflow.trim())) }
                                         panel = "Automations"
                                     }
                                 }
