@@ -522,6 +522,7 @@ internal fun CastDooNewAiPopup(
     BackHandler {
         when {
             panel.isNotEmpty() -> panel = ""
+            mode == "EloraCode" -> selectMode("Chat")
             drawerOpen -> drawerOpen = false
             else -> onDismiss()
         }
