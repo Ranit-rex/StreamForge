@@ -1,0 +1,11 @@
+name = "castdoo-mail-api"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+FIREBASE_PROJECT_ID = "castdoo"
+
+[[r2_buckets]]
+binding = "MAIL_BUCKET"
+bucket_name = "castdoo-mail-private"
