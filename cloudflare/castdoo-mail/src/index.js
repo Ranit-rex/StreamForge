@@ -35,6 +35,16 @@ async function verifyFirebaseIdToken(token, projectId) {
   if (!ok) throw Error("Invalid signature");
   return payload;
 }
+async function getMailDb(env) {
+  if (!env.DATABASE_URL) return null;
+  const { neon } = await import("@neondatabase/serverless");
+  return neon(env.DATABASE_URL);
+}
+async function getMailbox(sql, uid) {
+  const rows = await sql`SELECT id, address, display_name, quota_bytes, used_bytes, status
+    FROM castdoo_mail.mailboxes WHERE firebase_uid = ${uid} LIMIT 1`;
+  return rows[0] || null;
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -51,6 +61,38 @@ export default {
         const user = await verifyFirebaseIdToken(authorization.slice(7), env.FIREBASE_PROJECT_ID || PROJECT_ID);
         return json({ uid: user.sub, email: user.email || null, emailVerified: user.email_verified === true });
       } catch (_) { return json({ error: "Invalid or expired Firebase token" }, 401); }
+    }
+    if (request.method === "GET" && (url.pathname === "/v1/mailbox" || url.pathname === "/v1/messages")) {
+      const authorization = request.headers.get("Authorization") || "";
+      if (!authorization.startsWith("Bearer ")) return json({ error: "Unauthorized" }, 401);
+      let user;
+      try { user = await verifyFirebaseIdToken(authorization.slice(7), env.FIREBASE_PROJECT_ID || PROJECT_ID); }
+      catch (_) { return json({ error: "Invalid or expired Firebase token" }, 401); }
+      if (!env.DATABASE_URL) return json({ error: "Database not configured" }, 503);
+      try {
+        const sql = await getMailDb(env);
+        const mailbox = await getMailbox(sql, user.sub);
+        if (!mailbox) return json({ error: "Mailbox not provisioned" }, 404);
+        if (mailbox.status !== "active") return json({ error: "Mailbox unavailable" }, 403);
+        if (url.pathname === "/v1/mailbox") {
+          return json({ address: mailbox.address, displayName: mailbox.display_name,
+            quotaBytes: String(mailbox.quota_bytes), usedBytes: String(mailbox.used_bytes) });
+        }
+        const folder = url.searchParams.get("folder") || "inbox";
+        if (!["inbox", "sent", "drafts", "trash", "spam"].includes(folder))
+          return json({ error: "Invalid folder" }, 400);
+        const limit = Math.min(50, Math.max(1, Number.parseInt(url.searchParams.get("limit") || "25", 10) || 25));
+        const rows = await sql`SELECT m.id, m.sender_address, m.subject, m.received_at, m.sent_at,
+          m.expires_at, e.is_read, e.is_starred
+          FROM castdoo_mail.mailbox_entries e
+          JOIN castdoo_mail.messages m ON m.id = e.message_id
+          WHERE e.mailbox_id = ${mailbox.id} AND m.mailbox_id = ${mailbox.id}
+            AND e.folder = ${folder} AND e.deleted_at IS NULL
+            AND m.deleted_at IS NULL AND m.expires_at > now()
+          ORDER BY COALESCE(m.received_at, m.sent_at, m.created_at) DESC, m.id DESC
+          LIMIT ${limit}`;
+        return json({ folder, messages: rows });
+      } catch (_) { return json({ error: "Mailbox temporarily unavailable" }, 503); }
     }
     return json({ error: "Mail endpoints not enabled" }, 503);
   },
