@@ -260,7 +260,7 @@ internal fun CastDooNewAiPopup(
     fun imageFile(name: String): java.io.File =
         java.io.File(context.filesDir, "elora_chat_images").apply { mkdirs() }.resolve(name)
     fun isImageRequest(message: String): Boolean =
-        Regex("(?i)\\\\b(generate|create|draw|make)\\\\b.{0,65}\\\\b(image|picture|photo|art|illustration|wallpaper|poster)\\\\b|\\\\b(image|picture|photo|art|illustration|wallpaper|poster)\\\\b.{0,40}\\\\b(generate|create|draw)\\\\b").containsMatchIn(message)
+        Regex("(?i)\\b(generate|create|draw|make)\\b.{0,65}\\b(image|picture|photo|art|illustration|wallpaper|poster)\\b|\\b(image|picture|photo|art|illustration|wallpaper|poster)\\b.{0,40}\\b(generate|create|draw)\\b").containsMatchIn(message)
     fun askAi(question: String) {
         if (aiBusy) return
         val imageUri = selectedImage
@@ -658,7 +658,7 @@ if (messages.isEmpty()) {
                                     val chatImageName = if (!response) chats.optJSONObject(current)?.optJSONObject("images")?.optString(index.toString()).orEmpty()
                                         else if (m.startsWith("[Generated image:") && m.endsWith("]")) m.removePrefix("[Generated image:").removeSuffix("]") else ""
                                     val chatBitmap = remember(chatImageName) {
-                                        if (chatImageName.matches(Regex("[a-fA-F0-9-]{36}\\\\.jpg"))) runCatching {
+                                        if (chatImageName.matches(Regex("[a-fA-F0-9-]{36}\\.jpg"))) runCatching {
                                             android.graphics.BitmapFactory.decodeFile(imageFile(chatImageName).absolutePath)
                                         }.getOrNull() else null
                                     }
