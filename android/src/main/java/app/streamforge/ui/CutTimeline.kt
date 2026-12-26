@@ -304,6 +304,16 @@ private fun Ruler(session: CutSession, pxPerMs: Float, centre: Float) {
             drawCircle(cutMuted.copy(alpha = .7f), 1.5.dp.toPx(), Offset(x + step * pxPerMs / 2, baseline - 4.dp.toPx()))
             t += step
         }
+        session.project.markers.forEach { m ->
+            val x = centre + (m - session.position) * pxPerMs
+            if (x > -10f && x < size.width + 10f) {
+                val r = 4.dp.toPx()
+                val diamond = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(x, 1.dp.toPx()); lineTo(x + r, 1.dp.toPx() + r); lineTo(x, 1.dp.toPx() + 2 * r); lineTo(x - r, 1.dp.toPx() + r); close()
+                }
+                drawPath(diamond, cutYellow)
+            }
+        }
     }
 }
 

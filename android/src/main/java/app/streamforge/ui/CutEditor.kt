@@ -334,15 +334,15 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
                 Text("  / " + cutSeconds(project.duration), color = cutMuted, fontSize = 13.sp)
             }
             IconButton(onClick = {
-                val starts = project.clips.indices.map { project.startOf(it) }
-                session.seek(starts.lastOrNull { it < session.position - 300 } ?: 0L)
+                val starts = project.clips.indices.map { project.startOf(it) } + project.markers
+                session.seek(starts.filter { it < session.position - 300 }.maxOrNull() ?: 0L)
             }) { Icon(Icons.Filled.SkipPrevious, "Previous clip", tint = cutText, modifier = Modifier.size(28.dp)) }
             IconButton(onClick = { session.toggle() }, enabled = project.clips.isNotEmpty() && session.player != null, modifier = Modifier.size(46.dp)) {
                 Icon(if (session.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (session.playing) "Pause" else "Play", tint = cutText, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = {
-                val starts = project.clips.indices.map { project.startOf(it) } + project.duration
-                session.seek(starts.firstOrNull { it > session.position + 300 }?.let { it.coerceAtMost(project.duration - 1) } ?: project.duration)
+                val starts = project.clips.indices.map { project.startOf(it) } + project.markers + project.duration
+                session.seek(starts.filter { it > session.position + 300 }.minOrNull()?.let { it.coerceAtMost(project.duration - 1) } ?: project.duration)
             }) { Icon(Icons.Filled.SkipNext, "Next clip", tint = cutText, modifier = Modifier.size(28.dp)) }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { panel = CutPanel.CANVAS }) { Icon(Icons.Outlined.Tune, "Canvas", tint = cutText) }
@@ -649,6 +649,13 @@ private fun CutPreview(session: CutSession) {
             Canvas(Modifier.fillMaxSize()) {
                 if (live.snapX) drawLine(cutYellow, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.5.dp.toPx())
                 if (live.snapY) drawLine(cutYellow, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.5.dp.toPx())
+                if (session.grid) {
+                    val line = Color(0x66FFFFFF)
+                    for (i in 1..2) {
+                        drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
+                        drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
+                    }
+                }
             }
         }
     }
@@ -711,7 +718,7 @@ private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: 
                     val fontSp = with(density) { (l.size * hPx).toSp() }
                     val base = TextStyle(
                         color = Color(l.color), fontSize = fontSp, textAlign = TextAlign.Center,
-                        fontFamily = when (l.font) { "Serif" -> FontFamily.Serif; "Mono" -> FontFamily.Monospace; "Script" -> FontFamily.Cursive; else -> FontFamily.SansSerif },
+                        fontFamily = FontFamily(android.graphics.Typeface.create(cutFontName(l.font), android.graphics.Typeface.NORMAL)),
                         fontWeight = if (l.bold && l.kind == LayerKind.TEXT) FontWeight.Bold else FontWeight.Normal,
                         shadow = if (l.outline && l.kind == LayerKind.TEXT) androidx.compose.ui.graphics.Shadow(Color.Black, Offset(0f, 0f), 10f) else null,
                     )
@@ -765,6 +772,8 @@ private fun ToolBar(
                 ToolButton(Icons.Outlined.EmojiEmotions, "Stickers") { open(CutPanel.STICKERS) }
                 ToolButton(Icons.Outlined.AddPhotoAlternate, "Overlay", onClick = addPhoto)
                 ToolButton(Icons.Outlined.AspectRatio, "Canvas") { open(CutPanel.CANVAS) }
+                ToolButton(Icons.Outlined.Bookmark, "Marker") { session.toggleMarker() }
+                ToolButton(Icons.Outlined.GridOn, if (session.grid) "Grid on" else "Grid") { session.grid = !session.grid }
                 BarDivider()
                 ToolButton(Icons.Outlined.HighQuality, "Quality") { open(CutPanel.QUALITY) }
             }
@@ -784,6 +793,7 @@ private fun ToolBar(
                 if (c?.moved == true) ToolButton(Icons.Outlined.RestartAlt, "Reset") { c.let { x -> session.updateClip(x.id) { it.copy(tx = 0f, ty = 0f, zoom = 1f) } } }
                 ToolButton(Icons.Outlined.Rotate90DegreesCw, "Rotate") { c?.let { x -> session.updateClip(x.id) { it.copy(rotation = (it.rotation + 90) % 360) } } }
                 ToolButton(Icons.Outlined.Flip, "Mirror") { c?.let { x -> session.updateClip(x.id) { it.copy(mirror = !it.mirror) } } }
+                ToolButton(Icons.Outlined.Flip, "Flip") { c?.let { x -> session.updateClip(x.id) { it.copy(flipV = !it.flipV) } } }
                 ToolButton(Icons.Outlined.FitScreen, if (c?.fill == true) "Fit" else "Fill") { c?.let { x -> session.updateClip(x.id) { it.copy(fill = !it.fill) } } }
                 ToolButton(Icons.Outlined.Gradient, if (c?.fade == true) "Fade on" else "Fade") { c?.let { x -> session.updateClip(x.id) { it.copy(fade = !it.fade) } } }
                 ToolButton(Icons.Outlined.AcUnit, "Freeze", enabled = c?.image == false) { scope.launch { session.freezeFrame() } }
@@ -888,7 +898,11 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
             LabeledSlider("Brightness", clip.brightness, -.5f..0.5f, "${(clip.brightness * 200).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(brightness = v) } }, { session.commit() })
             LabeledSlider("Contrast", clip.contrast, -.5f..0.5f, "${(clip.contrast * 200).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(contrast = v) } }, { session.commit() })
             LabeledSlider("Saturation", clip.saturation, -100f..100f, "${clip.saturation.roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(saturation = v) } }, { session.commit() })
-            Chip("Reset", false) { session.updateClip(clip.id) { it.copy(brightness = 0f, contrast = 0f, saturation = 0f, filter = "None") } }
+            LabeledSlider("Hue", clip.hue, -180f..180f, "${clip.hue.roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(hue = v) } }, { session.commit() })
+            LabeledSlider("Temperature", clip.temp, -1f..1f, "${(clip.temp * 100).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(temp = v) } }, { session.commit() })
+            LabeledSlider("Tint", clip.tint, -1f..1f, "${(clip.tint * 100).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(tint = v) } }, { session.commit() })
+            LabeledSlider("Vignette", clip.vignette, 0f..1f, "${(clip.vignette * 100).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(vignette = v) } }, { session.commit() })
+            Chip("Reset", false) { session.updateClip(clip.id) { it.copy(brightness = 0f, contrast = 0f, saturation = 0f, hue = 0f, temp = 0f, tint = 0f, vignette = 0f, filter = "None") } }
         } else close()
         CutPanel.CANVAS -> PanelFrame("Canvas", close) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -909,6 +923,13 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
             Text("Shows around a clip that does not fill the frame. Use Fill on a clip to crop it to the frame.", color = cutMuted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
         }
         CutPanel.TEXT_STYLE -> if (layer != null) PanelFrame("Text style", close) {
+            Text("Looks", color = cutMuted, fontSize = 12.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                cutTextTemplates.forEach { t ->
+                    Chip(t.name, false) { session.updateLayer(layer.id) { it.copy(color = t.color, bold = t.bold, outline = t.outline, box = t.box, font = t.font, size = t.size) } }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 cutTextColors.forEach { col ->
                     Box(Modifier.size(32.dp).clip(CircleShape).background(Color(col))
@@ -932,7 +953,7 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
         CutPanel.STICKERS -> PanelFrame("Stickers", close) {
             Chip("Add a video or photo overlay", false) { close(); pickPhoto() }
             Spacer(Modifier.height(6.dp))
-            LazyVerticalGrid(GridCells.Fixed(8), Modifier.height(150.dp)) {
+            LazyVerticalGrid(GridCells.Fixed(8), Modifier.height(190.dp)) {
                 items(cutStickers) { e ->
                     Box(Modifier.aspectRatio(1f).clickable { session.addSticker(e); close() }, contentAlignment = Alignment.Center) {
                         Text(e, fontSize = 26.sp)
@@ -962,11 +983,8 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
             }
         } else close()
         CutPanel.QUALITY -> PanelFrame("Video quality", close) {
-            Text("Used when you export.", color = cutMuted, fontSize = 12.sp)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(480, 720, 1080).forEach { Chip("${it}p", quality.shortEdge == it) { setQuality(quality.copy(shortEdge = it)) } }
-                listOf(24, 30, 60).forEach { Chip("$it fps", quality.fps == it) { setQuality(quality.copy(fps = it)) } }
-            }
+            Text("Used when you export. The preview always plays at 720p.", color = cutMuted, fontSize = 12.sp)
+            ExportChoices(session.project, quality, setQuality)
         }
         CutPanel.TRANSITION -> if (clip != null) PanelFrame("Transition", close) {
             Text("Plays between this clip and the next one.", color = cutMuted, fontSize = 12.sp)
@@ -1057,6 +1075,33 @@ private fun RenameDialog(initial: String, onDone: (String) -> Unit, onCancel: ()
     )
 }
 
+/** Resolution, frame rate, quality and codec, with the size the file will roughly be. */
+@Composable
+private fun ExportChoices(project: CutProject, settings: CutExportSettings, change: (CutExportSettings) -> Unit) {
+    Text("Resolution", color = cutMuted, fontSize = 12.sp)
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(480 to "480p", 720 to "720p", 1080 to "1080p", 1440 to "2K", 2160 to "4K").forEach { (edge, label) ->
+            Chip(label, settings.shortEdge == edge) { change(settings.copy(shortEdge = edge)) }
+        }
+    }
+    Text("Quality", color = cutMuted, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Standard", "High", "Max").forEachIndexed { i, label -> Chip(label, settings.quality == i) { change(settings.copy(quality = i)) } }
+    }
+    Text("Frame rate", color = cutMuted, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(24, 30, 60).forEach { Chip("$it fps", settings.fps == it) { change(settings.copy(fps = it)) } }
+    }
+    Text("Format", color = cutMuted, fontSize = 12.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("H.264 (works everywhere)", !settings.hevc) { change(settings.copy(hevc = false)) }
+        Chip("HEVC (smaller)", settings.hevc) { change(settings.copy(hevc = true)) }
+    }
+    val (w, h) = project.frame(settings.shortEdge)
+    val megabytes = settings.bitrate(w, h) / 8.0 * project.duration / 1000.0 / 1_000_000.0
+    Text("${w}×$h · ${cutClock(project.duration)} · about ${if (megabytes < 10) "%.1f".format(java.util.Locale.US, megabytes) else megabytes.roundToInt().toString()} MB", color = cutMuted, fontSize = 12.sp)
+}
+
 @Composable
 private fun ExportDialog(session: CutSession, exporter: CutExporter, settings: CutExportSettings, change: (CutExportSettings) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
@@ -1073,16 +1118,7 @@ private fun ExportDialog(session: CutSession, exporter: CutExporter, settings: C
                     }
                     exporter.completed != null -> Text("Your video is in Movies/CastDoo.", color = cutText)
                     else -> {
-                        Text("Resolution", color = cutMuted, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(480, 720, 1080).forEach { Chip("${it}p", settings.shortEdge == it) { change(settings.copy(shortEdge = it)) } }
-                        }
-                        Text("Frame rate", color = cutMuted, fontSize = 12.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(24, 30, 60).forEach { Chip("$it fps", settings.fps == it) { change(settings.copy(fps = it)) } }
-                        }
-                        val (w, h) = session.project.frame(settings.shortEdge)
-                        Text("${w}×$h · ${cutClock(session.project.duration)}", color = cutMuted, fontSize = 12.sp)
+                        ExportChoices(session.project, settings, change)
                     }
                 }
             }

@@ -76,7 +76,7 @@ import kotlin.math.roundToInt
 
 /** Drawing helpers shared with the preview: font name -> Android typeface family. */
 internal fun cutTypeface(layer: CutLayer): Typeface = Typeface.create(
-    when (layer.font) { "Serif" -> "serif"; "Mono" -> "monospace"; "Script" -> "cursive"; else -> "sans-serif" },
+    cutFontName(layer.font),
     if (layer.bold && layer.kind == LayerKind.TEXT) Typeface.BOLD else Typeface.NORMAL,
 )
 
@@ -203,6 +203,25 @@ internal fun renderBackgroundBitmap(bg: CutBackground, w: Int, h: Int, shownAspe
     return out
 }
 
+/** A soft dark edge around the frame, drawn once at a small size and stretched over the whole picture. */
+@OptIn(UnstableApi::class)
+private class CutVignetteOverlay(private val strength: Float, private val w: Int, private val h: Int) : BitmapOverlay() {
+    private val bitmap: Bitmap by lazy {
+        val bw = max(8, w / 4); val bh = max(8, h / 4)
+        val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+        val radius = kotlin.math.hypot(bw.toFloat(), bh.toFloat()) / 2f
+        val paint = Paint().apply {
+            shader = android.graphics.RadialGradient(bw / 2f, bh / 2f, radius,
+                intArrayOf(0x00000000, 0x00000000, ((strength * 215f).toInt() shl 24)), floatArrayOf(0f, .4f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        }
+        Canvas(bmp).drawRect(0f, 0f, bw.toFloat(), bh.toFloat(), paint)
+        bmp
+    }
+    override fun getBitmap(presentationTimeUs: Long): Bitmap = bitmap
+    override fun getOverlaySettings(presentationTimeUs: Long): OverlaySettings =
+        OverlaySettings.Builder().setScale(w.toFloat() / bitmap.width, h.toFloat() / bitmap.height).build()
+}
+
 /** Paints the chosen background over the letterbox bars, per clip, for the length of that clip. */
 @OptIn(UnstableApi::class)
 private class CutBackgroundOverlay(private val project: CutProject, private val w: Int, private val h: Int) : BitmapOverlay() {
@@ -251,8 +270,8 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
             video.add(linked.second)
         }
     }
-    if (clip.rotation != 0 || clip.mirror) video.add(ScaleAndRotateTransformation.Builder()
-        .setRotationDegrees(clip.rotation.toFloat()).setScale(if (clip.mirror) -1f else 1f, 1f).build())
+    if (clip.rotation != 0 || clip.mirror || clip.flipV) video.add(ScaleAndRotateTransformation.Builder()
+        .setRotationDegrees(clip.rotation.toFloat()).setScale(if (clip.mirror) -1f else 1f, if (clip.flipV) -1f else 1f).build())
     if (clip.cropped) video.add(Crop(-1f + 2f * clip.cropL, 1f - 2f * clip.cropR, -1f + 2f * clip.cropB, 1f - 2f * clip.cropT))
     video.add(Presentation.createForWidthAndHeight(w, h,
         if (clip.fill) Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
@@ -262,7 +281,8 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
             override fun getMatrix(presentationTimeUs: Long) = android.graphics.Matrix().apply { setScale(z, z); postTranslate(dx, dy) }
         })
     }
-    if (clip.transition == "Zoom" || clip.transition == "Slide" || previous == "Slide" || previous == "Zoom") {
+    val moving = setOf("Zoom", "Slide", "Slide up", "Shrink")
+    if (clip.transition in moving || previous in moving) {
         val length = clip.length
         val out = clip.transition
         val into = previous
@@ -272,12 +292,36 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
                 val leaving = (1f - (length - t) / 300f).coerceIn(0f, 1f)
                 val entering = (1f - t / 300f).coerceIn(0f, 1f)
                 var scale = 1f
-                var shift = 0f
-                if (out == "Zoom") scale *= 1f + leaving * leaving * .5f
-                if (into == "Zoom") scale *= 1f + entering * entering * .5f * -.4f + 0f
-                if (out == "Slide") shift -= leaving
-                if (into == "Slide") shift += entering
-                return android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(2f * shift, 0f) }
+                var sx = 0f
+                var sy = 0f
+                when (out) {
+                    "Zoom" -> scale *= 1f + leaving * leaving * .5f
+                    "Slide" -> sx -= leaving
+                    "Slide up" -> sy += leaving
+                    "Shrink" -> scale *= 1f - leaving * .4f
+                }
+                when (into) {
+                    "Zoom" -> scale *= 1f - entering * entering * .2f
+                    "Slide" -> sx += entering
+                    "Slide up" -> sy -= entering
+                    "Shrink" -> scale *= 1f - entering * .4f
+                }
+                return android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(2f * sx, 2f * sy) }
+            }
+        })
+    }
+    if (clip.transition == "Flash" || previous == "Flash") {
+        val length = clip.length
+        val out = clip.transition == "Flash"
+        val into = previous == "Flash"
+        video.add(object : RgbMatrix {
+            override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+                val t = (presentationTimeUs / 1000L - offsetMs).coerceIn(0L, length)
+                var k = 0f
+                if (out) k = max(k, (1f - (length - t) / 260f).coerceIn(0f, 1f))
+                if (into) k = max(k, (1f - t / 260f).coerceIn(0f, 1f))
+                val g = 1f + 3.5f * k
+                return floatArrayOf(g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, 1f)
             }
         })
     }
@@ -299,21 +343,75 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
         "Soft blur" -> video.add(GaussianBlur(2.5f))
         "Blur" -> video.add(GaussianBlur(6f))
         "Heavy blur" -> video.add(GaussianBlur(12f))
+        "Glow" -> { video.add(Brightness(.05f)); video.add(Contrast(-.08f)); video.add(GaussianBlur(1.5f)) }
+        "Zoom in", "Zoom out" -> {
+            val length = clip.length
+            val inward = clip.fx == "Zoom in"
+            video.add(object : MatrixTransformation {
+                override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+                    val p = ((presentationTimeUs / 1000L - offsetMs).coerceIn(0L, length)).toFloat() / length
+                    val z = if (inward) 1f + .15f * p else 1.15f - .15f * p
+                    return android.graphics.Matrix().apply { setScale(z, z) }
+                }
+            })
+        }
+        "Pulse" -> video.add(object : MatrixTransformation {
+            override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+                val z = 1f + .05f * kotlin.math.sin((presentationTimeUs / 1000L) * 2f * Math.PI.toFloat() / 700f)
+                return android.graphics.Matrix().apply { setScale(z, z) }
+            }
+        })
+        "Shake" -> video.add(object : MatrixTransformation {
+            override fun getMatrix(presentationTimeUs: Long): android.graphics.Matrix {
+                val ms = (presentationTimeUs / 1000L).toFloat()
+                return android.graphics.Matrix().apply { setScale(1.05f, 1.05f); postTranslate(.012f * kotlin.math.sin(ms / 37f), .012f * kotlin.math.cos(ms / 53f)) }
+            }
+        })
+        "Flash" -> video.add(object : RgbMatrix {
+            override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+                val phase = (presentationTimeUs / 1000L) % 1000L
+                val g = 1f + 2.5f * (1f - phase / 180f).coerceIn(0f, 1f)
+                return floatArrayOf(g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, 1f)
+            }
+        })
+        "Strobe" -> video.add(object : RgbMatrix {
+            override fun getMatrix(presentationTimeUs: Long, useHdr: Boolean): FloatArray {
+                val g = if ((presentationTimeUs / 1000L / 120L) % 2L == 0L) 1f else .5f
+                return floatArrayOf(g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, 1f)
+            }
+        })
     }
+    fun rgb(r: Float, g: Float, b: Float) = RgbAdjustment.Builder().setRedScale(r).setGreenScale(g).setBlueScale(b).build()
+    fun sat(v: Float) = HslAdjustment.Builder().adjustSaturation(v).build()
     when (clip.filter) {
         "Mono" -> video.add(RgbFilter.createGrayscaleFilter())
         "Invert" -> video.add(RgbFilter.createInvertedFilter())
         "Warm" -> video.add(RgbAdjustment.Builder().setRedScale(1.18f).setBlueScale(.78f).build())
         "Cool" -> video.add(RgbAdjustment.Builder().setBlueScale(1.25f).setRedScale(.8f).build())
-        "Vivid" -> video.add(HslAdjustment.Builder().adjustSaturation(35f).build())
-        "Film" -> {
-            video.add(Contrast(.14f))
-            video.add(HslAdjustment.Builder().adjustSaturation(-20f).build())
-        }
+        "Vivid" -> video.add(sat(35f))
+        "Film" -> { video.add(Contrast(.14f)); video.add(sat(-20f)) }
+        "Sepia" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(rgb(1.18f, .97f, .72f)) }
+        "Noir" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(Contrast(.35f)) }
+        "Fade" -> { video.add(Contrast(-.2f)); video.add(Brightness(.08f)) }
+        "Matte" -> { video.add(Contrast(-.15f)); video.add(sat(-15f)); video.add(Brightness(.04f)) }
+        "Pop" -> { video.add(sat(55f)); video.add(Contrast(.12f)) }
+        "Sunset" -> { video.add(rgb(1.2f, 1f, .8f)); video.add(sat(20f)) }
+        "Golden" -> { video.add(rgb(1.15f, 1.08f, .8f)); video.add(Brightness(.04f)) }
+        "Fresh" -> { video.add(sat(25f)); video.add(Brightness(.05f)); video.add(rgb(1f, 1.05f, 1f)) }
+        "Dreamy" -> { video.add(Brightness(.08f)); video.add(Contrast(-.1f)); video.add(sat(10f)); video.add(GaussianBlur(1.2f)) }
+        "Cinema" -> { video.add(Contrast(.2f)); video.add(sat(-25f)); video.add(rgb(1f, 1f, 1.05f)) }
+        "Teal orange" -> { video.add(rgb(1.12f, 1f, .92f)); video.add(Contrast(.1f)) }
+        "Cyber" -> { video.add(rgb(1.1f, .85f, 1.3f)); video.add(sat(30f)) }
+        "Retro" -> { video.add(rgb(1.1f, 1f, .85f)); video.add(Contrast(-.1f)); video.add(sat(-20f)) }
+        "Bleach" -> { video.add(sat(-45f)); video.add(Contrast(.25f)) }
+        "Moody" -> { video.add(Brightness(-.1f)); video.add(Contrast(.2f)); video.add(sat(-10f)); video.add(rgb(1f, 1f, 1.08f)) }
     }
+    if (clip.hue != 0f) video.add(HslAdjustment.Builder().adjustHue(clip.hue.coerceIn(-180f, 180f)).build())
+    if (clip.temp != 0f || clip.tint != 0f) video.add(rgb(1f + .3f * clip.temp, 1f - .25f * clip.tint, 1f - .3f * clip.temp))
     if (clip.brightness != 0f) video.add(Brightness(clip.brightness.coerceIn(-1f, 1f)))
     if (clip.contrast != 0f) video.add(Contrast(clip.contrast.coerceIn(-1f, 1f)))
     if (clip.saturation != 0f) video.add(HslAdjustment.Builder().adjustSaturation(clip.saturation.coerceIn(-100f, 100f)).build())
+    if (clip.vignette > 0f) video.add(OverlayEffect(listOf(CutVignetteOverlay(clip.vignette.coerceIn(0f, 1f), w, h))))
     if (clip.fade) {
         val length = clip.length
         video.add(object : RgbMatrix {
@@ -440,7 +538,13 @@ internal suspend fun mixCutAudio(context: Context, p: CutProject): File? = cutMi
 // Export
 // ---------------------------------------------------------------------------------------------
 
-internal data class CutExportSettings(val shortEdge: Int = 1080, val fps: Int = 30, val hevc: Boolean = false)
+/** [quality] is 0 = Standard, 1 = High, 2 = Max: it sets how many bits each pixel gets. */
+internal data class CutExportSettings(val shortEdge: Int = 1080, val fps: Int = 30, val hevc: Boolean = false, val quality: Int = 1) {
+    fun bitrate(w: Int, h: Int): Int {
+        val bitsPerPixel = when (quality) { 0 -> .09; 2 -> .26; else -> .16 } * (if (hevc) .72 else 1.0)
+        return (w.toLong() * h * fps * bitsPerPixel).toLong().coerceIn(3_000_000L, 90_000_000L).toInt()
+    }
+}
 
 @OptIn(UnstableApi::class)
 internal class CutExporter(private val context: Context, private val scope: CoroutineScope) {
@@ -482,12 +586,14 @@ internal class CutExporter(private val context: Context, private val scope: Coro
             try {
                 val (w, h) = project.frame(settings.shortEdge)
                 val usable = context.cacheDir.usableSpace
-                val need = project.duration * (settings.shortEdge * 12L) + 64_000_000L
+                val need = project.duration * (settings.shortEdge * 14L) + 64_000_000L
                 require(usable > need) { "Free at least ${need / 1_000_000} MB of space." }
                 val composition = withContext(Dispatchers.IO) { project.composition(context, settings.shortEdge, settings.fps, export = true) }
-                val bitrate = (w.toLong() * h * settings.fps / 7).toInt().coerceIn(2_000_000, 40_000_000)
+                val bitrate = settings.bitrate(w, h)
                 val encoder = DefaultEncoderFactory.Builder(context).setEnableFallback(true)
-                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build()).build()
+                    .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate)
+                        .setBitrateMode(android.media.MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
+                        .setiFrameIntervalSeconds(1f).build()).build()
                 val mime = if (settings.hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264
                 val t = Transformer.Builder(context).setEncoderFactory(encoder)
                     .setVideoMimeType(mime).setAudioMimeType(MimeTypes.AUDIO_AAC)

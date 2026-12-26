@@ -63,6 +63,8 @@ internal class CutSession(private val context: Context, initial: CutProject) {
         private set
     var loading by mutableStateOf(false)
     var message by mutableStateOf("")
+    /** Rule-of-thirds guide on the preview (not saved with the project). */
+    var grid by mutableStateOf(false)
     var selKind by mutableStateOf(CutSel.NONE)
         private set
     var selId by mutableStateOf("")
@@ -272,7 +274,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
                     playing = false
                 }
             })
-            val composition = withContext(Dispatchers.IO) { snapshot.composition(context, 480, 30, export = false) }
+            val composition = withContext(Dispatchers.IO) { snapshot.composition(context, 720, 30, export = false) }
             instance.setComposition(composition)
             instance.prepare()
             if (position > 0) instance.seekTo(position)
@@ -611,6 +613,13 @@ internal class CutSession(private val context: Context, initial: CutProject) {
             CutSel.NONE -> return
         }
         select(CutSel.NONE)
+    }
+
+    /** Adds a marker at the playhead, or removes the one that is already there. */
+    fun toggleMarker() {
+        val near = project.markers.firstOrNull { kotlin.math.abs(it - position) < 200 }
+        change(project.copy(markers = if (near != null) project.markers - near else (project.markers + position).sorted()))
+        message = if (near != null) "Marker removed" else "Marker added"
     }
 
     fun duplicate() {
