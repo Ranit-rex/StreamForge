@@ -44,9 +44,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -55,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -429,7 +432,10 @@ private class LiveDelta {
     var y by mutableFloatStateOf(0f)      // fraction of canvas height
     var z by mutableFloatStateOf(1f)      // scale multiplier
     var r by mutableFloatStateOf(0f)      // rotation in degrees
-    fun clear() { x = 0f; y = 0f; z = 1f; r = 0f }
+    var snapX by mutableStateOf(false)    // centred horizontally: show the guide line
+    var snapY by mutableStateOf(false)
+    val sizes = mutableStateMapOf<String, androidx.compose.ui.unit.IntSize>()   // measured layer content size (px, before scaling)
+    fun clear() { x = 0f; y = 0f; z = 1f; r = 0f; snapX = false; snapY = false }
 }
 
 @OptIn(UnstableApi::class)
@@ -447,6 +453,44 @@ private fun CutPreview(session: CutSession) {
         val hPx = with(density) { boxH.toPx() }
         Box(
             Modifier.size(boxW, boxH).clipToBounds().background(Color.Black)
+                .pointerInput(session.selKind, session.selId, wPx, hPx) {
+                    // Corner handles of the selected layer: bottom-right scales and rotates, top-left deletes.
+                    if (session.selKind != CutSel.LAYER) return@pointerInput
+                    val reach = 24.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val l = session.selectedLayer
+                        if (l == null || session.position < l.start || session.position >= l.end) return@awaitEachGesture
+                        val pose = l.poseAt(session.position)
+                        val size = live.sizes[l.id] ?: return@awaitEachGesture
+                        val centre = Offset(pose.x * wPx, pose.y * hPx)
+                        val grip = layerCorner(l, pose, size, live, wPx, hPx, 1f, 1f)
+                        val del = layerCorner(l, pose, size, live, wPx, hPx, -1f, -1f)
+                        if ((down.position - del).getDistance() <= reach) {
+                            down.consume()
+                            do { val ev = awaitPointerEvent(PointerEventPass.Initial); ev.changes.forEach { it.consume() } } while (ev.changes.any { it.pressed })
+                            session.delete()
+                        } else if ((down.position - grip).getDistance() <= reach) {
+                            down.consume()
+                            live.clear()
+                            var last = down.position
+                            do {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.first()
+                                val v0 = last - centre; val v1 = ch.position - centre
+                                if (v0.getDistance() > 4f && v1.getDistance() > 4f) {
+                                    live.z = (live.z * v1.getDistance() / v0.getDistance()).coerceIn(.1f, 10f)
+                                    live.r += Math.toDegrees((kotlin.math.atan2(v1.y, v1.x) - kotlin.math.atan2(v0.y, v0.x)).toDouble()).toFloat()
+                                }
+                                last = ch.position
+                                ev.changes.forEach { it.consume() }
+                            } while (ev.changes.any { it.pressed })
+                            session.transformLayer(l.id, 0f, 0f, live.z, live.r)
+                            session.commit()
+                            live.clear()
+                        }
+                    }
+                }
                 .pointerInput(wPx, hPx) {
                     detectTapGestures(onTap = { at ->
                         val hit = session.project.layers.lastOrNull { l ->
@@ -464,12 +508,26 @@ private fun CutPreview(session: CutSession) {
                         awaitFirstDown()
                         var moved = false
                         live.clear()
+                        var rawX = 0f; var rawY = 0f
+                        val baseX: Float; val baseY: Float
+                        if (session.selKind == CutSel.LAYER) {
+                            val pose = session.selectedLayer?.poseAt(session.position)
+                            baseX = pose?.x ?: .5f; baseY = pose?.y ?: .5f
+                        } else {
+                            val c = session.selectedClip
+                            baseX = .5f + (c?.tx ?: 0f); baseY = .5f - (c?.ty ?: 0f)
+                        }
                         do {
                             val ev = awaitPointerEvent()
                             val zoom = ev.calculateZoom(); val rot = ev.calculateRotation(); val pan = ev.calculatePan()
                             if (zoom != 1f || rot != 0f || pan != Offset.Zero) {
                                 // Only the lightweight overlay state changes while dragging; the project is edited once, on release.
-                                live.x += pan.x / wPx; live.y += pan.y / hPx
+                                rawX += pan.x / wPx; rawY += pan.y / hPx
+                                // Stick to the canvas centre lines when close, like other editors.
+                                live.snapX = kotlin.math.abs(baseX + rawX - .5f) < .012f
+                                live.snapY = kotlin.math.abs(baseY + rawY - .5f) < .012f
+                                live.x = if (live.snapX) .5f - baseX else rawX
+                                live.y = if (live.snapY) .5f - baseY else rawY
                                 live.z = (live.z * zoom).coerceIn(.1f, 10f)
                                 if (session.selKind == CutSel.LAYER) live.r += rot
                                 moved = true
@@ -574,8 +632,35 @@ private fun CutPreview(session: CutSession) {
                     LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx, live = live)
                 }
             }
+            session.selectedLayer?.takeIf { session.position >= it.start && session.position < it.end }?.let { l ->
+                val gripPx = with(density) { 13.dp.roundToPx() }
+                fun at(sx: Float, sy: Float): IntOffset {
+                    val size = live.sizes[l.id] ?: return IntOffset(-1000, -1000)
+                    val o = layerCorner(l, l.poseAt(session.position), size, live, wPx, hPx, sx, sy)
+                    return IntOffset(o.x.roundToInt() - gripPx, o.y.roundToInt() - gripPx)
+                }
+                Box(Modifier.offset { at(-1f, -1f) }.size(26.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Close, "Delete layer", tint = Color.Black, modifier = Modifier.size(16.dp))
+                }
+                Box(Modifier.offset { at(1f, 1f) }.size(26.dp).clip(CircleShape).background(cutAccent), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.OpenInFull, "Resize and rotate", tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                if (live.snapX) drawLine(cutYellow, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.5.dp.toPx())
+                if (live.snapY) drawLine(cutYellow, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.5.dp.toPx())
+            }
         }
     }
+}
+
+/** Canvas position (px) of a layer's corner: sx/sy are -1 or 1; includes rotation, scale and any gesture in progress. */
+private fun layerCorner(l: CutLayer, pose: CutPose, size: androidx.compose.ui.unit.IntSize, live: LiveDelta, w: Float, h: Float, sx: Float, sy: Float): Offset {
+    val s = pose.scale * live.z
+    val dx = sx * size.width / 2f * s; val dy = sy * size.height / 2f * s
+    val a = Math.toRadians((l.rotation + live.r).toDouble())
+    val cx = (pose.x + live.x) * w; val cy = (pose.y + live.y) * h
+    return Offset(cx + (dx * kotlin.math.cos(a) - dy * kotlin.math.sin(a)).toFloat(), cy + (dx * kotlin.math.sin(a) + dy * kotlin.math.cos(a)).toFloat())
 }
 
 private fun androidx.compose.ui.input.pointer.PointerInputChange.positionChanged() = position != previousPosition
@@ -609,7 +694,7 @@ private fun LayerView(session: CutSession, l: CutLayer, selected: Boolean, wPx: 
         },
     ) {
     Box(Modifier.fillMaxSize().centerAt(pose.x * wPx, pose.y * hPx, (wPx * .9f).toInt())) {
-        Box(Modifier.graphicsLayer { rotationZ = l.rotation; alpha = pose.alpha; scaleX = pose.scale; scaleY = pose.scale }.then(frame)) {
+        Box(Modifier.graphicsLayer { rotationZ = l.rotation; alpha = pose.alpha; scaleX = pose.scale; scaleY = pose.scale }.then(frame).onSizeChanged { live.sizes[l.id] = it }) {
             when (l.kind) {
                 LayerKind.IMAGE -> AsyncImage(l.uri, null, Modifier.width(with(density) { (l.size * wPx).toDp() }), contentScale = ContentScale.FillWidth)
                 LayerKind.VIDEO -> {
@@ -719,6 +804,10 @@ private fun ToolBar(
                 ToolButton(Icons.Outlined.ContentCut, "Split") { session.split() }
                 ToolButton(Icons.Outlined.KeyboardDoubleArrowLeft, "Cut left") { session.cutSide(true) }
                 ToolButton(Icons.Outlined.KeyboardDoubleArrowRight, "Cut right") { session.cutSide(false) }
+                ToolButton(Icons.Outlined.KeyboardArrowUp, "Move up") { session.reorderLayer(1) }
+                ToolButton(Icons.Outlined.KeyboardArrowDown, "Move down") { session.reorderLayer(-1) }
+                ToolButton(Icons.Outlined.VerticalAlignTop, "To top") { session.reorderLayer(2) }
+                ToolButton(Icons.Outlined.VerticalAlignBottom, "To bottom") { session.reorderLayer(-2) }
                 ToolButton(Icons.Outlined.ContentCopy, "Duplicate") { session.duplicate() }
                 ToolButton(Icons.Outlined.Delete, "Delete") { session.delete() }
             }

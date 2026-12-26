@@ -524,6 +524,17 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     fun updateLayer(id: String, continuous: Boolean = false, f: (CutLayer) -> CutLayer) =
         change(project.copy(layers = project.layers.map { if (it.id == id) f(it) else it }), continuous)
 
+    /** Layer stacking: mode 1 = one step up, -1 = one step down, 2 = to the top, -2 = to the bottom. */
+    fun reorderLayer(mode: Int) {
+        val list = project.layers.toMutableList()
+        val i = list.indexOfFirst { it.id == selId }
+        if (selKind != CutSel.LAYER || i < 0) return
+        val to = when (mode) { 1 -> i + 1; -1 -> i - 1; 2 -> list.lastIndex; else -> 0 }.coerceIn(0, list.lastIndex)
+        if (to == i) { message = if (mode > 0) "Already on top" else "Already at the bottom"; return }
+        list.add(to, list.removeAt(i))
+        change(project.copy(layers = list))
+    }
+
     fun updateAudio(id: String, continuous: Boolean = false, f: (CutAudio) -> CutAudio) =
         change(project.copy(audios = project.audios.map { if (it.id == id) f(it) else it }), continuous)
 
