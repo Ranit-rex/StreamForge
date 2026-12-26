@@ -58,6 +58,9 @@ import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
+import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.rememberScrollState
@@ -165,6 +168,11 @@ internal fun CastDooNewAiPopup(
     var selectedImage by remember { mutableStateOf<Uri?>(null) }
     val tts = remember(context) { TextToSpeech(context) { } }
     var pingSpeaking by remember { mutableStateOf(false) }
+    var voiceChatEnabled by remember { mutableStateOf(false) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    var voiceError by remember { mutableStateOf<String?>(null) }
+    var speakNextReply by remember { mutableStateOf(false) }
     LaunchedEffect(tts, mode) {
         while (mode == "Agent") {
             pingSpeaking = tts.isSpeaking
@@ -221,6 +229,10 @@ internal fun CastDooNewAiPopup(
         val timings = chat.optJSONObject("timings") ?: JSONObject()
         timings.put(index.toString(), elapsed)
         notes.put(reply)
+        if (speakNextReply && voiceChatEnabled) {
+            speakNextReply = false
+            tts.speak(reply.take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
+        }
         chat.put("notes", notes).put("results", results).put("timings", timings)
         save { it.put("chats", chats.put(chatId, chat.put("time", System.currentTimeMillis()))) }
     }
@@ -348,11 +360,59 @@ internal fun CastDooNewAiPopup(
         try { context.startActivity(intent) }
         catch (_: Exception) { toast = "No compatible app available" }
     }
-    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == android.app.Activity.RESULT_OK) result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
-            if (mode == "Notes") draft = "$draft $it".trim()
-            else submit(it)
-        }
+    val recognizer = remember(context) {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    }
+    androidx.compose.runtime.DisposableEffect(recognizer) {
+        onDispose { recognizer?.cancel(); recognizer?.destroy() }
+    }
+    fun startVoiceInput() {
+        if (recognizer == null) { toast = "Speech service unavailable on this device"; return }
+        voiceError = null
+        voicePartial = ""
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) { voiceListening = true }
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() { voiceListening = false }
+            override fun onError(error: Int) {
+                voiceListening = false
+                if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                    voiceError = "Voice recognition error: $error"
+            }
+            override fun onResults(results: Bundle?) {
+                voiceListening = false
+                val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (recognized.isNotBlank()) {
+                    draft = listOf(draft.trim(), recognized).filter { it.isNotBlank() }.joinToString(" ")
+                    voicePartial = ""
+                    if (voiceChatEnabled && !aiBusy && (mode == "Chat" || mode == "Agent")) {
+                        speakNextReply = true
+                        askAi(draft.trim())
+                    }
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                voicePartial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        runCatching { recognizer.startListening(intent) }
+            .onFailure { voiceListening = false; toast = "Could not start microphone" }
+    }
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoiceInput() else toast = "Microphone permission required"
+    }
+    fun requestVoiceInput() {
+        if (voiceListening) { recognizer?.stopListening(); voiceListening = false; return }
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoiceInput()
+        else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) selectedImage = uri
@@ -602,6 +662,8 @@ if (messages.isEmpty()) {
                     Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
                     Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
                 }
+                if (voiceListening || voicePartial.isNotBlank()) Text(if (voiceListening) "Listening… $voicePartial" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                if (voiceError != null) Text(voiceError.orEmpty(), color = AiMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -628,12 +690,16 @@ if (messages.isEmpty()) {
                                 field()
                             }
                         })
-                    iconButton(CreatorIcons.Microphone, "Voice input") {
-                        runCatching {
-                            voice.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                .putExtra(RecognizerIntent.EXTRA_PROMPT, if (mode == "Auto" || bot) "Speak a command to run now" else "Speak to CastDoo"))
-                        }.onFailure { toast = "Speech recognition unavailable" }
+                    if (mode == "Chat" || mode == "Agent") {
+                        Text(if (voiceChatEnabled) "Voice ON" else "Voice chat",
+                            color = if (voiceChatEnabled) AiBlue else AiMuted, fontSize = 11.sp,
+                            modifier = Modifier.clickable {
+                                voiceChatEnabled = !voiceChatEnabled
+                                if (!voiceChatEnabled) { speakNextReply = false; tts.stop() }
+                            }.padding(horizontal = 4.dp))
+                    }
+                    iconButton(CreatorIcons.Microphone, if (voiceListening) "Stop voice capture" else "Voice input") {
+                        requestVoiceInput()
                     }
                     val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
