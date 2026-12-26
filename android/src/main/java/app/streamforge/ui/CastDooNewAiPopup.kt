@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -843,7 +845,7 @@ if (messages.isEmpty()) {
                             .background(if(active) AiPanelHigh else Color.Transparent)
                             .clickable {
                                 if(destination == "Options") drawerOpen = true
-                                else if(destination == "EloraCode") { drawerOpen = false; panel = "EloraCode" }
+                                else if(destination == "EloraCode") { drawerOpen = false; panel = ""; selectMode("EloraCode") }
                                 else { drawerOpen = false; selectMode(destination) }
                             }
                             .padding(vertical = 5.dp),
@@ -955,6 +957,90 @@ if (messages.isEmpty()) {
                             voiceRoomOpen = false; voiceChatEnabled = false; tts.stop()
                         }.padding(14.dp))
                     }
+                }
+            }
+            if (mode == "EloraCode") {
+                val root = remember(uid) { java.io.File(context.filesDir, "elora_repositories/" + (uid ?: "guest")).apply { mkdirs() } }
+                var repository by remember { mutableStateOf("") }
+                var repoInput by remember { mutableStateOf("my-project") }
+                var filename by remember { mutableStateOf("README.md") }
+                var source by remember { mutableStateOf("") }
+                var prompt by remember { mutableStateOf("") }
+                var section by remember { mutableStateOf("Files") }
+                Column(Modifier.fillMaxSize().background(surface).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        iconButton(CreatorIcons.ArrowLeft, "Back to chat") { selectMode("Chat") }
+                        Column(Modifier.weight(1f)) {
+                            Text("EloraCode", color = AiText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                            Text(if (repository.isBlank()) "On-device coding workspace" else repository, color = AiMuted, fontSize = 12.sp)
+                        }
+                        iconButton(CreatorIcons.Sparkle, "AI code assistant") { section = "AI" }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Files", "AI", "Repository").forEach { tab ->
+                            Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(if (section == tab) AiPanelHigh else AiPanel)
+                                .clickable { section = tab }.padding(12.dp), contentAlignment = Alignment.Center) {
+                                Text(tab, color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (section == "Repository") {
+                            AiNote(ai, "Repositories are stored privately on this device. Create or select a workspace.")
+                            AiField(ai, repoInput, { repoInput = it.take(48) }, "New repository")
+                            AiButton(ai, "Create repository") {
+                                if (repoInput.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) {
+                                    java.io.File(root, repoInput).mkdirs()
+                                    repository = repoInput
+                                    section = "Files"
+                                } else toast = "Use letters, numbers, - or _"
+                            }
+                            root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { folder ->
+                                AiButton(ai, "📁 " + folder.name) { repository = folder.name; section = "Files" }
+                            }
+                        } else if (repository.isBlank()) {
+                            AiNote(ai, "Select or create a local repository to start coding.")
+                            AiButton(ai, "Choose repository") { section = "Repository" }
+                        } else if (section == "Files") {
+                            AiNote(ai, "Local files · $repository")
+                            java.io.File(root, repository).listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
+                                AiButton(ai, "📄 " + f.name) {
+                                    filename = f.name
+                                    source = runCatching { f.readText().take(200000) }.getOrDefault("")
+                                }
+                            }
+                            AiField(ai, filename, { filename = it.take(80) }, "File name")
+                            AiField(ai, source, { source = it.take(200000) }, "Code editor", minHeight = 240)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.weight(1f)) {
+                                    AiButton(ai, "Save file") {
+                                        if (filename.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) && filename != "." && filename != "..") {
+                                            java.io.File(java.io.File(root, repository), filename).writeText(source)
+                                            toast = "Saved locally"
+                                        } else toast = "Invalid filename"
+                                    }
+                                }
+                                Box(Modifier.weight(1f)) {
+                                    AiButton(ai, "Edit with AI") { section = "AI" }
+                                }
+                            }
+                        } else {
+                            AiNote(ai, "Describe the code you want. Elora will draft changes in chat for your review. Files are not modified without you saving them.")
+                            AiField(ai, prompt, { prompt = it.take(3000) }, "Build a feature, fix a bug, refactor code…", minHeight = 110)
+                            AiButton(ai, "Ask Elora to write code") {
+                                if (prompt.isBlank()) toast = "Describe your coding task"
+                                else {
+                                    draft = "EloraCode task for repository $repository, file $filename: " + prompt + "\\nCurrent file:\\n" + source.take(12000)
+                                    selectMode("Chat")
+                                    toast = "Review the request and send it to Elora"
+                                }
+                            }
+                        }
+                    }
+                    Text("Local workspace · AI edits require review", color = AiMuted, fontSize = 11.sp)
                 }
             }
             if (panel == "Model") AiModelSheet(ai) { panel = "" }
