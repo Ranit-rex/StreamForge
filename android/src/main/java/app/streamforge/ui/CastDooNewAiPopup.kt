@@ -1189,7 +1189,7 @@ if (messages.isEmpty()) {
                             }
                         }
                         "Automations" -> {
-                            AiNote(ai, "Say “run” and the routine name, or run one from here.")
+                            AiNote(ai, "Your approved workflows run only supported CastDoo actions. AI can suggest steps, but never silently changes an enabled routine or controls other apps.")
                             AiButton(ai, "Create automation") { panel = "New automation" }
                             (CreatorCommands.presets + routines).forEach { (name, body) ->
                                 AiCard(ai) {
@@ -1207,12 +1207,24 @@ if (messages.isEmpty()) {
                         "New automation" -> {
                             var steps by remember { mutableStateOf("") }
                             field()
-                            AiNote(ai, "Add supported CastDoo action blocks or describe the steps in natural language.")
+                            AiNote(ai, "Design a rule-based workflow yourself or describe it in one message. Review every action before saving. Cross-app control and background triggers are not enabled in this release.")
                             val blocks = remember { mutableStateListOf<String>() }
                             blocks.forEachIndexed { index, block ->
                                 AiCard(ai) {
                                     Text("${index + 1}. $block", color = AiText)
-                                    AiChip(ai, "Remove") { blocks.removeAt(index) }
+                                    AiChips {
+                                        AiChip(ai, "Remove") { blocks.removeAt(index) }
+                                        if (index > 0) AiChip(ai, "Move up") {
+                                            val previous = blocks[index - 1]
+                                            blocks[index - 1] = block
+                                            blocks[index] = previous
+                                        }
+                                        if (index < blocks.lastIndex) AiChip(ai, "Move down") {
+                                            val next = blocks[index + 1]
+                                            blocks[index + 1] = block
+                                            blocks[index] = next
+                                        }
+                                    }
                                 }
                             }
                             AiChips {
@@ -1226,13 +1238,18 @@ if (messages.isEmpty()) {
                             if (workflow.isNotBlank()) AiCard(ai) {
                                 Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = ai.text, fontSize = 15.sp, lineHeight = 21.sp)
                             }
-                            AiButton(ai, "Save routine") {
+                            var approved by remember { mutableStateOf(false) }
+                            AiChips {
+                                AiChip(ai, if (approved) "✓ I approve these steps" else "Review and approve steps", selected = approved) { approved = !approved }
+                            }
+                            AiButton(ai, "Save approved routine") {
                                 val name = value.lowercase()
                                 when {
                                     !name.matches(Regex("[\\p{L}\\p{M}0-9]+(?: [\\p{L}\\p{M}0-9]+)*")) || name.length > 36 ->
                                         toast = "Use a short name with letters or numbers"
                                     name in routines || name in CreatorCommands.presets -> toast = "Choose a different name"
                                     plan == null || workflow.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
+                                    !approved -> toast = "Review and approve every step first"
                                     else -> {
                                         save { it.put("automations", routinesJson.put(name, workflow.trim())) }
                                         panel = "Automations"
