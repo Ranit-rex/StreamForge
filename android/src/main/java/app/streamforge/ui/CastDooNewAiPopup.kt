@@ -170,6 +170,10 @@ internal fun CastDooNewAiPopup(
     var pingSpeaking by remember { mutableStateOf(false) }
     var voiceChatEnabled by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
+    var voiceSessionActive by remember { mutableStateOf(false) }
+    var voiceRestartCount by remember { mutableStateOf(0) }
+    var voiceCommitted by remember { mutableStateOf("") }
+    var voiceStarting by remember { mutableStateOf(false) }
     var voicePartial by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var speakNextReply by remember { mutableStateOf(false) }
@@ -360,41 +364,73 @@ internal fun CastDooNewAiPopup(
         try { context.startActivity(intent) }
         catch (_: Exception) { toast = "No compatible app available" }
     }
+    // A recognizer session can end after a short silence. Keep dictation alive
+    // across provider-managed sessions; only the user's Done action sends text.
+    val voiceHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    var restartVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
     val recognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
     }
     androidx.compose.runtime.DisposableEffect(recognizer) {
-        onDispose { recognizer?.cancel(); recognizer?.destroy() }
+        onDispose {
+            voiceSessionActive = false
+            voiceHandler.removeCallbacksAndMessages(null)
+            recognizer?.cancel()
+            recognizer?.destroy()
+        }
+    }
+    fun scheduleVoiceRestart(delayMs: Long = 350L) {
+        if (!voiceSessionActive) return
+        voiceListening = false
+        voiceStarting = false
+        voicePartial = ""
+        voiceHandler.postDelayed({
+            if (voiceSessionActive && !voiceStarting && !aiBusy) restartVoice?.invoke()
+        }, delayMs)
     }
     fun startVoiceInput() {
-        if (recognizer == null) { toast = "Speech service unavailable on this device"; return }
+        if (recognizer == null) { voiceSessionActive = false; toast = "Speech service unavailable"; return }
+        if (!voiceSessionActive || voiceStarting) return
+        voiceStarting = true
         voiceError = null
-        voicePartial = ""
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { voiceListening = true }
+            override fun onReadyForSpeech(params: Bundle?) { voiceStarting = false; voiceListening = true }
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {}
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { voiceListening = false }
             override fun onError(error: Int) {
+                voiceStarting = false
                 voiceListening = false
-                if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                    voiceError = "Voice recognition error: $error"
-            }
-            override fun onResults(results: Bundle?) {
-                voiceListening = false
-                val recognized = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                if (recognized.isNotBlank()) {
-                    draft = listOf(draft.trim(), recognized).filter { it.isNotBlank() }.joinToString(" ")
-                    voicePartial = ""
-                    if (voiceChatEnabled && !aiBusy && (mode == "Chat" || mode == "Agent")) {
-                        speakNextReply = true
-                        askAi(draft.trim())
+                if (!voiceSessionActive) return
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                        scheduleVoiceRestart(450L)
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                        scheduleVoiceRestart(1000L)
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                    SpeechRecognizer.ERROR_SERVER -> {
+                        voiceRestartCount++
+                        if (voiceRestartCount <= 3) scheduleVoiceRestart(1500L * voiceRestartCount)
+                        else { voiceSessionActive = false; voiceError = "Speech service unavailable. Tap mic to retry; transcript is saved." }
                     }
+                    else -> { voiceSessionActive = false; voiceError = "Microphone error $error. Your transcript is preserved." }
                 }
             }
+            override fun onResults(results: Bundle?) {
+                voiceStarting = false
+                voiceListening = false
+                val segment = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
+                if (segment.isNotEmpty() && voiceSessionActive) {
+                    voiceCommitted = listOf(voiceCommitted, segment).filter { it.isNotBlank() }.joinToString(" ")
+                    draft = voiceCommitted
+                    voiceRestartCount = 0
+                }
+                if (voiceSessionActive) scheduleVoiceRestart()
+            }
             override fun onPartialResults(partialResults: Bundle?) {
-                voicePartial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                if (voiceSessionActive) voicePartial = partialResults?.getStringArrayList(
+                    SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
@@ -402,17 +438,46 @@ internal fun CastDooNewAiPopup(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        runCatching { recognizer.startListening(intent) }
-            .onFailure { voiceListening = false; toast = "Could not start microphone" }
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 12000L)
+        runCatching { recognizer.startListening(intent) }.onFailure {
+            voiceStarting = false
+            voiceSessionActive = false
+            voiceError = "Could not start microphone"
+        }
+    }
+    restartVoice = { startVoiceInput() }
+    fun finishVoiceInput(sendNow: Boolean) {
+        voiceSessionActive = false
+        voiceListening = false
+        voiceStarting = false
+        voiceHandler.removeCallbacksAndMessages(null)
+        recognizer?.stopListening()
+        val captured = listOf(voiceCommitted, voicePartial).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (captured.isNotBlank()) draft = captured
+        voicePartial = ""
+        voiceCommitted = ""
+        if (sendNow && draft.isNotBlank() && !aiBusy && (mode == "Chat" || mode == "Agent")) {
+            speakNextReply = voiceChatEnabled
+            askAi(draft.trim())
+        }
     }
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startVoiceInput() else toast = "Microphone permission required"
+        if (granted) {
+            voiceCommitted = draft.trim()
+            voiceSessionActive = true
+            startVoiceInput()
+        } else toast = "Microphone permission required"
     }
     fun requestVoiceInput() {
-        if (voiceListening) { recognizer?.stopListening(); voiceListening = false; return }
+        if (voiceSessionActive) { finishVoiceInput(false); return }
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
-            == android.content.pm.PackageManager.PERMISSION_GRANTED) startVoiceInput()
-        else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            voiceCommitted = draft.trim()
+            voiceSessionActive = true
+            startVoiceInput()
+        } else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) selectedImage = uri
@@ -662,7 +727,7 @@ if (messages.isEmpty()) {
                     Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
                     Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
                 }
-                if (voiceListening || voicePartial.isNotBlank()) Text(if (voiceListening) "Listening… $voicePartial" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                if (voiceSessionActive || voicePartial.isNotBlank()) Text(if (voiceSessionActive) "Listening · pause anytime… $voicePartial" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 if (voiceError != null) Text(voiceError.orEmpty(), color = AiMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
@@ -698,12 +763,14 @@ if (messages.isEmpty()) {
                                 if (!voiceChatEnabled) { speakNextReply = false; tts.stop() }
                             }.padding(horizontal = 4.dp))
                     }
-                    iconButton(CreatorIcons.Microphone, if (voiceListening) "Stop voice capture" else "Voice input") {
+                    iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                         requestVoiceInput()
                     }
+                    if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
+                        modifier = Modifier.clickable { finishVoiceInput(true) }.padding(horizontal = 6.dp))
                     val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
                     Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
-                        .clickable(enabled = canSend) { if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
+                        .clickable(enabled = canSend) { if (voiceSessionActive) finishVoiceInput(false); if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
                             tint = if (canSend) Color.White else AiMuted)
                     }
