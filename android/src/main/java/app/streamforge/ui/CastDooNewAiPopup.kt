@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalFocusManager
 import android.content.Intent
 import android.speech.tts.TextToSpeech
+import java.util.Locale
 import android.net.Uri
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -178,6 +179,7 @@ internal fun CastDooNewAiPopup(
     var voicePartial by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var speakNextReply by remember { mutableStateOf(false) }
+    var speechLocale by remember { mutableStateOf(Locale.getDefault()) }
     LaunchedEffect(tts, mode) {
         while (mode == "Agent") {
             pingSpeaking = tts.isSpeaking
@@ -236,6 +238,7 @@ internal fun CastDooNewAiPopup(
         notes.put(reply)
         if (speakNextReply && voiceChatEnabled) {
             speakNextReply = false
+            tts.language = speechLocale
             tts.speak(reply.take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
         }
         chat.put("notes", notes).put("results", results).put("timings", timings)
@@ -423,6 +426,12 @@ internal fun CastDooNewAiPopup(
                 voiceListening = false
                 val segment = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
                 if (segment.isNotEmpty() && voiceSessionActive) {
+                    speechLocale = when {
+                        segment.any { it in '\u0980'..'\u09FF' } -> Locale.forLanguageTag("bn-IN")
+                        segment.any { it in '\u0B80'..'\u0BFF' } -> Locale.forLanguageTag("ta-IN")
+                        segment.any { it in '\u0900'..'\u097F' } -> Locale.forLanguageTag("hi-IN")
+                        else -> Locale.getDefault()
+                    }
                     voiceCommitted = listOf(voiceCommitted, segment).filter { it.isNotBlank() }.joinToString(" ")
                     draft = voiceCommitted
                     voiceRestartCount = 0
@@ -625,7 +634,7 @@ if (messages.isEmpty()) {
                                         }
                                     } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 14.sp, lineHeight = 21.sp,
                                         modifier = Modifier.widthIn(max = 312.dp)
-                                            .background(if (response && mode != "Agent") Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
+                                            .background(if (response && mode != "Agent") Color.Transparent else if (mode == "Agent" && !response) Color(0xFFBBD7FA) else AiPanel, RoundedCornerShape(16.dp))
                                             .padding(horizontal = if (response && mode != "Agent") 0.dp else 16.dp, vertical = 8.dp))
                                     if (response) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -683,7 +692,7 @@ if (messages.isEmpty()) {
                 // Overlay PING on top of the chat, never reserving a separate content row.
                 if (mode == "Agent") {
                     Column(
-                        Modifier.align(Alignment.TopCenter).padding(top = 2.dp),
+                        Modifier.align(Alignment.TopCenter).offset(y = (-12).dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
@@ -733,7 +742,7 @@ if (messages.isEmpty()) {
                         modifier = Modifier.clickable { panel = "Model" }.padding(9.dp))
                     Spacer(Modifier.weight(1f))
                     Box(Modifier.size(38.dp).clip(CircleShape).background(AiPanelHigh)
-                        .clickable { voiceRoomOpen = true; voiceChatEnabled = true }, contentAlignment = Alignment.Center) {
+                        .clickable { voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput() }, contentAlignment = Alignment.Center) {
                         Icon(CreatorIcons.SpeakerHigh, "Live voice chat", tint = AiBlue, modifier = Modifier.size(21.dp))
                     }
                 }
@@ -1042,9 +1051,23 @@ if (messages.isEmpty()) {
                                 Text("Older models remain available internally; manual selection is disabled.", color = AiMuted)
                             }
                             "Thinking" -> {
-                                listOf("low" to "Fast • quick replies", "medium" to "Medium • balanced", "high" to "High • deeper reasoning", "ultra" to "Ultra • maximum reasoning and answer budget").forEach { (level, label) ->
-                                    action(label) { thinking = level; prefs.edit().putString("ai_thinking", level).apply(); panel = "" }
-                                }
+                                val levels = listOf("low", "medium", "high", "ultra")
+                                val index = levels.indexOf(thinking).coerceAtLeast(0)
+                                Spacer(Modifier.height(20.dp))
+                                Text(listOf("Fast", "Medium", "High", "Ultra")[index] + " effort",
+                                    color = AiBlue, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                androidx.compose.material3.Slider(
+                                    value = index.toFloat(),
+                                    onValueChange = { v ->
+                                        val next = levels[v.toInt().coerceIn(0, 3)]
+                                        thinking = next
+                                        prefs.edit().putString("ai_thinking", next).apply()
+                                    },
+                                    valueRange = 0f..3f, steps = 2,
+                                    colors = androidx.compose.material3.SliderDefaults.colors(
+                                        thumbColor = Color.White, activeTrackColor = Color(0xFF3B82F6),
+                                        inactiveTrackColor = Color(0xFF3B82F6)))
+                                action("Done") { panel = "" }
                             }
                             "Mode" -> {
                                 listOf("Chat" to "Ask questions and generate code",
