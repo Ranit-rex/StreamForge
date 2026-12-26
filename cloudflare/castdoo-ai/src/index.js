@@ -34,7 +34,21 @@ function pickModel(level, count) {
 export default {
   async fetch(request,env) {
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
-    if(request.method!=="POST" || new URL(request.url).pathname!=="/v1/ai/chat") return json({error:"not_found"},404);
+    const path=new URL(request.url).pathname;
+    if(request.method==="POST" && path==="/v1/ai/image") {
+      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
+      if(!uid)return json({error:"unauthorized"},401);
+      if(!env.AI)return json({error:"image_provider_not_configured"},503);
+      let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
+      const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
+      if(!prompt || prompt.length>2048)return json({error:"invalid_prompt"},400);
+      try {
+        const result=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:4});
+        if(!result?.image)return json({error:"empty_image"},502);
+        return json({image:result.image,mime_type:"image/jpeg"});
+      }catch(e){return json({error:"image_generation_failed"},502)}
+    }
+    if(request.method!=="POST" || path!=="/v1/ai/chat") return json({error:"not_found"},404);
     const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
     if(!uid) return json({error:"unauthorized"},401);
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
