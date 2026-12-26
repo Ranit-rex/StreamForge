@@ -162,6 +162,7 @@ private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () ->
                     Column(Modifier.weight(1f)) {
                         Text(p.title.ifBlank { "Untitled" }, color = cutText, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${cutClock(p.duration)} · ${p.clips.size} clips · ${p.ratio}", color = cutMuted, fontSize = 12.sp)
+                        Text(remember(p.updated) { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(p.updated)) }, color = cutMuted.copy(alpha = .7f), fontSize = 11.sp)
                     }
                     IconButton(onClick = { onDelete(p) }) { Icon(Icons.Outlined.Delete, "Delete draft", tint = cutMuted) }
                 }
@@ -632,7 +633,7 @@ private fun CutPreview(session: CutSession) {
                     LayerView(session, l, selected = session.selKind == CutSel.LAYER && session.selId == l.id, wPx = wPx, hPx = hPx, live = live)
                 }
             }
-            session.selectedLayer?.takeIf { session.position >= it.start && session.position < it.end }?.let { l ->
+            session.selectedLayer?.takeIf { !session.playing && session.position >= it.start && session.position < it.end }?.let { l ->
                 val gripPx = with(density) { 13.dp.roundToPx() }
                 fun at(sx: Float, sy: Float): IntOffset {
                     val size = live.sizes[l.id] ?: return IntOffset(-1000, -1000)

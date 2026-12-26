@@ -83,11 +83,11 @@ private const val NewAiName = "CastDoo AI"
 
 private data class NewAiMenuItem(val label: String, val icon: ImageVector)
 
+private val NewAiPrimary = setOf("Commands", "Automations", "Projects")
+
 private val NewAiMenu = listOf(
     NewAiMenuItem("Commands", CreatorIcons.TerminalWindow),
     NewAiMenuItem("Automations", CreatorIcons.Lightning),
-    NewAiMenuItem("EloraCode", CreatorIcons.TerminalWindow),
-    NewAiMenuItem("Repositories", CreatorIcons.FolderOpen),
     NewAiMenuItem("Projects", CreatorIcons.FolderOpen),
     NewAiMenuItem("Usage & limits", CreatorIcons.ChartBar),
     NewAiMenuItem("Memory", CreatorIcons.Bookmark),
@@ -116,6 +116,7 @@ internal fun CastDooNewAiPopup(
     val uid = FirebaseAuth.getInstance().currentUser?.uid
     val prefs = remember(uid) { context.getSharedPreferences("creator_notes_${uid ?: "guest"}", 0) }
     var data by remember(prefs) { mutableStateOf(JSONObject(prefs.getString("workspace", "{}") ?: "{}")) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var current by remember(prefs) { mutableStateOf(data.optString("active")) }
     var draft by remember(prefs) { mutableStateOf(data.optString("draft")) }
     var drawerOpen by remember { mutableStateOf(false) }
@@ -522,7 +523,6 @@ internal fun CastDooNewAiPopup(
     BackHandler {
         when {
             panel.isNotEmpty() -> panel = ""
-            mode == "EloraCode" -> selectMode("Chat")
             drawerOpen -> drawerOpen = false
             else -> onDismiss()
         }
@@ -832,12 +832,11 @@ if (messages.isEmpty()) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf("Chat", "Agent", "EloraCode", "Options").forEach { destination ->
+                listOf("Chat", "Agent", "Options").forEach { destination ->
                     val active = (destination == "Options" && drawerOpen) || (destination != "Options" && mode == destination)
                     val icon = when(destination) {
                         "Chat" -> Icons.Default.Home
                         "Agent" -> CreatorIcons.Sparkle
-                        "EloraCode" -> CreatorIcons.TerminalWindow
                         else -> CreatorIcons.SlidersHorizontal
                     }
                     Column(
@@ -846,7 +845,6 @@ if (messages.isEmpty()) {
                             .background(if(active) AiPanelHigh else Color.Transparent)
                             .clickable {
                                 if(destination == "Options") drawerOpen = true
-                                else if(destination == "EloraCode") { drawerOpen = false; panel = ""; selectMode("EloraCode") }
                                 else { drawerOpen = false; selectMode(destination) }
                             }
                             .padding(vertical = 5.dp),
@@ -886,21 +884,41 @@ if (messages.isEmpty()) {
                             iconButton(CreatorIcons.MagnifyingGlass, "Search chats") { panel = "Search chats" }
                         }
                         LazyColumn(Modifier.weight(1f)) {
-                            items(NewAiMenu) { item ->
+                            items(NewAiMenu.filter { it.label in NewAiPrimary }) { item ->
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp).clip(RoundedCornerShape(14.dp))
-                                    .aiClickable { panel = item.label }.padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .aiClickable { panel = item.label }.padding(horizontal = 12.dp, vertical = 11.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Icon(item.icon, contentDescription = null, tint = AiBlue, modifier = Modifier.size(22.dp))
                                     Spacer(Modifier.width(14.dp))
                                     Text(item.label, color = AiText, fontSize = 16.sp)
                                 }
                             }
-                            item { Text("Recents", color = AiMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp)) }
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp).clip(RoundedCornerShape(14.dp))
+                                    .aiClickable { settingsOpen = !settingsOpen }.padding(horizontal = 12.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(CreatorIcons.SlidersHorizontal, contentDescription = null, tint = AiMuted, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(14.dp))
+                                    Text("Settings & more", color = AiText, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                    Text(if (settingsOpen) "Hide" else "Show", color = AiMuted, fontSize = 13.sp)
+                                }
+                            }
+                            if (settingsOpen) items(NewAiMenu.filter { it.label !in NewAiPrimary }) { item ->
+                                Row(Modifier.fillMaxWidth().padding(start = 26.dp, end = 10.dp).clip(RoundedCornerShape(12.dp))
+                                    .aiClickable { panel = item.label }.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(item.icon, contentDescription = null, tint = AiMuted, modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(item.label, color = AiText, fontSize = 14.sp)
+                                }
+                            }
+                            item { Text("Chats", color = AiMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp)) }
+                            if (recents.isEmpty()) item { Text("No chats yet. Start one with New chat.", color = AiMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) }
                             items(recents) { id ->
                                 Text(lines(id).firstOrNull().orEmpty(), color = AiText, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp))
-                                        .aiClickable { openChat(id) }.padding(horizontal = 12.dp, vertical = 12.dp))
+                                        .aiClickable { openChat(id) }.padding(horizontal = 12.dp, vertical = 11.dp))
                             }
                         }
                         Row(
@@ -958,90 +976,6 @@ if (messages.isEmpty()) {
                             voiceRoomOpen = false; voiceChatEnabled = false; tts.stop()
                         }.padding(14.dp))
                     }
-                }
-            }
-            if (mode == "EloraCode") {
-                val root = remember(uid) { java.io.File(context.filesDir, "elora_repositories/" + (uid ?: "guest")).apply { mkdirs() } }
-                var repository by remember { mutableStateOf("") }
-                var repoInput by remember { mutableStateOf("my-project") }
-                var filename by remember { mutableStateOf("README.md") }
-                var source by remember { mutableStateOf("") }
-                var prompt by remember { mutableStateOf("") }
-                var section by remember { mutableStateOf("Files") }
-                Column(Modifier.fillMaxSize().background(surface).padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        iconButton(CreatorIcons.ArrowLeft, "Back to chat") { selectMode("Chat") }
-                        Column(Modifier.weight(1f)) {
-                            Text("EloraCode", color = AiText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Text(if (repository.isBlank()) "On-device coding workspace" else repository, color = AiMuted, fontSize = 12.sp)
-                        }
-                        iconButton(CreatorIcons.Sparkle, "AI code assistant") { section = "AI" }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Files", "AI", "Repository").forEach { tab ->
-                            Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(if (section == tab) AiPanelHigh else AiPanel)
-                                .clickable { section = tab }.padding(12.dp), contentAlignment = Alignment.Center) {
-                                Text(tab, color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (section == "Repository") {
-                            AiNote(ai, "Repositories are stored privately on this device. Create or select a workspace.")
-                            AiField(ai, repoInput, { repoInput = it.take(48) }, "New repository")
-                            AiButton(ai, "Create repository") {
-                                if (repoInput.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) {
-                                    java.io.File(root, repoInput).mkdirs()
-                                    repository = repoInput
-                                    section = "Files"
-                                } else toast = "Use letters, numbers, - or _"
-                            }
-                            root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { folder ->
-                                AiButton(ai, "📁 " + folder.name) { repository = folder.name; section = "Files" }
-                            }
-                        } else if (repository.isBlank()) {
-                            AiNote(ai, "Select or create a local repository to start coding.")
-                            AiButton(ai, "Choose repository") { section = "Repository" }
-                        } else if (section == "Files") {
-                            AiNote(ai, "Local files · $repository")
-                            java.io.File(root, repository).listFiles()?.filter { it.isFile }?.sortedBy { it.name }?.forEach { f ->
-                                AiButton(ai, "📄 " + f.name) {
-                                    filename = f.name
-                                    source = runCatching { f.readText().take(200000) }.getOrDefault("")
-                                }
-                            }
-                            AiField(ai, filename, { filename = it.take(80) }, "File name")
-                            AiField(ai, source, { source = it.take(200000) }, "Code editor", minHeight = 240)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(Modifier.weight(1f)) {
-                                    AiButton(ai, "Save file") {
-                                        if (filename.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) && filename != "." && filename != "..") {
-                                            java.io.File(java.io.File(root, repository), filename).writeText(source)
-                                            toast = "Saved locally"
-                                        } else toast = "Invalid filename"
-                                    }
-                                }
-                                Box(Modifier.weight(1f)) {
-                                    AiButton(ai, "Edit with AI") { section = "AI" }
-                                }
-                            }
-                        } else {
-                            AiNote(ai, "Describe the code you want. Elora will draft changes in chat for your review. Files are not modified without you saving them.")
-                            AiField(ai, prompt, { prompt = it.take(3000) }, "Build a feature, fix a bug, refactor code…", minHeight = 110)
-                            AiButton(ai, "Ask Elora to write code") {
-                                if (prompt.isBlank()) toast = "Describe your coding task"
-                                else {
-                                    draft = "EloraCode task for repository $repository, file $filename: " + prompt + "\\nCurrent file:\\n" + source.take(12000)
-                                    selectMode("Chat")
-                                    toast = "Review the request and send it to Elora"
-                                }
-                            }
-                        }
-                    }
-                    Text("Local workspace · AI edits require review", color = AiMuted, fontSize = 11.sp)
                 }
             }
             if (panel == "Model") AiModelSheet(ai) { panel = "" }
@@ -1227,51 +1161,6 @@ if (messages.isEmpty()) {
                                     draft = example
                                     drawerOpen = false
                                     panel = ""
-                                }
-                            }
-                        }
-                        "EloraCode", "Repositories" -> {
-                            val root = remember(uid) { java.io.File(context.filesDir, "elora_repositories/" + (uid ?: "guest")).apply { mkdirs() } }
-                            var repoName by remember { mutableStateOf("my-project") }
-                            var fileName by remember { mutableStateOf("README.md") }
-                            var editor by remember { mutableStateOf("") }
-                            var selectedRepo by remember { mutableStateOf("") }
-                            AiNote(ai, "Local code repositories on this phone. No cloud sync or terminal execution yet.")
-                            AiField(ai, repoName, { repoName = it.take(48) }, "Repository name")
-                            AiButton(ai, "Create / open repository") {
-                                val name = repoName.trim()
-                                if (!name.matches(Regex("[a-zA-Z0-9_-]{1,48}"))) toast = "Invalid repository name"
-                                else {
-                                    java.io.File(root, name).mkdirs()
-                                    selectedRepo = name
-                                    toast = "Opened $name"
-                                }
-                            }
-                            root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { folder ->
-                                action("📁 " + folder.name) { selectedRepo = folder.name }
-                            }
-                            if (selectedRepo.isNotBlank()) {
-                                Text("Repository: $selectedRepo", color = AiText, fontWeight = FontWeight.Bold)
-                                AiField(ai, fileName, { fileName = it.take(80) }, "File name e.g. main.py")
-                                AiButton(ai, "Open file") {
-                                    if (!fileName.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) || fileName == "." || fileName == "..") toast = "Invalid filename"
-                                    else editor = java.io.File(java.io.File(root, selectedRepo), fileName).takeIf { it.isFile }?.readText()?.take(200000) ?: ""
-                                }
-                                AiField(ai, editor, { editor = it.take(200000) }, "Edit code", minHeight = 180)
-                                AiButton(ai, "Save local file") {
-                                    if (!fileName.matches(Regex("[a-zA-Z0-9_.-]{1,80}")) || fileName == "." || fileName == "..") toast = "Invalid filename"
-                                    else {
-                                        java.io.File(java.io.File(root, selectedRepo), fileName).writeText(editor)
-                                        toast = "Saved $fileName locally"
-                                    }
-                                }
-                                AiButton(ai, "Ask Elora to edit this code") {
-                                    panel = ""
-                                    selectMode("Chat")
-                                    draft = "Improve this code from file $fileName in project $selectedRepo. Return revised code: " + editor.take(12000)
-                                }
-                                java.io.File(root, selectedRepo).listFiles()?.filter { it.isFile }?.forEach { file ->
-                                    action("📄 " + file.name) { fileName = file.name; editor = file.readText().take(200000) }
                                 }
                             }
                         }
