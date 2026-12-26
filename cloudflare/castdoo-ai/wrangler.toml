@@ -7,3 +7,6 @@ compatibility_date = "2026-12-01"
 # Do not commit keys or expose them in Android.
 [vars]
 FIREBASE_PROJECT_ID = "castdoo"
+
+[ai]
+binding = "AI"
