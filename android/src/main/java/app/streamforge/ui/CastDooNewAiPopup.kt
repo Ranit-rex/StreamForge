@@ -144,7 +144,7 @@ internal fun CastDooNewAiPopup(
     // Keep following new messages while the keyboard is open.
     LaunchedEffect(keyboardVisible, current, mode, messages.size) {
         if (keyboardVisible && messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
+            listState.requestScrollToItem(messages.lastIndex)
         }
     }
     LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
@@ -432,7 +432,7 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    Text(thinking.uppercase(), color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Thinking" }.padding(8.dp))
+                    Text("Elora 2.5 · ${thinking.uppercase()}", color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Model" }.padding(8.dp))
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
@@ -471,7 +471,7 @@ if (messages.isEmpty()) {
                             itemsIndexed(messages) { index, m ->
                                 val response = results?.has(index.toString()) == true
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = if (response) Alignment.Start else Alignment.End) {
-                                    if (response) Text(if (bot) "CastDoo Bot" else if (mode == "Agent") "CastDoo PING" else "CastDoo", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    if (response && mode == "Agent") Text("CastDoo PING", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(bottom = 4.dp))
                                     if (response && m.contains("```")) {
                                         val chunks = m.split("```")
@@ -499,8 +499,8 @@ if (messages.isEmpty()) {
                                         }
                                     } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 14.sp, lineHeight = 21.sp,
                                         modifier = Modifier.widthIn(max = 312.dp)
-                                            .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
-                                            .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
+                                            .background(if (response && mode != "Agent") Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
+                                            .padding(horizontal = if (response && mode != "Agent") 0.dp else 16.dp, vertical = 8.dp))
                                     if (response) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(CreatorIcons.Copy, contentDescription = "Copy reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
@@ -533,23 +533,23 @@ if (messages.isEmpty()) {
                                 }
                             }
                             if (aiBusy) item {
-                                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(if (mode == "Agent") "CastDoo PING" else "CastDoo AI",
-                                        color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    Column(
-                                        Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp))
+                                if (mode == "Agent") {
+                                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("CastDoo PING", color = AiBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Column(Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp))
                                             .background(AiPanel).padding(16.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(if (mode == "Agent") "PING is typing…" else "Thinking…",
-                                            color = AiMuted, fontSize = 13.sp)
-                                        Box(Modifier.fillMaxWidth(.87f).height(9.dp)
-                                            .clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
-                                        Box(Modifier.fillMaxWidth(.58f).height(9.dp)
-                                            .clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
-                                        Text("●  ●  ●", color = AiBlue, fontSize = 13.sp)
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Text("PING is typing…", color = AiMuted, fontSize = 13.sp)
+                                            Box(Modifier.fillMaxWidth(.87f).height(9.dp).clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
+                                            Box(Modifier.fillMaxWidth(.58f).height(9.dp).clip(RoundedCornerShape(8.dp)).background(AiPanelHigh))
+                                            Text("●  ●  ●", color = AiBlue, fontSize = 13.sp)
+                                        }
                                     }
+                                } else {
+                                    Text("Thinking · ${thinking.replaceFirstChar { it.uppercase() }} · ${aiElapsed / 1000}s",
+                                        color = AiMuted, fontSize = 13.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                                 }
                             }
                         }
@@ -869,8 +869,14 @@ if (messages.isEmpty()) {
                                 save { it.put("chats", chats) }
                                 openChat()
                             }
+                            "Model" -> {
+                                Text("Elora 2.5", color = AiText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                Text("Latest · Coding, images, writing and complex tasks", color = AiMuted)
+                                Text("Previous models are managed automatically and cannot be selected.", color = AiMuted)
+                                action("Effort · ${thinking.replaceFirstChar { it.uppercase() }}") { panel = "Thinking" }
+                            }
                             "Thinking" -> {
-                                listOf("low" to "Fast • shorter answers", "medium" to "Balanced", "high" to "Deep • longer answers").forEach { (level, label) ->
+                                listOf("low" to "Fast • quick replies", "medium" to "Medium • balanced", "high" to "High • deeper reasoning", "ultra" to "Ultra • maximum reasoning and answer budget").forEach { (level, label) ->
                                     action(label) { thinking = level; prefs.edit().putString("ai_thinking", level).apply(); panel = "" }
                                 }
                             }
