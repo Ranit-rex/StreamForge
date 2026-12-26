@@ -169,6 +169,7 @@ internal fun CastDooNewAiPopup(
     val tts = remember(context) { TextToSpeech(context) { } }
     var pingSpeaking by remember { mutableStateOf(false) }
     var voiceChatEnabled by remember { mutableStateOf(false) }
+    var voiceRoomOpen by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
     var voiceSessionActive by remember { mutableStateOf(false) }
     var voiceRestartCount by remember { mutableStateOf(0) }
@@ -557,7 +558,7 @@ internal fun CastDooNewAiPopup(
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
-                    Text("Elora 2.5 · ${thinking.uppercase()}", color = AiBlue, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { panel = "Model" }.padding(8.dp))
+                    
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
@@ -727,7 +728,16 @@ if (messages.isEmpty()) {
                     Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
                     Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
                 }
-                if (voiceSessionActive || voicePartial.isNotBlank()) Text(if (voiceSessionActive) "Listening · pause anytime… $voicePartial" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
+                if (mode == "Chat" || mode == "Agent") Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Elora 2.5 · ${thinking.uppercase()} ⌄", color = AiBlue, fontSize = 12.sp,
+                        modifier = Modifier.clickable { panel = "Model" }.padding(9.dp))
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(AiPanelHigh)
+                        .clickable { voiceRoomOpen = true; voiceChatEnabled = true }, contentAlignment = Alignment.Center) {
+                        Icon(CreatorIcons.SpeakerHigh, "Live voice chat", tint = AiBlue, modifier = Modifier.size(21.dp))
+                    }
+                }
+                if (voiceSessionActive || voicePartial.isNotBlank()) Text(if (voiceSessionActive) "● ● ●  Listening · ${voicePartial.ifBlank { "Speak naturally in your language" }}" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 if (voiceError != null) Text(voiceError.orEmpty(), color = AiMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
                     .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
@@ -755,14 +765,6 @@ if (messages.isEmpty()) {
                                 field()
                             }
                         })
-                    if (mode == "Chat" || mode == "Agent") {
-                        Text(if (voiceChatEnabled) "Voice ON" else "Voice chat",
-                            color = if (voiceChatEnabled) AiBlue else AiMuted, fontSize = 11.sp,
-                            modifier = Modifier.clickable {
-                                voiceChatEnabled = !voiceChatEnabled
-                                if (!voiceChatEnabled) { speakNextReply = false; tts.stop() }
-                            }.padding(horizontal = 4.dp))
-                    }
                     iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                         requestVoiceInput()
                     }
@@ -875,6 +877,36 @@ if (messages.isEmpty()) {
                 }
             }
 
+            if (voiceRoomOpen) Dialog(onDismissRequest = {
+                voiceRoomOpen = false; voiceChatEnabled = false
+                if (voiceSessionActive) finishVoiceInput(false)
+                tts.stop()
+            }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                    .background(if (black) Color(0xFF12151D) else Color(0xFFF4F7FC))
+                    .padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Text("Elora Live Voice", color = AiText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Box(Modifier.size(170.dp).clip(CircleShape).background(Color(0xFF315DB7)),
+                        contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(if (voiceSessionActive) 124.dp else 106.dp)
+                            .clip(CircleShape).background(Color(0xFF8AB5FF)), contentAlignment = Alignment.Center) {
+                            Icon(CreatorIcons.Microphone, "Voice microphone", tint = Color.White, modifier = Modifier.size(44.dp))
+                        }
+                    }
+                    Text(if (voiceSessionActive) "Listening…" else if (aiBusy) "Elora is thinking…"
+                        else "Tap Talk to speak", color = AiText)
+                    if (voicePartial.isNotBlank()) Text(voicePartial, color = AiMuted, fontSize = 13.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(if (voiceSessionActive) "Send" else "Talk", color = AiBlue,
+                            modifier = Modifier.clickable { if (voiceSessionActive) finishVoiceInput(true) else requestVoiceInput() }.padding(14.dp))
+                        Text("End", color = AiText, modifier = Modifier.clickable {
+                            if (voiceSessionActive) finishVoiceInput(false)
+                            voiceRoomOpen = false; voiceChatEnabled = false; tts.stop()
+                        }.padding(14.dp))
+                    }
+                }
+            }
             if (panel.isNotEmpty()) {
                 Dialog(onDismissRequest = { panel = "" }) {
                     Column(
@@ -1003,10 +1035,11 @@ if (messages.isEmpty()) {
                                 openChat()
                             }
                             "Model" -> {
-                                Text("Elora 2.5", color = AiText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                Text("Latest · Coding, images, writing and complex tasks", color = AiMuted)
-                                Text("Previous models are managed automatically and cannot be selected.", color = AiMuted)
-                                action("Effort · ${thinking.replaceFirstChar { it.uppercase() }}") { panel = "Thinking" }
+                                Text("Elora 2.5   ✓", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text("Latest · Complex work, coding, images and writing", color = AiMuted)
+                                action("Effort     ${thinking.uppercase()}   ›") { panel = "Thinking" }
+                                Text("More models", color = AiText, fontSize = 15.sp)
+                                Text("Older models remain available internally; manual selection is disabled.", color = AiMuted)
                             }
                             "Thinking" -> {
                                 listOf("low" to "Fast • quick replies", "medium" to "Medium • balanced", "high" to "High • deeper reasoning", "ultra" to "Ultra • maximum reasoning and answer budget").forEach { (level, label) ->
