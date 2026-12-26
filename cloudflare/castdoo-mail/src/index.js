@@ -37,8 +37,22 @@ async function verifyFirebaseIdToken(token, projectId) {
 }
 async function getMailDb(env) {
   if (!env.DATABASE_URL) return null;
-  const { neon } = await import("@neondatabase/serverless");
-  return neon(env.DATABASE_URL);
+  const connection = new URL(env.DATABASE_URL);
+  if (connection.protocol !== "postgresql:" && connection.protocol !== "postgres:") throw Error("Invalid database protocol");
+  if (!connection.hostname.endsWith(".neon.tech")) throw Error("Unexpected database host");
+  const endpoint = `https://${connection.hostname}/sql`;
+  return async (strings, ...values) => {
+    const query = strings.reduce((out, segment, i) => out + segment + (i < values.length ? "$" + (i + 1) : ""), "");
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Neon-Connection-String": env.DATABASE_URL },
+      body: JSON.stringify({ query, params: values }),
+    });
+    if (!response.ok) throw Error("Database request failed");
+    const result = await response.json();
+    if (!Array.isArray(result.rows)) throw Error("Invalid database response");
+    return result.rows;
+  };
 }
 async function getMailbox(sql, uid) {
   const rows = await sql`SELECT id, address, display_name, quota_bytes, used_bytes, status
