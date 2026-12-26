@@ -37,6 +37,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -315,7 +316,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
         }
 
         // Preview
-        Box(Modifier.weight(0.72f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.weight(if (full) 1f else .8f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
             CutPreview(session)
             if (session.loading) CircularProgressIndicator(color = cutAccent)
             IconButton(onClick = { full = !full }, modifier = Modifier.align(Alignment.BottomEnd)) {
@@ -353,7 +354,7 @@ private fun CutEditorScreen(session: CutSession, onClose: () -> Unit) {
 
         if (!full) {
             // Timeline
-            Box(Modifier.fillMaxWidth().height(260.dp)) {
+            Box(Modifier.weight(1.2f).fillMaxWidth().heightIn(min = 200.dp)) {
                 if (project.clips.isEmpty()) {
                     Box(Modifier.fillMaxSize().clickable { pickClips() }, contentAlignment = Alignment.Center) {
                         Text("Tap to add a video or photo", color = cutMuted, fontSize = 15.sp)
@@ -434,7 +435,7 @@ private fun CutPreview(session: CutSession) {
         val wPx = with(density) { boxW.toPx() }
         val hPx = with(density) { boxH.toPx() }
         Box(
-            Modifier.size(boxW, boxH).background(Color.Black)
+            Modifier.size(boxW, boxH).clipToBounds().background(Color.Black)
                 .pointerInput(wPx, hPx) {
                     detectTapGestures(onTap = { at ->
                         val hit = session.project.layers.lastOrNull { l ->

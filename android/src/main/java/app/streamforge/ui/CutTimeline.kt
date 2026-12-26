@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -67,9 +68,9 @@ private object CutThumbs {
 }
 
 private const val RowGap = 4
-private val ClipHeight = 44.dp
-private val RowHeight = 25.dp
-private val WaveHeight = 16.dp
+private val ClipHeight = 40.dp
+private val RowHeight = 22.dp
+private val WaveHeight = 14.dp
 private const val MaxItemPx = 60_000f   // Compose cannot lay out a node wider than ~262k px
 
 /** Greedy lane assignment so overlapping layers/audio sit on their own rows. */
@@ -88,11 +89,16 @@ internal class CutTimelineActions(
 )
 
 @Composable
-private fun RowAdd(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+private fun RowAdd(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, modifier: Modifier, plus: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier.padding(end = 4.dp).height(24.dp).width(48.dp).clip(RoundedCornerShape(7.dp)).background(Color(0xE6FFFFFF)).clickable(onClick = onClick),
+        modifier.padding(horizontal = 4.dp).height(20.dp).width(if (plus) 42.dp else 26.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xF2FFFFFF)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) { androidx.compose.material3.Icon(icon, label, tint = Color.Black, modifier = Modifier.size(15.dp)); androidx.compose.material3.Icon(Icons.Outlined.Add, label, tint = Color.Black, modifier = Modifier.size(17.dp)) } }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            androidx.compose.material3.Icon(icon, label, tint = Color.Black, modifier = Modifier.size(14.dp))
+            if (plus) androidx.compose.material3.Icon(Icons.Outlined.Add, null, tint = Color.Black, modifier = Modifier.size(15.dp))
+        }
+    }
 }
 
 @Composable
@@ -100,10 +106,10 @@ private fun Placeholder(text: String, originX: Float, width: Int, onClick: () ->
     val density = LocalDensity.current
     val w = (width - originX + 400f).coerceIn(0f, 4000f)
     Box(
-        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.requiredWidth(with(density) { w.toDp() }).fillMaxHeight()
+        Modifier.offset { IntOffset(originX.roundToInt() + 6, 0) }.wrapContentSize(unbounded = true, align = Alignment.TopStart).requiredWidth(with(density) { w.toDp() }).fillMaxHeight()
             .clip(RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)).background(cutRow).clickable(onClick = onClick),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(text, color = Color(0xFF8C909C), fontSize = 14.sp, modifier = Modifier.padding(start = 16.dp), maxLines = 1) }
+    ) { Text(text, color = Color(0xFF8C909C), fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp), maxLines = 1) }
 }
 
 @Composable
@@ -134,6 +140,21 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
         modifier.fillMaxWidth().onSizeChanged { width = it.width }
             .pointerInput(Unit) { detectTapGestures { session.select(CutSel.NONE) } }
             .pointerInput(Unit) {
+                // Two fingers anywhere on the timeline zoom it (watched first, so rows and blocks never swallow the pinch).
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        if (ev.changes.count { it.pressed } >= 2) {
+                            fling?.cancel()
+                            val z = ev.calculateZoom()
+                            if (z != 1f) pxPerMs = (pxPerMs * z).coerceIn(0.012f, 0.6f)
+                            ev.changes.forEach { it.consume() }
+                        }
+                    } while (ev.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     fling?.cancel()
@@ -148,8 +169,6 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         val count = event.changes.count { it.pressed }
                         if (count >= 2) {
                             pinching = true
-                            val z = event.calculateZoom()
-                            if (z != 1f) pxPerMs = (pxPerMs * z).coerceIn(0.012f, 0.6f)
                             event.changes.forEach { it.consume() }
                         } else if (!pinching) {
                             if (event.changes.any { it.isConsumed }) break
@@ -172,6 +191,9 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
     ) {
         val centre = width / 2f
         fun xOf(ms: Long) = centre + (ms - session.position) * pxPerMs
+        // The add button sits right after the last item of its row and scrolls with it; it only sticks at the right edge while the end is off screen.
+        val addPx = with(density) { 54.dp.toPx() }
+        fun endX(endMs: Long?): Int = (if (endMs == null) xOf(0) else xOf(endMs)).roundToInt().coerceAtMost((width - addPx.toInt()).coerceAtLeast(0)) + 4
         fun wOf(ms: Long) = with(density) { (ms * pxPerMs).coerceIn(2f, MaxItemPx).toDp() }
         fun visible(startMs: Long, lengthMs: Long): Boolean {
             val x = xOf(startMs)
@@ -187,27 +209,27 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                 val musicLanes = lanes(project.audios, { it.start }, { it.end })
                 (if (musicLanes.isEmpty()) listOf(emptyList<CutAudio>()) else musicLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (musicLanes.isEmpty()) Placeholder("Tap to add music", xOf(0), width, actions.addMusic)
+                        if (musicLanes.isEmpty()) Placeholder("Tap to add music", xOf(0) + addPx, width, actions.addMusic)
                         lane.forEach { a -> if (visible(a.start, a.length)) AudioBlock(session, a, pxPerMs, xOf(a.start), wOf(a.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.MusicNote, "Add music", Modifier.align(Alignment.CenterEnd), actions.addMusic)
+                        if (i == 0) RowAdd(Icons.Outlined.MusicNote, "Add music", Modifier.offset { IntOffset(endX(lane.maxOfOrNull { it.end }), 0) }, onClick = actions.addMusic)
                     }
                 }
                 // Text / subtitles
                 val textLanes = lanes(project.layers.filter { it.kind == LayerKind.TEXT }, { it.start }, { it.end })
                 (if (textLanes.isEmpty()) listOf(emptyList<CutLayer>()) else textLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", xOf(0), width, actions.addText)
+                        if (textLanes.isEmpty()) Placeholder("Tap to add subtitle", xOf(0) + addPx, width, actions.addText)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.TextFields, "Add text", Modifier.align(Alignment.CenterEnd), actions.addText)
+                        if (i == 0) RowAdd(Icons.Outlined.TextFields, "Add text", Modifier.offset { IntOffset(endX(lane.maxOfOrNull { it.end }), 0) }, onClick = actions.addText)
                     }
                 }
                 // Stickers and photo overlays
                 val overlayLanes = lanes(project.layers.filter { it.kind != LayerKind.TEXT }, { it.start }, { it.end })
                 (if (overlayLanes.isEmpty()) listOf(emptyList<CutLayer>()) else overlayLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
-                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker, video or photo", xOf(0), width, actions.addOverlay)
+                        if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker, video or photo", xOf(0) + addPx, width, actions.addOverlay)
                         lane.forEach { l -> if (visible(l.start, l.length)) LayerBlock(session, l, pxPerMs, xOf(l.start), wOf(l.length)) }
-                        if (i == 0) RowAdd(Icons.Outlined.Layers, "Add sticker or overlay", Modifier.align(Alignment.CenterEnd), actions.addOverlay)
+                        if (i == 0) RowAdd(Icons.Outlined.Layers, "Add sticker or overlay", Modifier.offset { IntOffset(endX(lane.maxOfOrNull { it.end }), 0) }, onClick = actions.addOverlay)
                     }
                 }
                 // Main video track
@@ -222,7 +244,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         Box(Modifier.offset { IntOffset(xOf(total).roundToInt() + 8, 0) }.size(width = 3.dp, height = ClipHeight)
                             .background(cutPanelHigh, RoundedCornerShape(2.dp)))
                     }
-                    RowAdd(Icons.Outlined.Videocam, "Add clip", Modifier.offset { IntOffset(xOf(total).roundToInt().coerceIn(0, (width - 52).coerceAtLeast(0)), 0) }, actions.addClip)
+                    RowAdd(Icons.Outlined.Videocam, "Add clip", Modifier.offset { IntOffset(endX(total) + 6, 0) }, onClick = actions.addClip)
                 }
                 // Sound of the video track
                 Box(Modifier.fillMaxWidth().height(WaveHeight)) {
@@ -232,7 +254,7 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                         start += clip.length
                         if (!clip.image && visible(begin, clip.length)) ClipWave(clip, xOf(begin), wOf(clip.length))
                     }
-                    RowAdd(if (actions.muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, "Mute video sound", Modifier.align(Alignment.CenterEnd), actions.toggleMute)
+                    RowAdd(if (actions.muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp, "Mute video sound", Modifier.align(Alignment.CenterStart), plus = false, onClick = actions.toggleMute)
                 }
             }
             Ruler(session, pxPerMs, centre)
@@ -265,7 +287,7 @@ private fun Ruler(session: CutSession, pxPerMs: Float, centre: Float) {
     val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9EA2AF.toInt() } }
     Canvas(Modifier.fillMaxWidth().height(20.dp)) {
         val steps = longArrayOf(100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000, 120000)
-        val step = steps.firstOrNull { it * pxPerMs >= 80f } ?: steps.last()
+        val step = steps.firstOrNull { it * pxPerMs >= 64.dp.toPx() } ?: steps.last()
         paint.textSize = 12.dp.toPx()
         val firstMs = max(0L, session.position - (centre / pxPerMs).toLong() - step)
         var t = (firstMs / step) * step
