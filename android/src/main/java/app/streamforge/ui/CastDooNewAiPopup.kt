@@ -15,6 +15,9 @@ import android.webkit.WebViewClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -155,6 +158,7 @@ internal fun CastDooNewAiPopup(
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
+    var effortOpen by remember { mutableStateOf(false) }
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
@@ -526,6 +530,7 @@ internal fun CastDooNewAiPopup(
     val AiMuted = if (black) Color(0xFFB5BBC7) else Color(0xFF576275)
     val AiBlue = if (black) Color(0xFFA5C5FF) else Color(0xFF2352AB)
     val actionColor = Color(0xFF2856AC)
+    val ai = remember(black) { AiColors(black) }
     @Composable fun iconButton(icon: ImageVector, description: String, onClick: () -> Unit) {
         Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, tint = AiText, modifier = Modifier.size(24.dp))
@@ -682,9 +687,18 @@ if (messages.isEmpty()) {
                                         }
                                     }
                                 } else {
-                                    Text("Thinking · ${thinking.replaceFirstChar { it.uppercase() }} · ${aiElapsed / 1000}s",
-                                        color = AiMuted, fontSize = 13.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                                    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "thinking").animateFloat(
+                                        .3f, 1f,
+                                        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse),
+                                        label = "dot",
+                                    )
+                                    Row(
+                                        Modifier.padding(vertical = 8.dp).clip(CircleShape).background(AiPanel).padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(ai.accent.copy(alpha = pulse)))
+                                        Text("  Thinking · ${thinking.replaceFirstChar { it.uppercase() }} · ${aiElapsed / 1000}s", color = AiMuted, fontSize = 13.sp)
+                                    }
                                 }
                             }
                         }
@@ -737,31 +751,21 @@ if (messages.isEmpty()) {
                     Text("Image attached", color = AiBlue, modifier = Modifier.weight(1f))
                     Text("Remove", color = AiMuted, modifier = Modifier.clickable { selectedImage = null })
                 }
-                if (mode == "Chat" || mode == "Agent") Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Elora 2.5 · ${thinking.uppercase()} ⌄", color = AiBlue, fontSize = 12.sp,
-                        modifier = Modifier.clickable { panel = "Model" }.padding(9.dp))
-                    Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(AiPanelHigh)
-                        .clickable { voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput() }, contentAlignment = Alignment.Center) {
-                        Icon(CreatorIcons.SpeakerHigh, "Live voice chat", tint = AiBlue, modifier = Modifier.size(21.dp))
-                    }
-                }
+                if (mode == "Chat" || mode == "Agent") AiEffortPanel(
+                    ai, effortOpen, thinking,
+                    onEffort = { next -> thinking = next; prefs.edit().putString("ai_thinking", next).apply() },
+                    onOpenModels = { panel = "Model" },
+                )
                 if (voiceSessionActive || voicePartial.isNotBlank()) Text(if (voiceSessionActive) "● ● ●  Listening · ${voicePartial.ifBlank { "Speak naturally in your language" }}" else voicePartial, color = AiBlue, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
                 if (voiceError != null) Text(voiceError.orEmpty(), color = AiMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp))
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
-                    .background(AiPanel, RoundedCornerShape(24.dp)).padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
-                        imagePicker.launch("image/*")
-                    } else if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
-                        if (draft.isEmpty()) draft = "/" else panel = "Commands"
-                    } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
-                        runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
-                    }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
+                        .clip(RoundedCornerShape(28.dp)).background(AiPanel).animateContentSize().padding(horizontal = 6.dp, vertical = 4.dp),
+                ) {
                     BasicTextField(value = draft, onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-                        textStyle = TextStyle(color = AiText, fontSize = 16.sp, lineHeight = 20.sp),
-                        cursorBrush = SolidColor(AiBlue), maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        textStyle = TextStyle(color = AiText, fontSize = 16.sp, lineHeight = 22.sp),
+                        cursorBrush = SolidColor(AiBlue), maxLines = 5,
                         decorationBox = { field ->
                             Box {
                                 if (draft.isEmpty()) Text(when (mode) {
@@ -774,16 +778,45 @@ if (messages.isEmpty()) {
                                 field()
                             }
                         })
-                    iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
-                        requestVoiceInput()
-                    }
-                    if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
-                        modifier = Modifier.clickable { finishVoiceInput(true) }.padding(horizontal = 6.dp))
-                    val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(if (canSend) actionColor else AiPanelHigh)
-                        .clickable(enabled = canSend) { if (voiceSessionActive) finishVoiceInput(false); if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
-                        Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
-                            tint = if (canSend) Color.White else AiMuted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
+                            imagePicker.launch("image/*")
+                        } else if (mode != "Notes") iconButton(CreatorIcons.TerminalWindow, "Slash commands") {
+                            if (draft.isEmpty()) draft = "/" else panel = "Commands"
+                        } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
+                            runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
+                        }
+                        if (mode == "Chat" || mode == "Agent") {
+                            val level = AiEffortLevels.indexOf(thinking).coerceAtLeast(0)
+                            Row(
+                                Modifier.clip(CircleShape).background(if (effortOpen) AiPanelHigh else Color.Transparent)
+                                    .aiClickable { effortOpen = !effortOpen }.padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(androidx.compose.material.icons.Icons.Outlined.Bolt, null, tint = AiBlue, modifier = Modifier.size(16.dp))
+                                Text("  Elora 2.5", color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("  ${AiEffortNames[level]}", color = AiMuted, fontSize = 13.sp)
+                                Icon(androidx.compose.material.icons.Icons.Outlined.ExpandMore, "Model and effort", tint = AiMuted,
+                                    modifier = Modifier.size(18.dp).rotate(if (effortOpen) 180f else 0f))
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Waveform, "Live voice chat") {
+                            voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
+                        }
+                        iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
+                            requestVoiceInput()
+                        }
+                        if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
+                            modifier = Modifier.clickable { finishVoiceInput(true) }.padding(horizontal = 6.dp))
+                        val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
+                        val sendFill by androidx.compose.animation.animateColorAsState(if (canSend) actionColor else AiPanelHigh, label = "send")
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(sendFill)
+                            .aiClickable(enabled = canSend) { if (voiceSessionActive) finishVoiceInput(false); if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
+                            Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
+                                tint = if (canSend) Color.White else AiMuted)
+                        }
+                        Spacer(Modifier.width(4.dp))
                     }
                 }
             // Compact icon-only navigation; hidden while typing.
@@ -845,18 +878,20 @@ if (messages.isEmpty()) {
                         }
                         LazyColumn(Modifier.weight(1f)) {
                             items(NewAiMenu) { item ->
-                                Row(Modifier.fillMaxWidth().clickable { panel = item.label }.padding(14.dp),
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp).clip(RoundedCornerShape(14.dp))
+                                    .aiClickable { panel = item.label }.padding(horizontal = 12.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(item.icon, contentDescription = null, tint = AiText)
-                                    Spacer(Modifier.width(12.dp))
+                                    Icon(item.icon, contentDescription = null, tint = AiBlue, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(14.dp))
                                     Text(item.label, color = AiText, fontSize = 16.sp)
                                 }
                             }
-                            item { Text("Recents", color = AiMuted, modifier = Modifier.padding(14.dp)) }
+                            item { Text("Recents", color = AiMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp)) }
                             items(recents) { id ->
                                 Text(lines(id).firstOrNull().orEmpty(), color = AiText, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth().clickable { openChat(id) }.padding(14.dp))
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp))
+                                        .aiClickable { openChat(id) }.padding(horizontal = 12.dp, vertical = 12.dp))
                             }
                         }
                         Row(
@@ -916,242 +951,237 @@ if (messages.isEmpty()) {
                     }
                 }
             }
-            if (panel.isNotEmpty()) {
-                Dialog(onDismissRequest = { panel = "" }) {
-                    Column(
-                        Modifier.fillMaxWidth().imePadding().clip(RoundedCornerShape(20.dp))
-                            .background(AiPanel).verticalScroll(rememberScrollState()).padding(16.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            iconButton(CreatorIcons.ArrowLeft, "Back") { panel = "" }
-                            Text(panel, color = AiText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            if (panel == "Model") AiModelSheet(ai) { panel = "" }
+            else if (panel.isNotEmpty()) {
+                val value = input.trim()
+                val title = when (panel) {
+                    "Mode" -> "Choose mode"
+                    "Enable Auto?" -> "Turn on Auto"
+                    "Delete chat?" -> "Delete this chat"
+                    "Usage & limits" -> "Usage and limits"
+                    else -> panel
+                }
+                val back: (() -> Unit)? = when (panel) {
+                    "New automation" -> ({ panel = "Automations" })
+                    "Delete chat?" -> ({ panel = "Tools" })
+                    "Enable Auto?" -> ({ panel = "Mode" })
+                    else -> null
+                }
+                AiSheet(ai, title, onDismiss = { panel = "" }, onBack = back) {
+                    @Composable fun action(label: String, icon: ImageVector? = null, subtitle: String? = null, click: () -> Unit) =
+                        AiRow(ai, label, subtitle, icon, onClick = click)
+                    val hintFor = when (panel) {
+                        "New automation" -> "Routine name"
+                        "Search chats" -> "Find a message or project"
+                        "Projects" -> "Project name"
+                        "Memory" -> "Save a personal note"
+                        "AI instructions" -> "Set your preferred tone, style and response rules"
+                        "Upcoming" -> "Event title"
+                        "Connections", "Shared links" -> "https://…"
+                        else -> ""
+                    }
+                    @Composable fun field(minHeight: Int = 52) = AiField(ai, input, { input = it }, hintFor, minHeight)
+                    when (panel) {
+                        "AI instructions" -> {
+                            AiNote(ai, "Set the tone, language and length of replies. Applied to future replies.")
+                            AiChips {
+                                listOf("Friendly", "Direct", "Rude", "Professional").forEach { style ->
+                                    AiChip(ai, style) { input = "Respond in a ${style.lowercase()} tone. " + input }
+                                }
+                            }
+                            field(120)
+                            AiButton(ai, "Save instructions") {
+                                prefs.edit().putString("ai_instructions", value.take(1000)).apply()
+                                panel = ""
+                                toast = "Instructions saved"
+                            }
                         }
-                        @Composable fun action(label: String, click: () -> Unit) {
-                            Text(label, color = AiBlue, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth()
-                                .clickable(onClick = click).padding(12.dp))
+                        "Search chats" -> {
+                            field()
+                            val hits = recents.filter { id -> lines(id).any { it.contains(value, true) } }
+                            if (hits.isEmpty()) AiNote(ai, "No matching chats")
+                            hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100), subtitle = null) { openChat(id) } }
                         }
-                        val value = input.trim()
-                        if (panel in listOf("New automation", "Search chats", "Projects", "Memory", "AI instructions", "Upcoming", "Connections", "Shared links")) {
-                            val hint = when (panel) {
-                                "New automation" -> "Routine name"
-                                "Search chats" -> "Find a message or project"
-                                "Projects" -> "Project name"
-                                "Memory" -> "Save a personal note"
-                                "AI instructions" -> "Set your preferred tone, style and response rules"
-                                "Upcoming" -> "Event title"
-                                "Connections", "Shared links" -> "https://…"
-                                else -> ""
+                        "Usage & limits" -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AiStat(ai, "${recents.size}", "Chats", Modifier.weight(1f))
+                                AiStat(ai, "${recents.sumOf { lines(it).size }}", "Notes", Modifier.weight(1f))
+                                AiStat(ai, "${data.toString().toByteArray().size / 1024} KB", "Saved here", Modifier.weight(1f))
                             }
-                            Box(Modifier.fillMaxWidth().background(AiPanelHigh, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                                if (input.isEmpty()) Text(hint, color = AiMuted)
-                                BasicTextField(input, { input = it }, Modifier.fillMaxWidth(),
-                                    textStyle = TextStyle(color = AiText, fontSize = 16.sp), cursorBrush = SolidColor(AiBlue))
+                            AiNote(ai, "Commands run locally on this phone. No model credits used.")
+                        }
+                        "Projects" -> {
+                            field()
+                            if (value.isNotEmpty()) AiButton(ai, "Create project") {
+                                openChat(java.util.UUID.randomUUID().toString())
+                                selectMode("Notes")
+                                draft = "Project • $value"
+                                send()
+                            }
+                            val projects = recents.filter { lines(it).firstOrNull()?.startsWith("Project • ") == true }
+                            if (projects.isEmpty()) AiNote(ai, "No projects yet. Name one above to start.")
+                            projects.forEach { id -> action(lines(id).first().removePrefix("Project • "), CreatorIcons.FolderOpen) { openChat(id) } }
+                        }
+                        "Upcoming" -> {
+                            field()
+                            action("Schedule in calendar", CreatorIcons.Clock) {
+                                launch(Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
+                                    .putExtra(android.provider.CalendarContract.Events.TITLE, value))
+                            }
+                            action("View calendar", CreatorIcons.Clock) {
+                                launch(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")))
                             }
                         }
-                        when (panel) {
-                            "AI instructions" -> {
-                                Text("Customize PING and CastDoo AI • tone, language, length and behavior. Applied to future replies.", color = AiMuted)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("Friendly", "Direct", "Rude", "Professional").forEach { style ->
-                                        Text(style, color = AiBlue, fontSize = 12.sp,
-                                            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(AiPanelHigh)
-                                                .clickable { input = "Respond in a ${style.lowercase()} tone. " + input }.padding(8.dp))
+                        "Connections", "Shared links", "Memory" -> {
+                            val key = panel
+                            val links = key != "Memory"
+                            val entries = data.optJSONArray(key) ?: JSONArray()
+                            if (key == "Connections") AiNote(ai, "Save shortcuts to your creator services.")
+                            field()
+                            if (value.isNotEmpty()) AiButton(ai, "Save") {
+                                if (links && (!value.startsWith("https://") || Uri.parse(value).host.isNullOrBlank())) {
+                                    toast = "Enter a valid HTTPS address"
+                                } else {
+                                    save { it.put(key, entries.put(value)) }
+                                    input = ""
+                                }
+                            }
+                            if (entries.length() == 0) AiNote(ai, if (links) "Nothing saved yet." else "No notes saved yet.")
+                            repeat(entries.length()) { index ->
+                                val entry = entries.getString(index)
+                                AiCard(ai) {
+                                    Text(entry, color = ai.text, fontSize = 15.sp, lineHeight = 21.sp)
+                                    AiChips {
+                                        if (links) {
+                                            AiChip(ai, "Open") { launch(Intent(Intent.ACTION_VIEW, Uri.parse(entry))) }
+                                            AiChip(ai, "Share") { launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, entry), null)) }
+                                        } else AiChip(ai, "Insert into draft") {
+                                            selectMode("Notes")
+                                            draft = "$draft $entry".trim()
+                                            drawerOpen = false
+                                            panel = ""
+                                        }
+                                        AiChip(ai, "Remove") { save { it.put(key, entries.apply { remove(index) }) } }
                                     }
                                 }
-                                action("Save instructions") {
-                                    prefs.edit().putString("ai_instructions", value.take(1000)).apply()
-                                    panel = ""
-                                    toast = "Instructions saved"
-                                }
                             }
-                            "Search chats" -> {
-                                val hits = recents.filter { id -> lines(id).any { it.contains(value, true) } }
-                                if (hits.isEmpty()) Text("No matching chats", color = AiMuted)
-                                hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100)) { openChat(id) } }
+                        }
+                        "Tools" -> {
+                            action("New chat", CreatorIcons.NotePencil) { openChat() }
+                            action("Automations", CreatorIcons.Lightning) { panel = "Automations" }
+                            action("Copy chat", CreatorIcons.Copy) {
+                                val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                                clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("\n")))
+                                toast = "Chat copied"
                             }
-                            "Usage & limits" -> Text(
-                                "${recents.size} chats • ${recents.sumOf { lines(it).size }} notes\n${data.toString().toByteArray().size} bytes saved locally\nCommands run locally. No model credits used.",
-                                color = AiText
-                            )
-                            "Projects" -> {
-                                if (value.isNotEmpty()) action("Create project") {
-                                    openChat(java.util.UUID.randomUUID().toString())
-                                    selectMode("Notes")
-                                    draft = "Project • $value"
-                                    send()
+                            if (messages.isNotEmpty()) {
+                                action("Share chat text", CreatorIcons.Share) {
+                                    launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                                        .putExtra(Intent.EXTRA_TEXT, messages.joinToString("\n")), null))
                                 }
-                                recents.filter { lines(it).firstOrNull()?.startsWith("Project • ") == true }.forEach { id ->
-                                    action(lines(id).first()) { openChat(id) }
-                                }
+                                AiRow(ai, "Delete current chat", icon = CreatorIcons.Trash, destructive = true) { panel = "Delete chat?" }
                             }
-                            "Upcoming" -> {
-                                action("Schedule in calendar") {
-                                    launch(Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
-                                        .putExtra(android.provider.CalendarContract.Events.TITLE, value))
-                                }
-                                action("View calendar") {
-                                    launch(Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}")))
-                                }
-                            }
-                            "Connections", "Shared links", "Memory" -> {
-                                val key = panel
-                                val links = key != "Memory"
-                                val entries = data.optJSONArray(key) ?: JSONArray()
-                                if (key == "Connections") Text("Save shortcuts to your creator services.", color = AiMuted)
-                                if (value.isNotEmpty()) action("Save") {
-                                    if (links && (!value.startsWith("https://") || Uri.parse(value).host.isNullOrBlank())) {
-                                        toast = "Enter a valid HTTPS address"
-                                    } else {
-                                        save { it.put(key, entries.put(value)) }
-                                        input = ""
-                                    }
-                                }
-                                repeat(entries.length()) { index ->
-                                    val entry = entries.getString(index)
-                                    Text(entry, color = AiText, modifier = Modifier.padding(top = 12.dp))
-                                    if (links) {
-                                        action("Open") { launch(Intent(Intent.ACTION_VIEW, Uri.parse(entry))) }
-                                        action("Share") { launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, entry), null)) }
-                                    } else action("Insert into draft") {
-                                        selectMode("Notes")
-                                        draft = "$draft $entry".trim()
-                                        drawerOpen = false
-                                        panel = ""
-                                    }
-                                    action("Remove") { save { it.put(key, entries.apply { remove(index) }) } }
-                                }
-                            }
-                            "Tools" -> {
-                                action("New chat") { openChat() }
-                                action("Automations") { panel = "Automations" }
-                                action("Copy chat") {
-                                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("New chat", messages.joinToString("\n")))
-                                    toast = "Chat copied"
-                                }
-                                if (messages.isNotEmpty()) {
-                                    action("Share chat text") {
-                                        launch(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                                            .putExtra(Intent.EXTRA_TEXT, messages.joinToString("\n")), null))
-                                    }
-                                    action("Delete current chat") { panel = "Delete chat?" }
-                                }
-                            }
-                            "Delete chat?" -> action("Delete permanently") {
+                        }
+                        "Delete chat?" -> {
+                            AiNote(ai, "This removes the chat from this phone. You can't undo it.")
+                            AiButton(ai, "Delete permanently", destructive = true) {
                                 chats.remove(current)
                                 draft = ""
                                 save { it.put("chats", chats) }
                                 openChat()
                             }
-                            "Model" -> {
-                                Text("Elora 2.5   ✓", color = AiText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("Latest · Complex work, coding, images and writing", color = AiMuted)
-                                action("Effort     ${thinking.uppercase()}   ›") { panel = "Thinking" }
-                                Text("More models", color = AiText, fontSize = 15.sp)
-                                Text("Older models remain available internally; manual selection is disabled.", color = AiMuted)
+                            AiButton(ai, "Cancel", primary = false) { panel = "" }
+                        }
+                        "Mode" -> {
+                            listOf(
+                                Triple("Chat", "Ask questions and generate code", CreatorIcons.Sparkle),
+                                Triple("Agent", "Review actions before applying them", CreatorIcons.Robot),
+                                Triple("Bot", "Run slash commands on this phone", CreatorIcons.TerminalWindow),
+                                Triple("Auto", "Run spoken or typed requests immediately", CreatorIcons.Lightning),
+                                Triple("Notes", "Write or dictate without running commands", CreatorIcons.NotePencil),
+                            ).forEach { (id, hint, icon) ->
+                                AiRow(ai, if (id == "Bot") "Command Bot" else id, hint, icon, selected = id == mode, chevron = false) {
+                                    if (id == "Auto" && id != mode) panel = "Enable Auto?"
+                                    else { selectMode(id); panel = "" }
+                                }
                             }
-                            "Thinking" -> {
-                                val levels = listOf("low", "medium", "high", "ultra")
-                                val index = levels.indexOf(thinking).coerceAtLeast(0)
-                                Spacer(Modifier.height(20.dp))
-                                Text(listOf("Fast", "Medium", "High", "Ultra")[index] + " effort",
-                                    color = AiBlue, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                                androidx.compose.material3.Slider(
-                                    value = index.toFloat(),
-                                    onValueChange = { v ->
-                                        val next = levels[v.toInt().coerceIn(0, 3)]
-                                        thinking = next
-                                        prefs.edit().putString("ai_thinking", next).apply()
-                                    },
-                                    valueRange = 0f..3f, steps = 2,
-                                    colors = androidx.compose.material3.SliderDefaults.colors(
-                                        thumbColor = Color.White, activeTrackColor = Color(0xFF3B82F6),
-                                        inactiveTrackColor = Color(0xFF3B82F6)))
-                                action("Done") { panel = "" }
-                            }
-                            "Mode" -> {
-                                listOf("Chat" to "Ask questions and generate code",
-                                    "Agent" to "Review actions before applying them",
-                                    "Bot" to "Run slash commands on this phone",
-                                    "Auto" to "Run spoken or typed requests immediately",
-                                    "Notes" to "Write or dictate without running commands").forEach { (id, hint) ->
-                                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                        .background(if (id == mode) AiPanelHigh else Color.Transparent).clickable {
-                                            if (id == "Auto" && id != mode) panel = "Enable Auto?"
-                                            else { selectMode(id); panel = "" }
-                                        }.padding(12.dp)) {
-                                        Text(if (id == "Bot") "Command Bot" else id, color = if (id == mode) AiBlue else AiText,
-                                            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                        Text(hint, color = AiMuted, fontSize = 14.sp, lineHeight = 20.sp)
+                        }
+                        "Enable Auto?" -> {
+                            AiNote(ai, "Auto runs supported commands as soon as you tap send or finish speaking. Switch to Agent if you want to review first.")
+                            AiButton(ai, "Enable Auto") { selectMode("Auto"); panel = "" }
+                            AiButton(ai, "Cancel", primary = false) { panel = "" }
+                        }
+                        "Review actions" -> pending?.let { (command, plan) ->
+                            AiCard(ai) { Text(command, color = ai.muted, fontSize = 14.sp) }
+                            plan.forEachIndexed { i, step ->
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.Top) {
+                                    Box(Modifier.size(26.dp).clip(CircleShape).background(ai.panelHigh), contentAlignment = Alignment.Center) {
+                                        Text("${i + 1}", color = ai.blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     }
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(step.description, color = ai.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f).padding(top = 2.dp))
                                 }
                             }
-                            "Enable Auto?" -> {
-                                Text("Auto runs supported commands immediately when you tap send or finish speaking. Switch to Agent to review first.", color = AiText)
-                                action("Enable Auto") { selectMode("Auto"); panel = "" }
-                                action("Cancel") { panel = "" }
-                            }
-                            "Review actions" -> pending?.let { (command, plan) ->
-                                Text(command, color = AiMuted, modifier = Modifier.padding(vertical = 8.dp))
-                                plan.forEachIndexed { i, step ->
-                                    Text("${i + 1}. ${step.description}", color = AiText, modifier = Modifier.padding(vertical = 4.dp))
-                                }
-                                action("Run now") { runPlan(command, plan) }
-                                action("Cancel") { pending = null; panel = "" }
-                            }
-                            "Commands" -> {
-                                Text("Tap an example to try it. Use “and” to combine actions. Put navigation last. Mic and game levels from 0% to 200% apply to a live stream right away.", color = AiMuted)
-                                action("Open automations") { panel = "Automations" }
-                                (if (bot) CastDooBot.hints("/", routines).map { it.example } else CreatorCommands.examples).forEach { example ->
-                                    action(example) {
-                                        if (mode == "Notes") selectMode("Agent")
-                                        draft = example
-                                        drawerOpen = false
-                                        panel = ""
-                                    }
+                            AiButton(ai, "Run now") { runPlan(command, plan) }
+                            AiButton(ai, "Cancel", primary = false) { pending = null; panel = "" }
+                        }
+                        "Commands" -> {
+                            AiNote(ai, "Tap an example to try it. Use “and” to combine actions and put navigation last. Mic and game levels from 0% to 200% apply to a live stream right away.")
+                            action("Open automations", CreatorIcons.Lightning) { panel = "Automations" }
+                            (if (bot) CastDooBot.hints("/", routines).map { it.example } else CreatorCommands.examples).forEach { example ->
+                                AiRow(ai, example, icon = CreatorIcons.TerminalWindow, chevron = false) {
+                                    if (mode == "Notes") selectMode("Agent")
+                                    draft = example
+                                    drawerOpen = false
+                                    panel = ""
                                 }
                             }
-                            "Automations" -> {
-                                Text("Say “run” and the routine name, or choose one below.", color = AiMuted)
-                                action("Create automation") { panel = "New automation" }
-                                (CreatorCommands.presets + routines).forEach { (name, body) ->
-                                    Text(name.replaceFirstChar { it.uppercase() }, color = AiText, fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(top = 12.dp))
-                                    Text(body, color = AiMuted, fontSize = 14.sp)
-                                    action("Run") { submit("run $name", true) }
-                                    if (name in routines) action("Remove routine") {
-                                        save { it.put("automations", routinesJson.apply { remove(name) }) }
-                                    }
-                                }
-                            }
-                            "New automation" -> {
-                                var steps by remember { mutableStateOf("") }
-                                Text("Combine supported commands with “and”.", color = AiMuted, modifier = Modifier.padding(vertical = 8.dp))
-                                Box(Modifier.fillMaxWidth().background(AiPanelHigh, RoundedCornerShape(12.dp)).padding(12.dp)) {
-                                    if (steps.isEmpty()) Text("Set 720p and 30 fps and open studio", color = AiMuted)
-                                    BasicTextField(steps, { steps = it.take(512) }, Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                                        textStyle = TextStyle(color = AiText, fontSize = 16.sp), cursorBrush = SolidColor(AiBlue))
-                                }
-                                val plan = CastDooBot.plan(steps, emptyMap())
-                                if (steps.isNotBlank()) {
-                                    Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = AiText,
-                                        modifier = Modifier.padding(vertical = 12.dp))
-                                }
-                                action("Save routine") {
-                                    val name = value.lowercase()
-                                    when {
-                                        !name.matches(Regex("[\\p{L}\\p{M}0-9]+(?: [\\p{L}\\p{M}0-9]+)*")) || name.length > 36 ->
-                                            toast = "Use a short name with letters or numbers"
-                                        name in routines || name in CreatorCommands.presets -> toast = "Choose a different name"
-                                        plan == null || steps.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
-                                        else -> {
-                                            save { it.put("automations", routinesJson.put(name, steps.trim())) }
-                                            panel = "Automations"
+                        }
+                        "Automations" -> {
+                            AiNote(ai, "Say “run” and the routine name, or run one from here.")
+                            AiButton(ai, "Create automation") { panel = "New automation" }
+                            (CreatorCommands.presets + routines).forEach { (name, body) ->
+                                AiCard(ai) {
+                                    Text(name.replaceFirstChar { it.uppercase() }, color = ai.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(body, color = ai.muted, fontSize = 14.sp, lineHeight = 20.sp)
+                                    AiChips {
+                                        AiChip(ai, "Run", selected = true) { submit("run $name", true) }
+                                        if (name in routines) AiChip(ai, "Remove routine") {
+                                            save { it.put("automations", routinesJson.apply { remove(name) }) }
                                         }
                                     }
                                 }
                             }
-                            "Profile" -> Text(CastDooMyProfile.name.ifBlank { "CastDoo" }, color = AiText)
+                        }
+                        "New automation" -> {
+                            var steps by remember { mutableStateOf("") }
+                            field()
+                            AiNote(ai, "Combine supported commands with “and”.")
+                            AiField(ai, steps, { steps = it.take(512) }, "Set 720p and 30 fps and open studio", minHeight = 88)
+                            val plan = CastDooBot.plan(steps, emptyMap())
+                            if (steps.isNotBlank()) AiCard(ai) {
+                                Text(plan?.joinToString("\n") { it.description } ?: "Check the command names and order.", color = ai.text, fontSize = 15.sp, lineHeight = 21.sp)
+                            }
+                            AiButton(ai, "Save routine") {
+                                val name = value.lowercase()
+                                when {
+                                    !name.matches(Regex("[\\p{L}\\p{M}0-9]+(?: [\\p{L}\\p{M}0-9]+)*")) || name.length > 36 ->
+                                        toast = "Use a short name with letters or numbers"
+                                    name in routines || name in CreatorCommands.presets -> toast = "Choose a different name"
+                                    plan == null || steps.trim().removePrefix("/").startsWith("run ", true) -> toast = "Use commands from the list"
+                                    else -> {
+                                        save { it.put("automations", routinesJson.put(name, steps.trim())) }
+                                        panel = "Automations"
+                                    }
+                                }
+                            }
+                        }
+                        "Profile" -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                            Box(Modifier.size(56.dp).clip(CircleShape).background(actionColor), contentAlignment = Alignment.Center) {
+                                Text(initials, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Text(CastDooMyProfile.name.ifBlank { "CastDoo" }, color = ai.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
