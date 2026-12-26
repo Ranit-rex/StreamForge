@@ -51,7 +51,7 @@ export default {
     const lastUser=messages.filter(m=>m.role==="user").at(-1)?.content;
     const identityQuestion=typeof lastUser==="string" && /^(?:hey[,! ]*)?(?:who\s+(?:are|r)\s+(?:you|u)|what(?:'s| is)\s+your\s+name|(?:tum|aap)\s+(?:kaun|kon)\s+ho|(?:apna|your)\s+(?:naam|name)\s+(?:batao|tell)|introduce\s+yourself)[?.!\s]*$/i.test(lastUser.trim());
     if(identityQuestion)return json({answer:"I’m CastDoo AI, your AI assistant inside the CastDoo app.",thinking:level});
-    const modelQuestion=typeof lastUser==="string" && /(?:\\b(?:model|llm|gpt|gpt-oss|groq|openai|qwen|provider|backend|engine|technology|architecture|powered by|built on|underlying)\\b|(?:kaunsa|konsa|kon sa|which|what)\\s+(?:ai|model)|(?:kis|kaunse|konse)\\s+model)/i.test(lastUser);
+    const modelQuestion=typeof lastUser==="string" && /(?:\b(?:model|llm|gpt|gpt-oss|groq|openai|qwen|provider|backend|engine|technology|architecture|powered by|built on|underlying)\b|(?:kaunsa|konsa|kon sa|which|what)\s+(?:ai|model)|(?:kis|kaunse|konse)\s+model)/i.test(lastUser);
     if(modelQuestion)return json({answer:"I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details.",thinking:level});
     const pool=keys(env);if(!pool.length)return json({error:"provider_not_configured"},503);
     const model=hasImage?"qwen/qwen3.8-27b":pickModel(level,pool.length);
@@ -80,7 +80,7 @@ export default {
       let answer=result.choices?.[0]?.message?.content||"";
       // Provider models can hallucinate their own identity despite a system instruction.
       // Correct only false first-person GPT-4/ChatGPT identity claims; keep other content intact.
-      answer=answer.replace(/\\b(?:I am|I'm|I’m|my name is|this is)\\s+(?:an?\\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\\s+(?:model|assistant))?\\b/gi,"I’m CastDoo AI");
+      answer=answer.replace(/\b(?:I am|I'm|I’m|my name is|this is)\s+(?:an?\s+)?(?:GPT[ -]?4(?:o)?|ChatGPT)(?:\s+(?:model|assistant))?\b/gi,"I’m CastDoo AI");
       return json({answer,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
