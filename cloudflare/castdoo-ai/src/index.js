@@ -37,7 +37,7 @@ export default {
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
     const path=new URL(request.url).pathname;
     if(request.method==="POST" && path==="/v1/ai/admin/credits/grant") {
-      const token=(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       // Verify JWT first, then use its authenticated custom claim.
@@ -66,7 +66,7 @@ export default {
       }catch{return json({error:"credit_grant_failed"},503)}
     }
     if(request.method==="GET" && path==="/v1/ai/credits") {
-      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
+      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       // Credit feature is intentionally gated until subscription verification,
       // idempotent request reservations, and Neon secret deployment are complete.
@@ -78,7 +78,7 @@ export default {
       }catch{return json({error:"credits_temporarily_unavailable"},503)}
     }
     if(request.method==="POST" && path==="/v1/ai/image") {
-      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
+      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       if(!env.AI)return json({error:"image_provider_not_configured"},503);
       let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
