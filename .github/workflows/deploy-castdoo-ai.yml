@@ -25,16 +25,16 @@ jobs:
           node --check cloudflare/castdoo-ai/src/credits.js
       - name: Verify deployment credentials
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_AI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Castdoo_ai_api_key_s1_castdoowork || secrets.CLOUDFLARE_API_TOKEN_AI }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Set CLOUDFLARE_API_TOKEN_AI for the castdoowork@gmail.com Cloudflare AI account."
+            echo "::error::Set Castdoo_ai_api_key_s1_castdoowork or CLOUDFLARE_API_TOKEN_AI in GitHub Actions secrets."
             exit 1
           fi
       - name: Install and deploy to existing castdoo-ai Worker
         working-directory: cloudflare/castdoo-ai
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_AI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.Castdoo_ai_api_key_s1_castdoowork || secrets.CLOUDFLARE_API_TOKEN_AI }}
           CLOUDFLARE_ACCOUNT_ID: 0196d85fae6a8336329cb618c7d277e7
         run: |
           npm install --no-audit --no-fund
