@@ -26,6 +26,20 @@ async function firebaseUser(token, project) {
   const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
   return valid?claims.sub:null;
 }
+async function verifiedCreditTier(env, uid, token) {
+  const url="https://firestore.googleapis.com/v1/projects/"+
+    encodeURIComponent(env.FIREBASE_PROJECT_ID)+
+    "/databases/(default)/documents/userSubscriptions/"+encodeURIComponent(uid);
+  const response=await fetch(url,{headers:{authorization:"Bearer "+token}});
+  if(response.status===404)return "free";
+  if(!response.ok)throw new Error("entitlement_unavailable");
+  const fields=(await response.json()).fields||{};
+  const tier=fields.tier?.stringValue;
+  const active=fields.active?.booleanValue===true;
+  const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
+  return active && Number.isFinite(expiry) && expiry>Date.now() &&
+    (tier==="plus"||tier==="max") ? tier : "free";
+}
 function pickModel(level, count) {
   // Start with the strongest model. Rotate to the fast model on a bounded
   // schedule only for low-effort requests; never silently downgrade high effort.
@@ -66,14 +80,16 @@ export default {
       }catch{return json({error:"credit_grant_failed"},503)}
     }
     if(request.method==="GET" && path==="/v1/ai/credits") {
-      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+      const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       // Credit feature is intentionally gated until subscription verification,
       // idempotent request reservations, and Neon secret deployment are complete.
       if(env.AI_CREDITS_ENABLED!=="true")return json({error:"credits_not_enabled"},503);
       try{
         // Only Free tier is allowed until trusted subscription entitlement resolution exists.
-        const balance=await getCredits(env,uid,"free");
+        const tier=await verifiedCreditTier(env,uid,token);
+        const balance=await getCredits(env,uid,tier);
         return json({credits:presentCredits(balance)});
       }catch{return json({error:"credits_temporarily_unavailable"},503)}
     }
