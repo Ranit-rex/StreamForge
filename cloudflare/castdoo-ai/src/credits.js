@@ -103,12 +103,11 @@ export async function grantPurchasedCredits(env,uid,amount,grantId) {
   if(!uid || !Number.isSafeInteger(amount) || amount<1 || amount>100000 || !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))
     throw new Error("invalid_grant");
   const sql=sqlFor(env);
+  // Rare grant path: initialize without overwriting an existing verified tier.
+  await sql.query(`INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
+    VALUES ($1,\'free\',150,${weekSql}) ON CONFLICT(uid) DO NOTHING`,[uid]);
   const rows=await sql.query(`
-    WITH initialized AS (
-      INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
-      VALUES ($2,\'free\',150,${weekSql}) ON CONFLICT(uid) DO NOTHING
-      RETURNING uid
-    ), accepted AS (
+    WITH accepted AS (
       INSERT INTO public.castdoo_ai_credit_grants(grant_id,uid,credits)
       VALUES ($1,$2,$3)
       ON CONFLICT (grant_id) DO NOTHING
