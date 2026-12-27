@@ -192,3 +192,51 @@ export async function settleReservation(env,uid,requestId) {
   `,[uid,requestId]);
   return rows.length>0;
 }
+
+ 
+// Finalize a reserved request against provider-reported usage, not a fixed
+// per-message fee. Keep all adjustments and state transition atomic.
+export async function settleReservationWithUsage(env, uid, requestId, usage, level="medium") {
+  const prompt=Number(usage?.prompt_tokens??usage?.input_tokens);
+  const completion=Number(usage?.completion_tokens??usage?.output_tokens);
+  const reasoning=Number(usage?.completion_tokens_details?.reasoning_tokens??usage?.output_tokens_details?.reasoning_tokens??0);
+  if(!Number.isSafeInteger(prompt)||prompt<0||!Number.isSafeInteger(completion)||completion<0||
+    !Number.isSafeInteger(reasoning)||reasoning<0||reasoning>completion)throw new Error("invalid_provider_usage");
+  const cost=Math.max(1,Math.ceil((prompt+4*(completion-reasoning)+6*reasoning)/1000));
+  const sql=sqlFor(env);
+  const rows=await sql.query(`
+    WITH reservation AS MATERIALIZED (
+      SELECT request_id,uid,weekly_charged,purchased_charged,week_start
+      FROM public.castdoo_ai_credit_requests
+      WHERE request_id=$2::uuid AND uid=$1 AND state='reserved'
+      FOR UPDATE
+    ), balance AS MATERIALIZED (
+      SELECT b.uid,b.weekly_remaining,b.purchased_remaining,b.week_start,
+        r.weekly_charged,r.purchased_charged,r.week_start AS reserved_week,
+        LEAST($3::integer,b.weekly_remaining+b.purchased_remaining+r.weekly_charged+r.purchased_charged) AS charge
+      FROM public.castdoo_ai_credit_balances b JOIN reservation r ON b.uid=r.uid
+      FOR UPDATE OF b
+    ), adjustment AS (
+      UPDATE public.castdoo_ai_credit_balances b SET
+        weekly_remaining=GREATEST(0,b.weekly_remaining+
+          CASE WHEN b.week_start=x.reserved_week THEN x.weekly_charged ELSE 0 END-
+          LEAST(x.charge,b.weekly_remaining+CASE WHEN b.week_start=x.reserved_week THEN x.weekly_charged ELSE 0 END)),
+        purchased_remaining=b.purchased_remaining+x.purchased_charged-
+          GREATEST(0,x.charge-(b.weekly_remaining+CASE WHEN b.week_start=x.reserved_week THEN x.weekly_charged ELSE 0 END)),
+        weekly_used=GREATEST(0,b.weekly_used-
+          CASE WHEN b.week_start=x.reserved_week THEN x.weekly_charged ELSE 0 END)+
+          LEAST(x.charge,b.weekly_remaining+CASE WHEN b.week_start=x.reserved_week THEN x.weekly_charged ELSE 0 END),
+        lifetime_used=GREATEST(0,b.lifetime_used-x.weekly_charged-x.purchased_charged)+x.charge,
+        updated_at=now()
+      FROM balance x WHERE b.uid=x.uid
+      RETURNING x.charge
+    ), settled AS (
+      UPDATE public.castdoo_ai_credit_requests r SET state='settled'
+      WHERE r.request_id=$2::uuid AND r.uid=$1 AND r.state='reserved'
+        AND EXISTS (SELECT 1 FROM adjustment)
+      RETURNING request_id
+    ) SELECT charge FROM adjustment WHERE EXISTS (SELECT 1 FROM settled)
+  `,[uid,requestId,cost]);
+  if(!rows.length)throw new Error("credit_settlement_failed");
+  return {charged:Number(rows[0].charge),calculated:cost,insufficient:Number(rows[0].charge)<cost};
+}
