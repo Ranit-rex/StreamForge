@@ -114,3 +114,66 @@ export async function grantPurchasedCredits(env,uid,amount,grantId) {
   `,[grantId,uid,amount]);
   return rows[0]??null;
 }
+
+// Idempotent reservation: one SQL round-trip, atomic row lock and request marker.
+// Duplicate request IDs cannot charge twice, including concurrent retries.
+export async function reserveCredits(env, uid, action, requestId) {
+  const cost=creditCost(action);
+  if(!cost || !/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(requestId))throw new Error("invalid_reservation");
+  const sql=sqlFor(env);
+  const rows=await sql.query(`
+    WITH locked AS MATERIALIZED (
+      SELECT uid,weekly_remaining,purchased_remaining
+      FROM public.castdoo_ai_credit_balances
+      WHERE uid=$1 AND weekly_remaining+purchased_remaining >= $3
+      FOR UPDATE
+    ), reservation AS (
+      INSERT INTO public.castdoo_ai_credit_requests(request_id,uid,action,weekly_charged,purchased_charged)
+      SELECT $2::uuid,uid,$4,LEAST(weekly_remaining,$3),GREATEST(0,$3-weekly_remaining)
+      FROM locked ON CONFLICT (request_id) DO NOTHING
+      RETURNING uid,weekly_charged,purchased_charged
+    ), charged AS (
+      UPDATE public.castdoo_ai_credit_balances b SET
+        weekly_remaining=b.weekly_remaining-r.weekly_charged,
+        purchased_remaining=b.purchased_remaining-r.purchased_charged,
+        weekly_used=b.weekly_used+r.weekly_charged,
+        lifetime_used=b.lifetime_used+r.weekly_charged+r.purchased_charged,
+        updated_at=now()
+      FROM reservation r WHERE b.uid=r.uid
+      RETURNING b.weekly_remaining,b.purchased_remaining,b.weekly_used,b.lifetime_used,b.week_start,b.tier
+    )
+    SELECT * FROM charged
+  `,[uid,requestId,cost,action]);
+  return rows[0]??null;
+}
+
+// One-time refund; changing the request state is the idempotency gate.
+export async function refundReservation(env,uid,requestId) {
+  const sql=sqlFor(env);
+  const rows=await sql.query(`
+    WITH reversed AS (
+      UPDATE public.castdoo_ai_credit_requests SET state='refunded'
+      WHERE request_id=$2::uuid AND uid=$1 AND state='reserved'
+      RETURNING uid,weekly_charged,purchased_charged
+    ), restored AS (
+      UPDATE public.castdoo_ai_credit_balances b SET
+        weekly_remaining=b.weekly_remaining+r.weekly_charged,
+        purchased_remaining=b.purchased_remaining+r.purchased_charged,
+        weekly_used=GREATEST(0,b.weekly_used-r.weekly_charged),
+        lifetime_used=GREATEST(0,b.lifetime_used-r.weekly_charged-r.purchased_charged),
+        updated_at=now()
+      FROM reversed r WHERE b.uid=r.uid
+      RETURNING b.weekly_remaining,b.purchased_remaining
+    ) SELECT * FROM restored
+  `,[uid,requestId]);
+  return rows[0]??null;
+}
+export async function settleReservation(env,uid,requestId) {
+  const sql=sqlFor(env);
+  const rows=await sql.query(`
+    UPDATE public.castdoo_ai_credit_requests SET state='settled'
+    WHERE uid=$1 AND request_id=$2::uuid AND state='reserved'
+    RETURNING request_id
+  `,[uid,requestId]);
+  return rows.length>0;
+}
