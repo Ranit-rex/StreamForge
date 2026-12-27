@@ -1,3 +1,4 @@
+import { getCredits, presentCredits } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
 const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
@@ -35,6 +36,18 @@ export default {
   async fetch(request,env) {
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
     const path=new URL(request.url).pathname;
+    if(request.method==="GET" && path==="/v1/ai/credits") {
+      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
+      if(!uid)return json({error:"unauthorized"},401);
+      // Credit feature is intentionally gated until subscription verification,
+      // idempotent request reservations, and Neon secret deployment are complete.
+      if(env.AI_CREDITS_ENABLED!=="true")return json({error:"credits_not_enabled"},503);
+      try{
+        // Only Free tier is allowed until trusted subscription entitlement resolution exists.
+        const balance=await getCredits(env,uid,"free");
+        return json({credits:presentCredits(balance)});
+      }catch{return json({error:"credits_temporarily_unavailable"},503)}
+    }
     if(request.method==="POST" && path==="/v1/ai/image") {
       const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
