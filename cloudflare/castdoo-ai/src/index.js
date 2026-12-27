@@ -1,7 +1,7 @@
 import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservationWithUsage } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
-const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
+const LIMITS = { low: 512, medium: 1500, high: 6000, ultra: 10000 };
 const json = (body, status=200) => new Response(JSON.stringify(body), {status, headers:{"content-type":"application/json","cache-control":"no-store"}});
 function keys(env) {
   return Array.from({length:10},(_,i)=>env["GROQ_KEY_"+(i+1)]).filter(x=>typeof x==="string"&&x.trim());
@@ -177,7 +177,7 @@ export default {
       try{
         res=await fetch("https://api.groq.com/openai/v1/chat/completions",{
           method:"POST",headers:{"authorization":"Bearer "+key,"content-type":"application/json"},
-          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?Math.min(LIMITS[level],1800):LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="ultra"?"high":level==="high"?"medium":"low"}:{})}),
+          body:JSON.stringify({model,messages:safeMessages,max_completion_tokens:hasImage?Math.min(LIMITS[level],1800):LIMITS[level],stream:false,...(!hasImage?{reasoning_effort:level==="ultra"?"high":level==="high"?"high":"low"}:{})}),
           signal:AbortSignal.timeout(level==="ultra"?65000:level==="high"?50000:35000)
         });
       }catch{continue}
