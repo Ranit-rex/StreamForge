@@ -1467,56 +1467,6 @@ private fun AdminReports(token: String) {
             val currentStatus = row.optString("status", "open")
             val created = row.optString("createdAt", "")
             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("AI credit grants", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Grant purchased-style credits using a user's 6-character CastDoo ID. Credits do not expire on weekly reset.",
-                    color = Color(0xFF53566A), fontSize = 11.sp)
-                OutlinedTextField(creditPublicId,
-                    { creditPublicId = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                    label = { Text("CastDoo 6-character ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(creditAmount,
-                    { creditAmount = it.filter(Char::isDigit).take(6) },
-                    label = { Text("Credits to add") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !creditBusy && creditPublicId.length == 6 &&
-                    (creditAmount.toIntOrNull() ?: 0) in 1..100000,
-                    onClick = {
-                        creditBusy = true
-                        val requestId = java.util.UUID.randomUUID().toString()
-                        Thread {
-                            var conn: HttpURLConnection? = null
-                            try {
-                                conn = (URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/admin/credits/grant")
-                                    .openConnection() as HttpURLConnection).apply {
-                                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 20000
-                                    setRequestProperty("Authorization", "Bearer $token")
-                                    setRequestProperty("Content-Type", "application/json")
-                                    doOutput = true
-                                }
-                                val body = JSONObject().put("public_id", creditPublicId)
-                                    .put("amount", creditAmount.toInt()).put("grant_id", requestId)
-                                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                                val code = conn.responseCode
-                                val payload = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                                    ?.bufferedReader()?.use { it.readText() } ?: "{}"
-                                val response = JSONObject(payload)
-                                Handler(Looper.getMainLooper()).post {
-                                    creditBusy = false
-                                    creditStatus = if (code in 200..299)
-                                        "Credit grant processed" else response.optString("error", "Grant failed")
-                                }
-                            } catch (e: Exception) {
-                                Handler(Looper.getMainLooper()).post {
-                                    creditBusy = false
-                                    creditStatus = e.message ?: "Grant failed"
-                                }
-                            } finally { conn?.disconnect() }
-                        }.start()
-                    }) { Text(if (creditBusy) "Granting…" else "Grant AI credits") }
-                if (creditStatus.isNotBlank()) Text(creditStatus, color = Color(0xFF53566A), fontSize = 12.sp)
-            }
-        }
-
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(row.optString("category", "General").uppercase() + " · " + currentStatus.uppercase(), color = Color(0xFF1E1F27), fontWeight = FontWeight.Bold)
                     Text(row.optString("description", "No description") + "\n\nUser: " + row.optString("email", row.optString("uid", "—")) + "\nReceived: " + created, color = Color(0xFF53566A), fontSize = 12.sp)
@@ -1639,6 +1589,56 @@ private fun AdminSubscriptions(token: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             MetricTile("Purchases", counts.optInt("purchases").toString(), Modifier.weight(1f))
             MetricTile("Buyers", counts.optInt("uniqueBuyers").toString(), Modifier.weight(1f))
+        }
+
+        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("AI credit grants", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Grant purchased-style credits using a user's 6-character CastDoo ID. Credits do not expire on weekly reset.",
+                    color = Color(0xFF53566A), fontSize = 11.sp)
+                OutlinedTextField(creditPublicId,
+                    { creditPublicId = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() }.take(6) },
+                    label = { Text("CastDoo 6-character ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(creditAmount,
+                    { creditAmount = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Credits to add") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !creditBusy && creditPublicId.length == 6 &&
+                    (creditAmount.toIntOrNull() ?: 0) in 1..100000,
+                    onClick = {
+                        creditBusy = true
+                        val requestId = java.util.UUID.randomUUID().toString()
+                        Thread {
+                            var conn: HttpURLConnection? = null
+                            try {
+                                conn = (URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/admin/credits/grant")
+                                    .openConnection() as HttpURLConnection).apply {
+                                    requestMethod = "POST"; connectTimeout = 15000; readTimeout = 20000
+                                    setRequestProperty("Authorization", "Bearer $token")
+                                    setRequestProperty("Content-Type", "application/json")
+                                    doOutput = true
+                                }
+                                val body = JSONObject().put("public_id", creditPublicId)
+                                    .put("amount", creditAmount.toInt()).put("grant_id", requestId)
+                                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                                val code = conn.responseCode
+                                val payload = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                                    ?.bufferedReader()?.use { it.readText() } ?: "{}"
+                                val response = JSONObject(payload)
+                                Handler(Looper.getMainLooper()).post {
+                                    creditBusy = false
+                                    creditStatus = if (code in 200..299)
+                                        "Credit grant processed" else response.optString("error", "Grant failed")
+                                }
+                            } catch (e: Exception) {
+                                Handler(Looper.getMainLooper()).post {
+                                    creditBusy = false
+                                    creditStatus = e.message ?: "Grant failed"
+                                }
+                            } finally { conn?.disconnect() }
+                        }.start()
+                    }) { Text(if (creditBusy) "Granting…" else "Grant AI credits") }
+                if (creditStatus.isNotBlank()) Text(creditStatus, color = Color(0xFF53566A), fontSize = 12.sp)
+            }
         }
 
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
