@@ -131,13 +131,13 @@ export async function reserveCredits(env, uid, action, requestId) {
   const sql=sqlFor(env);
   const rows=await sql.query(`
     WITH locked AS MATERIALIZED (
-      SELECT uid,weekly_remaining,purchased_remaining
+      SELECT uid,weekly_remaining,purchased_remaining,week_start
       FROM public.castdoo_ai_credit_balances
       WHERE uid=$1 AND weekly_remaining+purchased_remaining >= $3
       FOR UPDATE
     ), reservation AS (
-      INSERT INTO public.castdoo_ai_credit_requests(request_id,uid,action,weekly_charged,purchased_charged)
-      SELECT $2::uuid,uid,$4,LEAST(weekly_remaining,$3),GREATEST(0,$3-weekly_remaining)
+      INSERT INTO public.castdoo_ai_credit_requests(request_id,uid,action,weekly_charged,purchased_charged,week_start)
+      SELECT $2::uuid,uid,$4,LEAST(weekly_remaining,$3),GREATEST(0,$3-weekly_remaining),week_start
       FROM locked ON CONFLICT (request_id) DO NOTHING
       RETURNING uid,weekly_charged,purchased_charged
     ), charged AS (
@@ -162,12 +162,12 @@ export async function refundReservation(env,uid,requestId) {
     WITH reversed AS (
       UPDATE public.castdoo_ai_credit_requests SET state='refunded'
       WHERE request_id=$2::uuid AND uid=$1 AND state='reserved'
-      RETURNING uid,weekly_charged,purchased_charged
+      RETURNING uid,weekly_charged,purchased_charged,week_start
     ), restored AS (
       UPDATE public.castdoo_ai_credit_balances b SET
-        weekly_remaining=b.weekly_remaining+r.weekly_charged,
+        weekly_remaining=b.weekly_remaining+CASE WHEN b.week_start=r.week_start THEN r.weekly_charged ELSE 0 END,
         purchased_remaining=b.purchased_remaining+r.purchased_charged,
-        weekly_used=GREATEST(0,b.weekly_used-r.weekly_charged),
+        weekly_used=CASE WHEN b.week_start=r.week_start THEN GREATEST(0,b.weekly_used-r.weekly_charged) ELSE b.weekly_used END,
         lifetime_used=GREATEST(0,b.lifetime_used-r.weekly_charged-r.purchased_charged),
         updated_at=now()
       FROM reversed r WHERE b.uid=r.uid
