@@ -172,6 +172,36 @@ internal fun CastDooNewAiPopup(
     var revealLen by remember { mutableStateOf(0) }
     var revealTotal by remember { mutableStateOf(0) }
     var pingCanEdit by remember { mutableStateOf(prefs.getBoolean("ping_can_edit", true)) }
+    var creditInfo by remember { mutableStateOf<JSONObject?>(null) }
+    var creditLoading by remember { mutableStateOf(false) }
+    fun refreshCredits() {
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        if (creditLoading) return
+        creditLoading = true
+        user.getIdToken(false).addOnCompleteListener { task ->
+            val token = task.result?.token
+            if (token.isNullOrBlank()) { creditLoading = false; return@addOnCompleteListener }
+            kotlin.concurrent.thread(name = "CastDooAiCredits") {
+                val info = runCatching {
+                    val connection = java.net.URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/credits")
+                        .openConnection() as java.net.HttpURLConnection
+                    try {
+                        connection.connectTimeout = 8000
+                        connection.readTimeout = 8000
+                        connection.setRequestProperty("Authorization", "Bearer $token")
+                        if (connection.responseCode == 200)
+                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONObject("credits")
+                        else null
+                    } finally { connection.disconnect() }
+                }.getOrNull()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    creditInfo = info
+                    creditLoading = false
+                }
+            }
+        }
+    }
+    LaunchedEffect(uid) { refreshCredits() }
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
@@ -638,6 +668,14 @@ internal fun CastDooNewAiPopup(
                         Text(if (bot) "Command Bot" else if (mode == "Agent") "PING" else mode,
                             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiText, maxLines = 1,
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
+                        if ((mode == "Chat" || mode == "Agent") && creditInfo != null) {
+                            val pct = creditInfo?.optInt("weekly_percent", 0) ?: 0
+                            Text("$pct%", color = AiBlue, fontSize = 12.sp,
+                                modifier = Modifier.padding(start = 6.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(AiPanel).clickable { panel = "AI credits" }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
                     
@@ -1083,7 +1121,30 @@ if (messages.isEmpty()) {
                     }
                 }
             }
-            if (panel == "Model") AiModelSheet(ai) { panel = "" }
+            if (panel == "AI credits" || panel == "Usage & limits") {
+                AiSheet(ai, "AI credits", onDismiss = { panel = "" }) {
+                    val credits = creditInfo
+                    if (credits == null) {
+                        Text("Credit balance is not available yet.", color = AiMuted, fontSize = 14.sp)
+                    } else {
+                        Text("${credits.optInt("total_remaining")} credits available",
+                            color = AiText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("Weekly: ${credits.optInt("weekly_remaining")} / ${credits.optInt("weekly_limit")}",
+                            color = AiMuted, fontSize = 14.sp)
+                        Text("Weekly remaining: ${credits.optInt("weekly_percent")}%  ·  Used: ${credits.optInt("weekly_used")}",
+                            color = AiMuted, fontSize = 13.sp)
+                        Text("Purchased: ${credits.optInt("purchased_remaining")}  ·  Total used: ${credits.optLong("lifetime_used")}",
+                            color = AiMuted, fontSize = 13.sp)
+                        Text("Next reset: ${credits.optString("reset_at")}",
+                            color = AiMuted, fontSize = 13.sp)
+                    }
+                    Text("Weekly credits reset together every Monday at 12:00 AM IST.",
+                        color = AiMuted, fontSize = 12.sp)
+                    Text("Refresh balance", color = AiBlue, fontSize = 14.sp,
+                        modifier = Modifier.clickable { refreshCredits() }.padding(vertical = 12.dp))
+                }
+            }
+            else if (panel == "Model") AiModelSheet(ai) { panel = "" }
             else if (panel.isNotEmpty()) {
                 val value = input.trim()
                 val title = when (panel) {
