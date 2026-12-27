@@ -1,4 +1,4 @@
-import { getCredits, presentCredits } from "./credits.js";
+import { getCredits, presentCredits, grantPurchasedCredits } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
 const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
@@ -36,6 +36,35 @@ export default {
   async fetch(request,env) {
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
     const path=new URL(request.url).pathname;
+    if(request.method==="POST" && path==="/v1/ai/admin/credits/grant") {
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+      const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
+      if(!uid)return json({error:"unauthorized"},401);
+      // Verify JWT first, then use its authenticated custom claim.
+      let claims;
+      try { claims=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))); }
+      catch { return json({error:"unauthorized"},401); }
+      if(claims.admin!==true && claims.owner!==true)return json({error:"admin_required"},403);
+      if(env.AI_CREDITS_ENABLED!=="true")return json({error:"credits_not_enabled"},503);
+      let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
+      const publicId=String(body.public_id||"").trim().toUpperCase();
+      const amount=Number(body.amount);
+      const grantId=String(body.grant_id||"");
+      if(!/^[A-Z0-9]{6}$/.test(publicId)||!Number.isSafeInteger(amount)||amount<1||amount>100000||
+        !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))return json({error:"invalid_grant"},400);
+      // Firestore rules allow signed-in GET of publicIds; no users list scan.
+      const lookup=await fetch("https://firestore.googleapis.com/v1/projects/"+
+        encodeURIComponent(env.FIREBASE_PROJECT_ID)+"/databases/(default)/documents/publicIds/"+
+        encodeURIComponent(publicId),{headers:{authorization:"Bearer "+token}});
+      if(lookup.status===404)return json({error:"public_id_not_found"},404);
+      if(!lookup.ok)return json({error:"public_id_lookup_failed"},503);
+      const target=(await lookup.json()).fields?.uid?.stringValue;
+      if(!target)return json({error:"public_id_invalid"},404);
+      try {
+        const granted=await grantPurchasedCredits(env,target,amount,"admin:"+grantId);
+        return json({ok:true,already_applied:!granted,credits:granted?presentCredits(granted):null});
+      }catch{return json({error:"credit_grant_failed"},503)}
+    }
     if(request.method==="GET" && path==="/v1/ai/credits") {
       const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,""),env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
