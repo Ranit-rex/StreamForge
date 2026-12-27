@@ -21,8 +21,15 @@ export async function getCredits(env, uid, verifiedTier="free") {
     VALUES ($1,$2,$3,${weekSql})
     ON CONFLICT (uid) DO UPDATE SET
       tier=EXCLUDED.tier,
-      weekly_remaining=CASE WHEN castdoo_ai_credit_balances.week_start < ${weekSql}
-        THEN EXCLUDED.weekly_remaining ELSE castdoo_ai_credit_balances.weekly_remaining END,
+      weekly_remaining=CASE
+        WHEN castdoo_ai_credit_balances.week_start < ${weekSql} THEN EXCLUDED.weekly_remaining
+        WHEN castdoo_ai_credit_balances.tier IS DISTINCT FROM EXCLUDED.tier
+          THEN LEAST(EXCLUDED.weekly_remaining, GREATEST(0,
+            castdoo_ai_credit_balances.weekly_remaining
+            + EXCLUDED.weekly_remaining
+            - CASE castdoo_ai_credit_balances.tier
+                WHEN 'plus' THEN 1500 WHEN 'max' THEN 6000 ELSE 150 END))
+        ELSE castdoo_ai_credit_balances.weekly_remaining END,
       weekly_used=CASE WHEN castdoo_ai_credit_balances.week_start < ${weekSql}
         THEN 0 ELSE castdoo_ai_credit_balances.weekly_used END,
       week_start=${weekSql}
