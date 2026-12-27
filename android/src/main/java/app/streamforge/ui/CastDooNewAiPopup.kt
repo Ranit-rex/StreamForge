@@ -374,12 +374,15 @@ internal fun CastDooNewAiPopup(
                                         .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$encoded")))
                                 history.put(history.length() - 1, JSONObject().put("role", "user").put("content", content))
                             }
+                            val requestId = java.util.UUID.randomUUID().toString()
                             val body = JSONObject().put("thinking", thinking).put("messages", history)
                                 .put("memory", (data.optJSONArray("Memory") ?: JSONArray()).let { entries ->
                                     (0 until entries.length()).joinToString("; ") { entries.optString(it) }.take(800)
                                 })
-                                .put("instructions", prefs.getString("ai_instructions", "") ?: "").toString()
-                            val requestBody = if (generating) JSONObject().put("prompt", question).toString() else body
+                                .put("instructions", prefs.getString("ai_instructions", "") ?: "")
+                                .put("request_id", requestId).toString()
+                            val requestBody = if (generating) JSONObject().put("prompt", question)
+                                .put("request_id", requestId).toString() else body
                             conn.outputStream.use { it.write(requestBody.toByteArray(Charsets.UTF_8)) }
                             val status = conn.responseCode
                             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
