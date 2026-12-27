@@ -1594,15 +1594,15 @@ private fun AdminSubscriptions(token: String) {
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFF0F5FC)), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("AI credit grants", color = Color(0xFF1E1F27), fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("Grant purchased-style credits using a user's 6-character CastDoo ID. Credits do not expire on weekly reset.",
+                Text("Grant purchased-style credits using a user's 5- or 6-character CastDoo ID. Credits do not expire on weekly reset.",
                     color = Color(0xFF53566A), fontSize = 11.sp)
                 OutlinedTextField(creditPublicId,
                     { creditPublicId = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() }.take(6) },
-                    label = { Text("CastDoo 6-character ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    label = { Text("CastDoo ID (5–6 characters)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(creditAmount,
                     { creditAmount = it.filter(Char::isDigit).take(6) },
                     label = { Text("Credits to add") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !creditBusy && creditPublicId.length == 6 &&
+                Button(enabled = !creditBusy && creditPublicId.length in 5..6 &&
                     (creditAmount.toIntOrNull() ?: 0) in 1..100000,
                     onClick = {
                         creditBusy = true
