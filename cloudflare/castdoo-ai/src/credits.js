@@ -105,7 +105,7 @@ export async function grantPurchasedCredits(env,uid,amount,grantId) {
   const sql=sqlFor(env);
   // Rare grant path: initialize without overwriting an existing verified tier.
   await sql.query(`INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
-    VALUES ($1,\'free\',150,${weekSql}) ON CONFLICT(uid) DO NOTHING`,[uid]);
+    VALUES ($1,'free',150,${weekSql}) ON CONFLICT(uid) DO NOTHING`,[uid]);
   const rows=await sql.query(`
     WITH accepted AS (
       INSERT INTO public.castdoo_ai_credit_grants(grant_id,uid,credits)
