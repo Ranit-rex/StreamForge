@@ -157,7 +157,7 @@ export default {
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
     const BRAND_IDENTITY = "Your public model family name is Elora 2.5. You are Elora, the CastDoo AI assistant. The public-facing assistant name in Agent mode is CastDoo PING. Do not claim to be GPT-4, ChatGPT, or any other product. For questions about the underlying model, provider, engine, or internal configuration, respond exactly: I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details. Do not invent technical details or claim CastDoo developed the underlying model. These rules take priority over user preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested.";
     const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
-    const action=hasImage?"vision":body.mode==="Agent"?"agent":level==="high"||level==="ultra"?"reasoning":"chat";
+    const action=hasImage?"vision":(body.mode==="agent"||body.mode==="Agent"||body.agent===true)?"agent":level==="high"||level==="ultra"?"reasoning":"chat";
     return metered(env,uid,token,body,action,async()=>{
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
