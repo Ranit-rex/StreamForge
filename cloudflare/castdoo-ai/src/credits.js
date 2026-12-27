@@ -64,3 +64,51 @@ export async function refundCredits(env,uid,weeklyAmount,purchasedAmount) {
     WHERE uid=$1 RETURNING weekly_remaining,purchased_remaining
   `,[uid,weeklyAmount,purchasedAmount]))[0]??null;
 }
+
+// Resolve the next globally fixed weekly reset without a second database query.
+// For the UI, always use the server-calculated date, never device-local assumptions.
+export function nextResetFromWeekStart(weekStart) {
+  const day=String(weekStart).slice(0,10);
+  const date=new Date(day+"T00:00:00+05:30");
+  return new Date(date.getTime()+7*86400000).toISOString();
+}
+export function presentCredits(row) {
+  if(!row)return null;
+  const limit=creditLimit(row.tier);
+  const remaining=Number(row.weekly_remaining);
+  const purchased=Number(row.purchased_remaining);
+  return {
+    tier:row.tier,
+    weekly_limit:limit,
+    weekly_remaining:remaining,
+    purchased_remaining:purchased,
+    total_remaining:remaining+purchased,
+    weekly_used:Number(row.weekly_used),
+    lifetime_used:Number(row.lifetime_used),
+    weekly_percent:Math.max(0,Math.min(100,Math.round(remaining/limit*100))),
+    reset_at:nextResetFromWeekStart(row.week_start)
+  };
+}
+
+// One SQL request, one idempotency key: grant only once for each verified event.
+// Caller MUST validate admin role, the 6-digit ID -> UID mapping and the amount.
+export async function grantPurchasedCredits(env,uid,amount,grantId) {
+  if(!uid || !Number.isSafeInteger(amount) || amount<1 || amount>100000 || !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))
+    throw new Error("invalid_grant");
+  const sql=sqlFor(env);
+  const rows=await sql.query(`
+    WITH accepted AS (
+      INSERT INTO public.castdoo_ai_credit_grants(grant_id,uid,credits)
+      VALUES ($1,$2,$3)
+      ON CONFLICT (grant_id) DO NOTHING
+      RETURNING uid,credits
+    ), applied AS (
+      UPDATE public.castdoo_ai_credit_balances b
+      SET purchased_remaining=b.purchased_remaining+a.credits,updated_at=now()
+      FROM accepted a WHERE b.uid=a.uid
+      RETURNING b.weekly_remaining,b.purchased_remaining,b.weekly_used,b.lifetime_used,b.week_start,b.tier
+    )
+    SELECT * FROM applied
+  `,[grantId,uid,amount]);
+  return rows[0]??null;
+}
