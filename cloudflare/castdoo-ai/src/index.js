@@ -1,4 +1,4 @@
-import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservation } from "./credits.js";
+import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservationWithUsage } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
 const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
@@ -57,7 +57,15 @@ async function metered(env, uid, token, body, action, perform) {
   catch {response=json({error:"provider_unavailable"},503);}
   try {
     if(response.ok) {
-      if(!await settleReservation(env,uid,requestId))return json({error:"credit_settlement_failed"},503);
+      if(action==="chat"||action==="reasoning"||action==="agent"||action==="vision") {
+        const payload=await response.clone().json();
+        const settlement=await settleReservationWithUsage(env,uid,requestId,payload.usage,body.thinking);
+        response=json({...payload,credits_charged:settlement.charged,credits_calculated:settlement.calculated,credits_exhausted:settlement.insufficient},response.status);
+      } else {
+        // Image providers do not return token usage; retain the fixed image rate.
+        const settlement=await settleReservationWithUsage(env,uid,requestId,{prompt_tokens:0,completion_tokens:5000});
+        response=json({...await response.clone().json(),credits_charged:settlement.charged,credits_calculated:20,credits_exhausted:settlement.insufficient},response.status);
+      }
     } else await refundReservation(env,uid,requestId);
   } catch {return json({error:"credit_reconciliation_failed"},503);}
   return response;
