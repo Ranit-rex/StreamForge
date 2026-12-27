@@ -1610,7 +1610,7 @@ private fun AdminSubscriptions(token: String) {
                         Thread {
                             var conn: HttpURLConnection? = null
                             try {
-                                conn = (URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/admin/credits/grant")
+                                conn = (URL(ADMIN_API + "/api/admin/ai-credits/grant")
                                     .openConnection() as HttpURLConnection).apply {
                                     requestMethod = "POST"; connectTimeout = 15000; readTimeout = 20000
                                     setRequestProperty("Authorization", "Bearer $token")
