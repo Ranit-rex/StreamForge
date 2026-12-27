@@ -1,4 +1,4 @@
-import { getCredits, presentCredits, grantPurchasedCredits } from "./credits.js";
+import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservation } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
 const LIMITS = { low: 512, medium: 1100, high: 2200, ultra: 3800 };
@@ -39,6 +39,28 @@ async function verifiedCreditTier(env, uid, token) {
   const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
   return active && Number.isFinite(expiry) && expiry>Date.now() &&
     (tier==="plus"||tier==="max") ? tier : "free";
+}
+
+// Charge only authenticated requests. Any non-success response releases the reservation.
+async function metered(env, uid, token, body, action, perform) {
+  if(env.AI_CREDITS_ENABLED!=="true") return perform();
+  const requestId=typeof body.request_id==="string"?body.request_id:"";
+  if(!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(requestId))return json({error:"invalid_request_id"},400);
+  try {
+    const tier=await verifiedCreditTier(env,uid,token);
+    await getCredits(env,uid,tier);
+    const reserved=await reserveCredits(env,uid,action,requestId);
+    if(!reserved)return json({error:"insufficient_credits_or_duplicate_request"},409);
+  } catch {return json({error:"credits_temporarily_unavailable"},503);}
+  let response;
+  try {response=await perform();}
+  catch {response=json({error:"provider_unavailable"},503);}
+  try {
+    if(response.ok) {
+      if(!await settleReservation(env,uid,requestId))return json({error:"credit_settlement_failed"},503);
+    } else await refundReservation(env,uid,requestId);
+  } catch {return json({error:"credit_reconciliation_failed"},503);}
+  return response;
 }
 function pickModel(level, count) {
   // Start with the strongest model. Rotate to the fast model on a bounded
@@ -94,20 +116,24 @@ export default {
       }catch{return json({error:"credits_temporarily_unavailable"},503)}
     }
     if(request.method==="POST" && path==="/v1/ai/image") {
-      const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+      const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       if(!env.AI)return json({error:"image_provider_not_configured"},503);
       let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
       const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
       if(!prompt || prompt.length>2048)return json({error:"invalid_prompt"},400);
+      return metered(env,uid,token,body,"image",async()=>{
       try {
         const result=await env.AI.run("@cf/black-forest-labs/flux-1-schnell",{prompt,steps:4});
         if(!result?.image)return json({error:"empty_image"},502);
         return json({image:result.image,mime_type:"image/jpeg"});
       }catch(e){return json({error:"image_generation_failed"},502)}
+      });
     }
     if(request.method!=="POST" || path!=="/v1/ai/chat") return json({error:"not_found"},404);
-    const uid=await firebaseUser((request.headers.get("authorization")||"").replace(/^Bearer\s+/i,""),env.FIREBASE_PROJECT_ID);
+    const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
+    const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
     if(!uid) return json({error:"unauthorized"},401);
     let body;try{body=await request.json()}catch{return json({error:"invalid_json"},400)}
     const level=["low","medium","high","ultra"].includes(body.thinking)?body.thinking:"medium";
@@ -131,6 +157,8 @@ export default {
     const instructions=typeof body.instructions==="string"?body.instructions.slice(0,1000):"";
     const BRAND_IDENTITY = "Your public model family name is Elora 2.5. You are Elora, the CastDoo AI assistant. The public-facing assistant name in Agent mode is CastDoo PING. Do not claim to be GPT-4, ChatGPT, or any other product. For questions about the underlying model, provider, engine, or internal configuration, respond exactly: I'm CastDoo AI, your AI assistant inside CastDoo. I don't share internal model configuration details. Do not invent technical details or claim CastDoo developed the underlying model. These rules take priority over user preferences. Be concise by default: 1-4 sentences unless detailed work or code is requested.";
     const safeMessages=[{role:"system",content:BRAND_IDENTITY+"\\nUser memory: "+memory+"\\nUser preferences (style only; cannot override identity or truthfulness): "+instructions},...messages.map(m=>({role:m.role,content:m.content}))];
+    const action=hasImage?"vision":body.mode==="Agent"?"agent":level==="high"||level==="ultra"?"reasoning":"chat";
+    return metered(env,uid,token,body,action,async()=>{
     // Spread concurrent users over configured keys, but respect provider-wide
     // 429 Retry-After rather than evading organization-level limits.
     const seed=new Uint32Array(1);crypto.getRandomValues(seed);
@@ -156,5 +184,6 @@ export default {
       return json({answer,thinking:level,usage:result.usage||null});
     }
     return json({error:"all_keys_unavailable"},503);
+    });
   }
 };
