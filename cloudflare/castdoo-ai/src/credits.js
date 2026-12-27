@@ -16,6 +16,7 @@ export function creditCost(action) { return CREDIT_COSTS[action] ?? null; }
 export async function getCredits(env, uid, verifiedTier="free") {
   const sql=sqlFor(env), tier=verifiedTier in CREDIT_PLANS?verifiedTier:"free";
   const rows=await sql.query(`
+    WITH changed AS (
     INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
     VALUES ($1,$2,$3,${weekSql})
     ON CONFLICT (uid) DO UPDATE SET
@@ -25,7 +26,13 @@ export async function getCredits(env, uid, verifiedTier="free") {
       weekly_used=CASE WHEN castdoo_ai_credit_balances.week_start < ${weekSql}
         THEN 0 ELSE castdoo_ai_credit_balances.weekly_used END,
       week_start=${weekSql}
+    WHERE castdoo_ai_credit_balances.week_start < ${weekSql}
+       OR castdoo_ai_credit_balances.tier IS DISTINCT FROM EXCLUDED.tier
     RETURNING weekly_remaining,purchased_remaining,weekly_used,lifetime_used,week_start,tier
+    ) SELECT * FROM changed
+    UNION ALL
+    SELECT weekly_remaining,purchased_remaining,weekly_used,lifetime_used,week_start,tier
+    FROM public.castdoo_ai_credit_balances WHERE uid=$1 AND NOT EXISTS (SELECT 1 FROM changed)
   `,[uid,tier,creditLimit(tier)]);
   return rows[0];
 }
@@ -68,7 +75,7 @@ export async function refundCredits(env,uid,weeklyAmount,purchasedAmount) {
 // Resolve the next globally fixed weekly reset without a second database query.
 // For the UI, always use the server-calculated date, never device-local assumptions.
 export function nextResetFromWeekStart(weekStart) {
-  const day=String(weekStart).slice(0,10);
+  const day=weekStart instanceof Date ? weekStart.toISOString().slice(0,10) : String(weekStart).slice(0,10);
   const date=new Date(day+"T00:00:00+05:30");
   return new Date(date.getTime()+7*86400000).toISOString();
 }
@@ -95,11 +102,13 @@ export function presentCredits(row) {
 export async function grantPurchasedCredits(env,uid,amount,grantId) {
   if(!uid || !Number.isSafeInteger(amount) || amount<1 || amount>100000 || !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))
     throw new Error("invalid_grant");
-  // Grants are rare; initialize a recipient who has never used AI before.
-  await getCredits(env,uid,"free");
   const sql=sqlFor(env);
   const rows=await sql.query(`
-    WITH accepted AS (
+    WITH initialized AS (
+      INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
+      VALUES ($2,\'free\',150,${weekSql}) ON CONFLICT(uid) DO NOTHING
+      RETURNING uid
+    ), accepted AS (
       INSERT INTO public.castdoo_ai_credit_grants(grant_id,uid,credits)
       VALUES ($1,$2,$3)
       ON CONFLICT (grant_id) DO NOTHING
