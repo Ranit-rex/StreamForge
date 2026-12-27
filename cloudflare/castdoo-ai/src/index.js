@@ -86,7 +86,7 @@ export default {
       const publicId=String(body.public_id||"").trim().toUpperCase();
       const amount=Number(body.amount);
       const grantId=String(body.grant_id||"");
-      if(!/^[A-Z0-9]{6}$/.test(publicId)||!Number.isSafeInteger(amount)||amount<1||amount>100000||
+      if(!/^[A-Z0-9]{5,6}$/.test(publicId)||!Number.isSafeInteger(amount)||amount<1||amount>100000||
         !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))return json({error:"invalid_grant"},400);
       // Firestore rules allow signed-in GET of publicIds; no users list scan.
       const lookup=await fetch("https://firestore.googleapis.com/v1/projects/"+
