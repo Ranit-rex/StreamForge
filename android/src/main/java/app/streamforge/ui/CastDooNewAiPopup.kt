@@ -45,6 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onSizeChanged
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -160,16 +163,6 @@ internal fun CastDooNewAiPopup(
     var mode by remember(prefs) { mutableStateOf(prefs.getString("controlMode", "Chat") ?: "Chat") }
     // Opening the keyboard always jumps to the latest chat in every mode.
     // Keep following new messages while the keyboard is open.
-    LaunchedEffect(keyboardVisible, current, mode, messages.size) {
-        if (keyboardVisible && messages.isNotEmpty()) {
-            // Jump (no visible scroll) to the very end of the latest message once the list has resized for the keyboard.
-            listState.scrollToItem(messages.lastIndex)
-            listState.scrollBy(1_000_000f)
-            kotlinx.coroutines.delay(120)
-            listState.scrollToItem(messages.lastIndex)
-            listState.scrollBy(1_000_000f)
-        }
-    }
     LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
     val bot = mode == "Bot"
@@ -260,6 +253,7 @@ internal fun CastDooNewAiPopup(
         val timings = chat.optJSONObject("timings") ?: JSONObject()
         timings.put(index.toString(), elapsed)
         notes.put(reply)
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         if (!reply.startsWith("[Generated image:")) { revealKey = chatId + "#" + index; revealLen = 0; revealTotal = reply.length }
         if (speakNextReply && voiceChatEnabled) {
             speakNextReply = false
@@ -395,7 +389,7 @@ internal fun CastDooNewAiPopup(
     }
     fun runPlan(command: String, plan: List<CreatorAction>) {
         if (mode == "Agent" && !pingCanEdit) {
-            send(command, "I don't have permission to change app settings. Turn on \"Allow PING to change app settings\" above the chat bar and ask again.", clear = draft.trim() == command)
+            send(command, "I don't have permission to change app settings. Turn on \"Allow PING to change app settings\" in the menu under AI instructions and ask again.", clear = draft.trim() == command)
             pending = null; panel = ""; return
         }
         val result = execute(plan)
@@ -582,6 +576,7 @@ internal fun CastDooNewAiPopup(
         while (revealLen < total) {
             kotlinx.coroutines.delay(16)
             revealLen = minOf(total, revealLen + step)
+            if ((revealLen / step) % 3 == 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             listState.scrollBy(1_000_000f)
         }
     }
@@ -636,7 +631,7 @@ internal fun CastDooNewAiPopup(
     Surface(Modifier.fillMaxSize(), color = surface) {
         Box(Modifier.fillMaxSize().creatorSafeArea()) {
             Column(Modifier.fillMaxSize()) {
-                if (!keyboardVisible) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     iconButton(CreatorIcons.ArrowLeft, "Back", onDismiss)
                     Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).clickable { panel = "Mode" }
                         .heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -649,7 +644,14 @@ internal fun CastDooNewAiPopup(
                     if (mode != "Agent") iconButton(CreatorIcons.NotePencil, "New chat") { openChat() }
                     iconButton(CreatorIcons.List, "Chats and tools") { drawerOpen = true }
                 }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                var listHeight by remember { mutableStateOf(0) }
+                val anchorScope = rememberCoroutineScope()
+                // The chat keeps its bottom edge pinned: when the keyboard shrinks the area, the content is pushed up with it.
+                Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { size ->
+                    val old = listHeight
+                    listHeight = size.height
+                    if (old > 0 && old != size.height && messages.isNotEmpty()) anchorScope.launch { listState.scrollBy((old - size.height).toFloat()) }
+                }) {
 if (messages.isEmpty()) {
                         Column(Modifier.align(Alignment.Center).verticalScroll(rememberScrollState())
                             .padding(horizontal = 32.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -699,7 +701,6 @@ if (messages.isEmpty()) {
                                         modifier = Modifier.widthIn(max = 300.dp).heightIn(max = 330.dp)
                                             .clip(RoundedCornerShape(14.dp)))
                                     if (response && m.startsWith("[Generated image:") && chatBitmap != null) {
-                                        Text("Image generated with Cloudflare AI", color = AiMuted, fontSize = 12.sp)
                                     } else if (response && m.contains("```")) {
                                         val chunks = m.split("```")
                                         chunks.forEachIndexed { chunkIndex, chunk ->
@@ -859,19 +860,6 @@ if (messages.isEmpty()) {
                         Text("Image ready to send", color = AiBlue, modifier = Modifier.weight(1f), fontSize = 13.sp)
                         Text("✕", color = AiMuted, modifier = Modifier.clickable { selectedImage = null }.padding(12.dp))
                     }
-                }
-                if (mode == "Agent") Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Allow PING to change app settings", color = AiText, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text(if (pingCanEdit) "PING can apply changes you ask for" else "PING will only chat, nothing is changed", color = AiMuted, fontSize = 11.sp)
-                    }
-                    androidx.compose.material3.Switch(checked = pingCanEdit, onCheckedChange = {
-                        pingCanEdit = it; prefs.edit().putBoolean("ping_can_edit", it).apply()
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    })
                 }
                 if (mode == "Chat" || mode == "Agent") AiEffortPanel(
                     ai, effortOpen, thinking,
@@ -1128,6 +1116,16 @@ if (messages.isEmpty()) {
                     when (panel) {
                         "AI instructions" -> {
                             AiNote(ai, "Set the tone, language and length of replies. Applied to future replies.")
+                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AiPanel).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Allow PING to change app settings", color = AiText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                    Text(if (pingCanEdit) "PING can apply changes you ask for" else "PING will only chat, nothing is changed", color = AiMuted, fontSize = 12.sp)
+                                }
+                                androidx.compose.material3.Switch(checked = pingCanEdit, onCheckedChange = {
+                                    pingCanEdit = it; prefs.edit().putBoolean("ping_can_edit", it).apply()
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                })
+                            }
                             AiChips {
                                 listOf("Friendly", "Direct", "Rude", "Professional").forEach { style ->
                                     AiChip(ai, style) { input = "Respond in a ${style.lowercase()} tone. " + input }

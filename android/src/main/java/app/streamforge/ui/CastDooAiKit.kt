@@ -113,28 +113,30 @@ internal fun Modifier.aiClickable(enabled: Boolean = true, onClick: () -> Unit):
 /** A bottom sheet that slides up over the chat. Tapping outside closes it. */
 @Composable
 internal fun AiSheet(c: AiColors, title: String, onDismiss: () -> Unit, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { shown = true }
-        Box(
-            Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            AnimatedVisibility(shown, enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200))) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 640.dp).imePadding()
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.surface)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
-                        .navigationBarsPadding().padding(bottom = 20.dp),
-                ) {
-                    Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(c.panelHigh))
-                    Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 22.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (onBack != null) AiIconButton(c, Icons.Outlined.ChevronRight, "Back", rotate = 180f, onClick = onBack)
-                        Text(title, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        AiIconButton(c, Icons.Outlined.Close, "Close", onClick = onDismiss)
-                    }
-                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    // Drawn inside the popup (not a separate window) so it sits inside the safe area: above the
+    // navigation bar and the keyboard, with its buttons always reachable.
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val scrim by animateFloatAsState(if (shown) .5f else 0f, tween(220), label = "scrim")
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        AnimatedVisibility(shown, enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200))) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 640.dp)
+                    .clip(RoundedCornerShape(28.dp)).background(c.surface)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                    .padding(bottom = 12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(36.dp, 4.dp).clip(CircleShape).background(c.panelHigh))
+                Row(Modifier.fillMaxWidth().padding(start = if (onBack != null) 8.dp else 22.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onBack != null) AiIconButton(c, Icons.Outlined.ChevronRight, "Back", rotate = 180f, onClick = onBack)
+                    Text(title, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    AiIconButton(c, Icons.Outlined.Close, "Close", onClick = onDismiss)
                 }
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
             }
         }
     }
