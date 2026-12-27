@@ -95,6 +95,8 @@ export function presentCredits(row) {
 export async function grantPurchasedCredits(env,uid,amount,grantId) {
   if(!uid || !Number.isSafeInteger(amount) || amount<1 || amount>100000 || !/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))
     throw new Error("invalid_grant");
+  // Grants are rare; initialize a recipient who has never used AI before.
+  await getCredits(env,uid,"free");
   const sql=sqlFor(env);
   const rows=await sql.query(`
     WITH accepted AS (
