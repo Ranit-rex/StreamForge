@@ -69,6 +69,7 @@ async function admin(req,env,mongoDb){
  const permissionForPath=()=>{
   if(path.startsWith("/api/admin/users"))return req.method==="GET"?"usersRead":"usersWrite";
   if(path.startsWith("/api/admin/subscriptions"))return req.method==="GET"?"membershipRead":"plusWrite";
+  if(path==="/api/admin/ai-credits/grant")return "plusWrite";
   if(path.startsWith("/api/admin/max-memberships"))return req.method==="GET"?"membershipRead":"maxWrite";
   return "";
  };
@@ -609,6 +610,35 @@ const adminUsersPath=u.pathname==="/api/admin/users"||(u.pathname.startsWith("/a
  const supportCallMatch=u.pathname.match(/^\/api\/admin\/support\/calls\/([a-f0-9-]+)(?:\/(answer|candidates|end))?$/i);
  if(req.method==="GET"&&u.pathname==="/api/home-posters"){if(!mongoDb)return out({error:"MongoDB connection is not configured"},503);const rows=await mongoDb.collection("home_posters").find({active:true}).sort({priority:1,updatedAt:-1}).limit(30).toArray();return out({posters:rows.map(({_id,...x})=>({id:String(_id),...x}))});}
  const posterId=u.pathname.match(/^\/api\/admin\/home-posters\/([a-f0-9]{24})$/i);
+ if(req.method==="POST"&&u.pathname==="/api/admin/ai-credits/grant"){
+  if(!await admin(req,env,mongoDb))return out({error:"Admin access required"},401);
+  if(!env.NEON_DATABASE_URL)return out({error:"AI credits database is not configured"},503);
+  let input;try{input=await req.json();}catch{return out({error:"Invalid JSON body"},400);}
+  const publicId=String(input.public_id||"").trim().toUpperCase(),amount=Number(input.amount),grantId=String(input.grant_id||"");
+  if(!/^[A-Z0-9]{5,6}$/.test(publicId)||!Number.isSafeInteger(amount)||amount<1||amount>100000||!/^[a-zA-Z0-9:_-]{8,180}$/.test(grantId))return out({error:"Invalid credit grant"},400);
+  let target;
+  try{
+   const doc=await firestoreRequest(env,"GET","publicIds/"+encodeURIComponent(publicId));
+   target=String(fsDecodeFields(doc.fields||{}).uid||"");
+  }catch(e){return out({error:e.status===404?"CastDoo ID not found":"CastDoo ID lookup failed"},e.status===404?404:503);}
+  if(!target)return out({error:"CastDoo ID has no linked user"},404);
+  try{
+   const sql=neon(env.NEON_DATABASE_URL);
+   const weekSql="(timezone('Asia/Kolkata', now())::date - ((extract(isodow from timezone('Asia/Kolkata', now()))::int - 1) * interval '1 day'))::date";
+   await sql.query(`INSERT INTO public.castdoo_ai_credit_balances(uid,tier,weekly_remaining,week_start)
+     VALUES ($1,'free',150,${weekSql}) ON CONFLICT(uid) DO NOTHING`,[target]);
+   const rows=await sql.query(`WITH accepted AS (
+     INSERT INTO public.castdoo_ai_credit_grants(grant_id,uid,credits) VALUES ($1,$2,$3)
+     ON CONFLICT(grant_id) DO NOTHING RETURNING uid,credits
+   ), applied AS (
+     UPDATE public.castdoo_ai_credit_balances b
+     SET purchased_remaining=b.purchased_remaining+a.credits,updated_at=now()
+     FROM accepted a WHERE b.uid=a.uid
+     RETURNING b.weekly_remaining,b.purchased_remaining,b.weekly_used,b.lifetime_used,b.week_start,b.tier
+   ) SELECT * FROM applied`,["admin:"+grantId,target,amount]);
+   return out({ok:true,already_applied:rows.length===0,credits:rows[0]||null});
+  }catch(e){console.error("admin_ai_credit_grant_failed",String(e.message||"").slice(0,200));return out({error:"AI credit grant database unavailable"},503);}
+ }
  const extraRoute=(req.method==="GET"&&u.pathname==="/api/admin/home-posters")||(req.method==="POST"&&u.pathname==="/api/admin/home-posters")||(req.method==="PATCH"&&posterId)||(req.method==="POST"&&u.pathname==="/api/admin/email-login")||(["GET","POST"].includes(req.method)&&u.pathname==="/api/admin/membership-permissions")||(req.method==="DELETE"&&u.pathname.startsWith("/api/admin/membership-permissions/"))||(req.method==="GET"&&u.pathname==="/api/admin/max-memberships")||(["PUT","DELETE"].includes(req.method)&&u.pathname.startsWith("/api/admin/max-memberships/")&&/^[A-Za-z0-9_-]{6,128}$/.test(u.pathname.slice("/api/admin/max-memberships/".length)))||(req.method==="PATCH"&&reportMatch)||(req.method==="GET"&&u.pathname==="/api/push/status")||(req.method==="GET"&&u.pathname==="/api/analytics/summary")||(req.method==="GET"&&u.pathname==="/api/analytics/trends")||(req.method==="GET"&&u.pathname==="/api/admin/actions/summary")||(req.method==="GET"&&u.pathname==="/api/admin/support/conversations")||(supportConversationMatch&&["GET","POST"].includes(req.method))||(req.method==="GET"&&u.pathname==="/api/admin/support/calling")||(req.method==="POST"&&u.pathname==="/api/admin/support/calling")||(req.method==="GET"&&u.pathname==="/api/admin/support/calls")||(supportCallMatch&&["GET","POST"].includes(req.method))||(u.pathname==="/api/admin/announcements"&&["GET","POST"].includes(req.method))||(/^\/api\/admin\/announcements\/[a-f0-9]{24}$/i.test(u.pathname)&&req.method==="DELETE");
  if(extraRoute){
   if(!mongoDb)return out({error:"MongoDB connection is not configured on Cloudflare."},503);
