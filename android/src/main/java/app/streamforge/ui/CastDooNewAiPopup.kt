@@ -380,6 +380,7 @@ internal fun CastDooNewAiPopup(
                                     (0 until entries.length()).joinToString("; ") { entries.optString(it) }.take(800)
                                 })
                                 .put("instructions", prefs.getString("ai_instructions", "") ?: "")
+                                .put("mode", if (mode == "Agent") "agent" else "chat")
                                 .put("request_id", requestId).toString()
                             val requestBody = if (generating) JSONObject().put("prompt", question)
                                 .put("request_id", requestId).toString() else body
