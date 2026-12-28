@@ -1183,7 +1183,26 @@ if (messages.isEmpty()) {
                                 Text("Come back after the next weekly reset, or add credits through an available subscription.", color = AiMuted, fontSize = 13.sp)
                             }
                         }
-                        Text("Watch ads for credits · Coming soon", color = AiMuted, fontSize = 13.sp)
+                        // Placeholder only: no ad SDK, rewards, or credit grants are triggered.
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AiPanelHigh)
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(CreatorIcons.Bolt, contentDescription = null, tint = AiMuted,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Watch an ad to earn credits", color = AiMuted,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Coming soon · Not available yet", color = AiMuted, fontSize = 12.sp)
+                            }
+                            Text("Soon", color = AiMuted, fontSize = 12.sp,
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                    .background(AiPanel).padding(horizontal = 9.dp, vertical = 5.dp))
+                        }
                     }
                     Text("Weekly credits reset together every Monday at 12:00 AM IST.",
                         color = AiMuted, fontSize = 12.sp)
