@@ -81,17 +81,26 @@ async function verifiedCreditTier(env, uid, token) {
   if(cached && cached.until>now)
     return cached.expiresAt>now ? cached.tier : "free";
   if(cached)entitlementCache.delete(cacheKey);
-  // Multiple concurrent AI calls in the same isolate share one Firestore read.
+  // Multiple concurrent AI calls in the same isolate share one Neon read.
   if(entitlementInFlight.has(cacheKey))return entitlementInFlight.get(cacheKey);
   const generation=entitlementGenerations.get(cacheKey)||0;
   const pending=(async()=>{
     // Verified mirror only: this table is writable exclusively by the trusted webhook.
     if(!env.NEON_DATABASE_URL)throw new Error("entitlement_unavailable");
     const sql=neon(env.NEON_DATABASE_URL);
-    const rows=await sql.query(
-      "SELECT tier, active, expiry_at FROM public.castdoo_ai_entitlements WHERE uid=$1 LIMIT 1",
-      [uid]
-    );
+    let rows;
+    try {
+      rows=await sql.query(
+        "SELECT tier, active, expiry_at FROM public.castdoo_ai_entitlements WHERE uid=$1 LIMIT 1",
+        [uid]
+      );
+    } catch(error) {
+      // Fresh deployments have no entitlement mirror until the first verified
+      // webhook. Treat only a missing table as Free, not database outages.
+      if(error?.code!=="42P01" && !/relation .*castdoo_ai_entitlements.* does not exist/i.test(String(error?.message||"")))
+        throw error;
+      rows=[];
+    }
     const record=rows[0];
     const expiry=record?Date.parse(String(record.expiry_at||"")):NaN;
     let tier="free",expiresAt=0;
