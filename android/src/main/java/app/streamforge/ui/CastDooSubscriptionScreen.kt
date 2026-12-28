@@ -81,6 +81,14 @@ internal object CastDooLocalMembership {
     private const val PREFS = "castdoo_verified_membership"
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
+    fun verifiedRecently(context: android.content.Context, uid: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        if (prefs.getString("uid", null) != uid) return false
+        val verifiedAt = prefs.getLong("verified_at", 0L)
+        val now = System.currentTimeMillis()
+        return verifiedAt > 0 && verifiedAt <= now && now - verifiedAt < DAY_MS
+    }
+
     fun tier(context: android.content.Context, uid: String): String {
         val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
         val expiry = read(context, uid) ?: return "free"
@@ -199,7 +207,12 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 if (pkg == null || price == null) null
                 else plan.basePlanId to PlusBillingOffer(pkg, price.formatted, price.amountMicros, price.currencyCode)
             }.toMap()
-            applyCustomerInfo(Purchases.sharedInstance.awaitCustomerInfo())
+            val uid = FirebaseAuth.getInstance().currentUser?.uid
+            if (uid == null || !CastDooLocalMembership.verifiedRecently(context, uid)) {
+                applyCustomerInfo(Purchases.sharedInstance.awaitCustomerInfo())
+            } else {
+                billingStatus = "Using recently verified membership · refresh within 24 hours"
+            }
             if (currentOffers.isEmpty()) billingStatus = "No CastDoo Plus plans are available in the current offering."
             else if (!hasActivePlus) billingStatus = "Plans and localized prices loaded through RevenueCat."
         } catch (error: Exception) {
