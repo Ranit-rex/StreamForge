@@ -212,11 +212,17 @@ export default {
       const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       if(env.AI_CREDITS_ENABLED!=="true")return json({error:"credits_not_enabled"},503);
+      let stage="membership";
       try{
         const tier=await verifiedCreditTier(env,uid,token);
+        stage="neon_balance";
         const credits=await displayCredits(env,uid,tier);
         return json({credits});
-      }catch{return json({error:"credits_temporarily_unavailable"},503)}
+      }catch(error){
+        // Report only the failing subsystem, never Firebase tokens, UIDs, SQL or credentials.
+        console.error(JSON.stringify({event:"ai_credit_balance_failed",stage,error_type:error?.name||"Error"}));
+        return json({error:"credits_temporarily_unavailable",stage},503);
+      }
     }
     if(request.method==="POST" && path==="/v1/ai/image") {
       const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
