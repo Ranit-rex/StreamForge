@@ -30,8 +30,15 @@ async function firebaseUser(token, project) {
 // A short TTL limits stale access after subscription changes; expiration is
 // checked on every hit, including when a paid plan expires during the TTL.
 const entitlementCache=new Map();
-const ENTITLEMENT_TTL_MS=60_000;
+// Cache for a warm app session, bounded to 30 minutes to limit stale grants.
+// Subscription expiry is still enforced on every cache hit.
+const ENTITLEMENT_TTL_MS=30*60_000;
 const ENTITLEMENT_CACHE_MAX=1000;
+// A purchase/restore can explicitly invalidate the verified tier cache.
+function invalidateEntitlement(uid,project) {
+  entitlementCache.delete(project+":"+uid);
+  invalidateCreditDisplay(uid);
+}
 async function verifiedCreditTier(env, uid, token) {
   const now=Date.now();
   const cacheKey=env.FIREBASE_PROJECT_ID+":"+uid;
@@ -151,6 +158,18 @@ export default {
         if(granted)invalidateCreditDisplay(target);
         return json({ok:true,already_applied:!granted,credits:granted?presentCredits(granted):null});
       }catch{return json({error:"credit_grant_failed"},503)}
+    }
+    // Call after a verified purchase/restore or explicit account refresh.
+    // This endpoint never grants entitlements; it only forces a fresh read.
+    if(request.method==="POST" && path==="/v1/ai/subscription/refresh") {
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+      const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
+      if(!uid)return json({error:"unauthorized"},401);
+      invalidateEntitlement(uid,env.FIREBASE_PROJECT_ID);
+      try {
+        const tier=await verifiedCreditTier(env,uid,token);
+        return json({ok:true,tier});
+      } catch {return json({error:"entitlement_unavailable"},503);}
     }
     if(request.method==="GET" && path==="/v1/ai/credits") {
       const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
