@@ -1935,9 +1935,9 @@ private fun SettingsPanel(
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            QualityPicker(quality, onQuality)
+            QualityPicker(quality, "free", onQuality)
             Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            FpsPicker(streamFps, onStreamFps)
+            FpsPicker(streamFps, "free", onStreamFps)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoTile("REQUESTED OUTPUT", "${quality.width}×${quality.height}", Modifier.weight(1f))
                 InfoTile("Frame rate", "${streamFps} FPS", Modifier.weight(1f))
