@@ -281,13 +281,14 @@ async function handleRevenueCatWebhook(request,env){
  const uid=typeof event.app_user_id==="string"?event.app_user_id:"";
  if(!uid||uid.length>128||uid.includes("/")||uid.startsWith("$RCAnonymousID:"))return json({ok:true,ignored:true,reason:"NON_FIREBASE_APP_USER_ID"});
  const entitlements=Array.isArray(event.entitlement_ids)?event.entitlement_ids:[];
- if(!entitlements.includes("castdoo_plus"))return json({ok:true,ignored:true,reason:"NO_CASTDOO_PLUS_ENTITLEMENT"});
+ const tier=entitlements.includes("castdoo_max")?"max":entitlements.includes("castdoo_plus")?"plus":null;
+ if(!tier)return json({ok:true,ignored:true,reason:"NO_CASTDOO_MEMBERSHIP_ENTITLEMENT"});
  const type=event.type.toUpperCase();
- const allowed=new Set(["INITIAL_PURCHASE","RENEWAL","PRODUCT_CHANGE","CANCELLATION","UNCANCELLATION","BILLING_ISSUE","SUBSCRIPTION_PAUSED","SUBSCRIPTION_EXTENDED","EXPIRATION","REFUND_REVERSED","NON_RENEWING_PURCHASE"]);
+ const allowed=new Set(["INITIAL_PURCHASE","RENEWAL","PRODUCT_CHANGE","CANCELLATION","UNCANCELLATION","BILLING_ISSUE","SUBSCRIPTION_PAUSED","SUBSCRIPTION_EXTENDED","EXPIRATION","REFUND","REFUND_REVERSED","NON_RENEWING_PURCHASE"]);
  if(!allowed.has(type))return json({ok:true,ignored:true,reason:"UNSUPPORTED_EVENT"});
  const expiryMs=Number(event.expiration_at_ms||0),purchaseMs=Number(event.purchased_at_ms||event.event_timestamp_ms||Date.now()),eventMs=Number(event.event_timestamp_ms||Date.now());
  if(!Number.isFinite(eventMs)||eventMs<=0)return json({error:"INVALID_EVENT_TIMESTAMP"},400);
- const active=!new Set(["EXPIRATION"]).has(type)&&expiryMs>Date.now();
+ const active=!new Set(["EXPIRATION","REFUND"]).has(type)&&expiryMs>Date.now();
  const now=new Date().toISOString();
  try{
   const dbAccess=await googleAccessToken(env,"https://www.googleapis.com/auth/datastore");
@@ -299,12 +300,12 @@ async function handleRevenueCatWebhook(request,env){
   if(eventMs>priorEventAt){
    const currentExpiry=fsReadTime(subscription,"expiryTime");
    const currentProvider=fsReadString(subscription,"provider");
-   const shouldApply=currentProvider!=="google_play"||expiryMs>=currentExpiry||type==="EXPIRATION"&&expiryMs>=currentExpiry;
+   const shouldApply=currentProvider!=="google_play"||expiryMs>=currentExpiry||(type==="EXPIRATION"||type==="REFUND");
    if(shouldApply){
     const expiryIso=expiryMs>0?new Date(expiryMs).toISOString():now;
-    const autoRenew=type==="CANCELLATION"||type==="EXPIRATION"||type==="REFUND_REVERSED"?false:type==="UNCANCELLATION"?true:event.will_renew===true;
+    const autoRenew=type==="CANCELLATION"||type==="EXPIRATION"||type==="REFUND"||type==="REFUND_REVERSED"?false:type==="UNCANCELLATION"?true:event.will_renew===true;
     writes.push(fsWrite("userSubscriptions",uid,{
-     tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(event.product_id||"castdoo_plus"),
+     tier:fsString(active?tier:"free"),active:fsBool(active),productId:fsString(event.product_id||(tier==="max"?"castdoo_max":"castdoo_plus")),
      subscriptionState:fsString(type),provider:fsString("revenuecat"),source:fsString("revenuecat"),
      purchaseDate:fsTimestamp(new Date(purchaseMs).toISOString()),expiryTime:fsTimestamp(expiryIso),
      autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(event.transaction_id||event.original_transaction_id||""),
