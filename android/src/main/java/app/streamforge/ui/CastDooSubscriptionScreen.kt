@@ -211,7 +211,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 Purchases.sharedInstance.awaitPurchase(PurchaseParams.Builder(host, pkg).build())
                 val info = Purchases.sharedInstance.awaitCustomerInfo()
                 applyCustomerInfo(info)
-                refreshAiSubscriptionEntitlement()
+
                 if (info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT] != null) {
                     billingStatus = "Google Play purchase verified. CastDoo Plus is active."
                 } else billingStatus = "Payment received; membership activation is syncing. Please refresh shortly."
