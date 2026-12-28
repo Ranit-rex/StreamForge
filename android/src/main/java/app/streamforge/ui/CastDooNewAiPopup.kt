@@ -308,6 +308,12 @@ internal fun CastDooNewAiPopup(
         Regex("(?i)\\b(generate|create|draw|make)\\b.{0,65}\\b(image|picture|photo|art|illustration|wallpaper|poster)\\b|\\b(image|picture|photo|art|illustration|wallpaper|poster)\\b.{0,40}\\b(generate|create|draw)\\b").containsMatchIn(message)
     fun askAi(question: String) {
         if (aiBusy) return
+        // UI gate only; the Worker remains authoritative for credit reservations.
+        if (creditInfo != null && creditInfo!!.optInt("total_remaining", 0) <= 0) {
+            panel = "AI credits"
+            toast = "No credits left. Check your next reset or subscription."
+            return
+        }
         val imageUri = selectedImage
         selectedImage = null
         val generating = imageUri == null && isImageRequest(question)
@@ -1169,7 +1175,14 @@ if (messages.isEmpty()) {
                         Text("Purchased / bonus balance     ${credits.optInt("purchased_remaining")}", color = AiText, fontSize = 14.sp)
                         Text("Subscription credits are included in your weekly limit.", color = AiMuted, fontSize = 12.sp)
                         Text("Next reset: ${credits.optString("reset_at")}", color = AiMuted, fontSize = 12.sp)
-                        if (remaining <= 0) Text("Credits exhausted. Chat requests are unavailable until your balance resets or more credits are added.", color = AiText, fontSize = 14.sp)
+                        if (remaining <= 0) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .background(AiPanel).padding(14.dp)) {
+                                Text("Chat paused — credits exhausted", color = AiText,
+                                    fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text("Come back after the next weekly reset, or add credits through an available subscription.", color = AiMuted, fontSize = 13.sp)
+                            }
+                        }
                         Text("Watch ads for credits · Coming soon", color = AiMuted, fontSize = 13.sp)
                     }
                     Text("Weekly credits reset together every Monday at 12:00 AM IST.",
