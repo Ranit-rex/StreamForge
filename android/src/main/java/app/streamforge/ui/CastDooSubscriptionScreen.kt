@@ -178,17 +178,20 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     }
 
     fun applyCustomerInfo(info: com.revenuecat.purchases.CustomerInfo) {
-        val entitlement = info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
+        val maxEntitlement = info.entitlements.active["castdoo_max"]
+        val plusEntitlement = info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
+        val entitlement = maxEntitlement ?: plusEntitlement
+        val verifiedTier = if (maxEntitlement != null) "max" else if (plusEntitlement != null) "plus" else "free"
         hasActivePlus = entitlement != null
         val expiry = entitlement?.expirationDate
         activePlusExpiry = expiry
         activePlusWillRenew = entitlement?.willRenew
         activePlusProductId = entitlement?.productIdentifier
         FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
-            CastDooLocalMembership.write(context, signedInUid, expiry, if (info.entitlements.active.containsKey("castdoo_max")) "max" else "plus")
+            CastDooLocalMembership.write(context, signedInUid, expiry, verifiedTier)
         }
         billingStatus = if (entitlement != null) {
-            "CastDoo Plus is active" + (expiry?.let {
+            "CastDoo ${if (verifiedTier == "max") "Max" else "Plus"} is active" + (expiry?.let {
                 " · Expires " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(it)
             } ?: "")
         } else "No active CastDoo Plus membership was found."
