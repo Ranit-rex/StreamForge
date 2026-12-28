@@ -75,6 +75,31 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 import java.util.Locale
 
+// Device-local UI snapshot only. Never use this cache as proof of purchase
+// for server-side credits or privileged actions.
+private object CastDooLocalMembership {
+    private const val PREFS = "castdoo_verified_membership"
+    private const val DAY_MS = 24L * 60 * 60 * 1000
+
+    fun read(context: android.content.Context, uid: String): Long? {
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        if (prefs.getString("uid", null) != uid) return null
+        val verifiedAt = prefs.getLong("verified_at", 0L)
+        val expiry = prefs.getLong("expiry_at", 0L)
+        val now = System.currentTimeMillis()
+        if (verifiedAt <= 0 || verifiedAt > now || now - verifiedAt >= DAY_MS) return null
+        return expiry.takeIf { it > now }
+    }
+
+    fun write(context: android.content.Context, uid: String, expiry: Date?) {
+        context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
+            .putString("uid", uid)
+            .putLong("verified_at", System.currentTimeMillis())
+            .putLong("expiry_at", expiry?.time ?: 0L)
+            .apply()
+    }
+}
+
 private const val CASTDOO_PLUS_ENTITLEMENT = "castdoo_plus"
 private const val CASTDOO_PLUS_PRODUCT_PREFIX = "castdoo_plus:"
 
@@ -123,6 +148,17 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     var activePlusWillRenew by remember { mutableStateOf<Boolean?>(null) }
     var activePlusProductId by remember { mutableStateOf<String?>(null) }
     var isPurchasing by remember { mutableStateOf(false) }
+    // Show the last verified local status immediately; billing refresh is still
+    // authoritative and can revoke this display snapshot.
+    LaunchedEffect(Unit) {
+        FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
+            CastDooLocalMembership.read(context, signedInUid)?.let { cachedExpiry ->
+                hasActivePlus = true
+                activePlusExpiry = Date(cachedExpiry)
+                billingStatus = "Cached membership · verification refresh pending"
+            }
+        }
+    }
 
     fun applyCustomerInfo(info: com.revenuecat.purchases.CustomerInfo) {
         val entitlement = info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
@@ -131,6 +167,9 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         activePlusExpiry = expiry
         activePlusWillRenew = entitlement?.willRenew
         activePlusProductId = entitlement?.productIdentifier
+        FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
+            CastDooLocalMembership.write(context, signedInUid, expiry)
+        }
         billingStatus = if (entitlement != null) {
             "CastDoo Plus is active" + (expiry?.let {
                 " · Expires " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(it)
