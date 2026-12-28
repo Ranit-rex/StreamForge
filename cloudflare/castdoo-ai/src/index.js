@@ -26,19 +26,39 @@ async function firebaseUser(token, project) {
   const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
   return valid?claims.sub:null;
 }
+// Per-isolate, bounded entitlement cache. Never cache bearer tokens or failures.
+// A short TTL limits stale access after subscription changes; expiration is
+// checked on every hit, including when a paid plan expires during the TTL.
+const entitlementCache=new Map();
+const ENTITLEMENT_TTL_MS=60_000;
+const ENTITLEMENT_CACHE_MAX=1000;
 async function verifiedCreditTier(env, uid, token) {
+  const now=Date.now();
+  const cacheKey=env.FIREBASE_PROJECT_ID+":"+uid;
+  const cached=entitlementCache.get(cacheKey);
+  if(cached && cached.until>now)
+    return cached.expiresAt>now ? cached.tier : "free";
+  if(cached)entitlementCache.delete(cacheKey);
   const url="https://firestore.googleapis.com/v1/projects/"+
     encodeURIComponent(env.FIREBASE_PROJECT_ID)+
     "/databases/(default)/documents/userSubscriptions/"+encodeURIComponent(uid);
   const response=await fetch(url,{headers:{authorization:"Bearer "+token}});
-  if(response.status===404)return "free";
-  if(!response.ok)throw new Error("entitlement_unavailable");
-  const fields=(await response.json()).fields||{};
-  const tier=fields.tier?.stringValue;
-  const active=fields.active?.booleanValue===true;
-  const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
-  return active && Number.isFinite(expiry) && expiry>Date.now() &&
-    (tier==="plus"||tier==="max") ? tier : "free";
+  let tier="free",expiresAt=0;
+  if(response.status!==404) {
+    if(!response.ok)throw new Error("entitlement_unavailable");
+    const fields=(await response.json()).fields||{};
+    const active=fields.active?.booleanValue===true;
+    const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
+    if(active && Number.isFinite(expiry) && expiry>now &&
+       (fields.tier?.stringValue==="plus"||fields.tier?.stringValue==="max")) {
+      tier=fields.tier.stringValue;
+      expiresAt=expiry;
+    }
+  }
+  if(entitlementCache.size>=ENTITLEMENT_CACHE_MAX)
+    entitlementCache.delete(entitlementCache.keys().next().value);
+  entitlementCache.set(cacheKey,{tier,expiresAt,until:Math.min(now+ENTITLEMENT_TTL_MS,expiresAt||Infinity)});
+  return tier;
 }
 
 // Charge only authenticated requests. Any non-success response releases the reservation.
