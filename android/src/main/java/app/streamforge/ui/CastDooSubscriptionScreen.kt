@@ -78,7 +78,7 @@ import java.util.Locale
 // Device-local UI snapshot only. Never use this cache as proof of purchase
 // for server-side credits or privileged actions.
 internal object CastDooLocalMembership {
-    private const val PREFS = "castdoo_verified_membership"
+    private const val PREFS = "castdoo_firebase_membership_v2"
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
     fun verifiedRecently(context: android.content.Context, uid: String): Boolean {
@@ -86,7 +86,8 @@ internal object CastDooLocalMembership {
         if (prefs.getString("uid", null) != uid) return false
         val verifiedAt = prefs.getLong("verified_at", 0L)
         val now = System.currentTimeMillis()
-        return verifiedAt > 0 && verifiedAt <= now && now - verifiedAt < DAY_MS
+        val expiry = prefs.getLong("expiry_at", 0L)
+        return (expiry == 0L || expiry > now) && verifiedAt > 0 && verifiedAt <= now && now - verifiedAt < DAY_MS
     }
 
     fun tier(context: android.content.Context, uid: String): String {
@@ -165,37 +166,49 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     var activePlusWillRenew by remember { mutableStateOf<Boolean?>(null) }
     var activePlusProductId by remember { mutableStateOf<String?>(null) }
     var isPurchasing by remember { mutableStateOf(false) }
-    // Show the last verified local status immediately; billing refresh is still
-    // authoritative and can revoke this display snapshot.
-    LaunchedEffect(Unit) {
-        FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
-            CastDooLocalMembership.read(context, signedInUid)?.let { cachedExpiry ->
-                hasActivePlus = true
-                activePlusExpiry = Date(cachedExpiry)
-                val cachedTier = CastDooLocalMembership.tier(context, signedInUid)
-                billingStatus = "Cached CastDoo ${if (cachedTier == "max") "Max" else "Plus"} membership · verified within 24 hours"
-            }
+    val account = remember { FirebaseAuth.getInstance().currentUser?.uid }
+    var activeTier by remember { mutableStateOf("free") }
+    fun linked() = account != null && account == FirebaseAuth.getInstance().currentUser?.uid &&
+        Purchases.sharedInstance.appUserID == account
+
+    fun showMembership(uid: String) {
+        val tier = CastDooLocalMembership.tier(context, uid)
+        if (activeTier != tier) selectedTier = if (tier == "max") 1 else 0
+        activeTier = tier
+        hasActivePlus = tier != "free"
+        activePlusExpiry = CastDooLocalMembership.read(context, uid)?.let { Date(it) }
+    }
+    LaunchedEffect(account) {
+        val uid = account ?: return@LaunchedEffect
+        while (true) {
+            showMembership(uid)
+            kotlinx.coroutines.delay(2000)
         }
     }
 
     fun applyCustomerInfo(info: com.revenuecat.purchases.CustomerInfo) {
-        val maxEntitlement = info.entitlements.active["castdoo_max"]
-        val plusEntitlement = info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
-        val entitlement = maxEntitlement ?: plusEntitlement
-        val verifiedTier = if (maxEntitlement != null) "max" else if (plusEntitlement != null) "plus" else "free"
-        hasActivePlus = entitlement != null
-        val expiry = entitlement?.expirationDate
-        activePlusExpiry = expiry
+        if (!linked()) return
+        val entitlement = info.entitlements.active["castdoo_max"] ?: info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT]
         activePlusWillRenew = entitlement?.willRenew
         activePlusProductId = entitlement?.productIdentifier
-        FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
-            CastDooLocalMembership.write(context, signedInUid, expiry, verifiedTier)
+        val expected = when {
+            info.entitlements.active["castdoo_max"] != null -> "max"
+            entitlement != null -> "plus"
+            else -> "free"
         }
-        billingStatus = if (entitlement != null) {
-            "CastDoo ${if (verifiedTier == "max") "Max" else "Plus"} is active" + (expiry?.let {
-                " · Expires " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(it)
-            } ?: "")
-        } else "No active CastDoo Plus membership was found."
+        scope.launch {
+            for (wait in listOf(0L, 3000L, 12000L, 45000L)) {
+                kotlinx.coroutines.delay(wait)
+                if (!linked()) return@launch
+                if (wait > 0 && CastDooLocalMembership.tier(context, account!!) == expected) break
+                refreshCastDooPlusStatus(context) { tier ->
+                    if (linked()) {
+                        showMembership(account!!)
+                        billingStatus = if (tier == expected) "Membership refreshed." else "Waiting for membership sync…"
+                    }
+                }
+            }
+        }
     }
 
     suspend fun loadRevenueCatData() {
@@ -211,12 +224,6 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 if (pkg == null || price == null) null
                 else plan.basePlanId to PlusBillingOffer(pkg, price.formatted, price.amountMicros, price.currencyCode)
             }.toMap()
-            val uid = FirebaseAuth.getInstance().currentUser?.uid
-            if (uid == null || !CastDooLocalMembership.verifiedRecently(context, uid)) {
-                applyCustomerInfo(Purchases.sharedInstance.awaitCustomerInfo())
-            } else {
-                billingStatus = "Using recently verified membership · refresh within 24 hours"
-            }
             if (currentOffers.isEmpty()) billingStatus = "No CastDoo Plus plans are available in the current offering."
             else if (!hasActivePlus) billingStatus = "Plans and localized prices loaded through RevenueCat."
         } catch (error: Exception) {
@@ -239,13 +246,17 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
     }
 
     fun restorePlusPurchases() {
+        if (!linked()) {
+            billingStatus = "Wait for your billing account to connect, then retry."
+            return
+        }
         scope.launch {
             isPurchasing = true
             billingStatus = "Restoring purchases from Google Play…"
             try {
                 val info = Purchases.sharedInstance.awaitRestore()
                 applyCustomerInfo(info)
-                if (!hasActivePlus) billingStatus = "No active CastDoo Plus purchase was found for this account."
+                billingStatus = "Checking restored membership…"
             } catch (error: Exception) {
                 billingStatus = "Restore failed: ${error.message ?: "Please try again."}"
             } finally {
@@ -265,7 +276,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             billingStatus = "This plan is not currently available. Please refresh and try again."
             return
         }
-        if (FirebaseAuth.getInstance().currentUser?.uid.isNullOrBlank()) {
+        if (!linked()) {
             billingStatus = "Your CastDoo sign-in session expired. Please sign in again, then retry."
             return
         }
@@ -278,7 +289,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 applyCustomerInfo(info)
 
                 if (info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT] != null) {
-                    billingStatus = "Google Play purchase verified. CastDoo Plus is active."
+                    billingStatus = "Payment verified. Checking membership…"
                 } else billingStatus = "Payment received; membership activation is syncing. Please refresh shortly."
             } catch (error: PurchasesException) {
                 billingStatus = if (error.code == PurchasesErrorCode.PurchaseCancelledError) "Checkout cancelled."
@@ -355,7 +366,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 }
             }
             Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(50)).background(Color.White).padding(4.dp)) {
-                listOf("Plus" to "Plus", "Max" to "Max · Preview").forEachIndexed { index, (_, label) ->
+                listOf("Plus" to "Plus", "Max" to (if (activeTier == "max") "Max" else "Max · Preview")).forEachIndexed { index, (_, label) ->
                     val selected = selectedTier == index
                     Box(
                         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(50))
@@ -365,8 +376,9 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                     ) { Text(label, color = if (selected) SubLimeSoft else SubInk, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                 }
             }
-            if (hasActivePlus && selectedTier == 0) {
+            if (hasActivePlus && (selectedTier == 0 || activeTier == "max")) {
                 ActivePlusMembershipCard(
+                    tier = activeTier,
                     expiry = activePlusExpiry,
                     willRenew = activePlusWillRenew,
                     onManage = { openGooglePlaySubscriptions() }
@@ -395,6 +407,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             val chosen = plusPlanCards[chosenIndex.coerceAtMost(plusPlanCards.lastIndex)]
             val chosenPackage = currentOffers[chosen.basePlanId]
             val billingNote = when {
+                activeTier == "max" -> "Your CastDoo Max membership is active."
                 selectedTier != 0 -> "Max is a preview only. Sample prices are not offers and cannot be purchased."
                 isLoading -> "Loading plans and prices from Google Play…"
                 chosenPackage == null -> "This billing period is not active in Google Play Console."
@@ -432,7 +445,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 modifier = Modifier.align(Alignment.CenterHorizontally).clickable { restorePlusPurchases() }
             )
             if (hasActivePlus) {
-                Text("CastDoo Plus active", color = Color(0xFF287A42), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                Text(if (activeTier == "max") "CastDoo Max active" else "CastDoo Plus active", color = Color(0xFF287A42), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.CenterHorizontally))
             }
         }
@@ -441,6 +454,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
 
 @Composable
 private fun ActivePlusMembershipCard(
+    tier: String,
     expiry: Date?,
     willRenew: Boolean?,
     onManage: () -> Unit
@@ -465,7 +479,7 @@ private fun ActivePlusMembershipCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("CASTDOO PLUS", color = SubInk.copy(alpha = .58f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(if (tier == "max") "CASTDOO MAX" else "CASTDOO PLUS", color = SubInk.copy(alpha = .58f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 Text("Your membership is active", color = SubInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
             Box(Modifier.clip(RoundedCornerShape(50)).background(SubLimeSoft).padding(horizontal = 11.dp, vertical = 6.dp)) {

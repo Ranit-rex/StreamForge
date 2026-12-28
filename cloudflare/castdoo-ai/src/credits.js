@@ -132,7 +132,7 @@ export async function grantPurchasedCredits(env,uid,amount,grantId) {
 
 // Idempotent reservation: one SQL round-trip, atomic row lock and request marker.
 // Duplicate request IDs cannot charge twice, including concurrent retries.
-export async function reserveCredits(env, uid, action, requestId) {
+export async function reserveCredits(env, uid, action, requestId, tier, retry=true) {
   const cost=creditCost(action);
   if(!cost || !/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(requestId))throw new Error("invalid_reservation");
   const sql=sqlFor(env);
@@ -140,7 +140,7 @@ export async function reserveCredits(env, uid, action, requestId) {
     WITH locked AS MATERIALIZED (
       SELECT uid,weekly_remaining,purchased_remaining,week_start
       FROM public.castdoo_ai_credit_balances
-      WHERE uid=$1 AND weekly_remaining+purchased_remaining >= $3
+      WHERE uid=$1 AND tier=$5 AND week_start=${weekSql} AND weekly_remaining+purchased_remaining >= $3
       FOR UPDATE
     ), reservation AS (
       INSERT INTO public.castdoo_ai_credit_requests(request_id,uid,action,weekly_charged,purchased_charged,week_start)
@@ -158,7 +158,18 @@ export async function reserveCredits(env, uid, action, requestId) {
       RETURNING b.weekly_remaining,b.purchased_remaining,b.weekly_used,b.lifetime_used,b.week_start,b.tier
     )
     SELECT * FROM charged
-  `,[uid,requestId,cost,action]);
+    UNION ALL
+    SELECT NULL,NULL,NULL,NULL,NULL,NULL
+    WHERE NOT EXISTS (SELECT 1 FROM public.castdoo_ai_credit_balances
+                      WHERE uid=$1 AND tier=$5 AND week_start=${weekSql})
+      AND NOT EXISTS (SELECT 1 FROM charged)
+  `,[uid,requestId,cost,action,tier]);
+  // Initialize or roll over only on a missing balance, plan change or new week.
+  if(rows.length && rows[0].tier==null){
+    if(!retry)throw new Error("credit_plan_changed");
+    await getCredits(env,uid,tier);
+    return reserveCredits(env,uid,action,requestId,tier,false);
+  }
   return rows[0]??null;
 }
 

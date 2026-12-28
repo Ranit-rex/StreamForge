@@ -11,12 +11,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 private const val CASTDOO_REVENUECAT_PUBLIC_KEY = "goog_IyTHQSnfEEFnapTpGMtatXGUQcB"
 
 class CastDooApplication : Application() {
     private val revenueCatScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var linkedRevenueCatUid: String? = null
+    private val billingLock = kotlinx.coroutines.sync.Mutex()
 
     override fun onCreate() {
         super.onCreate()
@@ -25,32 +26,15 @@ class CastDooApplication : Application() {
             PurchasesConfiguration.Builder(this, CASTDOO_REVENUECAT_PUBLIC_KEY).build()
         )
         FirebaseAuth.getInstance().addAuthStateListener { auth ->
-            val uid = auth.currentUser?.uid
-            when {
-                !uid.isNullOrBlank() && uid != linkedRevenueCatUid -> {
-                    revenueCatScope.launch {
-                        try {
-                            Purchases.sharedInstance.awaitLogIn(uid)
-                            linkedRevenueCatUid = uid
-                        } catch (error: Exception) {
-                            android.util.Log.w(
-                                "CastDooRevenueCat",
-                                "User linking failed: ${error.message}"
-                            )
-                        }
-                    }
-                }
-                uid == null && linkedRevenueCatUid != null -> {
-                    revenueCatScope.launch {
-                        try {
-                            Purchases.sharedInstance.awaitLogOut()
-                            linkedRevenueCatUid = null
-                        } catch (error: Exception) {
-                            android.util.Log.w(
-                                "CastDooRevenueCat",
-                                "User unlink failed: ${error.message}"
-                            )
-                        }
+            revenueCatScope.launch {
+                billingLock.withLock {
+                    val uid = auth.currentUser?.uid
+                    val client = Purchases.sharedInstance
+                    try {
+                        if (uid != null && client.appUserID != uid) client.awaitLogIn(uid)
+                        if (uid == null && !client.isAnonymous) client.awaitLogOut()
+                    } catch (error: Exception) {
+                        android.util.Log.w("CastDooRevenueCat", "Account sync failed", error)
                     }
                 }
             }

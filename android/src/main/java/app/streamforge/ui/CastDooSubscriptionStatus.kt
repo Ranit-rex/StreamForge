@@ -17,7 +17,7 @@ private val castDooStatusHttpClient = OkHttpClient()
 private val castDooStatusMainHandler = Handler(Looper.getMainLooper())
 
 // Keep the last known membership on transient network/API failures; only apply verified server responses.
-internal fun refreshCastDooPlusStatus(onResult: (String) -> Unit) {
+internal fun refreshCastDooPlusStatus(context: android.content.Context? = null, onResult: (String) -> Unit) {
     val user = FirebaseAuth.getInstance().currentUser
     if (user == null) {
         onResult("free")
@@ -41,8 +41,18 @@ internal fun refreshCastDooPlusStatus(onResult: (String) -> Unit) {
                 override fun onResponse(call: Call, response: Response) {
                     val payload = response.use { it.body?.string().orEmpty() }
                     if (!response.isSuccessful) return
-                    val active = runCatching { JSONObject(payload).optBoolean("active") }.getOrDefault(false)
-                    castDooStatusMainHandler.post { onResult(if (active) "plus" else "free") }
+                    val data = runCatching { JSONObject(payload) }.getOrNull() ?: return
+                    if (!data.optBoolean("ok") || data.opt("active") !is Boolean) return
+                    val expiry = runCatching { java.util.Date(java.time.Instant.parse(data.getString("expiryTime")).toEpochMilli()) }.getOrNull()
+                    val tier = if (data.optBoolean("active") && expiry != null && expiry.time > System.currentTimeMillis())
+                        data.optString("tier").takeIf { it == "max" || it == "plus" } ?: "free"
+                    else "free"
+                    castDooStatusMainHandler.post {
+                        if (FirebaseAuth.getInstance().currentUser?.uid == user.uid) {
+                            if (context != null) CastDooLocalMembership.write(context, user.uid, expiry.takeUnless { tier == "free" }, tier)
+                            onResult(tier)
+                        }
+                    }
                 }
             })
         }

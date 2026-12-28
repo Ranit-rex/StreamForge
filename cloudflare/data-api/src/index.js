@@ -189,20 +189,6 @@ async function handleSubscriptionVerify(request,env){
   const now=new Date().toISOString(),purchaseDate=purchase.startTime||now,autoRenew=line.autoRenewingPlan?.autoRenewEnabled===true,order=purchase.latestOrderId||"",ackState=purchase.acknowledgementState||"";
   const writes=[fsWrite("playSubscriptionPurchases",tokenHash,{uid:fsString(uid),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),acknowledgementState:fsString(ackState),updatedAt:fsTimestamp(now)},tokenDoc)];
   if(fsReadTime(entitlementDoc,"expiryTime")<=expiry||fsReadString(entitlementDoc,"purchaseTokenHash")===tokenHash)writes.push(fsWrite("userSubscriptions",uid,{tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),provider:fsString("google_play"),source:fsString("google_play"),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),purchaseTokenHash:fsString(tokenHash),verifiedAt:fsTimestamp(now)},entitlementDoc));
-  // Sync the verified Neon mirror before marking the webhook processed in
-  // Firestore. A failed mirror write returns 502 so RevenueCat can retry.
-  // Replays are safe: the mirror rejects older event timestamps.
-  if(writes.length>1){
-   if(!env.MEMBERSHIP_SYNC_SECRET)return json({error:"MEMBERSHIP_SYNC_NOT_CONFIGURED"},503);
-   const mirror=await fetch(env.MEMBERSHIP_SYNC_URL||"https://castdoo-ai.castdoowork-ai.workers.dev/v1/internal/membership/sync",{
-    method:"POST",
-    headers:{"content-type":"application/json","x-castdoo-sync-secret":env.MEMBERSHIP_SYNC_SECRET},
-    body:JSON.stringify({uid,tier:active?tier:"free",active,
-     expiry_at:new Date(expiryMs>0?expiryMs:Date.now()).toISOString(),
-     event_at:new Date(eventMs).toISOString()})
-   });
-   if(!mirror.ok)throw new Error("MEMBERSHIP_MIRROR_SYNC_FAILED");
-  }
   await firestoreCommit(dbAccess,writes);
   let acknowledgementPending=ackState==="ACKNOWLEDGEMENT_STATE_PENDING";
   if(acknowledgementPending){const ackUrl="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PLAY_PACKAGE_NAME+"/purchases/subscriptions/"+PLAY_PRODUCT_ID+"/tokens/"+encodeURIComponent(purchaseToken)+":acknowledge",ack=await fetch(ackUrl,{method:"POST",headers:{authorization:"Bearer "+playAccess,"content-type":"application/json"},body:"{}"});acknowledgementPending=!ack.ok;}
@@ -267,12 +253,9 @@ async function handleSubscriptionStatus(request,env){
   const doc=await firestoreGet(dbAccess,"userSubscriptions",uid);
   const now=Date.now(),expiry=fsReadTime(doc,"expiryTime"),state=fsReadString(doc,"subscriptionState");
   const eligible=new Set(["SUBSCRIPTION_STATE_ACTIVE","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_CANCELED","ACTIVE","IN_GRACE_PERIOD","CANCELED","INITIAL_PURCHASE","RENEWAL","PRODUCT_CHANGE","CANCELLATION","UNCANCELLATION","BILLING_ISSUE","SUBSCRIPTION_EXTENDED","NON_RENEWING_PURCHASE","SUBSCRIPTION_PAUSED","REFUND_REVERSED"]).has(state);
-  const active=!!doc&&fsReadBool(doc,"active")&&eligible&&expiry>now;
-  if(doc&&(fsReadBool(doc,"active")!==active||fsReadString(doc,"tier")!==(active?"plus":"free"))){
-   const name="projects/"+FIREBASE_PROJECT_ID+"/databases/(default)/documents/userSubscriptions/"+uid;
-   await firestoreCommit(dbAccess,[{update:{name,fields:{active:fsBool(active),tier:fsString(active?"plus":"free"),statusCheckedAt:fsTimestamp(new Date(now).toISOString())}},updateMask:{fieldPaths:["active","tier","statusCheckedAt"]},currentDocument:{updateTime:doc.updateTime}}]);
-  }
-  return json({ok:true,active,tier:active?"plus":"free",expiryTime:expiry?new Date(expiry).toISOString():null,subscriptionState:state,serverTime:new Date(now).toISOString()});
+  const plan=fsReadString(doc,"tier").toLowerCase();
+  const active=!!doc&&fsReadBool(doc,"active")&&eligible&&expiry>now&&["plus","max"].includes(plan);
+  return json({ok:true,active,tier:active?plan:"free",expiryTime:expiry?new Date(expiry).toISOString():null,subscriptionState:state,serverTime:new Date(now).toISOString()});
  }catch(e){
   const code=e instanceof Error?e.message:"SUBSCRIPTION_STATUS_FAILED";
   const status=code==="INVALID_FIREBASE_TOKEN"||code==="FIREBASE_SIGNING_KEY_UNKNOWN"?401:code==="SERVICE_ACCOUNT_SECRET_MISSING"||code==="SERVICE_ACCOUNT_SECRET_INVALID"?503:code==="GOOGLE_OAUTH_FAILED"||code.startsWith("FIRESTORE_READ_FAILED")||code.startsWith("FIRESTORE_WRITE_FAILED")?502:500;

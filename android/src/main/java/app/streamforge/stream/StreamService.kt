@@ -367,6 +367,20 @@ class StreamService : Service(), ConnectChecker {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent != null && intent.action in setOf(ACTION_START_STREAM, ACTION_START_STUDIO_PREVIEW, ACTION_START_LOCAL_RECORDING)) {
+            val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+            val tier = uid?.let { app.streamforge.ui.CastDooLocalMembership.tier(this, it) } ?: "free"
+            val edge = when (tier) { "max" -> 3840; "plus" -> 1920; else -> 1280 }
+            val fpsLimit = when (tier) { "max" -> 90; "plus" -> 60; else -> 30 }
+            val width = intent.getIntExtra(EXTRA_WIDTH, 1280)
+            val height = intent.getIntExtra(EXTRA_HEIGHT, 720)
+            val longest = maxOf(width, height)
+            if (longest > edge) {
+                fun scaled(value: Int) = ((value.toLong() * edge / longest).toInt() / 2 * 2).coerceAtLeast(320)
+                intent.putExtra(EXTRA_WIDTH, scaled(width)).putExtra(EXTRA_HEIGHT, scaled(height))
+            }
+            intent.putExtra(EXTRA_FPS, intent.getIntExtra(EXTRA_FPS, 30).coerceAtMost(fpsLimit))
+        }
         when (intent?.action) {
             ACTION_START_STREAM -> startScreenStream(intent)
             ACTION_START_STUDIO_PREVIEW -> startStudioPreview(intent)

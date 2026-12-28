@@ -200,8 +200,6 @@ fun StreamForgeApp(
  ) {
     val context = LocalContext.current
     // Cached verified membership is a local UX gate, not a server entitlement.
-    val membershipUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-    val localTier = if (membershipUid != null) CastDooLocalMembership.tier(context, membershipUid) else "free"
     val systemBarView = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
@@ -251,6 +249,20 @@ fun StreamForgeApp(
         val listener = FirebaseAuth.AuthStateListener { betaUser = it.currentUser?.uid }
         betaAuth.addAuthStateListener(listener)
         onDispose { betaAuth.removeAuthStateListener(listener) }
+    }
+    var localTier by remember(betaUser) { mutableStateOf(betaUser?.let { CastDooLocalMembership.tier(context, it) } ?: "free") }
+    LaunchedEffect(betaUser) {
+        val uid = betaUser ?: return@LaunchedEffect
+        var retryAt = 0L
+        while (true) {
+            localTier = CastDooLocalMembership.tier(context, uid)
+            val now = System.currentTimeMillis()
+            if (!CastDooLocalMembership.verifiedRecently(context, uid) && now >= retryAt) {
+                retryAt = now + 60_000L
+                refreshCastDooPlusStatus(context) { localTier = it }
+            }
+            delay(5000)
+        }
     }
     val betaKey = "creator_beta_" + (betaUser ?: "guest")
     var betaTester by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey, false)) }
@@ -443,6 +455,13 @@ fun StreamForgeApp(
 
     fun executeCreatorPlan(plan: List<CreatorAction>): String {
         if (!betaTester || betaUser != betaAuth.currentUser?.uid) return "Beta Tester is off."
+        val currentTier = betaUser?.let { CastDooLocalMembership.tier(context, it) } ?: "free"
+        for (step in plan) {
+            if (step.control == CreatorControl.QUALITY && qualityOptions.none { it.label == step.value && allowedQuality(it, currentTier) })
+                return "This resolution is unavailable on your plan. No changes made."
+            if (step.control == CreatorControl.FPS && !allowedFps(step.value.toIntOrNull() ?: Int.MAX_VALUE, currentTier))
+                return "This frame rate is unavailable on your plan. No changes made."
+        }
         val mix = plan.any { it.control == CreatorControl.MIC || it.control == CreatorControl.GAME }
         if (mix && StreamService.recording.value) return "Stop recording before changing live levels. No changes made."
         val config = setOf(CreatorControl.ASPECT, CreatorControl.NOISE, CreatorControl.ADAPTIVE, CreatorControl.QUALITY, CreatorControl.RATE, CreatorControl.FPS)
@@ -710,7 +729,7 @@ fun StreamForgeApp(
                         15 -> PhotoEditorPanel()
                         20 -> CastDooActivityScreen(onBack = { selectedTab = 16 })
                         23 -> CastDooProfileEditScreen(onBack = { selectedTab = 13 })
-                        17 -> CastDooSubscriptionScreen(onBack = { selectedTab = 13 })
+                        17 -> key(betaUser) { CastDooSubscriptionScreen(onBack = { selectedTab = 13 }) }
                         19 -> CastDooHelpCenter(onBack = { selectedTab = 16 }, onOpenRecordings = { selectedTab = 3 }, onOpenStudio = { selectedTab = 0 })
                         21 -> CastDooGuideCenter(onBack = { selectedTab = 16 }, onOpenStudio = { selectedTab = 0 }, onOpenScenes = { selectedTab = 2 })
                         12 -> CastDooNotificationsPanel()
@@ -1694,7 +1713,7 @@ private fun StudioHeader(isStreaming: Boolean, isRecording: Boolean, unreadChats
     val name = CastDooChatBridge.myDisplayName.trim().ifBlank { "there" }
     val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
     val greeting = when { hour < 5 -> "Late night"; hour < 12 -> "Good morning"; hour < 17 -> "Good afternoon"; else -> "Good evening" }
-    val planName = when (planLabel.lowercase()) { "plus" -> "Plus"; "studio" -> "Studio"; else -> "Free" }
+    val planName = when (planLabel.lowercase()) { "max" -> "Max"; "plus" -> "Plus"; "studio" -> "Studio"; else -> "Free" }
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             CastDooWordmark(modifier = Modifier.padding(start = 2.dp), fontSize = 26.sp, animated = true)

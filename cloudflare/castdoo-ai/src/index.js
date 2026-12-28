@@ -1,4 +1,3 @@
-import { neon } from "@neondatabase/serverless";
 import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservationWithUsage } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
@@ -62,9 +61,9 @@ const entitlementCache=new Map();
 // Coalesce simultaneous entitlement reads for the same authenticated user.
 const entitlementInFlight=new Map();
 const entitlementGenerations=new Map();
-// Cache for a warm app session, bounded to 60 minutes to limit repeated Firestore reads.
+// Cache for a warm app session, bounded to 5 minutes to limit repeated Firestore reads.
 // Subscription expiry is still enforced on every cache hit.
-const ENTITLEMENT_TTL_MS=60*60_000;
+const ENTITLEMENT_TTL_MS=5*60_000;
 const ENTITLEMENT_CACHE_MAX=1000;
 // A purchase/restore can explicitly invalidate the verified tier cache.
 function invalidateEntitlement(uid,project) {
@@ -81,33 +80,19 @@ async function verifiedCreditTier(env, uid, token) {
   if(cached && cached.until>now)
     return cached.expiresAt>now ? cached.tier : "free";
   if(cached)entitlementCache.delete(cacheKey);
-  // Multiple concurrent AI calls in the same isolate share one Neon read.
+  // Multiple concurrent AI calls in the same isolate share one Firebase status request.
   if(entitlementInFlight.has(cacheKey))return entitlementInFlight.get(cacheKey);
   const generation=entitlementGenerations.get(cacheKey)||0;
   const pending=(async()=>{
-    // Verified mirror only: this table is writable exclusively by the trusted webhook.
-    if(!env.NEON_DATABASE_URL)throw new Error("entitlement_unavailable");
-    const sql=neon(env.NEON_DATABASE_URL);
-    let rows;
-    try {
-      rows=await sql.query(
-        "SELECT tier, active, expiry_at FROM public.castdoo_ai_entitlements WHERE uid=$1 LIMIT 1",
-        [uid]
-      );
-    } catch(error) {
-      // Fresh deployments have no entitlement mirror until the first verified
-      // webhook. Treat only a missing table as Free, not database outages.
-      if(error?.code!=="42P01" && !/relation .*castdoo_ai_entitlements.* does not exist/i.test(String(error?.message||"")))
-        throw error;
-      rows=[];
-    }
-    const record=rows[0];
-    const expiry=record?Date.parse(String(record.expiry_at||"")):NaN;
-    let tier="free",expiresAt=0;
-    if(record?.active===true && Number.isFinite(expiry) && expiry>now &&
-       (record.tier==="plus"||record.tier==="max")) {
-      tier=record.tier;expiresAt=expiry;
-    }
+    const response=await fetch("https://castdoo-data-api.castdoo-dc.workers.dev/v1/subscriptions/status",{
+      headers:{authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
+    });
+    if(!response.ok)throw new Error("entitlement_unavailable");
+    const record=await response.json();
+    if(record.ok!==true || typeof record.active!=="boolean")throw new Error("invalid_status");
+    const expiry=Date.parse(record.expiryTime);
+    const paid=record.active && expiry>Date.now() && ["plus","max"].includes(record.tier);
+    const tier=paid?record.tier:"free",expiresAt=paid?expiry:0;
     if((entitlementGenerations.get(cacheKey)||0)===generation) {
       if(entitlementCache.size>=ENTITLEMENT_CACHE_MAX)
         entitlementCache.delete(entitlementCache.keys().next().value);
@@ -147,8 +132,7 @@ async function metered(env, uid, token, body, action, perform) {
   if(!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(requestId))return json({error:"invalid_request_id"},400);
   try {
     const tier=await verifiedCreditTier(env,uid,token);
-    await getCredits(env,uid,tier);
-    const reserved=await reserveCredits(env,uid,action,requestId);
+    const reserved=await reserveCredits(env,uid,action,requestId,tier);
     if(reserved)invalidateCreditDisplay(uid);
     if(!reserved)return json({error:"insufficient_credits_or_duplicate_request"},409);
   } catch {return json({error:"credits_temporarily_unavailable"},503);}
@@ -179,34 +163,6 @@ function pickModel(level, count) {
 }
 export default {
   async fetch(request,env) {
-    if(request.method==="POST" && new URL(request.url).pathname==="/v1/internal/membership/sync") {
-      const expected=env.MEMBERSHIP_SYNC_SECRET;
-      if(!expected || request.headers.get("x-castdoo-sync-secret")!==expected)
-        return json({error:"unauthorized"},401);
-      if(!env.NEON_DATABASE_URL)return json({error:"entitlement_storage_unavailable"},503);
-      let body;
-      try {body=await request.json();} catch {return json({error:"invalid_json"},400);}
-      const {uid,tier,active,expiry_at,event_at}=body||{};
-      if(typeof uid!=="string"||!uid||uid.length>128||
-         !["free","plus","max"].includes(tier)||typeof active!=="boolean"||
-         !Number.isFinite(Date.parse(expiry_at))||!Number.isFinite(Date.parse(event_at)))
-        return json({error:"invalid_membership"},400);
-      try {
-        const sql=neon(env.NEON_DATABASE_URL);
-        await sql.query(`CREATE TABLE IF NOT EXISTS public.castdoo_ai_entitlements (
-          uid TEXT PRIMARY KEY, tier TEXT NOT NULL, active BOOLEAN NOT NULL,
-          expiry_at TIMESTAMPTZ NOT NULL, event_at TIMESTAMPTZ NOT NULL
-        )`);
-        await sql.query(`INSERT INTO public.castdoo_ai_entitlements(uid,tier,active,expiry_at,event_at)
-          VALUES ($1,$2,$3,$4,$5)
-          ON CONFLICT(uid) DO UPDATE SET tier=EXCLUDED.tier,active=EXCLUDED.active,
-          expiry_at=EXCLUDED.expiry_at,event_at=EXCLUDED.event_at
-          WHERE public.castdoo_ai_entitlements.event_at <= EXCLUDED.event_at`,
-          [uid,tier,active,expiry_at,event_at]);
-        invalidateEntitlement(uid,env.FIREBASE_PROJECT_ID);
-        return json({ok:true});
-      } catch {return json({error:"entitlement_storage_unavailable"},503);}
-    }
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
     const path=new URL(request.url).pathname;
     if(request.method==="POST" && path==="/v1/ai/admin/credits/grant") {
@@ -242,7 +198,7 @@ export default {
     // Call after a verified purchase/restore or explicit account refresh.
     // This endpoint never grants entitlements; it only forces a fresh read.
     if(request.method==="POST" && path==="/v1/ai/subscription/refresh") {
-      const token=(request.headers.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+      const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
       invalidateEntitlement(uid,env.FIREBASE_PROJECT_ID);
@@ -255,11 +211,8 @@ export default {
       const token=(request.headers.get("authorization")||"").replace(/^Bearer\s+/i,"");
       const uid=await firebaseUser(token,env.FIREBASE_PROJECT_ID);
       if(!uid)return json({error:"unauthorized"},401);
-      // Credit feature is intentionally gated until subscription verification,
-      // idempotent request reservations, and Neon secret deployment are complete.
       if(env.AI_CREDITS_ENABLED!=="true")return json({error:"credits_not_enabled"},503);
       try{
-        // Only Free tier is allowed until trusted subscription entitlement resolution exists.
         const tier=await verifiedCreditTier(env,uid,token);
         const credits=await displayCredits(env,uid,tier);
         return json({credits});
