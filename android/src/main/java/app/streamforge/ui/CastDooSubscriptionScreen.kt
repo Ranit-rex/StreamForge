@@ -172,7 +172,8 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             CastDooLocalMembership.read(context, signedInUid)?.let { cachedExpiry ->
                 hasActivePlus = true
                 activePlusExpiry = Date(cachedExpiry)
-                billingStatus = "Cached membership · verification refresh pending"
+                val cachedTier = CastDooLocalMembership.tier(context, signedInUid)
+                billingStatus = "Cached CastDoo ${if (cachedTier == "max") "Max" else "Plus"} membership · verified within 24 hours"
             }
         }
     }
