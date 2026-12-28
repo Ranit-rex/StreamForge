@@ -189,6 +189,20 @@ async function handleSubscriptionVerify(request,env){
   const now=new Date().toISOString(),purchaseDate=purchase.startTime||now,autoRenew=line.autoRenewingPlan?.autoRenewEnabled===true,order=purchase.latestOrderId||"",ackState=purchase.acknowledgementState||"";
   const writes=[fsWrite("playSubscriptionPurchases",tokenHash,{uid:fsString(uid),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),acknowledgementState:fsString(ackState),updatedAt:fsTimestamp(now)},tokenDoc)];
   if(fsReadTime(entitlementDoc,"expiryTime")<=expiry||fsReadString(entitlementDoc,"purchaseTokenHash")===tokenHash)writes.push(fsWrite("userSubscriptions",uid,{tier:fsString(active?"plus":"free"),active:fsBool(active),productId:fsString(PLAY_PRODUCT_ID),basePlanId:fsString(basePlanId),subscriptionState:fsString(state),provider:fsString("google_play"),source:fsString("google_play"),purchaseDate:fsTimestamp(purchaseDate),expiryTime:fsTimestamp(expiryTime),autoRenewEnabled:fsBool(autoRenew),latestSuccessfulOrderId:fsString(order),purchaseTokenHash:fsString(tokenHash),verifiedAt:fsTimestamp(now)},entitlementDoc));
+  // Sync the verified Neon mirror before marking the webhook processed in
+  // Firestore. A failed mirror write returns 502 so RevenueCat can retry.
+  // Replays are safe: the mirror rejects older event timestamps.
+  if(writes.length>1){
+   if(!env.MEMBERSHIP_SYNC_SECRET)return json({error:"MEMBERSHIP_SYNC_NOT_CONFIGURED"},503);
+   const mirror=await fetch(env.MEMBERSHIP_SYNC_URL||"https://castdoo-ai.castdoowork-ai.workers.dev/v1/internal/membership/sync",{
+    method:"POST",
+    headers:{"content-type":"application/json","x-castdoo-sync-secret":env.MEMBERSHIP_SYNC_SECRET},
+    body:JSON.stringify({uid,tier:active?tier:"free",active,
+     expiry_at:new Date(expiryMs>0?expiryMs:Date.now()).toISOString(),
+     event_at:new Date(eventMs).toISOString()})
+   });
+   if(!mirror.ok)throw new Error("MEMBERSHIP_MIRROR_SYNC_FAILED");
+  }
   await firestoreCommit(dbAccess,writes);
   let acknowledgementPending=ackState==="ACKNOWLEDGEMENT_STATE_PENDING";
   if(acknowledgementPending){const ackUrl="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/"+PLAY_PACKAGE_NAME+"/purchases/subscriptions/"+PLAY_PRODUCT_ID+"/tokens/"+encodeURIComponent(purchaseToken)+":acknowledge",ack=await fetch(ackUrl,{method:"POST",headers:{authorization:"Bearer "+playAccess,"content-type":"application/json"},body:"{}"});acknowledgementPending=!ack.ok;}
