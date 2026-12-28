@@ -150,6 +150,11 @@ private val qualityOptions = listOf(
     StreamQuality("4K", 3840, 2160, 30, 18_000_000)
 )
 private val fpsOptions = listOf(15, 30, 45, 60, 90)
+private fun allowedQuality(option: StreamQuality, tier: String): Boolean =
+    option.height <= when (tier) { "max" -> 2160; "plus" -> 1080; else -> 720 }
+private fun allowedFps(fps: Int, tier: String): Boolean =
+    fps <= when (tier) { "max" -> 90; "plus" -> 60; else -> 30 }
+
 
 private data class OutputAspect(val id: String, val label: String, val width: Int, val height: Int)
 private val outputAspects = listOf(
@@ -194,6 +199,10 @@ fun StreamForgeApp(
     initialCreatorId: String? = null
  ) {
     val context = LocalContext.current
+    // Cached verified membership is a local UX gate, not a server entitlement.
+    val membershipUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+    val localTier = if (membershipUid != null &&
+        CastDooLocalMembership.read(context, membershipUid) != null) "plus" else "free"
     val systemBarView = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
@@ -884,7 +893,9 @@ fun StreamForgeApp(
                                                     val cleanServer = server.trim().trimEnd('/')
                                                     val cleanKey = streamKey.trim().trimStart('/')
                                                     if ((cleanServer.startsWith("rtmp://") || cleanServer.startsWith("rtmps://")) && cleanKey.isNotBlank()) {
-                                                        onStartStream("$cleanServer/$cleanKey", streamOutputSize.first, streamOutputSize.second, selectedStreamFps, (targetBitrateMbps * 1_000_000f).toInt(), captureMode)
+                                                        val safeQuality = if (allowedQuality(selectedQuality, localTier)) selectedQuality else qualityOptions[2]
+                                                        val safeSize = outputDimensions(safeQuality, streamAspect)
+                                                        onStartStream("$cleanServer/$cleanKey", safeSize.first, safeSize.second, selectedStreamFps.coerceAtMost(if (localTier == "plus") 60 else 30), (if (safeQuality == selectedQuality) targetBitrateMbps else 2.5f).times(1_000_000f).toInt(), captureMode)
                                                     }
                                                 }
                                             },
@@ -998,7 +1009,7 @@ fun StreamForgeApp(
                                         expanded = qualityExpanded,
                                         onToggle = { qualityExpanded = !qualityExpanded }
                                     ) {
-                                QualityPicker(selectedQuality) {
+                                QualityPicker(selectedQuality, localTier) {
                                     selectedQuality = it
                                     targetBitrateMbps = it.bitrate / 1_000_000f
                                     context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE)
@@ -1006,7 +1017,7 @@ fun StreamForgeApp(
                                         .putFloat("video_bitrate_mbps", targetBitrateMbps).apply()
                                 }
                                 Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                FpsPicker(selectedStreamFps) {
+                                FpsPicker(selectedStreamFps, localTier) {
                                     selectedStreamFps = it
                                     prefs.edit().putInt("stream_fps", it).apply()
                                 }
@@ -1226,13 +1237,13 @@ fun StreamForgeApp(
                                         when (page) {
                                             0 -> {
                                                 Text("Pick the resolution and frame rate for the MP4.", color = Muted, fontSize = 11.sp)
-                                                QualityPicker(recordingQuality) { option ->
+                                                QualityPicker(recordingQuality, localTier) { option ->
                                                     recordingQuality = option
                                                     prefs.edit().putInt("recording_quality_index", qualityOptions.indexOf(option)).apply()
                                                     recordingBitrateMbps = (option.bitrate / 1_000_000f).coerceIn(1f, 25f)
                                                 }
                                                 Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                FpsPicker(recordingFps) {
+                                                FpsPicker(recordingFps, localTier) {
                                                     recordingFps = it
                                                     prefs.edit().putInt("recording_fps", it).apply()
                                                 }
@@ -1354,7 +1365,9 @@ fun StreamForgeApp(
                                                             .putFloat("recording_bitrate_mbps", recordingBitrateMbps)
                                                             .putInt("recording_fps", recordingFps)
                                                             .apply()
-                                                        onStartRecording(selectedRecordSize.first, selectedRecordSize.second, recordingFps, (recordingBitrateMbps * 1_000_000f).toInt())
+                                                        val safeRecordQuality = if (allowedQuality(recordingQuality, localTier)) recordingQuality else qualityOptions[2]
+                                                        val safeRecordSize = outputDimensions(safeRecordQuality, recordAspect)
+                                                        onStartRecording(safeRecordSize.first, safeRecordSize.second, recordingFps.coerceAtMost(if (localTier == "plus") 60 else 30), (if (safeRecordQuality == recordingQuality) recordingBitrateMbps else 2.5f).times(1_000_000f).toInt())
                                                     },
                                                     modifier = Modifier.weight(1.6f).height(46.dp),
                                                     colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
@@ -2120,15 +2133,16 @@ private fun formatDuration(seconds: Long): String {
 }
 
 @Composable
-private fun QualityPicker(selected: StreamQuality, onSelect: (StreamQuality) -> Unit) {
+private fun QualityPicker(selected: StreamQuality, tier: String, onSelect: (StreamQuality) -> Unit) {
     qualityOptions.chunked(3).forEach { rowOptions ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             rowOptions.forEach { option ->
                 FilterChip(
                     selected = selected.width == option.width,
-                    onClick = { onSelect(option) },
+                    onClick = { if (allowedQuality(option, tier)) onSelect(option) },
+                    enabled = allowedQuality(option, tier),
                     modifier = Modifier.weight(1f),
-                    label = { Text(option.label, fontSize = 12.sp, maxLines = 1) }
+                    label = { Text(option.label + if (allowedQuality(option, tier)) "" else " 🔒", fontSize = 12.sp, maxLines = 1) }
                 )
             }
             repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
@@ -2137,14 +2151,15 @@ private fun QualityPicker(selected: StreamQuality, onSelect: (StreamQuality) -> 
 }
 
 @Composable
-private fun FpsPicker(selected: Int, onSelect: (Int) -> Unit) {
+private fun FpsPicker(selected: Int, tier: String, onSelect: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         fpsOptions.forEach { fps ->
             FilterChip(
                 selected = selected == fps,
-                onClick = { onSelect(fps) },
+                onClick = { if (allowedFps(fps, tier)) onSelect(fps) },
+                enabled = allowedFps(fps, tier),
                 modifier = Modifier.weight(1f),
-                label = { Text(fps.toString(), fontSize = 11.sp, maxLines = 1) }
+                label = { Text(fps.toString() + if (allowedFps(fps, tier)) "" else " 🔒", fontSize = 11.sp, maxLines = 1) }
             )
         }
     }
