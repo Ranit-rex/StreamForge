@@ -645,9 +645,8 @@ internal fun CastDooNewAiPopup(
     LaunchedEffect(current, messages.size, mode) {
         if (messages.isNotEmpty()) {
             listState.scrollToItem(messages.lastIndex)
-            if (revealLen % (step * 2) < step) listState.scrollBy(1_000_000f)
+            listState.scrollBy(1_000_000f)
         }
-        listState.scrollBy(1_000_000f)
     }
     // Reveal a new reply quickly in chunks (about a second at most) instead of dropping it in at once.
     LaunchedEffect(revealKey) {
@@ -657,8 +656,9 @@ internal fun CastDooNewAiPopup(
         while (revealLen < total) {
             kotlinx.coroutines.delay(40)
             revealLen = minOf(total, revealLen + step)
-            listState.scrollBy(1_000_000f)
+            if (revealLen % (step * 2) < step) listState.scrollBy(1_000_000f)
         }
+        listState.scrollBy(1_000_000f)
     }
 
     BackHandler {
