@@ -1092,7 +1092,7 @@ if (messages.isEmpty()) {
                                     .clickable { panel = "AI credits"; drawerOpen = false }
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(CreatorIcons.Bolt, contentDescription = null, tint = AiBlue, modifier = Modifier.size(19.dp))
+                                    Icon(Icons.Outlined.Bolt, contentDescription = null, tint = AiBlue, modifier = Modifier.size(19.dp))
                                     Spacer(Modifier.width(10.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("AI credits", color = AiText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1210,7 +1210,7 @@ if (messages.isEmpty()) {
                                 .padding(horizontal = 14.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(CreatorIcons.Bolt, contentDescription = null, tint = AiMuted,
+                            Icon(Icons.Outlined.Bolt, contentDescription = null, tint = AiMuted,
                                 modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
