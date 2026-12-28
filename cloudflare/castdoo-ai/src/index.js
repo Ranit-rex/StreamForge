@@ -61,6 +61,26 @@ async function verifiedCreditTier(env, uid, token) {
   return tier;
 }
 
+// Display-only credits cache: never used to authorize, reserve or settle usage.
+// Invalidate on writes in this isolate; other isolates may show a stale balance
+// for at most 2 minutes, while Neon remains authoritative for every charge.
+const creditDisplayCache=new Map();
+const CREDIT_DISPLAY_TTL_MS=120_000;
+const CREDIT_DISPLAY_MAX=1000;
+function invalidateCreditDisplay(uid) { creditDisplayCache.delete(uid); }
+async function displayCredits(env,uid,tier) {
+  const now=Date.now();
+  const cached=creditDisplayCache.get(uid);
+  if(cached && cached.until>now && cached.tier===tier && cached.resetAt>now)
+    return cached.value;
+  if(cached)creditDisplayCache.delete(uid);
+  const value=presentCredits(await getCredits(env,uid,tier));
+  const resetAt=Date.parse(value.reset_at);
+  if(creditDisplayCache.size>=CREDIT_DISPLAY_MAX)
+    creditDisplayCache.delete(creditDisplayCache.keys().next().value);
+  creditDisplayCache.set(uid,{value,tier,resetAt,until:Math.min(now+CREDIT_DISPLAY_TTL_MS,resetAt)});
+  return value;
+}
 // Charge only authenticated requests. Any non-success response releases the reservation.
 async function metered(env, uid, token, body, action, perform) {
   if(env.AI_CREDITS_ENABLED!=="true") return perform();
@@ -70,6 +90,7 @@ async function metered(env, uid, token, body, action, perform) {
     const tier=await verifiedCreditTier(env,uid,token);
     await getCredits(env,uid,tier);
     const reserved=await reserveCredits(env,uid,action,requestId);
+    if(reserved)invalidateCreditDisplay(uid);
     if(!reserved)return json({error:"insufficient_credits_or_duplicate_request"},409);
   } catch {return json({error:"credits_temporarily_unavailable"},503);}
   let response;
@@ -88,6 +109,7 @@ async function metered(env, uid, token, body, action, perform) {
       }
     } else await refundReservation(env,uid,requestId);
   } catch {return json({error:"credit_reconciliation_failed"},503);}
+  invalidateCreditDisplay(uid);
   return response;
 }
 function pickModel(level, count) {
@@ -126,6 +148,7 @@ export default {
       if(!target)return json({error:"public_id_invalid"},404);
       try {
         const granted=await grantPurchasedCredits(env,target,amount,"admin:"+grantId);
+        if(granted)invalidateCreditDisplay(target);
         return json({ok:true,already_applied:!granted,credits:granted?presentCredits(granted):null});
       }catch{return json({error:"credit_grant_failed"},503)}
     }
@@ -139,8 +162,8 @@ export default {
       try{
         // Only Free tier is allowed until trusted subscription entitlement resolution exists.
         const tier=await verifiedCreditTier(env,uid,token);
-        const balance=await getCredits(env,uid,tier);
-        return json({credits:presentCredits(balance)});
+        const credits=await displayCredits(env,uid,tier);
+        return json({credits});
       }catch{return json({error:"credits_temporarily_unavailable"},503)}
     }
     if(request.method==="POST" && path==="/v1/ai/image") {
