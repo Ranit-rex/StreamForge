@@ -165,6 +165,13 @@ internal fun CastDooNewAiPopup(
     // Keep following new messages while the keyboard is open.
     LaunchedEffect(mode) { if (mode == "Agent" && current != "ping_permanent_conversation") { current = "ping_permanent_conversation"; save {} } }
     var pending by remember { mutableStateOf<Pair<String, List<CreatorAction>>?>(null) }
+    // Explicit per-category approvals; user can revoke them from the review screen.
+    var alwaysAllowedActions by remember(prefs) {
+        mutableStateOf(prefs.getStringSet("ai_always_allowed_actions", emptySet())?.toSet() ?: emptySet())
+    }
+    fun permissionKey(plan: List<CreatorAction>): String =
+        plan.map { it.control.name }.distinct().sorted().joinToString(",")
+
     val bot = mode == "Bot"
     var thinking by remember(prefs) { mutableStateOf(prefs.getString("ai_thinking", "medium") ?: "medium") }
     var effortOpen by remember { mutableStateOf(false) }
@@ -460,7 +467,8 @@ internal fun CastDooNewAiPopup(
                 val plan = CastDooBot.plan(text, routines)
                 when {
                     plan == null -> if (text.startsWith("/")) send(text, "Unknown command. Type /help for supported commands.", draft.trim() == text) else askAi(text)
-                    (mode == "Auto" || bot) || plan.singleOrNull()?.control == CreatorControl.STATUS -> runPlan(text, plan)
+                    plan.singleOrNull()?.control == CreatorControl.STATUS -> runPlan(text, plan)
+                    permissionKey(plan) in alwaysAllowedActions -> runPlan(text, plan)
                     else -> {
                         pending = text to plan
                         panel = "Review actions"
@@ -1391,8 +1399,22 @@ if (messages.isEmpty()) {
                                     Text(step.description, color = ai.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f).padding(top = 2.dp))
                                 }
                             }
-                            AiButton(ai, "Run now") { runPlan(command, plan) }
-                            AiButton(ai, "Cancel", primary = false) { pending = null; panel = "" }
+                            AiNote(ai, "Allow executes these actions once. Always allow remembers this exact combination of action categories on this device.")
+                            AiButton(ai, "Allow") { runPlan(command, plan) }
+                            AiButton(ai, "Always allow") {
+                                val updated = alwaysAllowedActions + permissionKey(plan)
+                                alwaysAllowedActions = updated
+                                prefs.edit().putStringSet("ai_always_allowed_actions", updated).apply()
+                                runPlan(command, plan)
+                            }
+                            AiButton(ai, "Decline", primary = false) { pending = null; panel = "" }
+                            if (permissionKey(plan) in alwaysAllowedActions) {
+                                AiButton(ai, "Revoke always allow", primary = false) {
+                                    val updated = alwaysAllowedActions - permissionKey(plan)
+                                    alwaysAllowedActions = updated
+                                    prefs.edit().putStringSet("ai_always_allowed_actions", updated).apply()
+                                }
+                            }
                         }
                         "Commands" -> {
                             AiNote(ai, "Tap an example to try it. Use “and” to combine actions and put navigation last. Mic and game levels from 0% to 200% apply to a live stream right away.")
