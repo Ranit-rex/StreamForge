@@ -174,7 +174,11 @@ internal fun CastDooNewAiPopup(
     var pingCanEdit by remember { mutableStateOf(prefs.getBoolean("ping_can_edit", true)) }
     var creditInfo by remember { mutableStateOf<JSONObject?>(null) }
     var creditLoading by remember { mutableStateOf(false) }
-    fun refreshCredits() {
+    var creditLastSyncedAt by remember(uid) { mutableStateOf(0L) }
+    val creditRefreshIntervalMs = 120_000L
+    fun refreshCredits(force: Boolean = false) {
+        // RAM-only cache: never use displayed credits to authorize AI calls.
+        if (!force && creditInfo != null && android.os.SystemClock.elapsedRealtime() - creditLastSyncedAt < creditRefreshIntervalMs) return
         val user = FirebaseAuth.getInstance().currentUser ?: return
         if (creditLoading) return
         creditLoading = true
@@ -195,13 +199,22 @@ internal fun CastDooNewAiPopup(
                     } finally { connection.disconnect() }
                 }.getOrNull()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    creditInfo = info
+                    if (info != null) {
+                        creditInfo = info
+                        creditLastSyncedAt = android.os.SystemClock.elapsedRealtime()
+                    }
                     creditLoading = false
                 }
             }
         }
     }
-    LaunchedEffect(uid) { refreshCredits() }
+    LaunchedEffect(uid) { refreshCredits(force = true) }
+    LaunchedEffect(uid) {
+        while (true) {
+            kotlinx.coroutines.delay(creditRefreshIntervalMs)
+            refreshCredits()
+        }
+    }
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
@@ -1145,7 +1158,7 @@ if (messages.isEmpty()) {
                     Text("Weekly credits reset together every Monday at 12:00 AM IST.",
                         color = AiMuted, fontSize = 12.sp)
                     Text("Refresh balance", color = AiBlue, fontSize = 14.sp,
-                        modifier = Modifier.clickable { refreshCredits() }.padding(vertical = 12.dp))
+                        modifier = Modifier.clickable { refreshCredits(force = true) }.padding(vertical = 12.dp))
                 }
             }
             else if (panel == "Model") AiModelSheet(ai) { panel = "" }
