@@ -30,13 +30,19 @@ async function firebaseUser(token, project) {
 // A short TTL limits stale access after subscription changes; expiration is
 // checked on every hit, including when a paid plan expires during the TTL.
 const entitlementCache=new Map();
+// Coalesce simultaneous entitlement reads for the same authenticated user.
+const entitlementInFlight=new Map();
+const entitlementGenerations=new Map();
 // Cache for a warm app session, bounded to 60 minutes to limit repeated Firestore reads.
 // Subscription expiry is still enforced on every cache hit.
 const ENTITLEMENT_TTL_MS=60*60_000;
 const ENTITLEMENT_CACHE_MAX=1000;
 // A purchase/restore can explicitly invalidate the verified tier cache.
 function invalidateEntitlement(uid,project) {
-  entitlementCache.delete(project+":"+uid);
+  const key=project+":"+uid;
+  entitlementCache.delete(key);
+  entitlementInFlight.delete(key);
+  entitlementGenerations.set(key,(entitlementGenerations.get(key)||0)+1);
   invalidateCreditDisplay(uid);
 }
 async function verifiedCreditTier(env, uid, token) {
@@ -46,26 +52,36 @@ async function verifiedCreditTier(env, uid, token) {
   if(cached && cached.until>now)
     return cached.expiresAt>now ? cached.tier : "free";
   if(cached)entitlementCache.delete(cacheKey);
-  const url="https://firestore.googleapis.com/v1/projects/"+
-    encodeURIComponent(env.FIREBASE_PROJECT_ID)+
-    "/databases/(default)/documents/userSubscriptions/"+encodeURIComponent(uid);
-  const response=await fetch(url,{headers:{authorization:"Bearer "+token}});
-  let tier="free",expiresAt=0;
-  if(response.status!==404) {
-    if(!response.ok)throw new Error("entitlement_unavailable");
-    const fields=(await response.json()).fields||{};
-    const active=fields.active?.booleanValue===true;
-    const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
-    if(active && Number.isFinite(expiry) && expiry>now &&
-       (fields.tier?.stringValue==="plus"||fields.tier?.stringValue==="max")) {
-      tier=fields.tier.stringValue;
-      expiresAt=expiry;
+  // Multiple concurrent AI calls in the same isolate share one Firestore read.
+  if(entitlementInFlight.has(cacheKey))return entitlementInFlight.get(cacheKey);
+  const generation=entitlementGenerations.get(cacheKey)||0;
+  const pending=(async()=>{
+    const url="https://firestore.googleapis.com/v1/projects/"+
+      encodeURIComponent(env.FIREBASE_PROJECT_ID)+
+      "/databases/(default)/documents/userSubscriptions/"+encodeURIComponent(uid);
+    const response=await fetch(url,{headers:{authorization:"Bearer "+token}});
+    let tier="free",expiresAt=0;
+    if(response.status!==404) {
+      if(!response.ok)throw new Error("entitlement_unavailable");
+      const fields=(await response.json()).fields||{};
+      const active=fields.active?.booleanValue===true;
+      const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
+      if(active && Number.isFinite(expiry) && expiry>now &&
+         (fields.tier?.stringValue==="plus"||fields.tier?.stringValue==="max")) {
+        tier=fields.tier.stringValue;
+        expiresAt=expiry;
+      }
     }
-  }
-  if(entitlementCache.size>=ENTITLEMENT_CACHE_MAX)
-    entitlementCache.delete(entitlementCache.keys().next().value);
-  entitlementCache.set(cacheKey,{tier,expiresAt,until:Math.min(now+ENTITLEMENT_TTL_MS,expiresAt||Infinity)});
-  return tier;
+    if((entitlementGenerations.get(cacheKey)||0)===generation) {
+      if(entitlementCache.size>=ENTITLEMENT_CACHE_MAX)
+        entitlementCache.delete(entitlementCache.keys().next().value);
+      entitlementCache.set(cacheKey,{tier,expiresAt,until:Math.min(Date.now()+ENTITLEMENT_TTL_MS,expiresAt||Infinity)});
+    }
+    return tier;
+  })();
+  entitlementInFlight.set(cacheKey,pending);
+  try {return await pending;}
+  finally {if(entitlementInFlight.get(cacheKey)===pending)entitlementInFlight.delete(cacheKey);}
 }
 
 // Display-only credits cache: never used to authorize, reserve or settle usage.
