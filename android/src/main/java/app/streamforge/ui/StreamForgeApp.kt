@@ -201,8 +201,7 @@ fun StreamForgeApp(
     val context = LocalContext.current
     // Cached verified membership is a local UX gate, not a server entitlement.
     val membershipUid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-    val localTier = if (membershipUid != null &&
-        CastDooLocalMembership.read(context, membershipUid) != null) "plus" else "free"
+    val localTier = if (membershipUid != null) CastDooLocalMembership.tier(context, membershipUid) else "free"
     val systemBarView = LocalView.current
     val prefs = remember { context.getSharedPreferences("streamforge_studio", android.content.Context.MODE_PRIVATE) }
     var platform by remember { mutableStateOf(prefs.getString("stream_platform", "YouTube") ?: "YouTube") }
@@ -895,7 +894,7 @@ fun StreamForgeApp(
                                                     if ((cleanServer.startsWith("rtmp://") || cleanServer.startsWith("rtmps://")) && cleanKey.isNotBlank()) {
                                                         val safeQuality = if (allowedQuality(selectedQuality, localTier)) selectedQuality else qualityOptions[2]
                                                         val safeSize = outputDimensions(safeQuality, streamAspect)
-                                                        onStartStream("$cleanServer/$cleanKey", safeSize.first, safeSize.second, selectedStreamFps.coerceAtMost(if (localTier == "plus") 60 else 30), (if (safeQuality == selectedQuality) targetBitrateMbps else 2.5f).times(1_000_000f).toInt(), captureMode)
+                                                        onStartStream("$cleanServer/$cleanKey", safeSize.first, safeSize.second, selectedStreamFps.coerceAtMost(if (localTier == "max") 90 else if (localTier == "plus") 60 else 30), (if (safeQuality == selectedQuality) targetBitrateMbps else 2.5f).times(1_000_000f).toInt(), captureMode)
                                                     }
                                                 }
                                             },
@@ -1367,7 +1366,7 @@ fun StreamForgeApp(
                                                             .apply()
                                                         val safeRecordQuality = if (allowedQuality(recordingQuality, localTier)) recordingQuality else qualityOptions[2]
                                                         val safeRecordSize = outputDimensions(safeRecordQuality, streamAspect)
-                                                        onStartRecording(safeRecordSize.first, safeRecordSize.second, recordingFps.coerceAtMost(if (localTier == "plus") 60 else 30), (if (safeRecordQuality == recordingQuality) recordingBitrateMbps else 2.5f).times(1_000_000f).toInt())
+                                                        onStartRecording(safeRecordSize.first, safeRecordSize.second, recordingFps.coerceAtMost(if (localTier == "max") 90 else if (localTier == "plus") 60 else 30), (if (safeRecordQuality == recordingQuality) recordingBitrateMbps else 2.5f).times(1_000_000f).toInt())
                                                     },
                                                     modifier = Modifier.weight(1.6f).height(46.dp),
                                                     colors = ButtonDefaults.buttonColors(containerColor = LiveRed, contentColor = Color.White),
