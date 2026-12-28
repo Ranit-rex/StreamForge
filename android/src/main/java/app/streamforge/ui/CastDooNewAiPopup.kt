@@ -461,7 +461,18 @@ internal fun CastDooNewAiPopup(
         drawerOpen = false
         when {
             !explicit && mode == "Notes" -> send(text)
-            !explicit && (mode == "Chat" || mode == "Agent") -> askAi(text)
+            !explicit && (mode == "Chat" || mode == "Agent") -> {
+                // Native action engine owns execution. PING/chat routes recognized app
+                // commands to the existing validated planner, never executes AI text.
+                val appPlan = CastDooBot.plan(text, routines)
+                if (appPlan == null) askAi(text)
+                else if (appPlan.singleOrNull()?.control == CreatorControl.STATUS ||
+                    permissionKey(appPlan) in alwaysAllowedActions) runPlan(text, appPlan)
+                else {
+                    pending = text to appPlan
+                    panel = "Review actions"
+                }
+            }
             text.lowercase() in setOf("commands", "help", "/help") -> panel = "Commands"
             else -> {
                 val plan = CastDooBot.plan(text, routines)
