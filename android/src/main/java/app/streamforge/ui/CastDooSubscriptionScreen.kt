@@ -81,6 +81,14 @@ internal object CastDooLocalMembership {
     private const val PREFS = "castdoo_verified_membership"
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
+    fun tier(context: android.content.Context, uid: String): String {
+        val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        val expiry = read(context, uid) ?: return "free"
+        return if (expiry > System.currentTimeMillis()) {
+            prefs.getString("tier", "plus").let { if (it == "max") "max" else "plus" }
+        } else "free"
+    }
+
     fun read(context: android.content.Context, uid: String): Long? {
         val prefs = context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
         if (prefs.getString("uid", null) != uid) return null
@@ -91,9 +99,10 @@ internal object CastDooLocalMembership {
         return expiry.takeIf { it > now }
     }
 
-    fun write(context: android.content.Context, uid: String, expiry: Date?) {
+    fun write(context: android.content.Context, uid: String, expiry: Date?, tier: String = "plus") {
         context.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE).edit()
             .putString("uid", uid)
+            .putString("tier", if (tier == "max") "max" else if (expiry != null) "plus" else "free")
             .putLong("verified_at", System.currentTimeMillis())
             .putLong("expiry_at", expiry?.time ?: 0L)
             .apply()
@@ -168,7 +177,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         activePlusWillRenew = entitlement?.willRenew
         activePlusProductId = entitlement?.productIdentifier
         FirebaseAuth.getInstance().currentUser?.uid?.let { signedInUid ->
-            CastDooLocalMembership.write(context, signedInUid, expiry)
+            CastDooLocalMembership.write(context, signedInUid, expiry, if (info.entitlements.active.containsKey("castdoo_max")) "max" else "plus")
         }
         billingStatus = if (entitlement != null) {
             "CastDoo Plus is active" + (expiry?.let {
