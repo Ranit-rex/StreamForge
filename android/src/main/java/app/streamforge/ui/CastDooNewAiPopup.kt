@@ -681,14 +681,6 @@ internal fun CastDooNewAiPopup(
                         Text(if (bot) "Command Bot" else if (mode == "Agent") "PING" else mode,
                             fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = AiText, maxLines = 1,
                             modifier = Modifier.weight(1f, fill = false), overflow = TextOverflow.Ellipsis)
-                        if ((mode == "Chat" || mode == "Agent") && creditInfo != null) {
-                            val pct = creditInfo?.optInt("weekly_percent", 0) ?: 0
-                            Text("$pct%", color = AiBlue, fontSize = 12.sp,
-                                modifier = Modifier.padding(start = 6.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(AiPanel).clickable { panel = "AI credits" }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp))
-                        }
                         Icon(CreatorIcons.CaretDown, "Choose mode", tint = AiMuted, modifier = Modifier.padding(start = 8.dp).size(16.dp))
                     }
                     
@@ -732,8 +724,8 @@ if (messages.isEmpty()) {
                         val results = chats.optJSONObject(current)?.optJSONObject("results")
                         val timings = chats.optJSONObject(current)?.optJSONObject("timings")
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(if (mode == "Agent") Modifier.background(if (black) Color(0xFF0B141A) else Color(0xFFECE5DD)) else Modifier),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             itemsIndexed(messages) { index, full ->
                                 val response = results?.has(index.toString()) == true
                                 val revealing = response && revealKey == current + "#" + index && revealLen < full.length
@@ -1068,6 +1060,22 @@ if (messages.isEmpty()) {
                                     Text(item.label, color = AiText, fontSize = 14.sp)
                                 }
                             }
+                            item {
+                                val available = creditInfo?.optInt("total_remaining", 0) ?: 0
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
+                                    .clip(RoundedCornerShape(14.dp)).background(AiPanel)
+                                    .clickable { panel = "AI credits"; drawerOpen = false }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(CreatorIcons.Bolt, contentDescription = null, tint = AiBlue, modifier = Modifier.size(19.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("AI credits", color = AiText, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                        Text("$available / ${creditInfo?.optInt("weekly_limit", 0) ?: 0} available", color = AiMuted, fontSize = 12.sp)
+                                    }
+                                    Icon(CreatorIcons.CaretDown, contentDescription = "Open credits", tint = AiMuted)
+                                }
+                            }
                             item { Text("Chats", color = AiMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp)) }
                             if (recents.isEmpty()) item { Text("No chats yet. Start one with New chat.", color = AiMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) }
                             items(recents) { id ->
@@ -1138,18 +1146,31 @@ if (messages.isEmpty()) {
                 AiSheet(ai, "AI credits", onDismiss = { panel = "" }) {
                     val credits = creditInfo
                     if (credits == null) {
-                        Text("Credit balance is not available yet.", color = AiMuted, fontSize = 14.sp)
+                        Text("Balance unavailable. Refresh to try again.", color = AiMuted, fontSize = 14.sp)
                     } else {
-                        Text("${credits.optInt("total_remaining")} credits available",
-                            color = AiText, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Text("Weekly: ${credits.optInt("weekly_remaining")} / ${credits.optInt("weekly_limit")}",
-                            color = AiMuted, fontSize = 14.sp)
-                        Text("Weekly remaining: ${credits.optInt("weekly_percent")}%  ·  Used: ${credits.optInt("weekly_used")}",
-                            color = AiMuted, fontSize = 13.sp)
-                        Text("Purchased: ${credits.optInt("purchased_remaining")}  ·  Total used: ${credits.optLong("lifetime_used")}",
-                            color = AiMuted, fontSize = 13.sp)
-                        Text("Next reset: ${credits.optString("reset_at")}",
-                            color = AiMuted, fontSize = 13.sp)
+                        val remaining = credits.optInt("total_remaining")
+                        val weekly = credits.optInt("weekly_remaining")
+                        val limit = credits.optInt("weekly_limit").coerceAtLeast(1)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                            .background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("AVAILABLE BALANCE", color = AiMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("$remaining", color = AiText, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                            Text("credits remaining", color = AiMuted, fontSize = 13.sp)
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { (weekly.toFloat() / limit).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
+                                color = AiBlue, trackColor = AiPanelHigh)
+                            Text("Weekly  $weekly / ${credits.optInt("weekly_limit")}", color = AiText, fontSize = 13.sp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("CREDIT BREAKDOWN", color = AiMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Weekly limit     ${credits.optInt("weekly_limit")}", color = AiText, fontSize = 14.sp)
+                        Text("Weekly used      ${credits.optInt("weekly_used")}", color = AiText, fontSize = 14.sp)
+                        Text("Purchased / bonus balance     ${credits.optInt("purchased_remaining")}", color = AiText, fontSize = 14.sp)
+                        Text("Subscription credits are included in your weekly limit.", color = AiMuted, fontSize = 12.sp)
+                        Text("Next reset: ${credits.optString("reset_at")}", color = AiMuted, fontSize = 12.sp)
+                        if (remaining <= 0) Text("Credits exhausted. Chat requests are unavailable until your balance resets or more credits are added.", color = AiText, fontSize = 14.sp)
+                        Text("Watch ads for credits · Coming soon", color = AiMuted, fontSize = 13.sp)
                     }
                     Text("Weekly credits reset together every Monday at 12:00 AM IST.",
                         color = AiMuted, fontSize = 12.sp)
