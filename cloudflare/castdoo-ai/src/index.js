@@ -1,3 +1,4 @@
+import { neon } from "@neondatabase/serverless";
 import { getCredits, presentCredits, grantPurchasedCredits, reserveCredits, refundReservation, settleReservationWithUsage } from "./credits.js";
 // CastDoo AI gateway: secrets stay server-side. No provider credentials in Android.
 const MODELS = { high: "openai/gpt-oss-120b", medium: "openai/gpt-oss-120b", low: "openai/gpt-oss-20b" };
@@ -84,21 +85,19 @@ async function verifiedCreditTier(env, uid, token) {
   if(entitlementInFlight.has(cacheKey))return entitlementInFlight.get(cacheKey);
   const generation=entitlementGenerations.get(cacheKey)||0;
   const pending=(async()=>{
-    const url="https://firestore.googleapis.com/v1/projects/"+
-      encodeURIComponent(env.FIREBASE_PROJECT_ID)+
-      "/databases/(default)/documents/userSubscriptions/"+encodeURIComponent(uid);
-    const response=await fetch(url,{headers:{authorization:"Bearer "+token}});
+    // Verified mirror only: this table is writable exclusively by the trusted webhook.
+    if(!env.NEON_DATABASE_URL)throw new Error("entitlement_unavailable");
+    const sql=neon(env.NEON_DATABASE_URL);
+    const rows=await sql.query(
+      "SELECT tier, active, expiry_at FROM public.castdoo_ai_entitlements WHERE uid=$1 LIMIT 1",
+      [uid]
+    );
+    const record=rows[0];
+    const expiry=record?Date.parse(String(record.expiry_at||"")):NaN;
     let tier="free",expiresAt=0;
-    if(response.status!==404) {
-      if(!response.ok)throw new Error("entitlement_unavailable");
-      const fields=(await response.json()).fields||{};
-      const active=fields.active?.booleanValue===true;
-      const expiry=Date.parse(fields.expiryTime?.timestampValue||"");
-      if(active && Number.isFinite(expiry) && expiry>now &&
-         (fields.tier?.stringValue==="plus"||fields.tier?.stringValue==="max")) {
-        tier=fields.tier.stringValue;
-        expiresAt=expiry;
-      }
+    if(record?.active===true && Number.isFinite(expiry) && expiry>now &&
+       (record.tier==="plus"||record.tier==="max")) {
+      tier=record.tier;expiresAt=expiry;
     }
     if((entitlementGenerations.get(cacheKey)||0)===generation) {
       if(entitlementCache.size>=ENTITLEMENT_CACHE_MAX)
@@ -171,6 +170,34 @@ function pickModel(level, count) {
 }
 export default {
   async fetch(request,env) {
+    if(request.method==="POST" && new URL(request.url).pathname==="/v1/internal/membership/sync") {
+      const expected=env.MEMBERSHIP_SYNC_SECRET;
+      if(!expected || request.headers.get("x-castdoo-sync-secret")!==expected)
+        return json({error:"unauthorized"},401);
+      if(!env.NEON_DATABASE_URL)return json({error:"entitlement_storage_unavailable"},503);
+      let body;
+      try {body=await request.json();} catch {return json({error:"invalid_json"},400);}
+      const {uid,tier,active,expiry_at,event_at}=body||{};
+      if(typeof uid!=="string"||!uid||uid.length>128||
+         !["free","plus","max"].includes(tier)||typeof active!=="boolean"||
+         !Number.isFinite(Date.parse(expiry_at))||!Number.isFinite(Date.parse(event_at)))
+        return json({error:"invalid_membership"},400);
+      try {
+        const sql=neon(env.NEON_DATABASE_URL);
+        await sql.query(`CREATE TABLE IF NOT EXISTS public.castdoo_ai_entitlements (
+          uid TEXT PRIMARY KEY, tier TEXT NOT NULL, active BOOLEAN NOT NULL,
+          expiry_at TIMESTAMPTZ NOT NULL, event_at TIMESTAMPTZ NOT NULL
+        )`);
+        await sql.query(`INSERT INTO public.castdoo_ai_entitlements(uid,tier,active,expiry_at,event_at)
+          VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(uid) DO UPDATE SET tier=EXCLUDED.tier,active=EXCLUDED.active,
+          expiry_at=EXCLUDED.expiry_at,event_at=EXCLUDED.event_at
+          WHERE public.castdoo_ai_entitlements.event_at <= EXCLUDED.event_at`,
+          [uid,tier,active,expiry_at,event_at]);
+        invalidateEntitlement(uid,env.FIREBASE_PROJECT_ID);
+        return json({ok:true});
+      } catch {return json({error:"entitlement_storage_unavailable"},503);}
+    }
     if(request.method==="GET" && new URL(request.url).pathname==="/health") return json({ok:true,service:"castdoo-ai"});
     const path=new URL(request.url).pathname;
     if(request.method==="POST" && path==="/v1/ai/admin/credits/grant") {
