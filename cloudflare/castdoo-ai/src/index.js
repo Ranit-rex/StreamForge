@@ -84,10 +84,21 @@ async function verifiedCreditTier(env, uid, token) {
   if(entitlementInFlight.has(cacheKey))return entitlementInFlight.get(cacheKey);
   const generation=entitlementGenerations.get(cacheKey)||0;
   const pending=(async()=>{
-    const response=await fetch("https://castdoo-data-api.castdoo-dc.workers.dev/v1/subscriptions/status",{
-      headers:{authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
-    });
-    if(!response.ok)throw new Error("entitlement_unavailable");
+    // Membership service is on a separate Cloudflare account. A network outage must
+    // not block the verified Firebase user's basic AI credits. Fail closed to Free.
+    let response;
+    try {
+      response=await fetch("https://castdoo-data-api.castdoo-dc.workers.dev/v1/subscriptions/status",{
+        headers:{authorization:"Bearer "+token},redirect:"error",signal:AbortSignal.timeout(8000)
+      });
+    } catch(error) {
+      console.error(JSON.stringify({event:"ai_membership_network_unavailable",error_type:error?.name||"Error"}));
+      return "free";
+    }
+    if(!response.ok) {
+      console.error(JSON.stringify({event:"ai_membership_http_unavailable",status:response.status}));
+      return "free";
+    }
     const record=await response.json();
     if(record.ok!==true || typeof record.active!=="boolean")throw new Error("invalid_status");
     const expiry=Date.parse(record.expiryTime);
