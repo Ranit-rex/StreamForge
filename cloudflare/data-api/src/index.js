@@ -254,7 +254,8 @@ async function handleSubscriptionStatus(request,env){
   const now=Date.now(),expiry=fsReadTime(doc,"expiryTime"),state=fsReadString(doc,"subscriptionState");
   const eligible=new Set(["SUBSCRIPTION_STATE_ACTIVE","SUBSCRIPTION_STATE_IN_GRACE_PERIOD","SUBSCRIPTION_STATE_CANCELED","ACTIVE","IN_GRACE_PERIOD","CANCELED","INITIAL_PURCHASE","RENEWAL","PRODUCT_CHANGE","CANCELLATION","UNCANCELLATION","BILLING_ISSUE","SUBSCRIPTION_EXTENDED","NON_RENEWING_PURCHASE","SUBSCRIPTION_PAUSED","REFUND_REVERSED"]).has(state);
   const plan=fsReadString(doc,"tier").toLowerCase();
-  const active=!!doc&&fsReadBool(doc,"active")&&eligible&&expiry>now&&["plus","max"].includes(plan);
+  const adminGranted=fsReadBool(doc,"adminGrantActive") || ["admin","admin_grant","manual","gift"].includes(fsReadString(doc,"source").toLowerCase()) || ["ADMIN_GRANT","MANUAL_GRANT","GIFT"].includes(state.toUpperCase());
+  const active=!!doc&&fsReadBool(doc,"active")&&(eligible||adminGranted)&&expiry>now&&["plus","max"].includes(plan);
   return json({ok:true,active,tier:active?plan:"free",expiryTime:expiry?new Date(expiry).toISOString():null,subscriptionState:state,serverTime:new Date(now).toISOString()});
  }catch(e){
   const code=e instanceof Error?e.message:"SUBSCRIPTION_STATUS_FAILED";
