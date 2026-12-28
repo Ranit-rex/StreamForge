@@ -30,9 +30,9 @@ async function firebaseUser(token, project) {
 // A short TTL limits stale access after subscription changes; expiration is
 // checked on every hit, including when a paid plan expires during the TTL.
 const entitlementCache=new Map();
-// Cache for a warm app session, bounded to 30 minutes to limit stale grants.
+// Cache for a warm app session, bounded to 60 minutes to limit repeated Firestore reads.
 // Subscription expiry is still enforced on every cache hit.
-const ENTITLEMENT_TTL_MS=30*60_000;
+const ENTITLEMENT_TTL_MS=60*60_000;
 const ENTITLEMENT_CACHE_MAX=1000;
 // A purchase/restore can explicitly invalidate the verified tier cache.
 function invalidateEntitlement(uid,project) {
