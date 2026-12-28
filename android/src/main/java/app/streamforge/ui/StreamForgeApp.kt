@@ -1366,7 +1366,7 @@ fun StreamForgeApp(
                                                             .putInt("recording_fps", recordingFps)
                                                             .apply()
                                                         val safeRecordQuality = if (allowedQuality(recordingQuality, localTier)) recordingQuality else qualityOptions[2]
-                                                        val safeRecordSize = outputDimensions(safeRecordQuality, recordAspect)
+                                                        val safeRecordSize = outputDimensions(safeRecordQuality, streamAspect)
                                                         onStartRecording(safeRecordSize.first, safeRecordSize.second, recordingFps.coerceAtMost(if (localTier == "plus") 60 else 30), (if (safeRecordQuality == recordingQuality) recordingBitrateMbps else 2.5f).times(1_000_000f).toInt())
                                                     },
                                                     modifier = Modifier.weight(1.6f).height(46.dp),
