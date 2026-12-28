@@ -77,7 +77,7 @@ import java.util.Locale
 
 // Device-local UI snapshot only. Never use this cache as proof of purchase
 // for server-side credits or privileged actions.
-private object CastDooLocalMembership {
+internal object CastDooLocalMembership {
     private const val PREFS = "castdoo_verified_membership"
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
