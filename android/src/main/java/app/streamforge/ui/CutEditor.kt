@@ -101,7 +101,8 @@ internal fun CutEditorPanel(user: String, onBack: () -> Unit) {
                     CutHome(projects, onBack,
                         onNew = { picker.launch(arrayOf("video/*", "image/*")) },
                         onOpen = { session = CutSession(context.applicationContext, it) },
-                        onDelete = { p -> scope.launch { withContext(Dispatchers.IO) { CutStore.delete(context, p.id) }; reload() } })
+                        onDelete = { p -> scope.launch { withContext(Dispatchers.IO) { CutStore.delete(context, p.id) }; reload() } },
+                        onRename = { p, name -> scope.launch { withContext(Dispatchers.IO) { CutStore.save(context, p.copy(title = name.trim().ifBlank { "Untitled" })) }; reload() } })
                 } else {
                     CutEditorScreen(s, onClose = { s.release(); session = null })
                 }
@@ -115,8 +116,10 @@ internal fun CutEditorPanel(user: String, onBack: () -> Unit) {
 // ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () -> Unit, onOpen: (CutProject) -> Unit, onDelete: (CutProject) -> Unit) {
+private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () -> Unit, onOpen: (CutProject) -> Unit, onDelete: (CutProject) -> Unit, onRename: (CutProject, String) -> Unit) {
     val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var renameTarget by remember { mutableStateOf<CutProject?>(null) }
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -142,11 +145,17 @@ private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () ->
         Spacer(Modifier.height(18.dp))
         Text("Drafts", color = cutMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(8.dp))
+        if (projects.size > 3) {
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search drafts") },
+                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = cutMuted) },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = cutText, unfocusedTextColor = cutText, cursorColor = cutAccent))
+        }
         if (projects.isEmpty()) {
             Text("Your projects save automatically and appear here.", color = cutMuted, fontSize = 14.sp, modifier = Modifier.padding(vertical = 12.dp))
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(projects, key = { it.id }) { p ->
+            items(projects.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }, key = { it.id }) { p ->
                 val first = p.clips.firstOrNull()
                 val thumb by produceState<android.graphics.Bitmap?>(null, p.id, p.updated) {
                     value = first?.let { withContext(Dispatchers.IO) { cutFrame(context, it.uri, it.image, it.trimStart, 160, 160) } }
@@ -164,10 +173,23 @@ private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () ->
                         Text("${cutClock(p.duration)} · ${p.clips.size} clips · ${p.ratio}", color = cutMuted, fontSize = 12.sp)
                         Text(remember(p.updated) { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(p.updated)) }, color = cutMuted.copy(alpha = .7f), fontSize = 11.sp)
                     }
+                    IconButton(onClick = { renameTarget = p }) { Icon(Icons.Outlined.Edit, "Rename draft", tint = cutMuted) }
                     IconButton(onClick = { onDelete(p) }) { Icon(Icons.Outlined.Delete, "Delete draft", tint = cutMuted) }
                 }
             }
         }
+    }
+    renameTarget?.let { target ->
+        var name by remember(target.id) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            containerColor = cutPanel,
+            title = { Text("Rename draft", color = cutText) },
+            text = { OutlinedTextField(name, { name = it }, singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = cutText, unfocusedTextColor = cutText, cursorColor = cutAccent)) },
+            confirmButton = { TextButton(onClick = { onRename(target, name); renameTarget = null }) { Text("Save", color = cutAccent) } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel", color = cutMuted) } },
+        )
     }
 }
 
@@ -651,10 +673,20 @@ private fun CutPreview(session: CutSession) {
                 if (live.snapX) drawLine(cutYellow, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1.5.dp.toPx())
                 if (live.snapY) drawLine(cutYellow, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1.5.dp.toPx())
                 if (session.grid) {
-                    val line = Color(0x66FFFFFF)
+                    val line = Color(0xCCFFFFFF); val shade = Color(0x99000000)
+                    val w = 1.5.dp.toPx()
                     for (i in 1..2) {
-                        drawLine(line, Offset(size.width * i / 3f, 0f), Offset(size.width * i / 3f, size.height), 1.dp.toPx())
-                        drawLine(line, Offset(0f, size.height * i / 3f), Offset(size.width, size.height * i / 3f), 1.dp.toPx())
+                        val x = size.width * i / 3f; val y = size.height * i / 3f
+                        drawLine(shade, Offset(x + w, 0f), Offset(x + w, size.height), w)
+                        drawLine(line, Offset(x, 0f), Offset(x, size.height), w)
+                        drawLine(shade, Offset(0f, y + w), Offset(size.width, y + w), w)
+                        drawLine(line, Offset(0f, y), Offset(size.width, y), w)
+                    }
+                    // Title-safe (90%) and action-safe (95%) areas.
+                    val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f))
+                    for ((inset, col) in listOf(.05f to Color(0xCCFFC857), .1f to Color(0xCC5EEAD4))) {
+                        drawRect(col, Offset(size.width * inset, size.height * inset), androidx.compose.ui.geometry.Size(size.width * (1 - 2 * inset), size.height * (1 - 2 * inset)),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = dash))
                     }
                 }
             }
@@ -1101,6 +1133,7 @@ private fun ExportChoices(project: CutProject, settings: CutExportSettings, chan
     val (w, h) = project.frame(settings.shortEdge)
     val megabytes = settings.bitrate(w, h) / 8.0 * project.duration / 1000.0 / 1_000_000.0
     Text("${w}×$h · ${cutClock(project.duration)} · about ${if (megabytes < 10) "%.1f".format(java.util.Locale.US, megabytes) else megabytes.roundToInt().toString()} MB", color = cutMuted, fontSize = 12.sp)
+    Text("Preview is shown at 720p; the export uses the resolution you pick here. HEVC makes smaller files and needs a newer player; H.264 plays everywhere.", color = cutMuted.copy(alpha = .8f), fontSize = 11.sp, lineHeight = 15.sp)
 }
 
 @Composable

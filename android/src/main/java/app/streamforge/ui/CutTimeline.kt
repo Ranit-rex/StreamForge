@@ -224,7 +224,16 @@ internal fun CutTimeline(session: CutSession, actions: CutTimelineActions, modif
                     }
                 }
                 // Stickers and photo overlays
-                val overlayLanes = lanes(project.layers.filter { it.kind != LayerKind.TEXT }, { it.start }, { it.end })
+                val allOverlayLanes = lanes(project.layers.filter { it.kind != LayerKind.TEXT }, { it.start }, { it.end })
+                // Many overlays would fill the screen with rows; fold them into one row until the user expands them.
+                val folded = allOverlayLanes.size > 2 && !session.overlaysExpanded
+                val overlayLanes = if (folded) listOf(allOverlayLanes.flatten()) else allOverlayLanes
+                if (allOverlayLanes.size > 2) Box(Modifier.fillMaxWidth().height(22.dp)) {
+                    val count = allOverlayLanes.sumOf { it.size }
+                    Text(if (folded) "▸ ${count} overlays · tap to expand" else "▾ Collapse overlays", color = cutAccent, fontSize = 12.sp,
+                        modifier = Modifier.offset { IntOffset(xOf(0).roundToInt() + addPx.roundToInt(), 0) }
+                            .clip(RoundedCornerShape(8.dp)).clickable { session.overlaysExpanded = !session.overlaysExpanded }.padding(horizontal = 8.dp, vertical = 3.dp))
+                }
                 (if (overlayLanes.isEmpty()) listOf(emptyList<CutLayer>()) else overlayLanes).forEachIndexed { i, lane ->
                     Box(Modifier.fillMaxWidth().height(RowHeight)) {
                         if (overlayLanes.isEmpty()) Placeholder("Tap to add sticker, video or photo", xOf(0) + addPx, width, actions.addOverlay)
@@ -421,9 +430,12 @@ private fun LayerBlock(session: CutSession, layer: CutLayer, pxPerMs: Float, x: 
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
+        if (width < 64.dp) Icon(
+            when (layer.kind) { LayerKind.IMAGE -> Icons.Outlined.Image; LayerKind.VIDEO -> Icons.Outlined.Videocam; LayerKind.TEXT -> Icons.Outlined.TextFields; else -> Icons.Outlined.Layers },
+            null, tint = Color.White, modifier = Modifier.padding(start = 5.dp).size(15.dp),
+        ) else Text(
             when (layer.kind) { LayerKind.IMAGE -> "Photo"; LayerKind.VIDEO -> "Video"; else -> layer.text.ifBlank { "Text" } },
-            color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Clip,
+            color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 18.dp),
         )
         if (layer.keys.isNotEmpty()) Canvas(Modifier.fillMaxSize()) {

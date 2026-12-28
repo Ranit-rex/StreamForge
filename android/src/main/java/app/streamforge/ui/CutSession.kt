@@ -153,6 +153,7 @@ internal class CutSession(private val context: Context, initial: CutProject) {
     }
 
     /** Write the draft immediately (used by "Save draft"). */
+    var overlaysExpanded by mutableStateOf(false)
     fun saveNow() { runCatching { CutStore.save(context, project) } }
 
     private fun save() {
