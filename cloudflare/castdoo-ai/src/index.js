@@ -6,6 +6,30 @@ const json = (body, status=200) => new Response(JSON.stringify(body), {status, h
 function keys(env) {
   return Array.from({length:10},(_,i)=>env["GROQ_KEY_"+(i+1)]).filter(x=>typeof x==="string"&&x.trim());
 }
+// Cache Google's public signing keys per Worker isolate to avoid a Google
+// network request for every AI message. Token signature/expiry is still checked.
+let firebaseJwksCache=null;
+let firebaseJwksUntil=0;
+let firebaseJwksInFlight=null;
+async function firebaseSigningKeys(force=false) {
+  const now=Date.now();
+  if(!force && firebaseJwksCache && now<firebaseJwksUntil)return firebaseJwksCache;
+  if(firebaseJwksInFlight && !force)return firebaseJwksInFlight;
+  const pending=(async()=>{
+    const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+    if(!response.ok)throw new Error("firebase_signing_keys_unavailable");
+    const jwks=await response.json();
+    if(!Array.isArray(jwks.keys)||!jwks.keys.length)throw new Error("firebase_signing_keys_empty");
+    // Bound TTL even if upstream advertises a longer cache lifetime.
+    const cacheControl=response.headers.get("cache-control")||"";
+    const advertised=Number(cacheControl.match(/max-age=(\d+)/)?.[1]||300);
+    firebaseJwksCache=jwks;
+    firebaseJwksUntil=Date.now()+Math.max(60,Math.min(advertised,3600))*1000;
+    return jwks;
+  })();
+  firebaseJwksInFlight=pending;
+  try{return await pending;}finally{if(firebaseJwksInFlight===pending)firebaseJwksInFlight=null;}
+}
 async function firebaseUser(token, project) {
   if(!token || !project) return null;
   const parts=token.split(".");
@@ -16,11 +40,15 @@ async function firebaseUser(token, project) {
   const now=Math.floor(Date.now()/1000);
   if(header.alg!=="RS256" || claims.aud!==project || claims.iss!==`https://securetoken.google.com/${project}` ||
     claims.exp<=now || claims.iat>now || !claims.sub || claims.sub.length>128) return null;
-  const response=await fetch("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
-  if(!response.ok) return null;
-  const jwks=await response.json();
-  const jwk=jwks.keys?.find(k=>k.kid===header.kid);
-  if(!jwk) return null;
+  let jwks;
+  try {jwks=await firebaseSigningKeys();} catch {return null;}
+  let jwk=jwks.keys?.find(k=>k.kid===header.kid);
+  if(!jwk) {
+    // A rotated signing key may be new; refresh once rather than rejecting it.
+    try {jwks=await firebaseSigningKeys(true);} catch {return null;}
+    jwk=jwks.keys?.find(k=>k.kid===header.kid);
+  }
+  if(!jwk)return null;
   const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
   const sig=Uint8Array.from(atob(parts[2].replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
   const valid=await crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,sig,new TextEncoder().encode(parts[0]+"."+parts[1]));
