@@ -181,6 +181,7 @@ internal fun CastDooNewAiPopup(
     var pingCanEdit by remember { mutableStateOf(prefs.getBoolean("ping_can_edit", true)) }
     var creditInfo by remember { mutableStateOf<JSONObject?>(null) }
     var creditLoading by remember { mutableStateOf(false) }
+    var creditError by remember { mutableStateOf<String?>(null) }
     var creditLastSyncedAt by remember(uid) { mutableStateOf(0L) }
     val creditRefreshIntervalMs = 120_000L
     fun refreshCredits(force: Boolean = false) {
@@ -191,21 +192,31 @@ internal fun CastDooNewAiPopup(
         creditLoading = true
         user.getIdToken(false).addOnCompleteListener { task ->
             val token = task.result?.token
-            if (token.isNullOrBlank()) { creditLoading = false; return@addOnCompleteListener }
+            if (token.isNullOrBlank()) { creditError = "Firebase session unavailable. Sign in again."; creditLoading = false; return@addOnCompleteListener }
             kotlin.concurrent.thread(name = "CastDooAiCredits") {
+                var failure: String? = null
                 val info = runCatching {
                     val connection = java.net.URL("https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/credits")
                         .openConnection() as java.net.HttpURLConnection
                     try {
-                        connection.connectTimeout = 8000
-                        connection.readTimeout = 8000
+                        connection.connectTimeout = 12000
+                        connection.readTimeout = 15000
                         connection.setRequestProperty("Authorization", "Bearer $token")
-                        if (connection.responseCode == 200)
-                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optJSONObject("credits")
-                        else null
+                        val status = connection.responseCode
+                        val body = (if (status in 200..299) connection.inputStream else connection.errorStream)
+                            ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                        val result = JSONObject(body)
+                        if (status == 200) result.optJSONObject("credits")
+                            ?: throw IllegalStateException("Missing credits in API response")
+                        else {
+                            failure = "API $status: " + result.optString("error", "unknown") +
+                                result.optString("stage").takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                            null
+                        }
                     } finally { connection.disconnect() }
-                }.getOrNull()
+                }.onFailure { failure = it.javaClass.simpleName + ": " + (it.message ?: "request failed") }.getOrNull()
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    creditError = if (info != null) null else (failure ?: "Unable to load credits")
                     if (info != null) {
                         creditInfo = info
                         creditLastSyncedAt = android.os.SystemClock.elapsedRealtime()
@@ -1171,7 +1182,7 @@ if (messages.isEmpty()) {
                 AiSheet(ai, "AI credits", onDismiss = { panel = "" }) {
                     val credits = creditInfo
                     if (credits == null) {
-                        Text("Balance unavailable. Refresh to try again.", color = AiMuted, fontSize = 14.sp)
+                        Text(creditError ?: "Loading credits. Tap Refresh if needed.", color = AiMuted, fontSize = 14.sp)
                     } else {
                         val remaining = credits.optInt("total_remaining")
                         val weekly = credits.optInt("weekly_remaining")
