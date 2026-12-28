@@ -130,12 +130,17 @@ async function metered(env, uid, token, body, action, perform) {
   if(env.AI_CREDITS_ENABLED!=="true") return perform();
   const requestId=typeof body.request_id==="string"?body.request_id:"";
   if(!/^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i.test(requestId))return json({error:"invalid_request_id"},400);
+  let creditStage="membership";
   try {
     const tier=await verifiedCreditTier(env,uid,token);
+    creditStage="neon_reservation";
     const reserved=await reserveCredits(env,uid,action,requestId,tier);
     if(reserved)invalidateCreditDisplay(uid);
     if(!reserved)return json({error:"insufficient_credits_or_duplicate_request"},409);
-  } catch {return json({error:"credits_temporarily_unavailable"},503);}
+  } catch(error) {
+    console.error(JSON.stringify({event:"ai_credit_reservation_failed",stage:creditStage,error_type:error?.name||"Error"}));
+    return json({error:"credits_temporarily_unavailable",stage:creditStage},503);
+  }
   let response;
   try {response=await perform();}
   catch {response=json({error:"provider_unavailable"},503);}
