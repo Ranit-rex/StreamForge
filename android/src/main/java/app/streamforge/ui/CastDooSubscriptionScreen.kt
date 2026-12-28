@@ -173,6 +173,31 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
         }
     }
 
+    // Revalidate the AI Worker entitlement after RevenueCat reports a changed
+    // purchase. Never send tier/credits from the client: Worker reads Firestore.
+    fun refreshAiSubscriptionEntitlement() {
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+        user.getIdToken(false).addOnSuccessListener { result ->
+            val token = result.token ?: return@addOnSuccessListener
+            kotlin.concurrent.thread(name = "CastDooSubscriptionRefresh") {
+                runCatching {
+                    val connection = (java.net.URL(
+                        "https://castdoo-ai.castdoowork-ai.workers.dev/v1/ai/subscription/refresh"
+                    ).openConnection() as java.net.HttpURLConnection)
+                    try {
+                        connection.requestMethod = "POST"
+                        connection.connectTimeout = 8000
+                        connection.readTimeout = 8000
+                        connection.setRequestProperty("Authorization", "Bearer $token")
+                        connection.responseCode
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+            }
+        }
+    }
+
     fun restorePlusPurchases() {
         scope.launch {
             isPurchasing = true
@@ -180,6 +205,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             try {
                 val info = Purchases.sharedInstance.awaitRestore()
                 applyCustomerInfo(info)
+                refreshAiSubscriptionEntitlement()
                 if (!hasActivePlus) billingStatus = "No active CastDoo Plus purchase was found for this account."
             } catch (error: Exception) {
                 billingStatus = "Restore failed: ${error.message ?: "Please try again."}"
@@ -211,6 +237,7 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
                 Purchases.sharedInstance.awaitPurchase(PurchaseParams.Builder(host, pkg).build())
                 val info = Purchases.sharedInstance.awaitCustomerInfo()
                 applyCustomerInfo(info)
+                refreshAiSubscriptionEntitlement()
                 if (info.entitlements.active[CASTDOO_PLUS_ENTITLEMENT] != null) {
                     billingStatus = "Google Play purchase verified. CastDoo Plus is active."
                 } else billingStatus = "Payment received; membership activation is syncing. Please refresh shortly."
@@ -229,7 +256,10 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
 
     DisposableEffect(Unit) {
         Purchases.sharedInstance.updatedCustomerInfoListener = UpdatedCustomerInfoListener { info ->
-            scope.launch { applyCustomerInfo(info) }
+            scope.launch {
+                applyCustomerInfo(info)
+                refreshAiSubscriptionEntitlement()
+            }
         }
         onDispose { Purchases.sharedInstance.updatedCustomerInfoListener = null }
     }
