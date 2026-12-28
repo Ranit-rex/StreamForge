@@ -209,12 +209,8 @@ internal fun CastDooNewAiPopup(
         }
     }
     LaunchedEffect(uid) { refreshCredits(force = true) }
-    LaunchedEffect(uid) {
-        while (true) {
-            kotlinx.coroutines.delay(creditRefreshIntervalMs)
-            refreshCredits()
-        }
-    }
+    // Subscription tier and balance are loaded once when this AI screen starts.
+    // No background polling; explicit user refresh remains available.
     var aiBusy by remember { mutableStateOf(false) }
     var aiStarted by remember { mutableStateOf(0L) }
     var aiElapsed by remember { mutableStateOf(0L) }
