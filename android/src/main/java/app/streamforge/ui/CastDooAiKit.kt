@@ -238,6 +238,9 @@ internal fun AiStat(c: AiColors, value: String, label: String, modifier: Modifie
     }
 }
 
+/** Set by the host app so AI screens can send the user to the subscription page. */
+internal var castDooOpenSubscription: (() -> Unit)? = null
+
 internal val AiUltra = Color(0xFF8B5CF6)
 internal val AiEffortLevels = listOf("low", "medium", "high", "ultra")
 internal val AiEffortNames = listOf("Fast", "Medium", "High", "Ultra")
@@ -377,5 +380,32 @@ internal fun AiModelSheet(c: AiColors, onDismiss: () -> Unit) {
             AiNote(c, "Older models are used automatically for the Fast effort level. You can't pick them by hand.")
         }
         AiButton(c, "Done", primary = false, onClick = onDismiss)
+    }
+}
+
+
+/** The floating CastDoo AI mark: a deep gradient orb with a bright four-point spark. */
+@Composable
+internal fun CastDooAiOrb(modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier) {
+        val r = size.minDimension / 2f
+        drawCircle(Color.Black.copy(alpha = .18f), r, center.copy(y = center.y + r * .08f))
+        drawCircle(
+            androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF3B82F6), Color(0xFF7C3AED), Color(0xFFEC4899))),
+            r * .94f,
+        )
+        drawCircle(Color.White.copy(alpha = .35f), r * .94f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+        fun spark(cx: Float, cy: Float, h: Float) {
+            val w = h * .3f
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(cx, cy - h); quadraticBezierTo(cx + w * .2f, cy - w * .2f, cx + h, cy)
+                quadraticBezierTo(cx + w * .2f, cy + w * .2f, cx, cy + h)
+                quadraticBezierTo(cx - w * .2f, cy + w * .2f, cx - h, cy)
+                quadraticBezierTo(cx - w * .2f, cy - w * .2f, cx, cy - h); close()
+            }
+            drawPath(path, Color.White)
+        }
+        spark(center.x - r * .06f, center.y + r * .06f, r * .46f)
+        spark(center.x + r * .38f, center.y - r * .38f, r * .18f)
     }
 }

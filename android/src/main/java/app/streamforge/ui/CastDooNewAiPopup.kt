@@ -262,7 +262,7 @@ internal fun CastDooNewAiPopup(
         pingSpeaking = false
     }
     androidx.compose.runtime.DisposableEffect(tts) { onDispose { tts.stop(); tts.shutdown() } }
-    LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = System.currentTimeMillis() - aiStarted; kotlinx.coroutines.delay(100) } }
+    LaunchedEffect(aiBusy) { while (aiBusy) { aiElapsed = (System.currentTimeMillis() - aiStarted) / 1000 * 1000; kotlinx.coroutines.delay(500) } }
     fun formattedReply(value: String) = buildAnnotatedString {
         value.split("**").forEachIndexed { index, part ->
             if (index % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (black) Color.White else Color(0xFF252525))) { append(part) }
@@ -478,7 +478,8 @@ internal fun CastDooNewAiPopup(
                 val appPlan = CastDooBot.plan(text, routines)
                 if (appPlan == null) askAi(text)
                 else if (appPlan.singleOrNull()?.control == CreatorControl.STATUS ||
-                    permissionKey(appPlan) in alwaysAllowedActions) runPlan(text, appPlan)
+                    permissionKey(appPlan) in alwaysAllowedActions ||
+                    (mode == "Agent" && pingCanEdit)) runPlan(text, appPlan)
                 else {
                     pending = text to appPlan
                     panel = "Review actions"
@@ -644,18 +645,18 @@ internal fun CastDooNewAiPopup(
     LaunchedEffect(current, messages.size, mode) {
         if (messages.isNotEmpty()) {
             listState.scrollToItem(messages.lastIndex)
-            listState.scrollBy(1_000_000f)
+            if (revealLen % (step * 2) < step) listState.scrollBy(1_000_000f)
         }
+        listState.scrollBy(1_000_000f)
     }
     // Reveal a new reply quickly in chunks (about a second at most) instead of dropping it in at once.
     LaunchedEffect(revealKey) {
         if (revealKey.isEmpty()) return@LaunchedEffect
         val total = revealTotal
-        val step = maxOf(4, total / 45)
+        val step = maxOf(6, total / 24)
         while (revealLen < total) {
-            kotlinx.coroutines.delay(16)
+            kotlinx.coroutines.delay(40)
             revealLen = minOf(total, revealLen + step)
-            if ((revealLen / step) % 3 == 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             listState.scrollBy(1_000_000f)
         }
     }
@@ -761,7 +762,7 @@ if (messages.isEmpty()) {
                         val timings = chats.optJSONObject(current)?.optJSONObject("timings")
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(if (mode == "Agent") Modifier.background(if (black) Color(0xFF0B141A) else Color(0xFFECE5DD)) else Modifier),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             itemsIndexed(messages) { index, full ->
                                 val response = results?.has(index.toString()) == true
                                 val revealing = response && revealKey == current + "#" + index && revealLen < full.length
@@ -784,7 +785,7 @@ if (messages.isEmpty()) {
                                         val chunks = m.split("```")
                                         chunks.forEachIndexed { chunkIndex, chunk ->
                                             if (chunkIndex % 2 == 0) {
-                                                if (chunk.isNotBlank()) Text(formattedReply(chunk.trim()), color = AiText, fontSize = 14.sp, lineHeight = 21.sp)
+                                                if (chunk.isNotBlank()) Text(formattedReply(chunk.trim()), color = AiText, fontSize = 13.5.sp, lineHeight = 19.sp)
                                             } else {
                                                 val language = chunk.substringBefore("\n").trim().lowercase()
                                                 val code = chunk.substringAfter("\n", chunk).trim()
@@ -810,26 +811,26 @@ if (messages.isEmpty()) {
                                         val bubble = if (mine) (if (black) Color(0xFF005C4B) else Color(0xFFD9FDD3)) else (if (black) Color(0xFF202C33) else Color.White)
                                         val ink = if (black && mine) Color.White else AiText
                                         val shape = if (mine) RoundedCornerShape(14.dp, 14.dp, 3.dp, 14.dp) else RoundedCornerShape(14.dp, 14.dp, 14.dp, 3.dp)
-                                        Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = ink, fontSize = 15.sp, lineHeight = 21.sp,
+                                        Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = ink, fontSize = 14.sp, lineHeight = 19.sp,
                                             modifier = Modifier.widthIn(max = 300.dp).shadow(1.dp, shape).background(bubble, shape)
                                                 .padding(horizontal = 12.dp, vertical = 8.dp).animateContentSize())
-                                    } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 14.sp, lineHeight = 21.sp,
+                                    } else Text(if (response) formattedReply(m) else buildAnnotatedString { append(m) }, color = AiText, fontSize = 13.5.sp, lineHeight = 19.sp,
                                         modifier = Modifier.widthIn(max = 312.dp).animateContentSize()
                                             .background(if (response) Color.Transparent else AiPanel, RoundedCornerShape(16.dp))
-                                            .padding(horizontal = if (response) 0.dp else 16.dp, vertical = 8.dp))
+                                            .padding(horizontal = if (response) 0.dp else 14.dp, vertical = 6.dp))
                                     if (response && !revealing) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(CreatorIcons.Copy, contentDescription = "Copy reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
+                                            Icon(CreatorIcons.Copy, contentDescription = "Copy reply", tint = AiMuted, modifier = Modifier.size(30.dp).clickable {
                                                 context.getSystemService(android.content.ClipboardManager::class.java)
                                                     ?.setPrimaryClip(android.content.ClipData.newPlainText("CastDoo AI", m))
                                                 toast = "Copied"
                                             }.padding(8.dp))
-                                            Icon(CreatorIcons.ThumbsUp, contentDescription = "Good response", tint = AiMuted, modifier = Modifier.size(36.dp).clickable { toast = "Thanks for your feedback" }.padding(8.dp))
-                                            Icon(CreatorIcons.ThumbsDown, contentDescription = "Bad response", tint = AiMuted, modifier = Modifier.size(36.dp).clickable { toast = "Feedback received" }.padding(8.dp))
-                                            Icon(CreatorIcons.SpeakerHigh, contentDescription = "Read aloud", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
+                                            Icon(CreatorIcons.ThumbsUp, contentDescription = "Good response", tint = AiMuted, modifier = Modifier.size(30.dp).clickable { toast = "Thanks for your feedback" }.padding(8.dp))
+                                            Icon(CreatorIcons.ThumbsDown, contentDescription = "Bad response", tint = AiMuted, modifier = Modifier.size(30.dp).clickable { toast = "Feedback received" }.padding(8.dp))
+                                            Icon(CreatorIcons.SpeakerHigh, contentDescription = "Read aloud", tint = AiMuted, modifier = Modifier.size(30.dp).clickable {
                                                 if (tts.isSpeaking) tts.stop() else tts.speak(m, TextToSpeech.QUEUE_FLUSH, null, "reply-$index")
                                             }.padding(8.dp))
-                                            Icon(CreatorIcons.Share, contentDescription = "Share reply", tint = AiMuted, modifier = Modifier.size(36.dp).clickable {
+                                            Icon(CreatorIcons.Share, contentDescription = "Share reply", tint = AiMuted, modifier = Modifier.size(30.dp).clickable {
                                                 launch(Intent.createChooser(Intent(Intent.ACTION_SEND)
                                                     .setType("text/plain").putExtra(Intent.EXTRA_TEXT, m), null))
                                             }.padding(8.dp))
@@ -841,7 +842,7 @@ if (messages.isEmpty()) {
                                         if (elapsed >= 0L) Text("Replied in ${"%.1f".format(java.util.Locale.US, elapsed / 1000.0)}s",
                                             color = AiMuted, fontSize = 10.sp)
                                     }
-                                    m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
+                                    if (m.contains("content://")) m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
                                         Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
                                             launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                         }.padding(12.dp))
@@ -882,16 +883,16 @@ if (messages.isEmpty()) {
                 // Overlay PING on top of the chat, never reserving a separate content row.
                 if (mode == "Agent") {
                     Column(
-                        Modifier.align(Alignment.TopCenter).offset(y = (-12).dp),
+                        Modifier.align(Alignment.TopCenter).offset(y = (-26).dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         Box(
-                            Modifier.size(88.dp).clip(CircleShape)
+                            Modifier.size(78.dp).clip(CircleShape)
                                 .background(Color(0xFF25212F)),
                             contentAlignment = Alignment.Center
                         ) {
-                            PingMascot(size = 81.dp, working = aiBusy, speaking = pingSpeaking)
+                            PingMascot(size = 72.dp, working = aiBusy, speaking = pingSpeaking)
                         }
                         Box(
                             Modifier.offset(y = (-7).dp).clip(RoundedCornerShape(18.dp))
@@ -899,7 +900,7 @@ if (messages.isEmpty()) {
                         ) {
                             Text(
                                 if (pingSpeaking) "PING is speaking…" else if (aiBusy) {
-                                    if (aiElapsed < 1800) "PING is reading…" else if (aiElapsed < 5500) "PING is thinking…" else "PING is typing…"
+                                    if (aiElapsed < 2000) "PING is reading…" else if (aiElapsed < 5000) "PING is thinking…" else "PING is typing…"
                                 } else listOf("PING", "Hi, I’m PING!", "Here with you ✨", "Ready when you are", "What’s next?")[pingGreetingIndex],
                                 color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                             )
@@ -1182,62 +1183,58 @@ if (messages.isEmpty()) {
                 AiSheet(ai, "AI credits", onDismiss = { panel = "" }) {
                     val credits = creditInfo
                     if (credits == null) {
-                        Text(creditError ?: "Loading credits. Tap Refresh if needed.", color = AiMuted, fontSize = 14.sp)
+                        AiCard(ai) {
+                            Text(creditError ?: "Loading your credits…", color = AiMuted, fontSize = 14.sp)
+                        }
                     } else {
                         val remaining = credits.optInt("total_remaining")
                         val weekly = credits.optInt("weekly_remaining")
                         val limit = credits.optInt("weekly_limit").coerceAtLeast(1)
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                            .background(AiPanel).padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Text("AVAILABLE BALANCE", color = AiMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            Text("$remaining", color = AiText, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                            Text("credits remaining", color = AiMuted, fontSize = 13.sp)
-                            androidx.compose.material3.LinearProgressIndicator(
-                                progress = { (weekly.toFloat() / limit).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(CircleShape),
-                                color = AiBlue, trackColor = AiPanelHigh)
-                            Text("Weekly  $weekly / ${credits.optInt("weekly_limit")}", color = AiText, fontSize = 13.sp)
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text("CREDIT BREAKDOWN", color = AiMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("Weekly limit     ${credits.optInt("weekly_limit")}", color = AiText, fontSize = 14.sp)
-                        Text("Weekly used      ${credits.optInt("weekly_used")}", color = AiText, fontSize = 14.sp)
-                        Text("Purchased / bonus balance     ${credits.optInt("purchased_remaining")}", color = AiText, fontSize = 14.sp)
-                        Text("Subscription credits are included in your weekly limit.", color = AiMuted, fontSize = 12.sp)
-                        Text("Next reset: ${credits.optString("reset_at")}", color = AiMuted, fontSize = 12.sp)
-                        if (remaining <= 0) {
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                                .background(AiPanel).padding(14.dp)) {
-                                Text("Chat paused — credits exhausted", color = AiText,
-                                    fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text("Come back after the next weekly reset, or add credits through an available subscription.", color = AiMuted, fontSize = 13.sp)
+                        val used = credits.optInt("weekly_used")
+                        val bonus = credits.optInt("purchased_remaining")
+                        val fraction = (weekly.toFloat() / limit).coerceIn(0f, 1f)
+                        val ringColor = if (fraction < .15f) Color(0xFFE5484D) else AiBlue
+                        val animated by androidx.compose.animation.core.animateFloatAsState(fraction, androidx.compose.animation.core.tween(700), label = "ring")
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(AiPanel).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
+                                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                                    val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 11.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                                    drawArc(AiPanelHigh, -90f, 360f, false, style = stroke)
+                                    drawArc(ringColor, -90f, 360f * animated, false, style = stroke)
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("$remaining", color = AiText, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                    Text("credits", color = AiMuted, fontSize = 12.sp)
+                                }
+                            }
+                            Spacer(Modifier.width(18.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(if (remaining <= 0) "No credits left" else if (fraction < .15f) "Running low" else "You're all set", color = AiText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text("$weekly of $limit weekly credits left", color = AiMuted, fontSize = 13.sp)
+                                Text("Resets Monday, 12:00 AM IST", color = AiMuted, fontSize = 12.sp)
                             }
                         }
-                        // Placeholder only: no ad SDK, rewards, or credit grants are triggered.
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            AiStat(ai, "$used", "Used this week", Modifier.weight(1f))
+                            AiStat(ai, "$limit", "Weekly limit", Modifier.weight(1f))
+                            AiStat(ai, "$bonus", "Bonus balance", Modifier.weight(1f))
+                        }
+                        if (remaining <= 0) AiNote(ai, "Chat is paused until the next reset. Upgrade for a bigger weekly limit.")
+                        AiButton(ai, if (remaining <= 0) "Get more credits" else "Upgrade for more credits") { castDooOpenSubscription?.invoke() }
                         Row(
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AiPanelHigh)
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(AiPanel).padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.Bolt, contentDescription = null, tint = AiMuted,
-                                modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.Bolt, contentDescription = null, tint = AiMuted, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("Watch an ad to earn credits", color = AiMuted,
-                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text("Coming soon · Not available yet", color = AiMuted, fontSize = 12.sp)
+                                Text("Watch an ad for credits", color = AiMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Not available yet", color = AiMuted, fontSize = 12.sp)
                             }
-                            Text("Soon", color = AiMuted, fontSize = 12.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp))
-                                    .background(AiPanel).padding(horizontal = 9.dp, vertical = 5.dp))
                         }
                     }
-                    Text("Weekly credits reset together every Monday at 12:00 AM IST.",
-                        color = AiMuted, fontSize = 12.sp)
-                    Text("Refresh balance", color = AiBlue, fontSize = 14.sp,
-                        modifier = Modifier.clickable { refreshCredits(force = true) }.padding(vertical = 12.dp))
+                    Text("Refresh balance", color = AiBlue, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).clip(CircleShape).clickable { refreshCredits(force = true) }.padding(horizontal = 16.dp, vertical = 10.dp))
                 }
             }
             else if (panel == "Model") AiModelSheet(ai) { panel = "" }
@@ -1276,7 +1273,7 @@ if (messages.isEmpty()) {
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(AiPanel).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text("Allow PING to change app settings", color = AiText, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                    Text(if (pingCanEdit) "PING can apply changes you ask for" else "PING will only chat, nothing is changed", color = AiMuted, fontSize = 12.sp)
+                                    Text(if (pingCanEdit) "PING applies your requests right away, without asking" else "PING will only chat, nothing is changed", color = AiMuted, fontSize = 12.sp)
                                 }
                                 androidx.compose.material3.Switch(checked = pingCanEdit, onCheckedChange = {
                                     pingCanEdit = it; prefs.edit().putBoolean("ping_can_edit", it).apply()

@@ -265,7 +265,8 @@ fun StreamForgeApp(
         }
     }
     val betaKey = "creator_beta_" + (betaUser ?: "guest")
-    var betaTester by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey, false)) }
+    // CastDoo AI and the Video Editor are primary features, not a beta programme.
+    val betaTester = true
     var shortcutEnabled by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_shortcut", true)) }
     var aiBlack by remember(betaKey) { mutableStateOf(prefs.getBoolean(betaKey + "_black", false)) }
     var showNewAi by remember(betaKey, betaTester) { mutableStateOf(false) }
@@ -400,6 +401,9 @@ fun StreamForgeApp(
     var recordFloatingControls by remember { mutableStateOf(prefs.getBoolean("record_floating_controls", true)) }
     var recordColorPreset by remember { mutableStateOf(prefs.getString("record_color_preset", "natural") ?: "natural") }
     var showRecordingConfirm by remember { mutableStateOf(false) }
+    SideEffect {
+        castDooOpenSubscription = { showNewAi = false; showEditor = false; showRecordingConfirm = false; selectedTab = 17 }
+    }
     var recordingAdvancedExpanded by remember { mutableStateOf(false) }
     var recordingElapsedSeconds by remember { mutableLongStateOf(0L) }
     var destinationExpanded by remember { mutableStateOf(false) }
@@ -798,10 +802,7 @@ fun StreamForgeApp(
                             shortcutEnabled = shortcutEnabled,
                             onShortcutEnabled = setShortcut,
                             betaTester = betaTester,
-                            onBetaTester = {
-                                betaTester = it
-                                prefs.edit().putBoolean(betaKey, it).apply()
-                            },
+                            onBetaTester = {},
                              brightness = colorBrightness, contrast = colorContrast,
                             saturation = colorSaturation, sharpness = colorSharpness,
                             onColor = { b, c, s, sh ->
@@ -1174,7 +1175,7 @@ fun StreamForgeApp(
                     val minY = with(density) { 12.dp.toPx() }
                     LaunchedEffect(maxX, maxY) {
                         if (!aiPosition.x.isFinite() || !aiPosition.y.isFinite()) {
-                            aiPosition = Offset(maxX, (maxY * 0.58f).coerceAtLeast(minY))
+                            aiPosition = Offset(maxX, maxY.coerceAtLeast(minY))
                         } else {
                             aiPosition = Offset(aiPosition.x.coerceIn(0f, maxX), aiPosition.y.coerceIn(minY, maxY))
                         }
@@ -1202,14 +1203,12 @@ fun StreamForgeApp(
                                 }
                             }
                             .size(fabSize),
-                        containerColor = CastDooPalette.Accent,
+                        containerColor = Color.Transparent,
                         contentColor = Color.White,
-                        shape = CircleShape
+                        shape = CircleShape,
+                        elevation = androidx.compose.material3.FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
                     ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF111827)).border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color(0xFF9ED8FF), modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(11.dp))
-                            Text("AI", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.sp)
-                        }
+                        CastDooAiOrb(Modifier.size(52.dp))
                     }
                 }
             }
@@ -1865,23 +1864,14 @@ private fun SettingsPanel(
         selectedLogo = id
         logoPrefs.edit().putString("app_logo", id).apply()
     }
-    SectionHeading("EARLY ACCESS", "Beta Tester")
+    SectionHeading("CASTDOO AI", "Floating AI button")
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Beta Tester", color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Try CastDoo AI and Video Editor on Home. Turning this off keeps your drafts.", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
-                }
-                Switch(checked = betaTester, onCheckedChange = onBetaTester)
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Floating AI shortcut", color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("Show the AI button above the toolbar so CastDoo AI is one tap away. Drag it anywhere.", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            if (betaTester) {
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Floating AI shortcut", color = AppText, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = shortcutEnabled, onCheckedChange = onShortcutEnabled)
-                }
-            }
+            Switch(checked = shortcutEnabled, onCheckedChange = onShortcutEnabled)
         }
     }
     SectionHeading("APP IDENTITY", "Choose your CastDoo icon")
@@ -2155,32 +2145,48 @@ private fun formatDuration(seconds: Long): String {
 @Composable
 private fun QualityPicker(selected: StreamQuality, tier: String, onSelect: (StreamQuality) -> Unit) {
     qualityOptions.chunked(3).forEach { rowOptions ->
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             rowOptions.forEach { option ->
-                FilterChip(
-                    selected = selected.width == option.width,
-                    onClick = { if (allowedQuality(option, tier)) onSelect(option) },
-                    enabled = allowedQuality(option, tier),
-                    modifier = Modifier.weight(1f),
-                    label = { Text(option.label + if (allowedQuality(option, tier)) "" else " 🔒", fontSize = 12.sp, maxLines = 1) }
-                )
+                val ok = allowedQuality(option, tier)
+                PickChip(option.label, selected.width == option.width, ok, Modifier.weight(1f)) {
+                    if (ok) onSelect(option) else castDooOpenSubscription?.invoke()
+                }
             }
             repeat(3 - rowOptions.size) { Spacer(Modifier.weight(1f)) }
         }
     }
+    if (qualityOptions.any { !allowedQuality(it, tier) })
+        Text("Locked options need a premium plan. Tap one to see plans.", color = Muted, fontSize = 10.sp)
 }
 
 @Composable
 private fun FpsPicker(selected: Int, tier: String, onSelect: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         fpsOptions.forEach { fps ->
-            FilterChip(
-                selected = selected == fps,
-                onClick = { if (allowedFps(fps, tier)) onSelect(fps) },
-                enabled = allowedFps(fps, tier),
-                modifier = Modifier.weight(1f),
-                label = { Text(fps.toString() + if (allowedFps(fps, tier)) "" else " 🔒", fontSize = 11.sp, maxLines = 1) }
-            )
+            val ok = allowedFps(fps, tier)
+            PickChip(fps.toString(), selected == fps, ok, Modifier.weight(1f)) {
+                if (ok) onSelect(fps) else castDooOpenSubscription?.invoke()
+            }
+        }
+    }
+}
+
+/** A selectable pill. Locked options stay tappable and send the user to the subscription page. */
+@Composable
+private fun PickChip(label: String, selected: Boolean, unlocked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        modifier.height(40.dp).clip(shape)
+            .background(if (selected) CastDooPalette.Accent else if (unlocked) PanelRaised else CastDooPalette.LavenderTint.copy(alpha = .5f))
+            .border(1.dp, if (selected) CastDooPalette.Accent else CastDooPalette.Rule, shape)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = if (selected) Color.White else if (unlocked) AppText else Muted, fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
+        if (!unlocked) {
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Outlined.Lock, contentDescription = "Premium", tint = Muted, modifier = Modifier.size(13.dp))
         }
     }
 }
