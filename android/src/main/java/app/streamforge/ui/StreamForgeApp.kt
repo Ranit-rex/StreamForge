@@ -1794,6 +1794,8 @@ private fun SettingsPanel(
     onColor: (Float, Float, Float, Float) -> Unit
 ) {
     val logoContext = androidx.compose.ui.platform.LocalContext.current
+    val settingsUid = FirebaseAuth.getInstance().currentUser?.uid
+    val settingsTier = if (settingsUid != null) CastDooLocalMembership.tier(logoContext, settingsUid) else "free"
     var diagnosticsReport by remember { mutableStateOf("") }
     var diagnosticsStatus by remember { mutableStateOf("Crash logs and Android exit details are collected locally.") }
     val exportDiagnosticsLauncher = rememberLauncherForActivityResult(
@@ -1934,9 +1936,9 @@ private fun SettingsPanel(
     Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            QualityPicker(quality, "free", onQuality)
+            QualityPicker(quality, settingsTier, onQuality)
             Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            FpsPicker(streamFps, "free", onStreamFps)
+            FpsPicker(streamFps, settingsTier, onStreamFps)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 InfoTile("REQUESTED OUTPUT", "${quality.width}×${quality.height}", Modifier.weight(1f))
                 InfoTile("Frame rate", "${streamFps} FPS", Modifier.weight(1f))
