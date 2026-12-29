@@ -1872,10 +1872,76 @@ private fun SettingsPanel(
     val analyticsPrefs = remember(analyticsContext) { analyticsContext.getSharedPreferences("castdoo_testing_analytics", android.content.Context.MODE_PRIVATE) }
     var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false)) }
 
+    var settingsSection by remember { mutableStateOf("overview") }
+    val settingsCategories = listOf(
+        Triple("ai", "PING AI", "Assistant & floating access"),
+        Triple("appearance", "Appearance", "Theme, accent & app icon"),
+        Triple("video", "Video & Live", "Resolution, FPS & bitrate"),
+        Triple("audio", "Audio", "Microphone & recording options"),
+        Triple("privacy", "Privacy", "Analytics & consent"),
+        Triple("advanced", "Advanced", "Diagnostics & developer tools")
+    )
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp)) {
+        Text("Your workspace, your rules", color = AppText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Fine-tune CastDoo. Changes save automatically.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+        ) {
+            item {
+                Surface(
+                    color = if (settingsSection == "overview") Accent else Panel,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.clickable { settingsSection = "overview" }
+                ) {
+                    Text("All settings", color = if (settingsSection == "overview") Color.White else AppText,
+                        fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
+                }
+            }
+            items(settingsCategories.size) { index ->
+                val (key, title, _) = settingsCategories[index]
+                Surface(
+                    color = if (settingsSection == key) Accent else Panel,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.clickable { settingsSection = key }
+                ) {
+                    Text(title, color = if (settingsSection == key) Color.White else AppText,
+                        fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 15.dp, vertical = 11.dp))
+                }
+            }
+        }
+    }
+    if (settingsSection == "overview") {
+        settingsCategories.forEach { (key, title, detail) ->
+            if (key != "advanced" || castDooIsOwner(logoContext)) {
+                Surface(
+                    color = Panel, shape = RoundedCornerShape(16.dp), border = CardBorder,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clickable { settingsSection = key }
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 17.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(title, color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(detail, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+                        }
+                        Icon(androidx.compose.material.icons.Icons.Outlined.ChevronRight, null, tint = Muted)
+                    }
+                }
+            }
+        }
+    }
+    if (settingsSection == "ai") {
+    }
+
     SetGroup("CastDoo AI", "Shows a small AI button above the toolbar. Drag it anywhere on screen.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.AutoAwesome, Color(0xFF7C5CFF), "Floating AI button", "One tap to open CastDoo AI", last = true) {
             SetSwitch(shortcutEnabled, onShortcutEnabled)
         }
+    }
+
+    if (settingsSection == "appearance") {
     }
 
     SetGroup("Appearance") {
@@ -1905,6 +1971,9 @@ private fun SettingsPanel(
         }
     }
 
+    if (settingsSection == "appearance") {
+    }
+
     SetGroup("App icon", "Updates the launcher icon on your home screen and app drawer. More icons are coming.") {
         logoChoices.forEachIndexed { index, (id, title, detail, iconRes) ->
             val locked = id == "aurora" || id == "neon" || id == "royal"
@@ -1925,6 +1994,9 @@ private fun SettingsPanel(
             }
             if (index < logoChoices.lastIndex) SetDivider(start = 74.dp)
         }
+    }
+
+    if (settingsSection == "video") {
     }
 
     SetGroup("Video quality", "Actual output depends on your device's encoder. Unsupported sizes fall back automatically and show the real resolution.") {
@@ -1948,6 +2020,9 @@ private fun SettingsPanel(
         }
     }
 
+    if (settingsSection == "audio") {
+    }
+
     SetGroup("Audio and recording", "Recordings are saved as MP4 in CastDoo's Movies folder. Your stream key is never included in diagnostic reports.") {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1962,6 +2037,7 @@ private fun SettingsPanel(
         SetRow(null, Color.Transparent, "Keep screen awake", "Stops the screen sleeping while CastDoo is open", last = true) { SetSwitch(keepScreenAwake, onKeepScreenAwake) }
     }
 
+    if (settingsSection == "privacy") {
     SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Color(0xFF34C759), "Share testing activity", "Optional", last = true) {
             SetSwitch(testingAnalyticsEnabled) { enabled ->
@@ -1972,7 +2048,9 @@ private fun SettingsPanel(
         }
     }
 
-    if (castDooIsOwner(logoContext)) {
+    }
+
+    if (settingsSection == "advanced" && castDooIsOwner(logoContext)) {
         SetGroup("Diagnostics", "Nothing is uploaded automatically. ${diagnosticsStatus}") {
             SetRow(androidx.compose.material.icons.Icons.Outlined.BugReport, Color(0xFFFF9500), "Export crash report", "Save a .txt file you can share", last = true,
                 onClick = {
