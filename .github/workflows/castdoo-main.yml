@@ -39,7 +39,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      ORG_GRADLE_PROJECT_posthogProjectToken: ${{ vars.POSTHOG_PROJECT_TOKEN }}
+      ORG_GRADLE_PROJECT_posthogProjectToken: ${{ vars.POSTHOG_PROJECT_TOKEN || secrets.POSTHOG_PROJECT_TOKEN }}
       ORG_GRADLE_PROJECT_posthogHost: https://us.i.posthog.com
     steps:
       - uses: actions/checkout@v4
