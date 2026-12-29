@@ -714,14 +714,16 @@ fun CastDooAuthGate(content: @Composable () -> Unit) {
 
 private data class LoginFeature(val title: String, val line: String, val tint: Color)
 
-/** Three tappable highlights that also rotate on their own until the person touches one. */
+/** Interactive showcase of verified CastDoo creator tools. */
 @Composable
 private fun LoginShowcase(modifier: Modifier = Modifier) {
     val features = remember {
         listOf(
             LoginFeature("Go live", "Stream your phone screen to YouTube, Twitch, Kick and more.", CastDooPalette.BlueTint),
             LoginFeature("Record", "Capture your screen to a video on your phone without going live.", CastDooPalette.PinkTint),
-            LoginFeature("Party", "Team up with friends and talk while you play.", CastDooPalette.LavenderTint)
+            LoginFeature("Party", "Team up with friends and talk while you play.", CastDooPalette.LavenderTint),
+            LoginFeature("PING AI", "Ask questions, get creative help and manage your workflow.", CastDooPalette.BlueTint),
+            LoginFeature("Video editor", "Open projects, arrange clips and export your videos.", CastDooPalette.PinkTint)
         )
     }
     var index by remember { mutableIntStateOf(0) }

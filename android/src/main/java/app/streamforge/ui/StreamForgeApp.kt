@@ -1884,6 +1884,13 @@ private fun SettingsPanel(
     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp)) {
         Text("Your workspace, your rules", color = AppText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Text("Fine-tune CastDoo. Changes save automatically.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        if (settingsSection != "overview") {
+            Text(
+                settingsCategories.firstOrNull { it.first == settingsSection }?.third ?: "",
+                color = Muted, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
         androidx.compose.foundation.lazy.LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
@@ -2031,6 +2038,12 @@ private fun SettingsPanel(
 
     }
     if (settingsSection == "privacy") {
+    SetGroup("Account privacy", "Manage local application information without changing your account or subscription.") {
+        SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Accent, "Clear saved icon choice",
+            "Restore the default CastDoo launcher icon", last = true, onClick = { applyLauncherLogo("current") }) {
+            Icon(androidx.compose.material.icons.Icons.Outlined.ChevronRight, null, tint = Muted)
+        }
+    }
     SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Color(0xFF34C759), "Share testing activity", "Optional", last = true) {
             SetSwitch(testingAnalyticsEnabled) { enabled ->

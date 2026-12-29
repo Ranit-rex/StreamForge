@@ -649,6 +649,13 @@ internal fun CastDooNewAiPopup(
             listState.scrollBy(1_000_000f)
         }
     }
+    // Keep the active reply visible as text reveals; never interrupt a chat without a reply.
+    LaunchedEffect(current, revealKey, revealLen) {
+        if (revealKey.isNotEmpty() && messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+            listState.scrollBy(1_000_000f)
+        }
+    }
     // Reveal a new reply quickly in chunks (about a second at most) instead of dropping it in at once.
     LaunchedEffect(revealKey) {
         if (revealKey.isEmpty()) return@LaunchedEffect

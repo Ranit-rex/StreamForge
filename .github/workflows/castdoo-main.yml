@@ -57,6 +57,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Validate shared Play upload signing secrets
         shell: bash
         env:
