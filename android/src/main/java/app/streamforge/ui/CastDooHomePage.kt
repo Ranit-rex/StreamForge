@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,13 +48,13 @@ internal fun CastDooHomePage(
     onGoLive: () -> Unit
 ) {
     val active = isStreaming || isRecording
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             color = CastDooPalette.Surface,
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(24.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     when {
                         isStreaming -> "YOU ARE LIVE"
@@ -72,13 +73,13 @@ internal fun CastDooHomePage(
                         else -> "Create. Capture. Connect."
                     },
                     color = CastDooPalette.Text,
-                    fontSize = 23.sp,
-                    lineHeight = 28.sp,
+                    fontSize = 25.sp,
+                    lineHeight = 31.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     if (active) "Your current session is ready to manage in Studio."
-                    else "Everything you need to make your next stream or recording.",
+                    else "Start a stream, capture a recording or create with PING — all in one place.",
                     color = CastDooPalette.Muted,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -86,7 +87,7 @@ internal fun CastDooHomePage(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     Button(
                         onClick = onStartRecording,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Danger, contentColor = Color.White)
                     ) {
@@ -109,15 +110,17 @@ internal fun CastDooHomePage(
         }
 
         if (betaTester) {
+            Text("CREATE & EDIT", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             HomeDestination(
-                "CastDoo AI", "Voice commands and automations", Icons.Outlined.AutoAwesome,
+                "PING AI", "Ask questions, brainstorm and get help", Icons.Outlined.AutoAwesome,
                 Modifier.fillMaxWidth(), onClick = onOpenAi
             )
             HomeDestination(
-                "Video Editor", "Edit clips, add text and mix audio", Icons.Outlined.VideoLibrary,
+                "Video Editor", "Open your projects and edit clips", Icons.Outlined.VideoLibrary,
                 Modifier.fillMaxWidth(), onClick = onOpenEditor
             )
         }
+        Text("YOUR WORKSPACE", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeDestination(
                 "Scenes", "Design your stream", Icons.Outlined.ViewQuilt,
