@@ -2038,6 +2038,9 @@ private fun SettingsPanel(
     }
 
     if (settingsSection == "privacy") {
+    if (settingsSection == "privacy") {
+    }
+
     SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Color(0xFF34C759), "Share testing activity", "Optional", last = true) {
             SetSwitch(testingAnalyticsEnabled) { enabled ->
