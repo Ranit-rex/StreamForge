@@ -2036,7 +2036,6 @@ private fun SettingsPanel(
     }
 
     if (settingsSection == "privacy") {
-    if (settingsSection == "privacy") {
     }
 
     SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
@@ -2047,8 +2046,6 @@ private fun SettingsPanel(
                     ?: analyticsPrefs.edit().putBoolean("consent", enabled).apply()
             }
         }
-    }
-
     }
     }
 
