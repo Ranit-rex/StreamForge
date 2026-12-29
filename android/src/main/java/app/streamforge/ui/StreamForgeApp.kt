@@ -44,6 +44,9 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.runtime.*
@@ -1864,172 +1867,199 @@ private fun SettingsPanel(
         selectedLogo = id
         logoPrefs.edit().putString("app_logo", id).apply()
     }
-    SectionHeading("CASTDOO AI", "Floating AI button")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Floating AI shortcut", color = AppText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text("Show the AI button above the toolbar so CastDoo AI is one tap away. Drag it anywhere.", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
-            }
-            Switch(checked = shortcutEnabled, onCheckedChange = onShortcutEnabled)
-        }
-    }
-    SectionHeading("APP IDENTITY", "Choose your CastDoo icon")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("App logo", color = AppText, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("Your selection updates the launcher icon used on your home screen, app drawer and supported system shortcuts.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
-            logoChoices.forEach { (id, title, detail, iconRes) ->
-                val locked = id == "aurora" || id == "neon" || id == "royal"
-                val chosen = selectedLogo == id
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(if (chosen) CastDooPalette.LavenderTint else PanelRaised)
-                        .border(1.dp, if (chosen) Accent else CastDooPalette.Rule, RoundedCornerShape(15.dp))
-                        .clickable(enabled = !locked) { applyLauncherLogo(id) }
-                        .padding(11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Image(painter = painterResource(iconRes), contentDescription = "$title app icon", modifier = Modifier.size(54.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(title, color = AppText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(detail, color = Muted, fontSize = 10.sp)
-                        if (locked) Text("LOCKED · COMING SOON", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        else Text(if (chosen) "CURRENTLY ACTIVE" else "FREE", color = if (chosen) Accent else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    if (locked) {
-                        Icon(Icons.Outlined.Lock, contentDescription = "Locked", tint = Muted)
-                    } else if (chosen) {
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = "Selected", tint = Accent)
-                    } else {
-                        TextButton(onClick = { applyLauncherLogo(id) }) { Text("Apply") }
-                    }
-                }
-            }
-            Text("Two logos are free. Three additional designs are locked and will be available in a future update.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
-        }
-    }
-    SectionHeading("APPEARANCE", "Theme & colour bank")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Interface theme", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text("Follow your device automatically, or choose a theme manually.", color = Muted, fontSize = 11.sp)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                FilterChip(selected = uiThemeMode == "system", onClick = { onThemeMode("system") }, label = { Text("Device") })
-                FilterChip(selected = uiThemeMode == "black", onClick = { onThemeMode("black") }, label = { Text("Black") })
-                FilterChip(selected = uiThemeMode == "white", onClick = { onThemeMode("white") }, label = { Text("White") })
-                FilterChip(selected = uiThemeMode == "classic", onClick = { onThemeMode("classic") }, label = { Text("Blue + White") })
-            }
-            Text("Accent colour", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            val colourBank = listOf("#8065D8", "#6B9FC8", "#32866C", "#B66B35", "#B95C68", "#A58BCB", "#85BFA9", "#DDAA8C", "#8C9DB2", "#D29AB2", "#777481", "#292733")
-            colourBank.chunked(6).forEach { rowColours ->
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    rowColours.forEach { hex ->
-                        val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Accent)
-                        Surface(
-                            color = swatch,
-                            shape = CircleShape,
-                            modifier = Modifier.size(30.dp)
-                                .then(if (uiAccent.equals(hex, true)) Modifier.border(3.dp, AppText, CircleShape) else Modifier)
-                                .clickable { onAccent(hex) }
-                        ) {}
-                    }
-                }
-            }
-            Text("Your theme and accent are saved on this device.", color = Muted, fontSize = 10.sp)
-        }
-    }
-    SectionHeading("OUTPUT", "Video & encoder settings")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Resolution & frame rate", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            QualityPicker(quality, settingsTier, onQuality)
-            Text("Frame rate", color = AppText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            FpsPicker(streamFps, settingsTier, onStreamFps)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoTile("REQUESTED OUTPUT", "${quality.width}×${quality.height}", Modifier.weight(1f))
-                InfoTile("Frame rate", "${streamFps} FPS", Modifier.weight(1f))
-            }
-            Text("Target video bitrate · ${"%.1f".format(bitrateMbps)} Mbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Slider(value = bitrateMbps, onValueChange = onBitrate, valueRange = 0.8f..35f, steps = 169)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Adaptive bitrate", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text("Reduce bitrate on congestion, then recover gradually.", color = Muted, fontSize = 10.sp)
-                }
-                Switch(checked = adaptiveBitrate, onCheckedChange = onAdaptiveBitrate)
-            }
-            Text("Actual output is selected from the device's supported H.264 encoder modes. Unsupported 4K/1440p requests automatically fall back and show the real resolution.", color = Muted, fontSize = 10.sp)
-        }
-    }
-    SectionHeading("RECORDING", "Advanced recording settings")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Audio bitrate · ${audioBitrateKbps.toInt()} kbps", color = AppText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Slider(value = audioBitrateKbps, onValueChange = onAudioBitrate, valueRange = 64f..320f, steps = 11)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Mic noise suppression & echo cancellation", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("Applied when the audio encoder starts.", color = Muted, fontSize = 10.sp)
-                }
-                Switch(checked = audioEnhancements, onCheckedChange = onAudioEnhancements)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Keep screen awake", color = AppText, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    Text("Prevent screen sleep while using CastDoo.", color = Muted, fontSize = 10.sp)
-                }
-                Switch(checked = keepScreenAwake, onCheckedChange = onKeepScreenAwake)
-            }
-            Text("Recording saves MP4 files to CastDoo's Movies folder. A persistent notification includes a Stop recording action while capture is active.", color = Muted, fontSize = 10.sp)
-            Text("Stream key stays in the current app session and is not included in diagnostic reports.", color = Muted, fontSize = 10.sp)
-        }
-    }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val analyticsContext = androidx.compose.ui.platform.LocalContext.current
     val analyticsPrefs = remember(analyticsContext) { analyticsContext.getSharedPreferences("castdoo_testing_analytics", android.content.Context.MODE_PRIVATE) }
     var testingAnalyticsEnabled by remember(analyticsContext) { mutableStateOf(analyticsPrefs.getBoolean("consent", false)) }
-    SectionHeading("PRIVACY", "Optional usage analytics")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("Share beta testing activity", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                Text("When enabled, your account email, app foreground time, sessions and feature-use counts are shared with the CastDoo testing admin. You can turn this off at any time.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+
+    SetGroup("CastDoo AI", "Shows a small AI button above the toolbar. Drag it anywhere on screen.") {
+        SetRow(androidx.compose.material.icons.Icons.Outlined.AutoAwesome, Color(0xFF7C5CFF), "Floating AI button", "One tap to open CastDoo AI", last = true) {
+            SetSwitch(shortcutEnabled, onShortcutEnabled)
+        }
+    }
+
+    SetGroup("Appearance") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SetSegmented(
+                listOf("system" to "Device", "black" to "Black", "white" to "White", "classic" to "Classic"),
+                uiThemeMode, onThemeMode
+            )
+            val colourBank = listOf("#8065D8", "#6B9FC8", "#32866C", "#B66B35", "#B95C68", "#A58BCB", "#85BFA9", "#DDAA8C", "#8C9DB2", "#D29AB2", "#777481", "#292733")
+            Text("Accent colour", color = Muted, fontSize = 13.sp)
+            colourBank.chunked(6).forEach { rowColours ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    rowColours.forEach { hex ->
+                        val swatch = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(Accent)
+                        val on = uiAccent.equals(hex, true)
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape)
+                                .clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onAccent(hex) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(Modifier.size(30.dp).clip(CircleShape).background(swatch))
+                            if (on) Box(Modifier.size(38.dp).border(2.dp, AppText, CircleShape))
+                        }
+                    }
+                }
             }
-            Switch(checked = testingAnalyticsEnabled, onCheckedChange = { enabled ->
+        }
+    }
+
+    SetGroup("App icon", "Updates the launcher icon on your home screen and app drawer. More icons are coming.") {
+        logoChoices.forEachIndexed { index, (id, title, detail, iconRes) ->
+            val locked = id == "aurora" || id == "neon" || id == "royal"
+            val chosen = selectedLogo == id
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = !locked) { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); applyLauncherLogo(id) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Image(painter = painterResource(iconRes), contentDescription = "$title app icon", modifier = Modifier.size(46.dp).clip(RoundedCornerShape(11.dp)))
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = if (locked) Muted else AppText, fontSize = 16.sp)
+                    Text(if (locked) "Coming soon" else detail, color = Muted, fontSize = 12.sp)
+                }
+                if (locked) Icon(Icons.Outlined.Lock, contentDescription = "Locked", tint = Muted, modifier = Modifier.size(18.dp))
+                else if (chosen) Icon(Icons.Outlined.CheckCircle, contentDescription = "Selected", tint = Accent)
+            }
+            if (index < logoChoices.lastIndex) SetDivider(start = 74.dp)
+        }
+    }
+
+    SetGroup("Video quality", "Actual output depends on your device's encoder. Unsupported sizes fall back automatically and show the real resolution.") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Resolution", color = Muted, fontSize = 13.sp)
+            QualityPicker(quality, settingsTier, onQuality)
+            Text("Frame rate", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            FpsPicker(streamFps, settingsTier, onStreamFps)
+        }
+        SetDivider(start = 14.dp)
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Video bitrate", color = AppText, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("${"%.1f".format(bitrateMbps)} Mbps", color = Muted, fontSize = 15.sp)
+            }
+            Slider(value = bitrateMbps, onValueChange = onBitrate, valueRange = 0.8f..35f, steps = 169)
+        }
+        SetDivider(start = 14.dp)
+        SetRow(null, Color.Transparent, "Adaptive bitrate", "Lowers bitrate on a weak connection, then recovers", last = true) {
+            SetSwitch(adaptiveBitrate, onAdaptiveBitrate)
+        }
+    }
+
+    SetGroup("Audio and recording", "Recordings are saved as MP4 in CastDoo's Movies folder. Your stream key is never included in diagnostic reports.") {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Audio bitrate", color = AppText, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("${audioBitrateKbps.toInt()} kbps", color = Muted, fontSize = 15.sp)
+            }
+            Slider(value = audioBitrateKbps, onValueChange = onAudioBitrate, valueRange = 64f..320f, steps = 11)
+        }
+        SetDivider(start = 14.dp)
+        SetRow(null, Color.Transparent, "Noise suppression", "Mic noise and echo cancellation") { SetSwitch(audioEnhancements, onAudioEnhancements) }
+        SetDivider(start = 14.dp)
+        SetRow(null, Color.Transparent, "Keep screen awake", "Stops the screen sleeping while CastDoo is open", last = true) { SetSwitch(keepScreenAwake, onKeepScreenAwake) }
+    }
+
+    SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
+        SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Color(0xFF34C759), "Share testing activity", "Optional", last = true) {
+            SetSwitch(testingAnalyticsEnabled) { enabled ->
                 testingAnalyticsEnabled = enabled
                 (analyticsContext as? app.streamforge.MainActivity)?.setTestingAnalyticsConsent(enabled)
                     ?: analyticsPrefs.edit().putBoolean("consent", enabled).apply()
-            })
+            }
         }
+    }
+
     if (castDooIsOwner(logoContext)) {
-    SectionHeading("DIAGNOSTICS", "Crash reports & troubleshooting")
-    Surface(color = Panel, shape = CardShape, border = CardBorder, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text("Export crash report", color = AppText, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text(
-                "Saves CastDoo's recent diagnostic log and Android's available process-exit details. On supported Android versions, a native crash trace may also be included. Nothing is uploaded automatically.",
-                color = Muted, fontSize = 11.sp, lineHeight = 16.sp
-            )
-            Button(
+        SetGroup("Diagnostics", "Nothing is uploaded automatically. ${diagnosticsStatus}") {
+            SetRow(androidx.compose.material.icons.Icons.Outlined.BugReport, Color(0xFFFF9500), "Export crash report", "Save a .txt file you can share", last = true,
                 onClick = {
                     diagnosticsReport = CrashDiagnostics.buildExportReport(logoContext)
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())
                     exportDiagnosticsLauncher.launch("CastDoo_Crash_Report_$stamp.txt")
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Save crash report (.txt)")
+                }) {
+                Icon(androidx.compose.material.icons.Icons.Outlined.ChevronRight, null, tint = Muted)
             }
-            Text(diagnosticsStatus, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
+        Spacer(Modifier.height(12.dp))
+        CastDooDebugPanel()
     }
-    CastDooDebugPanel()
-    }
+    Spacer(Modifier.height(24.dp))
+}
+
+// ---- Settings building blocks: iOS-style inset grouped lists --------------------------------
+
+@Composable
+private fun SetGroup(caption: String? = null, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        if (caption != null) Text(caption, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 16.dp, bottom = 7.dp))
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp), border = CardBorder, modifier = Modifier.fillMaxWidth()) {
+            Column(content = content)
+        }
+        if (footer != null) Text(footer, color = Muted, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
     }
 }
 
+@Composable
+private fun SetDivider(start: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.padding(start = start).fillMaxWidth().height(0.5.dp).background(CastDooPalette.Rule))
+}
+
+@Composable
+private fun SetRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector?, tint: Color, title: String, subtitle: String? = null,
+    last: Boolean = false, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (icon != null) Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(tint), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(19.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, color = AppText, fontSize = 16.sp)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        trailing()
+    }
+    if (!last) SetDivider(start = if (icon != null) 58.dp else 14.dp)
+}
+
+@Composable
+private fun SetSwitch(checked: Boolean, onChecked: (Boolean) -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Switch(
+        checked = checked,
+        onCheckedChange = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onChecked(it) },
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White, checkedTrackColor = Color(0xFF34C759), checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = Muted.copy(alpha = .35f), uncheckedBorderColor = Color.Transparent
+        )
+    )
+}
+
+/** iOS-style segmented control: one raised segment slides over a recessed track. */
+@Composable
+private fun SetSegmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(PanelRaised).padding(3.dp)) {
+        options.forEach { (key, label) ->
+            val on = key == selected
+            val bg by androidx.compose.animation.animateColorAsState(if (on) Panel else Color.Transparent, androidx.compose.animation.core.tween(180), label = "seg")
+            Box(
+                Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(9.dp)).background(bg)
+                    .clickable { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove); onSelect(key) },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(label, color = if (on) AppText else Muted, fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
+        }
+    }
+}
 
 @Composable
 private fun SoundPanel(
