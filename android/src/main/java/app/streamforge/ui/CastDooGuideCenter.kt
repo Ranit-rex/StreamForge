@@ -68,7 +68,7 @@ fun CastDooGuideCenter(
         Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("LIVE SCENE PREVIEW", color = CastDooPalette.Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp, modifier = Modifier.weight(1f))
+                    Text("Live scene preview", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(CastDooPalette.Danger.copy(alpha = pulse)))
                         Text("DEMO", color = CastDooPalette.Danger, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)

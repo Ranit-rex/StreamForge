@@ -223,9 +223,9 @@ private fun CastDooUpdateScreen(
             Spacer(Modifier.height(30.dp))
             Surface(color = Color(0xFFEAF2FF), shape = RoundedCornerShape(50)) {
                 Text(
-                    if (mandatory) "REQUIRED UPDATE" else "NEW VERSION AVAILABLE",
+                    if (mandatory) "Required update" else "New version available",
                     Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                    color = blue, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+                    color = blue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                 )
             }
             Spacer(Modifier.height(18.dp))
@@ -247,7 +247,7 @@ private fun CastDooUpdateScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                    Text("UPDATE DETAILS", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text("Update details", color = muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text("Latest version", color = muted, fontSize = 12.sp)
@@ -259,7 +259,7 @@ private fun CastDooUpdateScreen(
                         }
                     }
                     HorizontalDivider(color = line)
-                    Text("WHAT'S NEW", color = muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    Text("What's new", color = muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Text(
                         release.releaseNotes.ifBlank { "Performance improvements, stability updates and refinements." },
                         color = ink, fontSize = 14.sp, lineHeight = 21.sp

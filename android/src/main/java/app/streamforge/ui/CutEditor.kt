@@ -170,7 +170,7 @@ private fun CutHome(projects: List<CutProject>, onBack: () -> Unit, onNew: () ->
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.title.ifBlank { "Untitled" }, color = cutText, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${cutClock(p.duration)} · ${p.clips.size} clips · ${p.ratio}", color = cutMuted, fontSize = 12.sp)
+                        Text("${cutClock(p.duration)}, ${p.clips.size} clips, ${p.ratio}", color = cutMuted, fontSize = 12.sp)
                         Text(remember(p.updated) { java.text.SimpleDateFormat("d MMM yyyy, h:mm a", java.util.Locale.getDefault()).format(java.util.Date(p.updated)) }, color = cutMuted.copy(alpha = .7f), fontSize = 11.sp)
                     }
                     IconButton(onClick = { renameTarget = p }) { Icon(Icons.Outlined.Edit, "Rename draft", tint = cutMuted) }
@@ -926,6 +926,8 @@ private fun ToolPanel(session: CutSession, panel: CutPanel, quality: CutExportSe
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 cutFilters.forEach { f -> Chip(f, clip.filter == f) { session.updateClip(clip.id) { it.copy(filter = f) } } }
             }
+            if (clip.filter != "None") LabeledSlider("Strength", clip.filterAmount, 0f..1f, "${(clip.filterAmount * 100).roundToInt()}%",
+                { v -> session.updateClip(clip.id, true) { it.copy(filterAmount = v) } }, { session.commit() })
         } else close()
         CutPanel.ADJUST -> if (clip != null) PanelFrame("Adjust", close) {
             LabeledSlider("Brightness", clip.brightness, -.5f..0.5f, "${(clip.brightness * 200).roundToInt()}", { v -> session.updateClip(clip.id, true) { it.copy(brightness = v) } }, { session.commit() })

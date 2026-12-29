@@ -383,28 +383,31 @@ private fun clipEffects(clip: CutClip, w: Int, h: Int, offsetMs: Long, fps: Int,
     }
     fun rgb(r: Float, g: Float, b: Float) = RgbAdjustment.Builder().setRedScale(r).setGreenScale(g).setBlueScale(b).build()
     fun sat(v: Float) = HslAdjustment.Builder().adjustSaturation(v).build()
-    when (clip.filter) {
+    // Filter strength: every look is blended toward "no change" by clip.filterAmount (1 = full).
+    val k = clip.filterAmount.coerceIn(0f, 1f)
+    fun rgbk(r: Float, g: Float, b: Float) = rgb(1f + (r - 1f) * k, 1f + (g - 1f) * k, 1f + (b - 1f) * k)
+    if (k > 0f) when (clip.filter) {
         "Mono" -> video.add(RgbFilter.createGrayscaleFilter())
         "Invert" -> video.add(RgbFilter.createInvertedFilter())
-        "Warm" -> video.add(RgbAdjustment.Builder().setRedScale(1.18f).setBlueScale(.78f).build())
-        "Cool" -> video.add(RgbAdjustment.Builder().setBlueScale(1.25f).setRedScale(.8f).build())
-        "Vivid" -> video.add(sat(35f))
-        "Film" -> { video.add(Contrast(.14f)); video.add(sat(-20f)) }
-        "Sepia" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(rgb(1.18f, .97f, .72f)) }
-        "Noir" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(Contrast(.35f)) }
-        "Fade" -> { video.add(Contrast(-.2f)); video.add(Brightness(.08f)) }
-        "Matte" -> { video.add(Contrast(-.15f)); video.add(sat(-15f)); video.add(Brightness(.04f)) }
-        "Pop" -> { video.add(sat(55f)); video.add(Contrast(.12f)) }
-        "Sunset" -> { video.add(rgb(1.2f, 1f, .8f)); video.add(sat(20f)) }
-        "Golden" -> { video.add(rgb(1.15f, 1.08f, .8f)); video.add(Brightness(.04f)) }
-        "Fresh" -> { video.add(sat(25f)); video.add(Brightness(.05f)); video.add(rgb(1f, 1.05f, 1f)) }
-        "Dreamy" -> { video.add(Brightness(.08f)); video.add(Contrast(-.1f)); video.add(sat(10f)); video.add(GaussianBlur(1.2f)) }
-        "Cinema" -> { video.add(Contrast(.2f)); video.add(sat(-25f)); video.add(rgb(1f, 1f, 1.05f)) }
-        "Teal orange" -> { video.add(rgb(1.12f, 1f, .92f)); video.add(Contrast(.1f)) }
-        "Cyber" -> { video.add(rgb(1.1f, .85f, 1.3f)); video.add(sat(30f)) }
-        "Retro" -> { video.add(rgb(1.1f, 1f, .85f)); video.add(Contrast(-.1f)); video.add(sat(-20f)) }
-        "Bleach" -> { video.add(sat(-45f)); video.add(Contrast(.25f)) }
-        "Moody" -> { video.add(Brightness(-.1f)); video.add(Contrast(.2f)); video.add(sat(-10f)); video.add(rgb(1f, 1f, 1.08f)) }
+        "Warm" -> video.add(rgbk(1.18f, 1f, .78f))
+        "Cool" -> video.add(rgbk(.8f, 1f, 1.25f))
+        "Vivid" -> video.add(sat(35f * k))
+        "Film" -> { video.add(Contrast(.14f * k)); video.add(sat(-20f * k)) }
+        "Sepia" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(rgbk(1.18f, .97f, .72f)) }
+        "Noir" -> { video.add(RgbFilter.createGrayscaleFilter()); video.add(Contrast(.35f * k)) }
+        "Fade" -> { video.add(Contrast(-.2f * k)); video.add(Brightness(.08f * k)) }
+        "Matte" -> { video.add(Contrast(-.15f * k)); video.add(sat(-15f * k)); video.add(Brightness(.04f * k)) }
+        "Pop" -> { video.add(sat(55f * k)); video.add(Contrast(.12f * k)) }
+        "Sunset" -> { video.add(rgbk(1.2f, 1f, .8f)); video.add(sat(20f * k)) }
+        "Golden" -> { video.add(rgbk(1.15f, 1.08f, .8f)); video.add(Brightness(.04f * k)) }
+        "Fresh" -> { video.add(sat(25f * k)); video.add(Brightness(.05f * k)); video.add(rgbk(1f, 1.05f, 1f)) }
+        "Dreamy" -> { video.add(Brightness(.08f * k)); video.add(Contrast(-.1f * k)); video.add(sat(10f * k)); video.add(GaussianBlur(1.2f * k)) }
+        "Cinema" -> { video.add(Contrast(.2f * k)); video.add(sat(-25f * k)); video.add(rgbk(1f, 1f, 1.05f)) }
+        "Teal orange" -> { video.add(rgbk(1.12f, 1f, .92f)); video.add(Contrast(.1f * k)) }
+        "Cyber" -> { video.add(rgbk(1.1f, .85f, 1.3f)); video.add(sat(30f * k)) }
+        "Retro" -> { video.add(rgbk(1.1f, 1f, .85f)); video.add(Contrast(-.1f * k)); video.add(sat(-20f * k)) }
+        "Bleach" -> { video.add(sat(-45f * k)); video.add(Contrast(.25f * k)) }
+        "Moody" -> { video.add(Brightness(-.1f * k)); video.add(Contrast(.2f * k)); video.add(sat(-10f * k)); video.add(rgbk(1f, 1f, 1.08f)) }
     }
     if (clip.hue != 0f) video.add(HslAdjustment.Builder().adjustHue(clip.hue.coerceIn(-180f, 180f)).build())
     if (clip.temp != 0f || clip.tint != 0f) video.add(rgb(1f + .3f * clip.temp, 1f - .25f * clip.tint, 1f - .3f * clip.temp))

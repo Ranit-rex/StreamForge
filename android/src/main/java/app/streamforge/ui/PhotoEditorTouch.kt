@@ -344,7 +344,7 @@ fun PhotoEditorPanel() {
 
         Column(Modifier.fillMaxWidth().background(PsPanel).padding(horizontal = 11.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(tool.uppercase(), color = PsText, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(tool, color = PsText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Text(status, color = PsMuted, fontSize = 8.sp, maxLines = 1)
             }
@@ -441,7 +441,7 @@ fun PhotoEditorPanel() {
             Modifier.fillMaxWidth().background(PsPanel).padding(horizontal = 11.dp, vertical = 3.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("CASTDOO · PHOTO STUDIO", color = PsMuted, fontSize = 8.sp, letterSpacing = 1.sp)
+            Text("CastDoo Photo Studio", color = PsMuted, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
             if (exporting) CircularProgressIndicator(Modifier.size(14.dp), color = PsBlue, strokeWidth = 2.dp)
             else TextButton(onClick = { scope.launch { exportImage() } }, enabled = imageLayers.isNotEmpty()) {

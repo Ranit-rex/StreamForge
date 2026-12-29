@@ -156,7 +156,7 @@ fun CastDooHelpCenter(onBack: () -> Unit = {}, onOpenRecordings: () -> Unit = {}
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("CASTDOO CARE", color = CastDooPalette.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp)
+                Text("CastDoo care", color = CastDooPalette.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 Text("Help & support", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
             TextButton(onClick = onBack) { Text("Close") }

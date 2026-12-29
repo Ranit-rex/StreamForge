@@ -46,7 +46,7 @@ fun ChatIntegrationPanel() {
     val state by YouTubeLiveChat.connectionState.collectAsState()
     val messages by YouTubeLiveChat.messages.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("LIVE CHAT", color = ChatAccent, fontSize = 10.sp, fontWeight = FontWeight.Black, letterSpacing = 1.8.sp)
+        Text("Live chat", color = ChatAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         Text("Bring your viewers into CastDoo.", color = CastDooPalette.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Surface(color = ChatBg, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {

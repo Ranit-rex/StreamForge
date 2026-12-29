@@ -120,6 +120,7 @@ internal data class CutClip(
     val aspect: Float = 0f,
     val hue: Float = 0f, val temp: Float = 0f, val tint: Float = 0f, val vignette: Float = 0f,
     val flipV: Boolean = false,
+    val filterAmount: Float = 1f,
 ) {
     val moved get() = zoom != 1f || tx != 0f || ty != 0f
 
@@ -258,7 +259,7 @@ internal data class CutProject(
             put("cropL", c.cropL.toDouble()); put("cropT", c.cropT.toDouble()); put("cropR", c.cropR.toDouble()); put("cropB", c.cropB.toDouble())
             put("rotation", c.rotation); put("mirror", c.mirror); put("fill", c.fill); put("filter", c.filter)
             put("brightness", c.brightness.toDouble()); put("contrast", c.contrast.toDouble()); put("saturation", c.saturation.toDouble())
-            put("fade", c.fade); put("fx", c.fx); put("transition", c.transition)
+            put("filterAmount", c.filterAmount.toDouble()); put("fade", c.fade); put("fx", c.fx); put("transition", c.transition)
             put("tx", c.tx.toDouble()); put("ty", c.ty.toDouble()); put("zoom", c.zoom.toDouble()); put("aspect", c.aspect.toDouble())
             put("hue", c.hue.toDouble()); put("temp", c.temp.toDouble()); put("tint", c.tint.toDouble()); put("vignette", c.vignette.toDouble()); put("flipV", c.flipV)
         }) } })
@@ -293,7 +294,7 @@ internal data class CutProject(
                     c.optInt("rotation"), c.optBoolean("mirror"), c.optBoolean("fill"), c.optString("filter", "None"),
                     c.f("brightness", 0f), c.f("contrast", 0f), c.f("saturation", 0f), c.optBoolean("fade"), c.optString("fx", "None"), c.optString("transition", "None"),
                     c.f("tx", 0f), c.f("ty", 0f), c.f("zoom", 1f), c.f("aspect", 0f),
-                    c.f("hue", 0f), c.f("temp", 0f), c.f("tint", 0f), c.f("vignette", 0f), c.optBoolean("flipV"))
+                    c.f("hue", 0f), c.f("temp", 0f), c.f("tint", 0f), c.f("vignette", 0f), c.optBoolean("flipV"), c.f("filterAmount", 1f))
             } }.orEmpty()
             val layers = o.optJSONArray("layers")?.let { a -> List(a.length()) { i ->
                 val l = a.getJSONObject(i)
