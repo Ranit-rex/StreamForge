@@ -1933,8 +1933,6 @@ private fun SettingsPanel(
         }
     }
     if (settingsSection == "ai") {
-    }
-
     SetGroup("CastDoo AI", "Shows a small AI button above the toolbar. Drag it anywhere on screen.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.AutoAwesome, Color(0xFF7C5CFF), "Floating AI button", "One tap to open CastDoo AI", last = true) {
             SetSwitch(shortcutEnabled, onShortcutEnabled)
@@ -2051,6 +2049,7 @@ private fun SettingsPanel(
         }
     }
 
+    }
     }
 
     if (settingsSection == "advanced" && castDooIsOwner(logoContext)) {
