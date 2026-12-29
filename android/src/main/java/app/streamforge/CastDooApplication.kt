@@ -48,6 +48,11 @@ class CastDooApplication : Application() {
             PurchasesConfiguration.Builder(this, CASTDOO_REVENUECAT_PUBLIC_KEY).build()
         )
         FirebaseAuth.getInstance().addAuthStateListener { auth ->
+            if (BuildConfig.POSTHOG_PROJECT_TOKEN.startsWith("phc_")) {
+                val uid = auth.currentUser?.uid
+                if (uid == null) PostHog.reset()
+                else PostHog.identify(uid)
+            }
             revenueCatScope.launch {
                 billingLock.withLock {
                     val uid = auth.currentUser?.uid
