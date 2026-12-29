@@ -5,6 +5,8 @@ plugins {
  id("org.jetbrains.kotlin.plugin.compose")
  id("com.google.gms.google-services")
 }
+val posthogProjectToken = providers.gradleProperty("posthogProjectToken").orElse("").get()
+val posthogHost = providers.gradleProperty("posthogHost").orElse("https://us.i.posthog.com").get()
 val castdooReleaseProperties = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
 val streamforgeBuildNumber = providers.gradleProperty("streamforgeBuildNumber").orElse(castdooReleaseProperties.getProperty("VERSION_CODE", "3")).get().toInt()
 val streamforgeVersionName = providers.gradleProperty("streamforgeVersionName").orElse(castdooReleaseProperties.getProperty("VERSION_NAME", "1.0.1")).get()
@@ -28,6 +30,8 @@ android {
   // Ship ARM Android devices; exclude desktop/emulator x86 native libraries from the Play AAB.
   if (!streamforgeApkAbiSplit) ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
   buildConfigField("String", "APP_TRACK", "\"$streamforgeAppTrack\"")
+  buildConfigField("String", "POSTHOG_PROJECT_TOKEN", "\"$posthogProjectToken\"")
+  buildConfigField("String", "POSTHOG_HOST", "\"$posthogHost\"")
  }
 
  signingConfigs {
@@ -80,6 +84,7 @@ android {
  }
 }
 dependencies {
+ implementation("com.posthog:posthog-android:4.+")
  implementation("com.android.billingclient:billing-ktx:9.1.0")
  implementation("com.revenuecat.purchases:purchases:10.28.0")
  val composeBom = platform("androidx.compose:compose-bom:2025.03.00")
