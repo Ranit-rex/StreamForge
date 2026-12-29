@@ -114,6 +114,11 @@ jobs:
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           echo "RELEASE_TRACK=$TRACK" >> "$GITHUB_ENV"
+      - name: Validate PostHog analytics configuration
+        shell: bash
+        run: |
+          test -n "$ORG_GRADLE_PROJECT_posthogProjectToken" || { echo "::error::Missing POSTHOG_PROJECT_TOKEN Actions variable"; exit 1; }
+          [[ "$ORG_GRADLE_PROJECT_posthogProjectToken" == phc_* ]] || { echo "::error::Invalid PostHog project token prefix"; exit 1; }
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
       - name: Build upload-key signed Main AAB
