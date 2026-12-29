@@ -1839,7 +1839,7 @@ private fun SettingsPanel(
     val logoPrefs = remember(logoContext) { logoContext.getSharedPreferences("castdoo_branding", android.content.Context.MODE_PRIVATE) }
     var selectedLogo by remember(logoContext) { mutableStateOf(logoPrefs.getString("app_logo", "current") ?: "current") }
     val logoChoices = listOf(
-        LogoChoice("current", "CastDoo original", "The classic blue and pink mark", R.drawable.castdoo_logo),
+        LogoChoice("current", "CastDoo default", "The new blue creator ecosystem mark", R.drawable.castdoo_logo),
         LogoChoice("winter", "Winter edition", "Snow inspired seasonal mark", R.drawable.castdoo_logo_winter),
         LogoChoice("aurora", "Aurora", "Northern lights inspired", R.drawable.castdoo_logo_aurora),
         LogoChoice("neon", "Neon pulse", "Electric creator studio style", R.drawable.castdoo_logo_neon),
@@ -1939,9 +1939,8 @@ private fun SettingsPanel(
         }
     }
 
-    if (settingsSection == "appearance") {
     }
-
+    if (settingsSection == "appearance") {
     SetGroup("Appearance") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SetSegmented(
@@ -1969,9 +1968,6 @@ private fun SettingsPanel(
         }
     }
 
-    if (settingsSection == "appearance") {
-    }
-
     SetGroup("App icon", "Updates the launcher icon on your home screen and app drawer. More icons are coming.") {
         logoChoices.forEachIndexed { index, (id, title, detail, iconRes) ->
             val locked = id == "aurora" || id == "neon" || id == "royal"
@@ -1994,9 +1990,8 @@ private fun SettingsPanel(
         }
     }
 
-    if (settingsSection == "video") {
     }
-
+    if (settingsSection == "video") {
     SetGroup("Video quality", "Actual output depends on your device's encoder. Unsupported sizes fall back automatically and show the real resolution.") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Resolution", color = Muted, fontSize = 13.sp)
@@ -2018,9 +2013,8 @@ private fun SettingsPanel(
         }
     }
 
-    if (settingsSection == "audio") {
     }
-
+    if (settingsSection == "audio") {
     SetGroup("Audio and recording", "Recordings are saved as MP4 in CastDoo's Movies folder. Your stream key is never included in diagnostic reports.") {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2035,9 +2029,8 @@ private fun SettingsPanel(
         SetRow(null, Color.Transparent, "Keep screen awake", "Stops the screen sleeping while CastDoo is open", last = true) { SetSwitch(keepScreenAwake, onKeepScreenAwake) }
     }
 
-    if (settingsSection == "privacy") {
     }
-
+    if (settingsSection == "privacy") {
     SetGroup("Privacy", "Shares your account email, time in the app, sessions and feature-use counts with the CastDoo testing admin. Turn it off any time.") {
         SetRow(androidx.compose.material.icons.Icons.Outlined.Shield, Color(0xFF34C759), "Share testing activity", "Optional", last = true) {
             SetSwitch(testingAnalyticsEnabled) { enabled ->
