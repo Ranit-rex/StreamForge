@@ -120,6 +120,10 @@ jobs:
         run: |
           test -n "$ORG_GRADLE_PROJECT_posthogProjectToken" || { echo "::error::Missing POSTHOG_PROJECT_TOKEN Actions variable"; exit 1; }
           [[ "$ORG_GRADLE_PROJECT_posthogProjectToken" == phc_* ]] || { echo "::error::Invalid PostHog project token prefix"; exit 1; }
+      - name: Prepare lossless square launcher icon
+        run: |
+          python3 -m pip install --quiet Pillow
+          python3 scripts/prepare_launcher_icon.py
       - name: Run unit tests
         run: gradle --no-daemon --stacktrace :android:testDebugUnitTest
       - name: Build upload-key signed Main AAB
