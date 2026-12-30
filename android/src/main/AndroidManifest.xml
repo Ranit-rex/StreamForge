@@ -15,7 +15,7 @@
  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
  <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
- <application android:name="app.streamforge.CastDooApplication" android:allowBackup="false" android:label="CastDoo" android:icon="@drawable/castdoo_logo" android:roundIcon="@drawable/castdoo_logo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
+ <application android:name="app.streamforge.CastDooApplication" android:allowBackup="false" android:label="CastDoo" android:icon="@mipmap/castdoo_launcher" android:roundIcon="@mipmap/castdoo_launcher" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false">
   <activity android:name=".MainActivity" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize">
    <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="castdoo" android:host="studio"/></intent-filter>
    <intent-filter android:autoVerify="true">
@@ -31,13 +31,13 @@
     <data android:scheme="https" android:host="playovia.xyz" android:pathPrefix="/castdoo/party/"/>
    </intent-filter>
   </activity>
-  <activity-alias android:name=".LauncherCurrent" android:targetActivity=".MainActivity" android:enabled="true" android:exported="true" android:icon="@drawable/castdoo_logo" android:label="CastDoo">
+  <activity-alias android:name=".LauncherCurrent" android:targetActivity=".MainActivity" android:enabled="true" android:exported="true" android:icon="@mipmap/castdoo_launcher" android:label="CastDoo">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity-alias>
-  <activity-alias android:name=".LauncherWinter" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/castdoo_logo" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
-  <activity-alias android:name=".LauncherAurora" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/castdoo_logo" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
-  <activity-alias android:name=".LauncherNeon" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/castdoo_logo" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
-  <activity-alias android:name=".LauncherRoyal" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@drawable/castdoo_logo" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
+  <activity-alias android:name=".LauncherWinter" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/castdoo_launcher" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
+  <activity-alias android:name=".LauncherAurora" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/castdoo_launcher" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
+  <activity-alias android:name=".LauncherNeon" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/castdoo_launcher" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
+  <activity-alias android:name=".LauncherRoyal" android:targetActivity=".MainActivity" android:enabled="false" android:exported="true" android:icon="@mipmap/castdoo_launcher" android:label="CastDoo"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity-alias>
   <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.fileprovider" android:exported="false" android:grantUriPermissions="true">
    <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths"/>
   </provider>
