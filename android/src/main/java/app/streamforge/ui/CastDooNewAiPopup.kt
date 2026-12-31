@@ -518,8 +518,21 @@ internal fun CastDooNewAiPopup(
     // across provider-managed sessions; only the user's Done action sends text.
     val voiceHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var restartVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
-    val recognizer = remember(context) {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
+    // Prefer an installed TinyASR RecognitionService. Its optional models stay
+    // in the provider app, so CastDoo's APK carries no ASR native binaries.
+    val tinyAsrService = remember(context) {
+        val intent = Intent(android.speech.RecognitionService.SERVICE_INTERFACE)
+        val providers = context.packageManager.queryIntentServices(intent, 0)
+        providers.firstOrNull { info ->
+            info.serviceInfo?.packageName?.startsWith("dev.tinyasr.") == true
+        }?.serviceInfo?.let { android.content.ComponentName(it.packageName, it.name) }
+    }
+    val recognizer = remember(context, tinyAsrService) {
+        when {
+            tinyAsrService != null -> SpeechRecognizer.createSpeechRecognizer(context, tinyAsrService)
+            SpeechRecognizer.isRecognitionAvailable(context) -> SpeechRecognizer.createSpeechRecognizer(context)
+            else -> null
+        }
     }
     androidx.compose.runtime.DisposableEffect(recognizer) {
         onDispose {
@@ -639,6 +652,12 @@ internal fun CastDooNewAiPopup(
     val tinyAsrScope = rememberCoroutineScope()
     val tinyAsrDirectory = remember(context) { java.io.File(context.filesDir, "tinyasr").apply { mkdirs() } }
     var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
+    LaunchedEffect(tinyAsrService) {
+        if (tinyAsrService != null) {
+            // A compatible provider performs recognition through Android's speech API.
+            // Local .tzf imports alone do not install an inference engine.
+        }
+    }
     val tinyAsrImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             tinyAsrScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -1069,7 +1088,7 @@ if (messages.isEmpty()) {
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
                         }
-                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, "Import TinyASR model") {
+                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "TinyASR installed · manage model" else "Import TinyASR model") {
                             tinyAsrImport.launch(arrayOf("application/octet-stream", "*/*"))
                         }
                         if (!keyboardVisible) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
