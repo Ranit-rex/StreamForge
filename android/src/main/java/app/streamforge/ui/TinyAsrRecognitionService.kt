@@ -41,7 +41,8 @@ class TinyAsrRecognitionService : RecognitionService() {
             "hi", "mr", "ur" -> "hi-mr-ur.tzf"
             "bn" -> "bn.tzf"
             "ta", "te", "kn", "ml" -> "ta-te-kn-ml.tzf"
-            "en", "es", "it", "pt" -> "en-es-it-pt.tzf"
+            "en", "ru", "uk" -> "en-ru-uk.tzf"
+            "es", "it", "pt" -> "en-es-it-pt.tzf"
             else -> "model.tzf"
         }
         val selected = File(dir, modelName)
