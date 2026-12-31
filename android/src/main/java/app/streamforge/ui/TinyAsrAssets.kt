@@ -18,7 +18,7 @@ internal object TinyAsrAssets {
         "Hindi / Marathi / Urdu" to "hi-mr-ur.tzf.gz",
         "Bengali" to "bn.tzf.gz",
         "English / Spanish / Italian / Portuguese" to "en-es-it-pt.tzf.gz",
-        "Tamil" to "ta.tzf.gz"
+        "Tamil / Telugu / Kannada / Malayalam" to "ta-te-kn-ml.tzf.gz"
     )
     private const val MAX_DECOMPRESSED_BYTES = 150_000_000L
 
