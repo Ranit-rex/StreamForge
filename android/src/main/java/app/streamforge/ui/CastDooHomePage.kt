@@ -97,7 +97,7 @@ internal fun CastDooHomePage(
                     }
                     Button(
                         onClick = onGoLive,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).height(50.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Danger, contentColor = Color.White)
                     ) {
