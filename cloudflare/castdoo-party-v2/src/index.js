@@ -13,31 +13,9 @@ const RECONNECT_GRACE_MS = 12_000;
 const MAX_MEMBERS = 6;
 const SIGNAL_TYPES = new Set(["offer", "answer", "ice", "speaking", "mute"]);
 
-const PARTY_CONTROL_URL = "https://streamforge-admin-api-y6ie.onrender.com/api/public/party/control";
-
-async function readPartyControl(env) {
-  const endpoint = String(env.PARTY_CONTROL_URL || PARTY_CONTROL_URL);
-  const response = await fetch(endpoint, {
-    headers: { accept: "application/json" },
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!response.ok) throw new Error("Party routing control unavailable");
-  const control = await response.json();
-  if (!control?.ok || !control.config || !Array.isArray(control.servers)) {
-    throw new Error("Party routing control is invalid");
-  }
-  return control;
-}
-
-async function canCreateRoom(env) {
-  const control = await readPartyControl(env);
-  if (control.config.creation_paused) return { allowed: false, status: 423, reason: "Party room creation is paused by the administrator." };
-  const serverId = String(env.SERVER_ID || "");
-  const server = control.servers.find(item => item.id === serverId);
-  if (!server || !server.enabled || server.paused || server.drain || Number(server.weight) <= 0) {
-    return { allowed: false, status: 503, reason: "This Party server is not accepting new rooms." };
-  }
-  return { allowed: true, server, control };
+// Party rooms are admitted locally; no Render/admin control-plane dependency.
+async function canCreateRoom(_env) {
+  return { allowed: true };
 }
 
 const json = (status, value) => new Response(JSON.stringify(value), {
