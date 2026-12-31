@@ -17,7 +17,8 @@ internal object TinyAsrAssets {
     val languagePacks = linkedMapOf(
         "Hindi / Marathi / Urdu" to "hi-mr-ur.tzf.gz",
         "Bengali" to "bn.tzf.gz",
-        "English / Spanish / Italian / Portuguese" to "en-es-it-pt.tzf.gz",
+        "English / Russian / Ukrainian" to "en-ru-uk.tzf.gz",
+        "Spanish / Italian / Portuguese" to "en-es-it-pt.tzf.gz",
         "Tamil / Telugu / Kannada / Malayalam" to "ta-te-kn-ml.tzf.gz"
     )
     private const val MAX_DECOMPRESSED_BYTES = 150_000_000L
