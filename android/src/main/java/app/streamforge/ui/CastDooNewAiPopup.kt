@@ -654,13 +654,7 @@ internal fun CastDooNewAiPopup(
             listState.scrollBy(1_000_000f)
         }
     }
-    // Keep the active reply visible as text reveals; never interrupt a chat without a reply.
-    LaunchedEffect(current, revealKey, revealLen) {
-        if (revealKey.isNotEmpty() && messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
-            listState.scrollBy(1_000_000f)
-        }
-    }
+    // Avoid a full list relayout for each streamed text chunk.
     // Reveal a new reply quickly in chunks (about a second at most) instead of dropping it in at once.
     LaunchedEffect(revealKey) {
         if (revealKey.isEmpty()) return@LaunchedEffect
@@ -669,9 +663,7 @@ internal fun CastDooNewAiPopup(
         while (revealLen < total) {
             kotlinx.coroutines.delay(40)
             revealLen = minOf(total, revealLen + step)
-            if (revealLen % (step * 2) < step) listState.scrollBy(1_000_000f)
         }
-        listState.scrollBy(1_000_000f)
     }
 
     BackHandler {
@@ -776,7 +768,7 @@ if (messages.isEmpty()) {
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().then(if (mode == "Agent") Modifier.background(if (black) Color(0xFF0B141A) else Color(0xFFECE5DD)) else Modifier),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            itemsIndexed(messages) { index, full ->
+                            itemsIndexed(messages, key = { index, _ -> "$current:$index" }) { index, full ->
                                 val response = results?.has(index.toString()) == true
                                 val revealing = response && revealKey == current + "#" + index && revealLen < full.length
                                 val m = if (revealing) full.take(revealLen) else full
