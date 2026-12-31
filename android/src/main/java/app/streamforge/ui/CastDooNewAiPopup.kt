@@ -524,7 +524,8 @@ internal fun CastDooNewAiPopup(
         "hi", "mr", "ur" -> "hi-mr-ur.tzf.gz"
         "bn" -> "bn.tzf.gz"
         "ta", "te", "kn", "ml" -> "ta-te-kn-ml.tzf.gz"
-        "en", "es", "it", "pt" -> "en-es-it-pt.tzf.gz"
+        "en", "ru", "uk" -> "en-ru-uk.tzf.gz"
+        "es", "it", "pt" -> "en-es-it-pt.tzf.gz"
         else -> "model.tzf"
     }
     val offlineAsrReady = TinyAsrNative.available &&
