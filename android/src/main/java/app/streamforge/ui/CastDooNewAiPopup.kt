@@ -651,6 +651,9 @@ internal fun CastDooNewAiPopup(
     // TinyASR model packs are user-imported assets, never packaged into the APK.
     val tinyAsrScope = rememberCoroutineScope()
     val tinyAsrDirectory = remember(context) { java.io.File(context.filesDir, "tinyasr").apply { mkdirs() } }
+    var tinyAsrManagerOpen by remember { mutableStateOf(false) }
+    var tinyAsrDownloadBusy by remember { mutableStateOf(false) }
+    var tinyAsrDownloadStatus by remember { mutableStateOf("") }
     var tinyAsrVadReady by remember { mutableStateOf(java.io.File(tinyAsrDirectory, "silero_vad.onnx").isFile) }
     var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
     LaunchedEffect(tinyAsrService) {
@@ -1091,7 +1094,7 @@ if (messages.isEmpty()) {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
                         }
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "TinyASR installed · manage model" else "Import TinyASR model") {
-                            tinyAsrImport.launch(arrayOf("application/octet-stream", "*/*"))
+                            tinyAsrManagerOpen = true
                         }
                         if (!keyboardVisible) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                             requestVoiceInput()
@@ -1235,6 +1238,56 @@ if (messages.isEmpty()) {
                             }
                         }
                     }
+                }
+            }
+
+            if (tinyAsrManagerOpen) Dialog(onDismissRequest = { if (!tinyAsrDownloadBusy) tinyAsrManagerOpen = false }) {
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(AiPanel).padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TinyASR offline models", color = AiText, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Choose a language pack to download manually. Models are stored on this device, not in the APK.",
+                        color = AiMuted, fontSize = 12.sp)
+                    (TinyAsrAssets.languagePacks + mapOf("Voice detection" to "silero_vad.onnx.gz")).forEach { (label, filename) ->
+                        val installed = TinyAsrAssets.installed(context, filename)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(label + if (installed) " · Saved" else "", color = AiText,
+                                fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            androidx.compose.material3.TextButton(
+                                enabled = !tinyAsrDownloadBusy,
+                                onClick = {
+                                    if (installed) {
+                                        TinyAsrAssets.delete(context, filename)
+                                        if (filename.endsWith(".tzf.gz")) tinyAsrPack = ""
+                                        else tinyAsrVadReady = false
+                                        tinyAsrDownloadStatus = "Deleted $label"
+                                    } else {
+                                        tinyAsrDownloadBusy = true
+                                        tinyAsrDownloadStatus = "Downloading $label…"
+                                        tinyAsrScope.launch {
+                                            val result = TinyAsrAssets.download(context, filename) { percent ->
+                                                tinyAsrDownloadStatus = "$label: $percent%"
+                                            }
+                                            result.onSuccess {
+                                                if (filename.endsWith(".tzf.gz")) tinyAsrPack = it.name
+                                                else tinyAsrVadReady = true
+                                                tinyAsrDownloadStatus = "$label downloaded"
+                                            }.onFailure { tinyAsrDownloadStatus = it.message ?: "Download failed" }
+                                            tinyAsrDownloadBusy = false
+                                        }
+                                    }
+                                }
+                            ) { Text(if (installed) "Delete" else "Download", color = AiBlue) }
+                        }
+                    }
+                    Text(tinyAsrDownloadStatus, color = AiMuted, fontSize = 12.sp)
+                    Text("Local TinyASR inference requires the native engine. Until installed, Android speech recognition is used.",
+                        color = AiMuted, fontSize = 11.sp)
+                    androidx.compose.material3.TextButton(onClick = {
+                        tinyAsrImport.launch(arrayOf("*/*"))
+                    }) { Text("Import model file", color = AiBlue) }
+                    androidx.compose.material3.TextButton(onClick = { tinyAsrManagerOpen = false },
+                        enabled = !tinyAsrDownloadBusy) { Text("Close", color = AiText) }
                 }
             }
 
