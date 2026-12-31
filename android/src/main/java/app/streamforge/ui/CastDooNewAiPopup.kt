@@ -518,15 +518,13 @@ internal fun CastDooNewAiPopup(
     // across provider-managed sessions; only the user's Done action sends text.
     val voiceHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var restartVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
-    // Prefer an installed TinyASR RecognitionService. Its optional models stay
-    // in the provider app, so CastDoo's APK carries no ASR native binaries.
-    val tinyAsrService = remember(context) {
-        val intent = Intent(android.speech.RecognitionService.SERVICE_INTERFACE)
-        val providers = context.packageManager.queryIntentServices(intent, 0)
-        providers.firstOrNull { info ->
-            info.serviceInfo?.packageName?.startsWith("dev.tinyasr.") == true
-        }?.serviceInfo?.let { android.content.ComponentName(it.packageName, it.name) }
-    }
+    // Native TinyASR is in-app. Prefer it only after the user downloads
+    // the VAD and a matching language pack; otherwise keep Android fallback.
+    val offlineAsrReady = TinyAsrNative.available &&
+        TinyAsrAssets.installed(context, "silero_vad.onnx.gz") &&
+        TinyAsrAssets.languagePacks.values.any { TinyAsrAssets.installed(context, it) }
+    val tinyAsrService = if (offlineAsrReady)
+        android.content.ComponentName(context, TinyAsrRecognitionService::class.java) else null
     val recognizer = remember(context, tinyAsrService) {
         when {
             tinyAsrService != null -> SpeechRecognizer.createSpeechRecognizer(context, tinyAsrService)
@@ -605,6 +603,7 @@ internal fun CastDooNewAiPopup(
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocale.language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
@@ -1093,7 +1092,7 @@ if (messages.isEmpty()) {
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
                         }
-                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "TinyASR installed · manage model" else "Import TinyASR model") {
+                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "Offline TinyASR · manage models" else "Download TinyASR models") {
                             tinyAsrManagerOpen = true
                         }
                         if (!keyboardVisible) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
