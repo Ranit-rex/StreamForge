@@ -961,8 +961,9 @@ if (messages.isEmpty()) {
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp)
                         .clip(RoundedCornerShape(28.dp)).background(AiPanel).animateContentSize().padding(horizontal = 6.dp, vertical = 4.dp),
                 ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(value = draft, onValueChange = { draft = it },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp),
                         textStyle = TextStyle(color = AiText, fontSize = 16.sp, lineHeight = 22.sp),
                         cursorBrush = SolidColor(AiBlue), maxLines = 5,
                         decorationBox = { field ->
@@ -977,6 +978,14 @@ if (messages.isEmpty()) {
                                 field()
                             }
                         })
+                        val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
+                        val sendFill by androidx.compose.animation.animateColorAsState(if (canSend) actionColor else AiPanelHigh, label = "send")
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(sendFill)
+                            .aiClickable(enabled = canSend) { if (voiceSessionActive) finishVoiceInput(false); if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
+                            Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
+                                tint = if (canSend) Color.White else AiMuted)
+                        }
+                    }
                     val compactComposer = keyboardVisible || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 440
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
@@ -1010,14 +1019,6 @@ if (messages.isEmpty()) {
                         }
                         if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
                             modifier = Modifier.clickable { finishVoiceInput(true) }.padding(horizontal = 6.dp))
-                        val canSend = (draft.isNotBlank() || ((mode == "Chat" || mode == "Agent") && selectedImage != null)) && !aiBusy
-                        val sendFill by androidx.compose.animation.animateColorAsState(if (canSend) actionColor else AiPanelHigh, label = "send")
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(sendFill)
-                            .aiClickable(enabled = canSend) { if (voiceSessionActive) finishVoiceInput(false); if (mode == "Chat" || mode == "Agent") askAi(draft.trim()) else submit(draft) }, contentAlignment = Alignment.Center) {
-                            Icon(CreatorIcons.ArrowUp, if (mode == "Notes") "Save note" else "Submit command",
-                                tint = if (canSend) Color.White else AiMuted)
-                        }
-                        Spacer(Modifier.width(4.dp))
                     }
                 }
             // Compact icon-only navigation; hidden while typing.
