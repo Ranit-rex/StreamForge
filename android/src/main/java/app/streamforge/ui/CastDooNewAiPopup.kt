@@ -636,26 +636,49 @@ internal fun CastDooNewAiPopup(
     var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
     val tinyAsrImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val filename = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
-            if (!filename.endsWith(".tzf", ignoreCase = true)) {
-                toast = "Import a decompressed TinyASR .tzf model file"
-            } else {
-                tinyAsrScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    val target = java.io.File(tinyAsrDirectory, "model.tzf")
-                    val temporary = java.io.File(tinyAsrDirectory, "model.tzf.part")
-                    val result = runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            temporary.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("Unable to open model")
-                        require(temporary.length() in 1_000_000L..150_000_000L) { "Unexpected model size" }
-                        require(temporary.renameTo(target)) { "Unable to save model" }
-                        target.name
+            tinyAsrScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val temporary = java.io.File(tinyAsrDirectory, "model.tzf.part")
+                val target = java.io.File(tinyAsrDirectory, "model.tzf")
+                val result = runCatching {
+                    val displayName = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                        null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }.orEmpty()
+                    require(displayName.endsWith(".tzf", true) || displayName.endsWith(".tzf.gz", true)) {
+                        "Select a TinyASR .tzf or .tzf.gz model"
                     }
-                    if (result.isFailure) temporary.delete()
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        result.onSuccess { tinyAsrPack = it; toast = "TinyASR model imported (recognition engine pending)" }
-                            .onFailure { toast = "TinyASR import failed: ${it.message}" }
+                    context.contentResolver.openInputStream(uri)?.use { raw ->
+                        val input = if (displayName.endsWith(".gz", true)) java.util.zip.GZIPInputStream(raw) else raw
+                        input.use { stream ->
+                            temporary.outputStream().buffered().use { output ->
+                                val buffer = ByteArray(65536)
+                                var total = 0L
+                                while (true) {
+                                    val count = stream.read(buffer)
+                                    if (count < 0) break
+                                    total += count
+                                    require(total <= 150_000_000L) { "Model exceeds storage limit" }
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                    } ?: error("Cannot open model file")
+                    require(temporary.length() >= 1_000_000L) { "Model is too small" }
+                    temporary.inputStream().use { input ->
+                        val header = ByteArray(4)
+                        require(input.read(header) == 4 && header[0] == 'T'.code.toByte() &&
+                            header[1] == 'Z'.code.toByte() && header[2] == 'F'.code.toByte()) {
+                            "Invalid TinyASR model header"
+                        }
                     }
+                    java.nio.file.Files.move(temporary.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    target.name
+                }
+                if (result.isFailure) temporary.delete()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    result.onSuccess { tinyAsrPack = it; toast = "TinyASR pack ready; native engine not installed yet" }
+                        .onFailure { toast = "Model import failed: ${it.message}" }
                 }
             }
         }
