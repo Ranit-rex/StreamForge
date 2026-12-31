@@ -905,7 +905,7 @@ if (messages.isEmpty()) {
                                         if (elapsed >= 0L) Text("Replied in ${"%.1f".format(java.util.Locale.US, elapsed / 1000.0)}s",
                                             color = AiMuted, fontSize = 10.sp)
                                     }
-                                    if (m.contains("content://")) m.chatLines(chats, ).filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
+                                    if (m.contains("content://")) m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
                                         Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
                                             launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                         }.padding(12.dp))
