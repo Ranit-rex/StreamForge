@@ -977,6 +977,7 @@ if (messages.isEmpty()) {
                                 field()
                             }
                         })
+                    val compactComposer = keyboardVisible || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 440
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Paperclip, "Attach image") {
                             imagePicker.launch("image/*")
@@ -985,7 +986,7 @@ if (messages.isEmpty()) {
                         } else iconButton(CreatorIcons.Paperclip, "Attach a file to a note") {
                             runCatching { file.launch(arrayOf("*/*")) }.onFailure { toast = "File picker unavailable" }
                         }
-                        if (mode == "Chat" || mode == "Agent") {
+                        if (!compactComposer && (mode == "Chat" || mode == "Agent")) {
                             val level = AiEffortLevels.indexOf(thinking).coerceAtLeast(0)
                             Row(
                                 Modifier.clip(CircleShape).background(if (effortOpen) AiPanelHigh else Color.Transparent)
@@ -1001,10 +1002,10 @@ if (messages.isEmpty()) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        if (mode == "Chat" || mode == "Agent") iconButton(CreatorIcons.Waveform, "Live voice chat") {
+                        if (!compactComposer && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
                         }
-                        iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
+                        if (!compactComposer) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                             requestVoiceInput()
                         }
                         if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
