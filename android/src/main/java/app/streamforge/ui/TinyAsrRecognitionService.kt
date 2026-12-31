@@ -34,7 +34,18 @@ class TinyAsrRecognitionService : RecognitionService() {
             return
         }
         val dir = File(filesDir, "tinyasr")
-        val model = File(dir, "model.tzf")
+        val locale = intent?.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE)
+            ?: java.util.Locale.getDefault().language
+        val lang = locale.substringBefore('-').lowercase()
+        val modelName = when (lang) {
+            "hi", "mr", "ur" -> "hi-mr-ur.tzf"
+            "bn" -> "bn.tzf"
+            "ta", "te", "kn", "ml" -> "ta-te-kn-ml.tzf"
+            "en", "es", "it", "pt" -> "en-es-it-pt.tzf"
+            else -> "model.tzf"
+        }
+        val selected = File(dir, modelName)
+        val model = if (selected.isFile) selected else File(dir, "model.tzf")
         val vad = File(dir, "silero_vad.onnx")
         if (!model.isFile || !vad.isFile) {
             callback.error(SpeechRecognizer.ERROR_CLIENT)
@@ -44,12 +55,10 @@ class TinyAsrRecognitionService : RecognitionService() {
             callback.error(SpeechRecognizer.ERROR_RECOGNIZER_BUSY)
             return
         }
-        val locale = intent?.getStringExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE)
-            ?: java.util.Locale.getDefault().language
         worker = thread(name = "CastDoo-TinyASR") {
             var record: AudioRecord? = null
             try {
-                val error = TinyAsrNative.open(model.absolutePath, vad.absolutePath, locale.substringBefore('-'))
+                val error = TinyAsrNative.open(model.absolutePath, vad.absolutePath, lang)
                 if (error.isNotEmpty()) throw IllegalStateException(error)
                 val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 require(minBuffer > 0)
