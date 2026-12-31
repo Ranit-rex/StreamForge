@@ -389,8 +389,10 @@ fun PartyVoicePanel(modifier: Modifier = Modifier) {
             // One lobby snapshot comes from the central API; joins go directly to the owning server.
             val result = runCatching {
                 // One lobby request to the control plane; it aggregates server indexes.
-                val aggregate = voiceRequest(PARTY_CONTROL_API, "/api/public/party/rooms")
-                val indexes = listOf(PARTY_CONTROL_API to aggregate)
+                val indexes = listOf(CLOUDFLARE_CF1_API, CLOUDFLARE_CF2_API, CLOUDFLARE_SENTINEL_API).mapNotNull { endpoint ->
+                    runCatching { endpoint to voiceRequest(endpoint, "/api/voice/rooms") }.getOrNull()
+                }
+                if (indexes.isEmpty()) throw IllegalStateException("Party servers are unavailable")
                 val parsedRooms = mutableListOf<VoiceRoom>()
                 for ((indexEndpoint, response) in indexes) {
                     val array = response.optJSONArray("rooms") ?: continue
