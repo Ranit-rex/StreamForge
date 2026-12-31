@@ -631,6 +631,7 @@ internal fun CastDooNewAiPopup(
         } else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
     // TinyASR model packs are user-imported assets, never packaged into the APK.
+    val tinyAsrScope = rememberCoroutineScope()
     val tinyAsrDirectory = remember(context) { java.io.File(context.filesDir, "tinyasr").apply { mkdirs() } }
     var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
     val tinyAsrImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -639,7 +640,7 @@ internal fun CastDooNewAiPopup(
             if (!filename.endsWith(".tzf", ignoreCase = true)) {
                 toast = "Import a decompressed TinyASR .tzf model file"
             } else {
-                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                tinyAsrScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     val target = java.io.File(tinyAsrDirectory, "model.tzf")
                     val temporary = java.io.File(tinyAsrDirectory, "model.tzf.part")
                     val result = runCatching {
