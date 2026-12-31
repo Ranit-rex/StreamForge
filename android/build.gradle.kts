@@ -27,6 +27,7 @@ android {
   targetSdk = 37
   versionCode = streamforgeBuildNumber
   versionName = streamforgeVersionName
+  externalNativeBuild { cmake { abiFilters += setOf("arm64-v8a") } }
   // Ship ARM Android devices; exclude desktop/emulator x86 native libraries from the Play AAB.
   if (!streamforgeApkAbiSplit) ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a") }
   buildConfigField("String", "APP_TRACK", "\"$streamforgeAppTrack\"")
@@ -65,6 +66,9 @@ android {
  }
  // App Bundles already generate device-specific ABI splits. Avoid forcing an ARM64-only
  // APK set so universal/converter installs and other supported devices receive their ABI.
+ externalNativeBuild {
+  cmake { path = file("src/main/cpp/CMakeLists.txt") }
+ }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
  if (streamforgeApkAbiSplit) {
