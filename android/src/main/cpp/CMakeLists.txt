@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(castdoo_tinyasr C)
+add_library(tinyasr STATIC IMPORTED)
+set_target_properties(tinyasr PROPERTIES IMPORTED_LOCATION "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libtinyasr.a")
+add_library(castdoo_tinyasr SHARED tinyasr_jni.c)
+target_include_directories(castdoo_tinyasr PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(castdoo_tinyasr PRIVATE tinyasr log m)
