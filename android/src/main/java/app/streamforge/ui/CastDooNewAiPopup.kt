@@ -520,9 +520,16 @@ internal fun CastDooNewAiPopup(
     var restartVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
     // Native TinyASR is in-app. Prefer it only after the user downloads
     // the VAD and a matching language pack; otherwise keep Android fallback.
+    val activeAsrPack = when (speechLocale.language.lowercase()) {
+        "hi", "mr", "ur" -> "hi-mr-ur.tzf.gz"
+        "bn" -> "bn.tzf.gz"
+        "ta", "te", "kn", "ml" -> "ta-te-kn-ml.tzf.gz"
+        "en", "es", "it", "pt" -> "en-es-it-pt.tzf.gz"
+        else -> "model.tzf"
+    }
     val offlineAsrReady = TinyAsrNative.available &&
         TinyAsrAssets.installed(context, "silero_vad.onnx.gz") &&
-        TinyAsrAssets.languagePacks.values.any { TinyAsrAssets.installed(context, it) }
+        TinyAsrAssets.installed(context, activeAsrPack)
     val tinyAsrService = if (offlineAsrReady)
         android.content.ComponentName(context, TinyAsrRecognitionService::class.java) else null
     val recognizer = remember(context, tinyAsrService) {
