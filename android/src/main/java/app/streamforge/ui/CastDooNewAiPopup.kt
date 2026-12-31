@@ -1008,10 +1008,10 @@ if (messages.isEmpty()) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        if (!compactComposer && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
+                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
                         }
-                        if (!compactComposer) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
+                        if (!keyboardVisible) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                             requestVoiceInput()
                         }
                         if (voiceSessionActive) Text("Done", color = AiBlue, fontSize = 13.sp,
