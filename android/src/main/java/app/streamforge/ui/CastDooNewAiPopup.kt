@@ -131,13 +131,18 @@ internal fun CastDooNewAiPopup(
     var input by remember(panel) { mutableStateOf(if (panel == "AI instructions") prefs.getString("ai_instructions", "") ?: "" else "") }
     var toast by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
-    val chats = data.optJSONObject("chats") ?: JSONObject()
-    val recents = chats.keys().asSequence().sortedByDescending { chats.getJSONObject(it).optLong("time") }.toList()
-    fun lines(id: String): List<String> {
-        val array = chats.optJSONObject(id)?.optJSONArray("notes") ?: return emptyList()
-        return List(array.length()) { array.getString(it) }
+    // JSON parsing and sorting must not run again on every keystroke, animation
+    // frame, streaming token, or speech-recognition partial result.
+    val chats = remember(data) { data.optJSONObject("chats") ?: JSONObject() }
+    val recents = remember(chats) {
+        chats.keys().asSequence()
+            .sortedByDescending { chats.optJSONObject(it)?.optLong("time") ?: 0L }
+            .toList()
     }
-    val messages = lines(current)
+    val messages = remember(chats, current) {
+        val array = chats.optJSONObject(current)?.optJSONArray("notes")
+        if (array == null) emptyList() else List(array.length()) { array.optString(it) }
+    }
     fun save(change: (JSONObject) -> Unit) {
         val next = JSONObject(data.toString())
         change(next)
