@@ -111,7 +111,7 @@ jobs:
           TOOLCHAIN="$NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android26-clang"
           cd "$RUNNER_TEMP/tinyasr"
-          cargo build --locked --release --target aarch64-linux-android --features c-api
+          cargo build --release --target aarch64-linux-android --features c-api
           mkdir -p "$GITHUB_WORKSPACE/android/src/main/cpp/prebuilt/arm64-v8a" "$GITHUB_WORKSPACE/android/src/main/cpp/include"
           cp target/aarch64-linux-android/release/libtinyasr.a "$GITHUB_WORKSPACE/android/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a"
           cp include/tinyasr.h "$GITHUB_WORKSPACE/android/src/main/cpp/include/tinyasr.h"
