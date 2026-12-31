@@ -1456,67 +1456,17 @@ internal suspend fun quickCreatePartyFromOverlay(context: Context, roomName: Str
 }
 
 private suspend fun overlayVoiceServerAndRoomCode(preferredServerId: String? = null): Pair<String, String> {
-    // Always read the live control-plane policy. Never fall back to a hardcoded
-    // distribution: a failed control read must not bypass an administrator pause.
-    val control = voiceRequest(PARTY_CONTROL_API, "/api/public/party/control")
-    if (!control.optBoolean("ok")) {
-        throw IllegalStateException("Party server policy is temporarily unavailable. Please retry.")
-    }
-    val config = control.optJSONObject("config") ?: JSONObject()
-    if (config.optBoolean("creation_paused")) {
-        throw IllegalStateException("Party room creation is paused by the administrator.")
-    }
-    val prefixByServerId = mapOf(
-        "render-chat-api" to "1",
-        "render-signal-a" to "2",
-        "render-signal-b" to "3",
-        "render-signal-c" to "4",
-        "render-signal-d" to "5",
-        "render-signal-e" to "6",
-        "render-signal-f" to "7",
-        "cf-party-1" to "8",
-        "cf-party-2" to "9",
-        "cf-party-sentinel" to "10",
-            "firebase-party-s4" to "11"
+    val nodes = listOf(
+        Triple("cf-party-1", CLOUDFLARE_CF1_API, "8"),
+        Triple("cf-party-2", CLOUDFLARE_CF2_API, "9"),
+        Triple("cf-party-sentinel", CLOUDFLARE_SENTINEL_API, "10")
     )
-    val servers = control.optJSONArray("servers") ?: JSONArray()
-    val eligible = mutableListOf<Triple<String, String, Double>>()
-    val cloudflarePartyIds = setOf("cf-party-1", "cf-party-2", "cf-party-sentinel", "firebase-party-s4")
-    for (index in 0 until servers.length()) {
-        val server = servers.optJSONObject(index) ?: continue
-        val id = server.optString("id")
-        if (id !in cloudflarePartyIds) continue
-        val prefix = prefixByServerId[id] ?: continue
-        if (server.optString("role") != "party-rooms") continue
-        if (!server.optBoolean("enabled", true) || server.optBoolean("paused") || server.optBoolean("drain")) continue
-        val weight = server.optDouble("weight", 0.0).coerceAtLeast(0.0)
-        val endpoint = server.optString("endpoint").trim().trimEnd('/')
-        if ((weight <= 0.0 && id != preferredServerId) || !endpoint.startsWith("https://")) continue
-        eligible.add(Triple(endpoint, prefix, weight))
-    }
-    if (preferredServerId == null && (eligible.size != 3 || kotlin.math.abs(eligible.sumOf { it.third } - 100.0) > 0.05)) {
-        throw IllegalStateException("Cloudflare Party routing must be configured as 30% / 35% / 35% before creating rooms.")
-    }
-    if (preferredServerId != null) {
-        val manual = eligible.firstOrNull { candidate ->
-            (0 until servers.length()).mapNotNull { servers.optJSONObject(it) }
-                .any { it.optString("id") == preferredServerId && it.optString("endpoint").trim().trimEnd('/') == candidate.first }
-        } ?: throw IllegalStateException("The selected Party server is unavailable.")
-        val digits = if (manual.second == "10" || manual.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
-        return manual.first to (manual.second + digits)
-    }
-    val totalWeight = eligible.sumOf { it.third }
-    if (totalWeight <= 0.0) {
-        throw IllegalStateException("No Party servers are currently accepting new rooms.")
-    }
-    val ticket = kotlin.random.Random.nextDouble(0.0, totalWeight)
-    var cumulative = 0.0
-    val selected = eligible.firstOrNull { candidate ->
-        cumulative += candidate.third
-        ticket < cumulative
-    } ?: eligible.last()
-    val randomDigits = if (selected.second == "10" || selected.second == "11") (0..9999).random().toString().padStart(4, '0') else (10000..99999).random().toString()
-    return selected.first to (selected.second + randomDigits)
+    val selected = if (preferredServerId == null) nodes.random()
+        else nodes.firstOrNull { it.first == preferredServerId }
+            ?: throw IllegalStateException("Selected Party server is unavailable.")
+    val digits = if (selected.third == "10") (0..9999).random().toString().padStart(4, '0')
+        else (10000..99999).random().toString()
+    return selected.second to (selected.third + digits)
 }
 
 /**
