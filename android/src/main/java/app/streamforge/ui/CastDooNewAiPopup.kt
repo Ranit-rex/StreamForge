@@ -651,6 +651,7 @@ internal fun CastDooNewAiPopup(
     // TinyASR model packs are user-imported assets, never packaged into the APK.
     val tinyAsrScope = rememberCoroutineScope()
     val tinyAsrDirectory = remember(context) { java.io.File(context.filesDir, "tinyasr").apply { mkdirs() } }
+    var tinyAsrVadReady by remember { mutableStateOf(java.io.File(tinyAsrDirectory, "silero_vad.onnx").isFile) }
     var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
     LaunchedEffect(tinyAsrService) {
         if (tinyAsrService != null) {
@@ -661,15 +662,15 @@ internal fun CastDooNewAiPopup(
     val tinyAsrImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             tinyAsrScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                val temporary = java.io.File(tinyAsrDirectory, "model.tzf.part")
-                val target = java.io.File(tinyAsrDirectory, "model.tzf")
+                val temporary = java.io.File(tinyAsrDirectory, "import.part")
                 val result = runCatching {
                     val displayName = context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
                         null, null, null)?.use { cursor ->
                         if (cursor.moveToFirst()) cursor.getString(0) else null
                     }.orEmpty()
-                    require(displayName.endsWith(".tzf", true) || displayName.endsWith(".tzf.gz", true)) {
-                        "Select a TinyASR .tzf or .tzf.gz model"
+                    val isVad = displayName.equals("silero_vad.onnx", true) || displayName.equals("silero_vad.onnx.gz", true)
+                    require(isVad || displayName.endsWith(".tzf", true) || displayName.endsWith(".tzf.gz", true)) {
+                        "Select a .tzf model or silero_vad.onnx file"
                     }
                     context.contentResolver.openInputStream(uri)?.use { raw ->
                         val input = if (displayName.endsWith(".gz", true)) java.util.zip.GZIPInputStream(raw) else raw
@@ -688,20 +689,21 @@ internal fun CastDooNewAiPopup(
                         }
                     } ?: error("Cannot open model file")
                     require(temporary.length() >= 1_000_000L) { "Model is too small" }
-                    temporary.inputStream().use { input ->
+                    if (!isVad) temporary.inputStream().use { input ->
                         val header = ByteArray(4)
                         require(input.read(header) == 4 && header[0] == 'T'.code.toByte() &&
                             header[1] == 'Z'.code.toByte() && header[2] == 'F'.code.toByte()) {
                             "Invalid TinyASR model header"
                         }
                     }
+                    val target = java.io.File(tinyAsrDirectory, if (isVad) "silero_vad.onnx" else "model.tzf")
                     java.nio.file.Files.move(temporary.toPath(), target.toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING)
                     target.name
                 }
                 if (result.isFailure) temporary.delete()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    result.onSuccess { tinyAsrPack = it; toast = "TinyASR pack ready; native engine not installed yet" }
+                    result.onSuccess { if (it.endsWith(".onnx")) tinyAsrVadReady = true else tinyAsrPack = it; toast = "TinyASR asset saved; native engine not installed yet" }
                         .onFailure { toast = "Model import failed: ${it.message}" }
                 }
             }
