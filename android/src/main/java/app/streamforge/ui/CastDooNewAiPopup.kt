@@ -86,6 +86,11 @@ import com.google.firebase.auth.FirebaseAuth
 import org.json.JSONArray
 import org.json.JSONObject
 
+private fun chatLines(chats: JSONObject, id: String): List<String> {
+    val array = chats.optJSONObject(id)?.optJSONArray("notes") ?: return emptyList()
+    return List(array.length()) { array.optString(it) }
+}
+
 private const val NewAiName = "CastDoo AI"
 
 private data class NewAiMenuItem(val label: String, val icon: ImageVector)
@@ -900,7 +905,7 @@ if (messages.isEmpty()) {
                                         if (elapsed >= 0L) Text("Replied in ${"%.1f".format(java.util.Locale.US, elapsed / 1000.0)}s",
                                             color = AiMuted, fontSize = 10.sp)
                                     }
-                                    if (m.contains("content://")) m.lines().filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
+                                    if (m.contains("content://")) m.chatLines(chats, ).filter { line -> line.startsWith("content://") && context.contentResolver.persistedUriPermissions.any { it.isReadPermission && it.uri.toString() == line } }.forEach { ref ->
                                         Text("Open attachment", color = AiBlue, modifier = Modifier.clickable {
                                             launch(Intent(Intent.ACTION_VIEW, Uri.parse(ref)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
                                         }.padding(12.dp))
@@ -1179,7 +1184,7 @@ if (messages.isEmpty()) {
                             item { Text("Chats", color = AiMuted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 6.dp)) }
                             if (recents.isEmpty()) item { Text("No chats yet. Start one with New chat.", color = AiMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 6.dp)) }
                             items(recents) { id ->
-                                Text(lines(id).firstOrNull().orEmpty(), color = AiText, maxLines = 1,
+                                Text(chatLines(chats, id).firstOrNull().orEmpty(), color = AiText, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(14.dp))
                                         .aiClickable { openChat(id) }.padding(horizontal = 12.dp, vertical = 11.dp))
@@ -1357,14 +1362,14 @@ if (messages.isEmpty()) {
                         }
                         "Search chats" -> {
                             field()
-                            val hits = recents.filter { id -> lines(id).any { it.contains(value, true) } }
+                            val hits = recents.filter { id -> chatLines(chats, id).any { it.contains(value, true) } }
                             if (hits.isEmpty()) AiNote(ai, "No matching chats")
-                            hits.forEach { id -> action(lines(id).first { it.contains(value, true) }.take(100), subtitle = null) { openChat(id) } }
+                            hits.forEach { id -> action(chatLines(chats, id).first { it.contains(value, true) }.take(100), subtitle = null) { openChat(id) } }
                         }
                         "Usage & limits" -> {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 AiStat(ai, "${recents.size}", "Chats", Modifier.weight(1f))
-                                AiStat(ai, "${recents.sumOf { lines(it).size }}", "Notes", Modifier.weight(1f))
+                                AiStat(ai, "${recents.sumOf { chatLines(chats, it).size }}", "Notes", Modifier.weight(1f))
                                 AiStat(ai, "${data.toString().toByteArray().size / 1024} KB", "Saved here", Modifier.weight(1f))
                             }
                             AiNote(ai, "Commands run locally on this phone. No model credits used.")
@@ -1377,9 +1382,9 @@ if (messages.isEmpty()) {
                                 draft = "Project • $value"
                                 send()
                             }
-                            val projects = recents.filter { lines(it).firstOrNull()?.startsWith("Project • ") == true }
+                            val projects = recents.filter { chatLines(chats, it).firstOrNull()?.startsWith("Project • ") == true }
                             if (projects.isEmpty()) AiNote(ai, "No projects yet. Name one above to start.")
-                            projects.forEach { id -> action(lines(id).first().removePrefix("Project • "), CreatorIcons.FolderOpen) { openChat(id) } }
+                            projects.forEach { id -> action(chatLines(chats, id).first().removePrefix("Project • "), CreatorIcons.FolderOpen) { openChat(id) } }
                         }
                         "Upcoming" -> {
                             field()
