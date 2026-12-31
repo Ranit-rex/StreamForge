@@ -630,6 +630,35 @@ internal fun CastDooNewAiPopup(
             startVoiceInput()
         } else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
     }
+    // TinyASR model packs are user-imported assets, never packaged into the APK.
+    val tinyAsrDirectory = remember(context) { java.io.File(context.filesDir, "tinyasr").apply { mkdirs() } }
+    var tinyAsrPack by remember { mutableStateOf(tinyAsrDirectory.listFiles()?.firstOrNull { it.extension == "tzf" }?.name.orEmpty()) }
+    val tinyAsrImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val filename = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':').orEmpty()
+            if (!filename.endsWith(".tzf", ignoreCase = true)) {
+                toast = "Import a decompressed TinyASR .tzf model file"
+            } else {
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val target = java.io.File(tinyAsrDirectory, "model.tzf")
+                    val temporary = java.io.File(tinyAsrDirectory, "model.tzf.part")
+                    val result = runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            temporary.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("Unable to open model")
+                        require(temporary.length() in 1_000_000L..150_000_000L) { "Unexpected model size" }
+                        require(temporary.renameTo(target)) { "Unable to save model" }
+                        target.name
+                    }
+                    if (result.isFailure) temporary.delete()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        result.onSuccess { tinyAsrPack = it; toast = "TinyASR model imported (recognition engine pending)" }
+                            .onFailure { toast = "TinyASR import failed: ${it.message}" }
+                    }
+                }
+            }
+        }
+    }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) selectedImage = uri
     }
@@ -1010,6 +1039,9 @@ if (messages.isEmpty()) {
                         Spacer(Modifier.weight(1f))
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
                             voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
+                        }
+                        if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, "Import TinyASR model") {
+                            tinyAsrImport.launch(arrayOf("application/octet-stream", "*/*"))
                         }
                         if (!keyboardVisible) iconButton(CreatorIcons.Microphone, if (voiceSessionActive) "Pause dictation" else "Start dictation") {
                             requestVoiceInput()
