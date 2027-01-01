@@ -314,7 +314,10 @@ internal fun CastDooNewAiPopup(
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
     fun addAiReply(chatId: String, reply: String, elapsed: Long) {
-        val chat = chats.optJSONObject(chatId) ?: return
+        // Async callbacks must read the latest workspace snapshot, not the
+        // 'chats' object captured by the composition that started the request.
+        val latestChats = JSONObject(data.optJSONObject("chats")?.toString() ?: "{}")
+        val chat = latestChats.optJSONObject(chatId) ?: return
         val notes = chat.optJSONArray("notes") ?: return
         val index = notes.length()
         val results = chat.optJSONObject("results") ?: JSONObject()
@@ -330,7 +333,11 @@ internal fun CastDooNewAiPopup(
             tts.speak(reply.take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
         }
         chat.put("notes", notes).put("results", results).put("timings", timings)
-        save { it.put("chats", chats.put(chatId, chat.put("time", System.currentTimeMillis()))) }
+        save { workspace ->
+            val updatedChats = JSONObject(workspace.optJSONObject("chats")?.toString() ?: "{}")
+            updatedChats.put(chatId, chat.put("time", System.currentTimeMillis()))
+            workspace.put("chats", updatedChats)
+        }
     }
     fun imageFile(name: String): java.io.File =
         java.io.File(context.filesDir, "elora_chat_images").apply { mkdirs() }.resolve(name)
