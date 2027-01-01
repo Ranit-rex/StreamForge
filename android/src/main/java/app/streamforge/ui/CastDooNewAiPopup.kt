@@ -139,12 +139,14 @@ internal fun CastDooNewAiPopup(
     // JSON parsing and sorting must not run again on every keystroke, animation
     // frame, streaming token, or speech-recognition partial result.
     val chats = remember(data) { data.optJSONObject("chats") ?: JSONObject() }
-    val recents = remember(chats) {
+    // save() replaces data but can reuse the mutable chats object.
+    // Invalidate both snapshots on each workspace save, including async replies.
+    val recents = remember(data) {
         chats.keys().asSequence()
             .sortedByDescending { chats.optJSONObject(it)?.optLong("time") ?: 0L }
             .toList()
     }
-    val messages = remember(chats, current) {
+    val messages = remember(data, current) {
         val array = chats.optJSONObject(current)?.optJSONArray("notes")
         if (array == null) emptyList() else List(array.length()) { array.optString(it) }
     }
