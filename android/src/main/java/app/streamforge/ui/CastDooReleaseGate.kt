@@ -110,10 +110,10 @@ private suspend fun fetchRelease(track: String): ReleaseInfo? = withContext(Disp
     }.getOrNull()
 }
 
-private val CastDooNavy = Color(0xFF0A101B)
-private val CastDooPanel = Color(0xFF121E2D)
-private val CastDooCyan = Color(0xFF53D7FF)
-private val CastDooMuted = Color(0xFFA8B6C8)
+private val CastDooNavy = CastDooPalette.LightBackground
+private val CastDooPanel = CastDooPalette.Surface
+private val CastDooCyan = CastDooPalette.Accent
+private val CastDooMuted = CastDooPalette.Muted
 
 @Composable
 fun CastDooReleaseGate(content: @Composable () -> Unit) {
@@ -182,11 +182,11 @@ private fun ReleaseGateBackdrop() {
 
 @Composable
 private fun CastDooVerificationScreen(onRetry: () -> Unit) {
-    Surface(Modifier.fillMaxSize(), color = CastDooNavy) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(Modifier.fillMaxSize().padding(26.dp), verticalArrangement = Arrangement.Center) {
-            Text("CASTDOO", color = CastDooCyan, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(18.dp))
-            Text("Can't verify this app version", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text("Can't verify this app version", color = CastDooPalette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
             Text("Connect to the internet and try again. CastDoo needs to verify the supported version before opening.", color = CastDooMuted, fontSize = 14.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(22.dp))
@@ -204,15 +204,15 @@ private fun CastDooUpdateScreen(
     onUpdate: () -> Unit,
     onContinue: (() -> Unit)? = null
 ) {
-    Surface(Modifier.fillMaxSize(), color = CastDooNavy) {
+    Box(Modifier.fillMaxSize().castDooAmbientMotion(baseColor = CastDooNavy)) {
         Column(
             Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.Start
         ) {
-            Spacer(Modifier.height(24.dp))
-            Text("CASTDOO", color = CastDooCyan, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+            CastDooWordmark(fontSize = 20.sp, textColor = CastDooPalette.Text)
             Spacer(Modifier.height(22.dp))
-            Surface(color = Color(0xFF163449), shape = RoundedCornerShape(18.dp)) {
+            Spacer(Modifier.height(22.dp))
+            Surface(color = CastDooPalette.SurfaceRaised, shape = RoundedCornerShape(14.dp)) {
                 Text(
                     if (mandatory) "REQUIRED UPDATE" else "NEW VERSION AVAILABLE",
                     Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -222,7 +222,7 @@ private fun CastDooUpdateScreen(
             Spacer(Modifier.height(18.dp))
             Text(
                 if (mandatory) "Update CastDoo to continue" else "A better CastDoo is ready",
-                color = Color.White, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
+                color = CastDooPalette.Text, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(10.dp))
             Text(
@@ -237,18 +237,18 @@ private fun CastDooUpdateScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text("Latest version", color = CastDooMuted, fontSize = 12.sp)
-                            Text(release.versionName.ifBlank { "CastDoo" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(release.versionName.ifBlank { "CastDoo" }, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("Version code", color = CastDooMuted, fontSize = 12.sp)
                             Text(release.latestVersionCode.toString(), color = CastDooCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    HorizontalDivider(color = Color(0xFF26384B))
+                    HorizontalDivider(color = CastDooPalette.Surface)
                     Text("WHAT'S NEW", color = CastDooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text(
                         release.releaseNotes.ifBlank { "Performance improvements, stability updates and refinements." },
-                        color = Color(0xFFE5EDF6), fontSize = 14.sp, lineHeight = 21.sp
+                        color = CastDooPalette.Text, fontSize = 14.sp, lineHeight = 21.sp
                     )
                     Text("Installed version code: $installedCode", color = CastDooMuted, fontSize = 11.sp)
                 }
@@ -258,14 +258,14 @@ private fun CastDooUpdateScreen(
                 onClick = onUpdate,
                 enabled = updateEnabled,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = Color(0xFF06121C))
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = CastDooCyan, contentColor = CastDooPalette.LightSurface)
             ) {
                 Text("Download update", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             if (!updateEnabled) {
                 Spacer(Modifier.height(8.dp))
-                Text("The update link is not available yet. Please contact support.", color = Color(0xFFFFB86B), fontSize = 12.sp)
+                Text("The update link is not available yet. Please contact support.", color = CastDooPalette.Warning, fontSize = 12.sp)
             }
             if (!mandatory && onContinue != null) {
                 Spacer(Modifier.height(10.dp))

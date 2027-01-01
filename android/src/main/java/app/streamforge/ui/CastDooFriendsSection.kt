@@ -94,7 +94,7 @@ fun CastDooFriendsSection() {
         title = { Text("Add a friend") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Enter their 5 character CastDoo ID. You can have up to 6 friends.", color = Color(0xFF9BAABD), fontSize = 12.sp)
+                Text("Enter their 5 character CastDoo ID. You can have up to 6 friends.", color = CastDooPalette.Muted, fontSize = 12.sp)
                 OutlinedTextField(
                     value = addCode,
                     onValueChange = { addCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(5) },
@@ -188,16 +188,16 @@ fun CastDooFriendsSection() {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("FRIENDS", color = Color(0xFF55D6FF), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-                Text("${friends.size} / 6 friends", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("FRIENDS", color = CastDooPalette.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                Text("${friends.size} / 6 friends", color = CastDooPalette.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
-            Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF55D6FF), contentColor = Color(0xFF07131B))) {
+            Button(onClick = { showAdd = true }, enabled = friends.size < 6, colors = ButtonDefaults.buttonColors(containerColor = CastDooPalette.Accent, contentColor = CastDooPalette.LightSurface)) {
                 Text("＋ Add friend")
             }
         }
         if (friends.isEmpty()) {
-            Surface(color = Color(0xFF151F2B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Text("Your friend list is empty. Add someone using their CastDoo ID.", Modifier.padding(14.dp), color = Color(0xFF9BAABD), fontSize = 12.sp)
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Text("Your friend list is empty. Add someone using their CastDoo ID.", Modifier.padding(14.dp), color = CastDooPalette.Muted, fontSize = 12.sp)
             }
         }
         friends.forEach { friend ->
@@ -207,11 +207,11 @@ fun CastDooFriendsSection() {
                     db.collection("friendships").document(friend.id).delete()
                         .addOnSuccessListener { busyId = ""; feedback = "Friend removed." }
                         .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not remove friend." }
-                }) { Text("Remove", color = Color(0xFFFF9292), fontSize = 11.sp) }
+                }) { Text("Remove", color = CastDooPalette.Danger, fontSize = 11.sp) }
             })
         }
         if (incoming.isNotEmpty()) {
-            Text("FRIEND REQUESTS", color = Color(0xFF9BAABD), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Text("FRIEND REQUESTS", color = CastDooPalette.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
             incoming.forEach { friend ->
                 FriendRowCard(friend, trailing = {
                     Row {
@@ -235,33 +235,33 @@ fun CastDooFriendsSection() {
                                         }
                                     }.addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not check your friend limit." }
                             }
-                        }) { Text("Accept", color = Color(0xFF55D6A1), fontSize = 11.sp) }
+                        }) { Text("Accept", color = CastDooPalette.Success, fontSize = 11.sp) }
                         TextButton(enabled = busyId != friend.id, onClick = {
                             busyId = friend.id
                             db.collection("friendships").document(friend.id).update("status", "declined")
                                 .addOnSuccessListener { busyId = ""; feedback = "Request declined." }
                                 .addOnFailureListener { busyId = ""; feedback = it.localizedMessage ?: "Could not decline request." }
-                        }) { Text("Decline", color = Color(0xFFFF9292), fontSize = 11.sp) }
+                        }) { Text("Decline", color = CastDooPalette.Danger, fontSize = 11.sp) }
                     }
                 })
             }
         }
-        if (publicId.isNotBlank()) Text("Your CastDoo ID: $publicId", color = Color(0xFF55D6FF), fontSize = 11.sp)
-        if (feedback.isNotBlank()) Text(feedback, color = Color(0xFF9BAABD), fontSize = 11.sp)
+        if (publicId.isNotBlank()) Text("Your CastDoo ID: $publicId", color = CastDooPalette.Accent, fontSize = 11.sp)
+        if (feedback.isNotBlank()) Text(feedback, color = CastDooPalette.Muted, fontSize = 11.sp)
     }
 }
 
 @Composable
 private fun FriendRowCard(friend: CastDooFriendRow, trailing: @Composable () -> Unit) {
-    Surface(color = Color(0xFF151F2B), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFF1C2937)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(CastDooPalette.Surface), contentAlignment = Alignment.Center) {
                 if (friend.photoUrl.isNotBlank()) AsyncImage(friend.photoUrl, contentDescription = "Friend profile photo", modifier = Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-                else Text(friend.name.firstOrNull()?.uppercase() ?: "C", color = Color(0xFF55D6FF), fontWeight = FontWeight.Bold)
+                else Text(friend.name.firstOrNull()?.uppercase() ?: "C", color = CastDooPalette.Accent, fontWeight = FontWeight.Bold)
             }
             Column(Modifier.weight(1f).padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(friend.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(friend.publicId, color = Color(0xFF9BAABD), fontSize = 10.sp)
+                Text(friend.name, color = CastDooPalette.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(friend.publicId, color = CastDooPalette.Muted, fontSize = 10.sp)
             }
             trailing()
         }

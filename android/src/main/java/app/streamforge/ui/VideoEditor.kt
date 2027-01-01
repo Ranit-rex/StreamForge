@@ -38,9 +38,9 @@ import java.io.FileInputStream
 import java.io.OutputStream
 import java.util.Locale
 
-private val EditorBg = Color(0xFF0D1014)
-private val EditorPanel = Color(0xFF171D23)
-private val EditorAccent = Color(0xFFFF7043)
+private val EditorBg = CastDooPalette.LightBackground
+private val EditorPanel = CastDooPalette.LightSurface
+private val EditorAccent = CastDooPalette.Accent
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -110,7 +110,7 @@ fun VideoEditorPanel() {
                         scope.launch {
                             try {
                                 val saved = withContext(Dispatchers.IO) { saveEditorExport(context, output) }
-                                message = if (saved != null) "Export complete · saved to Movies/StreamForge" else "Export finished, but gallery save failed."
+                                message = if (saved != null) "Export complete · saved to Movies/CastDoo" else "Export finished, but gallery save failed."
                             } catch (error: Exception) {
                                 message = "Save failed: ${error.message ?: "unknown error"}"
                             } finally {
@@ -140,17 +140,17 @@ fun VideoEditorPanel() {
     Column(Modifier.fillMaxWidth().background(EditorBg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("VIDEO EDITOR", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                Text("Trim · Preview · Export", color = Color(0xFF9AA5AF), fontSize = 11.sp)
+                Text("Video editor", color = CastDooPalette.LightText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text("Trim · Preview · Export", color = CastDooPalette.Muted, fontSize = 11.sp)
             }
-            Surface(color = Color(0xFF24352F), shape = RoundedCornerShape(20.dp)) {
-                Text("ON-DEVICE", color = Color(0xFF73D7A7), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+            Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(20.dp)) {
+                Text("ON-DEVICE", color = CastDooPalette.Success, fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (source == null) {
-                    Box(Modifier.fillMaxWidth().height(190.dp).background(Color(0xFF10151A), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().height(190.dp).background(CastDooPalette.Ink, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("▣", color = EditorAccent, fontSize = 34.sp)
                             Text("Import a video to preview it", color = Color.White, fontSize = 12.sp)
@@ -163,54 +163,54 @@ fun VideoEditorPanel() {
                         update = { it.player = player }
                     )
                 }
-                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
+                Button(onClick = { picker.launch(arrayOf("video/*")) }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
                     Text(if (source == null) "＋  IMPORT VIDEO" else "CHANGE VIDEO", fontWeight = FontWeight.Black)
                 }
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("TIMELINE · TRIM", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Timeline and trim", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(formatEditorTime(startMs.toLong()), color = EditorAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    Text(formatEditorTime(endMs.toLong()), color = Color(0xFFB6C0C8), fontSize = 11.sp)
+                    Text(formatEditorTime(endMs.toLong()), color = CastDooPalette.Muted, fontSize = 11.sp)
                 }
                 Slider(value = startMs, onValueChange = { startMs = it.coerceAtMost(endMs - 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
                 Slider(value = endMs.coerceIn(0f, durationMs.coerceAtLeast(1000L).toFloat()), onValueChange = { endMs = it.coerceAtLeast(startMs + 500f) }, valueRange = 0f..durationMs.coerceAtLeast(1000L).toFloat(), enabled = source != null && !exporting, colors = SliderDefaults.colors(thumbColor = EditorAccent, activeTrackColor = EditorAccent))
-                Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = Color(0xFF9AA5AF), fontSize = 10.sp)
-                HorizontalDivider(color = Color(0xFF2A333B))
+                Text("Selected length: ${formatEditorTime((endMs - startMs).toLong().coerceAtLeast(0L))}", color = CastDooPalette.Muted, fontSize = 10.sp)
+                HorizontalDivider(color = CastDooPalette.Surface)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Original audio", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Remove source video's sound", color = Color(0xFF9AA5AF), fontSize = 10.sp)
+                        Text("Original audio", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Remove source video's sound", color = CastDooPalette.Muted, fontSize = 10.sp)
                     }
                     Switch(checked = removeAudio, onCheckedChange = { removeAudio = it }, enabled = source != null && !exporting)
                 }
             }
         }
-        Surface(color = EditorPanel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+        Surface(color = EditorPanel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("EXPORT", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("MP4 · Original resolution · Processed on your phone", color = Color(0xFF9AA5AF), fontSize = 10.sp)
-                Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = Color.Black), shape = RoundedCornerShape(12.dp)) {
+                Text("Export", color = CastDooPalette.LightText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("MP4 · Original resolution · Processed on your phone", color = CastDooPalette.Muted, fontSize = 10.sp)
+                Button(onClick = { exportVideo() }, enabled = source != null && !exporting && endMs - startMs >= 500f, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = EditorAccent, contentColor = CastDooPalette.LightSurface), shape = RoundedCornerShape(12.dp)) {
                     Text(if (exporting) "EXPORTING…" else "EXPORT VIDEO", fontWeight = FontWeight.Black)
                 }
                 if (exporting) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = EditorAccent)
-                Text(message, color = Color(0xFFB7C0C8), fontSize = 10.sp)
+                Text(message, color = CastDooPalette.Muted, fontSize = 10.sp)
             }
         }
-        Text("Source files stay on your device. Exports are saved in Movies/StreamForge.", color = Color(0xFF7F8A94), fontSize = 9.sp)
+        Text("Source files stay on your device. Exports are saved in Movies/CastDoo.", color = CastDooPalette.Muted, fontSize = 9.sp)
     }
 }
 
 private suspend fun saveEditorExport(context: android.content.Context, file: File): Uri? = withContext(Dispatchers.IO) {
     if (!file.exists() || file.length() == 0L) return@withContext null
     val values = ContentValues().apply {
-        put(MediaStore.Video.Media.DISPLAY_NAME, "StreamForge_Edit_${System.currentTimeMillis()}.mp4")
+        put(MediaStore.Video.Media.DISPLAY_NAME, "CastDoo_Edit_${System.currentTimeMillis()}.mp4")
         put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
         if (android.os.Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/StreamForge")
+            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/CastDoo")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
     }

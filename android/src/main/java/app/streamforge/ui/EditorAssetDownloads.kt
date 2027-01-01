@@ -47,7 +47,7 @@ object EditorAssetDownloads {
                         if (complete) continue
                     }
                     val request = DownloadManager.Request(Uri.parse(url))
-                        .setTitle("StreamForge editor pack")
+                        .setTitle("CastDoo editor pack")
                         .setDescription("Downloading $filename for offline editing")
                         .setDestinationInExternalFilesDir(appContext, Environment.DIRECTORY_DOWNLOADS, filename)
                         .setAllowedOverMetered(false)
