@@ -242,7 +242,11 @@ export class PartyRoom {
     const room = this.room();
     const memberId = url.searchParams.get("memberId") || "";
     const auth = request.headers.get("authorization") || "";
-    const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+    // Browser WebSocket clients cannot set Authorization headers. Accept a short-lived
+    // member voice token via the WebSocket subprotocol, without placing it in the URL.
+    const protocols = (request.headers.get("sec-websocket-protocol") || "").split(",").map(p => p.trim());
+    const protocolToken = protocols.find(p => p.startsWith("auth."))?.slice(5) || "";
+    const token = auth.startsWith("Bearer ") ? auth.slice(7) : protocolToken;
     const member = this.members().find(m => m.member_id === memberId);
     if (!room || !member || !token || token !== member.voice_token) return new Response("Unauthorized", { status: 401 });
     const pair = new WebSocketPair();
@@ -264,7 +268,7 @@ export class PartyRoom {
       return { memberId: p.memberId, displayName: p.displayName, muted: Boolean(m?.muted), screenSharing: false };
     }) }));
     this.broadcast({ type: "peer-joined", memberId, displayName: member.display_name, muted: Boolean(member.muted), screenSharing: Boolean(member.screen_sharing) }, memberId);
-    return new Response(null, { status: 101, webSocket: client });
+    return new Response(null, { status: 101, webSocket: client, headers: protocolToken ? { "Sec-WebSocket-Protocol": "castdoo-voice" } : {} });
   }
 
   broadcast(message, exceptId = "") {
@@ -476,7 +480,8 @@ export default {
       const roomId = String(body.roomId || "");
       if (!validRoomCode(env, roomId)) return send(404, { error: "Room not found on this Party server." });
       const stub = env.ROOMS.get(env.ROOMS.idFromName(roomId));
-      return stub.fetch("https://room.internal/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const response = await stub.fetch("https://room.internal/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return new Response(await response.text(), { status: response.status, headers: { ...cors, "content-type": "application/json" } });
     }
     if (url.pathname === "/api/voice/rooms/leave" && request.method === "POST") {
       const body = await request.json();
