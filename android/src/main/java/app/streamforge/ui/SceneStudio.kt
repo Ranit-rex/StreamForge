@@ -490,7 +490,7 @@ fun SceneCompositionPreview(
     val videoFrames = remember { androidx.compose.runtime.mutableStateMapOf<Long, Bitmap>() }
     val videoErrors = remember { androidx.compose.runtime.mutableStateMapOf<Long, String>() }
     val videoSources = remember(editorMode, scene.layers.filter { it.kind == "video" }.map { it.id to (it.text to (it.loop to it.fps)) }) {
-        scene.layers.filter { it.kind == "video" && it.visible && it.text.isNotBlank() }
+        if (editorMode) emptyList() else scene.layers.filter { it.kind == "video" && it.visible && it.text.isNotBlank() }
             // Keep two simultaneous native decoders as a safe mobile baseline.
             // Extra video layers remain in the scene and can still be edited.
             .take(2)
