@@ -479,7 +479,7 @@ fun SceneCompositionPreview(
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    val renderMode = if (editorMode) "editor" else if (forceDecode) "decode" else previewMode
+    val renderMode = if (forceDecode) "decode" else previewMode
     val scene = savedScenes.getOrNull(activeIndex) ?: savedScenes.firstOrNull() ?: sceneDefaults().first()
     val bitmaps = remember(scene.layers.map { it.id to it.text }) {
         scene.layers.filter { (it.kind == "image" || it.kind == "gif") && it.text.isNotBlank() }.mapNotNull { item ->
@@ -490,7 +490,7 @@ fun SceneCompositionPreview(
     val videoFrames = remember { androidx.compose.runtime.mutableStateMapOf<Long, Bitmap>() }
     val videoErrors = remember { androidx.compose.runtime.mutableStateMapOf<Long, String>() }
     val videoSources = remember(editorMode, scene.layers.filter { it.kind == "video" }.map { it.id to (it.text to (it.loop to it.fps)) }) {
-        if (editorMode) emptyList() else scene.layers.filter { it.kind == "video" && it.visible && it.text.isNotBlank() }
+        scene.layers.filter { it.kind == "video" && it.visible && it.text.isNotBlank() }
             // Keep two simultaneous native decoders as a safe mobile baseline.
             // Extra video layers remain in the scene and can still be edited.
             .take(2)
@@ -694,7 +694,7 @@ fun SceneCompositionPreview(
             }
         }
             }
-            if (renderMode == "hardware" && !editorMode) {
+            if (renderMode == "hardware") {
                 scene.layers.filter { it.visible && it.kind == "video" && it.text.isNotBlank() }.forEach { item ->
                     key(item.id, item.text) {
                         HardwareVideoPreview(
