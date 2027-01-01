@@ -736,7 +736,7 @@ internal fun CastDooNewAiPopup(
         }
     }
     // Always land on the end of the latest message when a chat opens or grows.
-    LaunchedEffect(current, messages.size, mode, aiBusy) {
+    LaunchedEffect(current, messages.size, mode, aiBusy, revealLen) {
         if (messages.isNotEmpty()) {
             // Anchor the last item when a message is sent, a response arrives, or loading ends.
             listState.scrollToItem(messages.lastIndex)
