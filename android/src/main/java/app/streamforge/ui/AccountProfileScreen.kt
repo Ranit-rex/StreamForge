@@ -54,10 +54,10 @@ private val AccountProfileBlue = CastDooPalette.Accent
 private val AccountProfileGreen = CastDooPalette.Success
 private val AccountProfileMuted = CastDooPalette.Muted
 
-private const val ACCOUNT_CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
-private const val ACCOUNT_CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
-private const val ACCOUNT_CASTDOO_CHILD_SAFETY_URL = "https://playovia.xyz/castdoo-child-safety.html"
-private const val ACCOUNT_CASTDOO_ACCOUNT_DELETION_URL = "https://playovia.xyz/castdoo-account-deletion.html"
+private const val ACCOUNT_CASTDOO_PRIVACY_URL = "https://castdoo.com/castdoo-privacy.html"
+private const val ACCOUNT_CASTDOO_TERMS_URL = "https://castdoo.com/castdoo-terms.html"
+private const val ACCOUNT_CASTDOO_CHILD_SAFETY_URL = "https://castdoo.com/castdoo-child-safety.html"
+private const val ACCOUNT_CASTDOO_ACCOUNT_DELETION_URL = "https://castdoo.com/castdoo-account-deletion.html"
 
 @Composable
 fun CastDooAccountProfileScreen(onOpenSettings: () -> Unit = {}, onOpenSubscription: () -> Unit = {}) {
