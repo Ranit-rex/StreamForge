@@ -1,5 +1,14 @@
 package app.streamforge.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.VolumeOff
+import androidx.compose.foundation.shape.CircleShape
+import android.webkit.WebChromeClient
+import android.view.ViewGroup
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.webkit.WebResourceRequest
@@ -57,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 
 private const val HOME_VIDEO_ID = "kSFSfKVS3Zs"
+private const val HOME_VIDEO_ORIGIN = "https://com.castdoo.app"
 
 @Composable
 internal fun CastDooHomePage(
@@ -71,63 +81,72 @@ internal fun CastDooHomePage(
     onStartRecording: () -> Unit,
     onGoLive: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HomeVideo()
 
-        if (isStreaming || isRecording) {
-            Text(
-                if (isStreaming) "Your stream is on air" else "Your recording is running",
-                color = CastDooPalette.Danger,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-
+        Text(
+            when {
+                isStreaming -> "Your stream is on air"
+                isRecording -> "Your recording is running"
+                else -> "What do you want to make today?"
+            },
+            color = if (isStreaming || isRecording) CastDooPalette.Danger else CastDooPalette.Text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeAction(
-                if (isRecording) "Recording" else "Record", Icons.Outlined.FiberManualRecord,
-                CastDooPalette.Danger, Modifier.weight(1f), onStartRecording
+                if (isStreaming) "Live now" else "Go live", Icons.Outlined.Videocam,
+                CastDooPalette.Danger, Modifier.weight(1f), onGoLive
             )
             HomeAction(
-                if (isStreaming) "Live now" else "Go live", Icons.Outlined.Videocam,
-                CastDooPalette.Accent, Modifier.weight(1f), onGoLive
+                if (isRecording) "Recording" else "Record", Icons.Outlined.FiberManualRecord,
+                CastDooPalette.Accent, Modifier.weight(1f), onStartRecording
             )
         }
 
         if (betaTester) {
-            HomeGroup("Create") {
-                HomeRow("PING AI", "Ask, brainstorm and get help", Icons.Outlined.AutoAwesome, onOpenAi)
-                HomeDivider()
-                HomeRow("Video editor", "Open projects and edit clips", Icons.Outlined.Movie, onOpenEditor)
-            }
+            HomeTiles(
+                HomeItem("Video editor", "Edit your clips", Icons.Outlined.Movie, Color(0xFF7B61FF), onOpenEditor),
+                HomeItem("PING AI", "Ask and create", Icons.Outlined.AutoAwesome, Color(0xFF0E9F8A), onOpenAi)
+            )
         }
-        HomeGroup("Workspace") {
-            HomeRow("Scenes", "Design your stream layout", Icons.Outlined.ViewQuilt) { onNavigate(2) }
-            HomeDivider()
-            HomeRow("Recordings", "Your saved videos", Icons.Outlined.VideoLibrary) { onNavigate(3) }
-            HomeDivider()
-            HomeRow("Party", "Connect with people", Icons.Outlined.Groups) { onNavigate(9) }
-        }
-        HomeGroup("Learn") {
-            HomeRow("Guide", "See how features work", Icons.Outlined.Book, onOpenGuide)
-            HomeDivider()
-            HomeRow("Help and support", "FAQs and explanations", Icons.Outlined.HelpOutline, onOpenHelp)
+        HomeTiles(
+            HomeItem("Scenes", "Stream layout", Icons.Outlined.ViewQuilt, Color(0xFF2F6FED)) { onNavigate(2) },
+            HomeItem("Recordings", "Saved videos", Icons.Outlined.VideoLibrary, Color(0xFFE8871E)) { onNavigate(3) }
+        )
+        HomeTiles(
+            HomeItem("Party", "Play together", Icons.Outlined.Groups, Color(0xFFD94B8A)) { onNavigate(9) },
+            HomeItem("Guide", "How it works", Icons.Outlined.Book, Color(0xFF3D9A50), onOpenGuide)
+        )
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(CastDooPalette.Surface)
+                .castDooPress(cue = CastDooCue.Select, onClick = onOpenHelp).padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.HelpOutline, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.size(22.dp))
+            Text("Help and support", color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(20.dp))
         }
     }
 }
 
 /**
- * Muted, looping video with no controls. The player frame is three times taller than the
- * visible box, so YouTube's title bar and logo fall outside it while the 16:9 picture
- * stays centred and uncropped. Touches never reach the player, so it cannot be paused.
+ * Full-width looping video with no YouTube controls. The player is three screens tall
+ * inside a 16:9 window, so the title bar and logo fall outside it. Touches never reach
+ * the player, so it cannot be paused; the only control is sound.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun HomeVideo() {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    var muted by remember { mutableStateOf(true) }
+    var problem by remember { mutableStateOf("") }
     val player = remember {
         WebView(context).apply {
+            // Without explicit bounds the page can lay out with zero height and stay black.
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(AndroidColor.BLACK)
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -135,11 +154,17 @@ private fun HomeVideo() {
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             isFocusable = false
+            webChromeClient = object : WebChromeClient() {
+                override fun onReceivedTitle(view: WebView, title: String?) {
+                    if (title != null && title.startsWith("error:")) problem = title.removePrefix("error:")
+                }
+            }
             webViewClient = object : WebViewClient() {
                 // The video is decoration: never let it navigate away.
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.isForMainFrame
             }
-            loadDataWithBaseURL("https://www.youtube.com", homeVideoHtml(), "text/html", "utf-8", null)
+            // YouTube rejects embeds that do not identify the app (errors 152 and 153).
+            loadDataWithBaseURL(HOME_VIDEO_ORIGIN, homeVideoHtml(), "text/html", "utf-8", null)
         }
     }
     DisposableEffect(owner, player) {
@@ -160,81 +185,97 @@ private fun HomeVideo() {
         }
     }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(20.dp)).background(Color.Black)
-            .semantics { contentDescription = "CastDoo intro video" }
+        Modifier
+            // Bleed past the page's 14 dp side padding so the video meets the screen edges.
+            .layout { measurable, constraints ->
+                val extra = 14.dp.roundToPx()
+                val width = constraints.maxWidth + extra * 2
+                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
+            }
+            .aspectRatio(16f / 9f)
+            .background(Color.Black)
     ) {
         AndroidView(factory = { player }, modifier = Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().pointerInput(Unit) {})
+        Box(Modifier.matchParentSize().pointerInput(Unit) {}.semantics { contentDescription = "CastDoo intro video" })
+        if (problem.isNotBlank()) {
+            Text("Video could not load (code $problem)", color = Color.White, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center))
+        }
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(10.dp).size(40.dp).clip(CircleShape)
+                .background(Color.Black.copy(alpha = .55f))
+                .castDooPress(cue = CastDooCue.Toggle) {
+                    muted = !muted
+                    player.evaluateJavascript("window.setMuted && window.setMuted($muted)", null)
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (muted) Icons.Outlined.VolumeOff else Icons.Outlined.VolumeUp,
+                contentDescription = if (muted) "Turn sound on" else "Turn sound off",
+                tint = Color.White, modifier = Modifier.size(22.dp)
+            )
+        }
     }
 }
 
 private fun homeVideoHtml() = """
 <!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#000}
-#frame{position:absolute;left:0;top:-100%;width:100%;height:300%;pointer-events:none}
-#frame iframe{width:100%;height:100%;border:0}</style></head>
-<body><div id="frame"><div id="player"></div></div>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}
+#player{position:absolute;left:0;top:-100vh;width:100vw;height:300vh;border:0;pointer-events:none}</style></head>
+<body>
+<iframe id="player" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media"
+ src="https://www.youtube.com/embed/$HOME_VIDEO_ID?enablejsapi=1&autoplay=1&mute=1&controls=0&disablekb=1&fs=0&rel=0&playsinline=1&iv_load_policy=3&loop=1&playlist=$HOME_VIDEO_ID&origin=$HOME_VIDEO_ORIGIN"></iframe>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
-var player;
+var player, wantMuted=true;
 function onYouTubeIframeAPIReady(){
-  player=new YT.Player('player',{videoId:'$HOME_VIDEO_ID',width:'100%',height:'100%',
-    playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,rel:0,playsinline:1,
-      iv_load_policy:3,modestbranding:1,loop:1,playlist:'$HOME_VIDEO_ID'},
-    events:{
-      onReady:function(e){e.target.mute();e.target.playVideo();},
-      onStateChange:function(e){if(e.data===0||e.data===2){e.target.playVideo();}}
-    }});
+  player=new YT.Player('player',{events:{
+    onReady:function(e){e.target.mute();e.target.playVideo();},
+    onStateChange:function(e){if(e.data===0||e.data===2){e.target.playVideo();}},
+    onError:function(e){document.title='error:'+e.data;}
+  }});
 }
 window.resumeVideo=function(){if(player&&player.playVideo){player.playVideo();}};
+window.setMuted=function(m){wantMuted=m;if(!player||!player.mute){return;}if(m){player.mute();}else{player.unMute();player.setVolume(100);player.playVideo();}};
 </script></body></html>
 """
+
+private class HomeItem(val title: String, val note: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
+
+@Composable
+private fun HomeTiles(first: HomeItem, second: HomeItem) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        listOf(first, second).forEach { item ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(CastDooPalette.Surface)
+                    .castDooPress(cue = CastDooCue.Select, onClick = item.onClick).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(item.tint), contentAlignment = Alignment.Center) {
+                    Icon(item.icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Column {
+                    Text(item.title, color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.note, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun HomeAction(title: String, icon: ImageVector, color: Color, modifier: Modifier, onClick: () -> Unit) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(50.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(54.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = Color.White)
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.size(8.dp))
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-    }
-}
-
-@Composable
-private fun HomeGroup(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = CastDooPalette.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp))
-        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column { content() }
-        }
-    }
-}
-
-@Composable
-private fun HomeDivider() {
-    HorizontalDivider(Modifier.padding(start = 58.dp), thickness = 0.5.dp, color = CastDooPalette.Muted.copy(alpha = .22f))
-}
-
-@Composable
-private fun HomeRow(title: String, description: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().castDooPress(cue = CastDooCue.Select, onClick = onClick)
-            .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(color = CastDooPalette.BlueTint, shape = RoundedCornerShape(9.dp)) {
-            Icon(icon, contentDescription = null, tint = CastDooPalette.Accent, modifier = Modifier.padding(6.dp).size(20.dp))
-        }
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(title, color = CastDooPalette.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(description, color = CastDooPalette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(20.dp))
+        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
     }
 }

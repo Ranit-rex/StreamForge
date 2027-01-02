@@ -1,5 +1,7 @@
 package app.streamforge.ui
 
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalConfiguration
@@ -1030,13 +1032,13 @@ fun SceneStudio(
     var assetsDialog by remember { mutableStateOf(false) }
     var renameDialog by remember { mutableStateOf(false) }
     var renameLayerDialog by remember { mutableStateOf(false) }
-    var transformDialog by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var sourceMessage by remember { mutableStateOf("") }
     var canvasWidth by remember { mutableFloatStateOf(1f) }
     var canvasHeight by remember { mutableFloatStateOf(1f) }
     var showMoreSettings by remember { mutableStateOf(false) }
-    var panelTab by remember { mutableIntStateOf(0) }
+    var inspecting by remember { mutableStateOf(false) }
+    var inspectorTab by remember { mutableIntStateOf(0) }
     var showGrid by remember { mutableStateOf(prefs.getBoolean("scene_grid", false)) }
     var showSafeArea by remember { mutableStateOf(prefs.getBoolean("scene_safe_area", false)) }
     var snapEnabled by remember { mutableStateOf(prefs.getBoolean("scene_snap", true)) }
@@ -1182,6 +1184,7 @@ fun SceneStudio(
         sourceMessage = ""
         scenes[index] = current.copy(layers = current.layers + item)
         selected = item.id
+        inspecting = true
     }
 
     fun addPreset(sceneName: String, title: String, subtitle: String) {
@@ -1274,6 +1277,7 @@ fun SceneStudio(
                                                         point.y <= (item.y + item.height) * size.height
                                                 }
                                                 selected = hit?.id ?: -1L
+                                                if (hit != null) inspecting = true
                                             }
                                         }
                                         .pointerInput(index) {
@@ -1288,6 +1292,7 @@ fun SceneStudio(
                                                 }
                                                 if (target != null) {
                                                     selected = target.id
+                                                    inspecting = true
                                                     val left = target.x * size.width
                                                     val top = target.y * size.height
                                                     val right = (target.x + target.width) * size.width
@@ -1512,40 +1517,18 @@ fun SceneStudio(
                 }
             }
         }
-        val selectedVideo = scene.layers.firstOrNull { it.id == selected && it.kind == "video" }
-        if (selectedVideo != null) {
-            SceneVideoPlaybackCard(uri = selectedVideo.text, loop = selectedVideo.loop, autoPlay = selectedVideo.autoPlay, volume = selectedVideo.soundVolume, muted = selectedVideo.soundMuted,
-                onVolumeChange = { value -> updateLayer(selectedVideo.id) { it.copy(soundVolume = value) } },
-                onMuteChange = { value -> updateLayer(selectedVideo.id) { it.copy(soundMuted = value) } })
-        }
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(CastDooPalette.Surface).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            listOf("Layers", "Settings").forEachIndexed { tab, title ->
-                val on = panelTab == tab
-                Surface(
-                    color = if (on) CastDooPalette.BlueTint else Color.Transparent,
-                    shape = RoundedCornerShape(9.dp),
-                    onClick = { panelTab = tab; CastDooFeedback.perform(context, CastDooCue.Select) },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(title, color = if (on) CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
-                }
-            }
-        }
-        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-            if (panelTab == 0) {
-                Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Surface(color = CastDooPalette.Surface, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            if (layer == null || !inspecting) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Top layer first. Long press to reorder.", color = CastDooPalette.Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { assetsDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Assets", fontSize = 12.sp) }
-                        TextButton(onClick = { addDialog = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) { Text("Add source", fontSize = 12.sp) }
+                        Text("Layers", color = CastDooPalette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { assetsDialog = true }) { Text("Assets", fontSize = 13.sp) }
+                        Button(onClick = { addDialog = true }, shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp)) { Text("Add source", fontSize = 13.sp) }
                     }
+                    Text("Tap a layer to change it. Long press to reorder.", color = CastDooPalette.Muted, fontSize = 12.sp)
                     val displayedLayers = scene.layers.asReversed()
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             if (displayedLayers.isEmpty()) {
@@ -1562,7 +1545,7 @@ fun SceneStudio(
                                         .animateItem()
                                         .pointerInput(item.id, scene.layers) {
                                             detectDragGesturesAfterLongPress(
-                                                onDragStart = { selected = item.id; reorderDrag = 0f },
+                                                onDragStart = { selected = item.id; inspecting = false; reorderDrag = 0f },
                                                 onDragEnd = { reorderDrag = 0f },
                                                 onDragCancel = { reorderDrag = 0f },
                                                 onDrag = { change, dragAmount ->
@@ -1583,12 +1566,12 @@ fun SceneStudio(
                                                 }
                                             )
                                         },
-                                    onClick = { selected = item.id }
+                                    onClick = { selected = item.id; inspecting = true; CastDooFeedback.perform(context, CastDooCue.Select) }
                                 ) {
-                                    Row(Modifier.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Icon(Icons.Outlined.DragIndicator, contentDescription = null, tint = CastDooPalette.Muted, modifier = Modifier.size(18.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(item.name, color = CastDooPalette.Text, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                            Text(item.name, color = CastDooPalette.Text, fontSize = 14.sp, maxLines = 1, softWrap = false)
                                             Text(if (item.visible) "Visible" else "Hidden", color = if (item.visible) CastDooPalette.Success else CastDooPalette.Muted, fontSize = 11.sp)
                                         }
                                         TextButton(onClick = { CastDooFeedback.perform(context, CastDooCue.Toggle); updateLayer(item.id) { it.copy(visible = !it.visible) } },
@@ -1609,195 +1592,123 @@ fun SceneStudio(
                         }
                 }
             } else {
-            Column(
-                Modifier.fillMaxWidth().padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                if (layer == null) {
-                    Text("Select a layer on the canvas or in Layers to edit it.", color = CastDooPalette.Muted, fontSize = 12.sp)
-                } else {
-                    Text(layer.name, color = CastDooPalette.Accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("Graphic size", color = CastDooPalette.Muted, fontSize = 10.sp, modifier = Modifier.weight(1f))
-                        OutlinedButton(
-                            onClick = { updateLayer(layer.id) { scaleLayer(it, .9f) } },
-                            enabled = !layer.locked,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) { Text("−", fontSize = 16.sp) }
-                        Text("${(layer.width * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 10.sp)
-                        OutlinedButton(
-                            onClick = { updateLayer(layer.id) { scaleLayer(it, 1.1f) } },
-                            enabled = !layer.locked,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) { Text("+", fontSize = 16.sp) }
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { inspecting = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "All layers") }
+                        Text(layer.name, color = CastDooPalette.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { CastDooFeedback.perform(context, CastDooCue.Toggle); updateLayer(layer.id) { it.copy(locked = !it.locked) } }) {
+                            Icon(if (layer.locked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, contentDescription = if (layer.locked) "Unlock" else "Lock",
+                                tint = if (layer.locked) CastDooPalette.Accent else CastDooPalette.Muted)
+                        }
+                        IconButton(onClick = {
+                            CastDooFeedback.perform(context, CastDooCue.Warning)
+                            val remaining = deleteLayer(scenes[index].layers, layer.id)
+                            scenes[index] = scenes[index].copy(layers = remaining)
+                            selected = fixSelection(remaining, selected); inspecting = false
+                        }) { Icon(Icons.Outlined.Delete, contentDescription = "Delete layer", tint = CastDooPalette.Danger) }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        OutlinedButton(
-                            onClick = { draft = layer.name; renameLayerDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) { Text("Rename", fontSize = 11.sp) }
-                        OutlinedButton(
-                            onClick = {
-                                CastDooFeedback.perform(context, CastDooCue.Warning)
-                                val remaining = deleteLayer(scenes[index].layers, layer.id)
-                                scenes[index] = scenes[index].copy(layers = remaining)
-                                selected = fixSelection(remaining, selected)
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) { Text("Delete", fontSize = 11.sp) }
-                        OutlinedButton(
-                            onClick = {
-                                val (updated, newId) = duplicateLayer(scenes[index].layers, layer.id)
-                                if (newId != null) {
-                                    scenes[index] = scenes[index].copy(layers = updated)
-                                    selected = newId
-                                    CastDooFeedback.perform(context, CastDooCue.Success)
-                                } else {
-                                    sourceMessage = "This scene already has the maximum of $MAX_LAYERS layers."
-                                    CastDooFeedback.perform(context, CastDooCue.Warning)
+                    if (layer.locked) {
+                        Button(onClick = { updateLayer(layer.id) { it.copy(locked = false) } }, modifier = Modifier.fillMaxWidth()) { Text("Unlock to edit") }
+                    }
+                    SceneSegments(listOf("Place", "Look", "Source"), inspectorTab) { inspectorTab = it; CastDooFeedback.perform(context, CastDooCue.Select) }
+                    val free = !layer.locked
+                    when (inspectorTab) {
+                        0 -> {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SceneAction("Smaller", free, Modifier.weight(1f)) { updateLayer(layer.id) { scaleLayer(it, .9f) } }
+                                SceneAction("Bigger", free, Modifier.weight(1f)) { updateLayer(layer.id) { scaleLayer(it, 1.1f) } }
+                                SceneAction("Fill screen", free, Modifier.weight(1f)) { updateLayer(layer.id) { it.copy(x = 0f, y = 0f, width = 1f, height = 1f) } }
+                            }
+                            SceneSlider("Width", "${(layer.width * 100).toInt()}%", layer.width, .08f..1f, free) { v -> updateLayer(layer.id) { it.copy(width = v.coerceIn(.08f, 1f), x = it.x.coerceAtMost(1f - v).coerceAtLeast(0f)) } }
+                            SceneSlider("Height", "${(layer.height * 100).toInt()}%", layer.height, .05f..1f, free) { v -> updateLayer(layer.id) { it.copy(height = v.coerceIn(.05f, 1f), y = it.y.coerceAtMost(1f - v).coerceAtLeast(0f)) } }
+                            Text("Snap to", color = CastDooPalette.Muted, fontSize = 12.sp)
+                            listOf(
+                                listOf("Left" to Align.Left, "Centre" to Align.CenterH, "Right" to Align.Right),
+                                listOf("Top" to Align.Top, "Middle" to Align.CenterV, "Bottom" to Align.Bottom)
+                            ).forEach { rowItems ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rowItems.forEach { (label, align) ->
+                                        SceneAction(label, free, Modifier.weight(1f)) { updateLayer(layer.id) { alignLayer(it, align) } }
+                                    }
                                 }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) { Text("Duplicate", fontSize = 11.sp) }
-                    }
-                    Text("Stack order", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    listOf(
-                        listOf("To back" to LayerOrder.Back, "Down" to LayerOrder.Backward),
-                        listOf("Up" to LayerOrder.Forward, "To front" to LayerOrder.Front)
-                    ).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            rowItems.forEach { (label, order) ->
-                                OutlinedButton(
-                                    onClick = {
-                                        CastDooFeedback.perform(context, CastDooCue.Select)
-                                        scenes[index] = scenes[index].copy(layers = reorderLayer(scenes[index].layers, layer.id, order))
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1f).height(30.dp)
-                                ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                            }
+                            SceneSlider("Rotate", "${layer.rotation.toInt()}°", layer.rotation, -180f..180f, free) { v -> updateLayer(layer.id) { it.copy(rotation = v) } }
+                            Text("Order", color = CastDooPalette.Muted, fontSize = 12.sp)
+                            listOf(
+                                listOf("To back" to LayerOrder.Back, "Down" to LayerOrder.Backward),
+                                listOf("Up" to LayerOrder.Forward, "To front" to LayerOrder.Front)
+                            ).forEach { rowItems ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rowItems.forEach { (label, order) ->
+                                        SceneAction(label, true, Modifier.weight(1f)) { scenes[index] = scenes[index].copy(layers = reorderLayer(scenes[index].layers, layer.id, order)) }
+                                    }
+                                }
                             }
                         }
-                    }
-                    Text("Align", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    listOf(
-                        listOf("Left" to Align.Left, "Centre" to Align.CenterH, "Right" to Align.Right),
-                        listOf("Top" to Align.Top, "Middle" to Align.CenterV, "Bottom" to Align.Bottom)
-                    ).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            rowItems.forEach { (label, align) ->
-                                OutlinedButton(
-                                    onClick = {
-                                        CastDooFeedback.perform(context, CastDooCue.Select)
-                                        updateLayer(layer.id) { alignLayer(it, align) }
-                                    },
-                                    enabled = !layer.locked,
-                                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 2.dp),
-                                    modifier = Modifier.weight(1f).height(30.dp)
-                                ) { Text(label, fontSize = 11.sp, maxLines = 1) }
+                        1 -> {
+                            SceneSlider("Opacity", "${(layer.opacity * 100).toInt()}%", layer.opacity, 0f..1f, free) { v -> updateLayer(layer.id) { it.copy(opacity = v) } }
+                            val media = layer.kind == "image" || layer.kind == "gif" || layer.kind == "video"
+                            if (media || layer.kind == "screen") {
+                                SceneSlider("Crop left", "${(layer.cropLeft * 100).toInt()}%", layer.cropLeft, 0f..0.95f, free) { v -> updateLayer(layer.id) { it.copy(cropLeft = v.coerceIn(0f, it.cropRight - .02f)) } }
+                                SceneSlider("Crop top", "${(layer.cropTop * 100).toInt()}%", layer.cropTop, 0f..0.95f, free) { v -> updateLayer(layer.id) { it.copy(cropTop = v.coerceIn(0f, it.cropBottom - .02f)) } }
+                                SceneSlider("Crop right", "${(layer.cropRight * 100).toInt()}%", layer.cropRight, .05f..1f, free) { v -> updateLayer(layer.id) { it.copy(cropRight = v.coerceIn(it.cropLeft + .02f, 1f)) } }
+                                SceneSlider("Crop bottom", "${(layer.cropBottom * 100).toInt()}%", layer.cropBottom, .05f..1f, free) { v -> updateLayer(layer.id) { it.copy(cropBottom = v.coerceIn(it.cropTop + .02f, 1f)) } }
+                            }
+                            if (media) {
+                                SceneToggle("Remove background colour", layer.chromaKeyEnabled, free) { value -> updateLayer(layer.id) { it.copy(chromaKeyEnabled = value) } }
+                                if (layer.chromaKeyEnabled) {
+                                    OutlinedTextField(
+                                        value = layer.chromaKeyColor,
+                                        onValueChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyColor = value.filter { ch -> ch.isLetterOrDigit() || ch == '#' }.take(7)) } },
+                                        enabled = free, label = { Text("Key color (hex)") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                                    )
+                                    SceneSlider("Key strength", "${(layer.chromaKeyThreshold * 100).toInt()}%", layer.chromaKeyThreshold, .05f..0.65f, free) { v -> updateLayer(layer.id) { it.copy(chromaKeyThreshold = v) } }
+                                }
                             }
                         }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        OutlinedButton(
-                            onClick = { CastDooFeedback.perform(context, CastDooCue.Select); updateLayer(layer.id) { rotateLayer90(it) } },
-                            enabled = !layer.locked,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                            modifier = Modifier.weight(1f).height(30.dp)
-                        ) { Text("Rotate 90°", fontSize = 11.sp, maxLines = 1) }
-                        OutlinedButton(
-                            onClick = { CastDooFeedback.perform(context, CastDooCue.Select); updateLayer(layer.id) { resetGraphicSettings(it) } },
-                            enabled = !layer.locked,
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                            modifier = Modifier.weight(1f).height(30.dp)
-                        ) { Text("Reset settings", fontSize = 10.sp, maxLines = 1) }
-                    }
-                    if (layer.kind == "text" || layer.kind == "timer") {
-                        OutlinedTextField(
-                            value = layer.text, enabled = !layer.locked && layer.kind == "text",
-                            onValueChange = { value -> updateLayer(layer.id) { it.copy(text = value) } },
-                            label = { Text(if (layer.kind == "timer") "Timer label" else "Text", maxLines = 1) },
-                            modifier = Modifier.fillMaxWidth(), singleLine = true
-                        )
-                    }
-                    if (layer.kind == "video") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Auto play", color = CastDooPalette.Text, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Switch(checked = layer.autoPlay, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(autoPlay = value) } })
-                        }
-                    }
-                    if (layer.kind == "website") {
-                        OutlinedButton(
-                            onClick = { editingWebsiteLayerId = layer.id; websiteUrl = layer.text; websiteDialog = true },
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-                        ) { Text("Change website URL", fontSize = 11.sp) }
-                        Text("Website runs inside the scene preview.", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    }
-                    if (layer.kind == "camera") {
-                        Text("Camera", color = CastDooPalette.Muted, fontSize = 11.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf("back" to "Back", "front" to "Front").forEach { (facing, label) ->
-                                FilterChip(
-                                    selected = layer.cameraFacing == facing,
-                                    onClick = { updateLayer(layer.id) { it.copy(cameraFacing = facing) } },
-                                    enabled = !layer.locked,
-                                    label = { Text(label, fontSize = 11.sp) }
+                        else -> {
+                            if (layer.kind == "text" || layer.kind == "timer") {
+                                OutlinedTextField(
+                                    value = layer.text, enabled = free && layer.kind == "text",
+                                    onValueChange = { value -> updateLayer(layer.id) { it.copy(text = value) } },
+                                    label = { Text(if (layer.kind == "timer") "Timer label" else "Text", maxLines = 1) },
+                                    modifier = Modifier.fillMaxWidth(), singleLine = true
                                 )
                             }
-                        }
-                        Text("Live phone camera preview", color = CastDooPalette.Muted, fontSize = 11.sp)
-                    }
-
-                    if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
-                        OutlinedButton(
-                            onClick = { if (layer.kind == "video") videoPicker.launch(arrayOf("video/*")) else imagePicker.launch(arrayOf("image/*")) },
-                            enabled = !layer.locked, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
-                        ) { Text("Replace media", fontSize = 11.sp) }
-                    }
-                    if (layer.kind == "video") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Loop", color = CastDooPalette.Text, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                            Switch(checked = layer.loop, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(loop = value) } })
-                        }
-                    }
-                    if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("Chroma key", color = CastDooPalette.Text, fontSize = 11.sp)
-                                Text("Remove a solid background color", color = CastDooPalette.Muted, fontSize = 9.sp)
+                            if (layer.kind == "website") {
+                                SceneAction("Change website URL", true, Modifier.fillMaxWidth()) { editingWebsiteLayerId = layer.id; websiteUrl = layer.text; websiteDialog = true }
                             }
-                            Switch(checked = layer.chromaKeyEnabled, enabled = !layer.locked, onCheckedChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyEnabled = value) } })
-                        }
-                        if (layer.chromaKeyEnabled) {
-                            OutlinedTextField(
-                                value = layer.chromaKeyColor,
-                                onValueChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyColor = value.filter { ch -> ch.isLetterOrDigit() || ch == '#' }.take(7)) } },
-                                enabled = !layer.locked,
-                                label = { Text("Key color (hex)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text("Key strength ${(layer.chromaKeyThreshold * 100).toInt()}%", color = CastDooPalette.Muted, fontSize = 10.sp)
-                            Slider(value = layer.chromaKeyThreshold, onValueChange = { value -> updateLayer(layer.id) { it.copy(chromaKeyThreshold = value) } }, valueRange = .05f..0.65f, enabled = !layer.locked)
-                            Text("Works best with evenly lit green, blue or magenta backgrounds.", color = CastDooPalette.Muted, fontSize = 9.sp)
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        OutlinedButton(onClick = { transformDialog = true }, enabled = !layer.locked, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
-                            Text("Size & position", fontSize = 11.sp)
-                        }
-                        OutlinedButton(onClick = { updateLayer(layer.id) { it.copy(locked = !it.locked) } }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp, vertical = 3.dp)) {
-                            Text(if (layer.locked) "Unlock" else "Lock", fontSize = 11.sp)
+                            if (layer.kind == "camera") {
+                                SceneSegments(listOf("Front camera", "Back camera"), if (layer.cameraFacing == "front") 0 else 1) { choice ->
+                                    if (free) updateLayer(layer.id) { it.copy(cameraFacing = if (choice == 0) "front" else "back") }
+                                }
+                            }
+                            if (layer.kind == "image" || layer.kind == "gif" || layer.kind == "video") {
+                                SceneAction("Replace media", free, Modifier.fillMaxWidth()) { if (layer.kind == "video") videoPicker.launch(arrayOf("video/*")) else imagePicker.launch(arrayOf("image/*")) }
+                            }
+                            if (layer.kind == "video") {
+                                SceneToggle("Auto play", layer.autoPlay, free) { value -> updateLayer(layer.id) { it.copy(autoPlay = value) } }
+                                SceneToggle("Loop", layer.loop, free) { value -> updateLayer(layer.id) { it.copy(loop = value) } }
+                                SceneVideoPlaybackCard(uri = layer.text, loop = layer.loop, autoPlay = layer.autoPlay, volume = layer.soundVolume, muted = layer.soundMuted,
+                                    onVolumeChange = { value -> updateLayer(layer.id) { it.copy(soundVolume = value) } },
+                                    onMuteChange = { value -> updateLayer(layer.id) { it.copy(soundMuted = value) } })
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SceneAction("Rename", true, Modifier.weight(1f)) { draft = layer.name; renameLayerDialog = true }
+                                SceneAction("Duplicate", true, Modifier.weight(1f)) {
+                                    val (updated, newId) = duplicateLayer(scenes[index].layers, layer.id)
+                                    if (newId != null) {
+                                        scenes[index] = scenes[index].copy(layers = updated)
+                                        selected = newId
+                                    } else sourceMessage = "This scene already has the maximum of $MAX_LAYERS layers."
+                                }
+                                SceneAction("Reset", free, Modifier.weight(1f)) { updateLayer(layer.id) { resetGraphicSettings(it) } }
+                            }
                         }
                     }
                 }
             }
-        }
         }
         if (showMoreSettings) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -1829,39 +1740,6 @@ fun SceneStudio(
         }
         }
     }
-
-    if (transformDialog && layer != null) AlertDialog(
-        onDismissRequest = { transformDialog = false },
-        title = { Text("Size and position: ${layer.name}", maxLines = 2) },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Width ${(layer.width * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.width, onValueChange = { v -> updateLayer(layer.id) { it.copy(width = v.coerceIn(.08f, 1f), x = it.x.coerceAtMost(1f - v)) } }, valueRange = .08f..1f)
-                Text("Height ${(layer.height * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.height, onValueChange = { v -> updateLayer(layer.id) { it.copy(height = v.coerceIn(.05f, 1f), y = it.y.coerceAtMost(1f - v)) } }, valueRange = .05f..1f)
-                Text("Position X ${(layer.x * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.x, onValueChange = { v -> updateLayer(layer.id) { it.copy(x = v.coerceIn(0f, 1f - it.width)) } }, valueRange = 0f..(1f - layer.width).coerceAtLeast(0f))
-                Text("Position Y ${(layer.y * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.y, onValueChange = { v -> updateLayer(layer.id) { it.copy(y = v.coerceIn(0f, 1f - it.height)) } }, valueRange = 0f..(1f - layer.height).coerceAtLeast(0f))
-                Text("Rotation ${layer.rotation.toInt()}°", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.rotation, onValueChange = { v -> updateLayer(layer.id) { it.copy(rotation = v) } }, valueRange = -180f..180f)
-                Text("Opacity ${(layer.opacity * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                Slider(value = layer.opacity, onValueChange = { v -> updateLayer(layer.id) { it.copy(opacity = v) } }, valueRange = 0f..1f)
-                if (layer.kind == "screen" || layer.kind == "video" || layer.kind == "image" || layer.kind == "gif") {
-                    Text("Crop left ${(layer.cropLeft * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                    Slider(value = layer.cropLeft, onValueChange = { v -> updateLayer(layer.id) { it.copy(cropLeft = v.coerceIn(0f, it.cropRight - .02f)) } }, valueRange = 0f..0.95f)
-                    Text("Crop top ${(layer.cropTop * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                    Slider(value = layer.cropTop, onValueChange = { v -> updateLayer(layer.id) { it.copy(cropTop = v.coerceIn(0f, it.cropBottom - .02f)) } }, valueRange = 0f..0.95f)
-                    Text("Crop right ${(layer.cropRight * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                    Slider(value = layer.cropRight, onValueChange = { v -> updateLayer(layer.id) { it.copy(cropRight = v.coerceIn(it.cropLeft + .02f, 1f)) } }, valueRange = .05f..1f)
-                    Text("Crop bottom ${(layer.cropBottom * 100).toInt()}%", color = CastDooPalette.Text, fontSize = 11.sp)
-                    Slider(value = layer.cropBottom, onValueChange = { v -> updateLayer(layer.id) { it.copy(cropBottom = v.coerceIn(it.cropTop + .02f, 1f)) } }, valueRange = .05f..1f)
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { transformDialog = false }) { Text("Done") } },
-        containerColor = CastDooPalette.Surface, titleContentColor = CastDooPalette.Text, textContentColor = CastDooPalette.Text
-    )
 
     if (assetsDialog) AlertDialog(
         onDismissRequest = { assetsDialog = false },
@@ -2006,4 +1884,49 @@ fun SceneStudio(
         dismissButton = { TextButton(onClick = { resetGraphicsConfirm = false }) { Text("Cancel") } },
         containerColor = CastDooPalette.Surface, titleContentColor = CastDooPalette.Text, textContentColor = CastDooPalette.Text
     )
+}
+
+@Composable
+private fun SceneSegments(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(CastDooPalette.BlueTint).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        options.forEachIndexed { i, title ->
+            Surface(
+                color = if (i == selected) CastDooPalette.Surface else Color.Transparent,
+                shape = RoundedCornerShape(10.dp), onClick = { onSelect(i) }, modifier = Modifier.weight(1f)
+            ) {
+                Text(title, color = if (i == selected) CastDooPalette.Accent else CastDooPalette.Muted, fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.padding(vertical = 10.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SceneAction(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp), modifier = modifier.height(44.dp)) {
+        Text(label, fontSize = 13.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun SceneSlider(label: String, value: String, position: Float, range: ClosedFloatingPointRange<Float>, enabled: Boolean, onChange: (Float) -> Unit) {
+    Column {
+        Row {
+            Text(label, color = CastDooPalette.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(value, color = CastDooPalette.Muted, fontSize = 13.sp)
+        }
+        Slider(value = position, onValueChange = onChange, valueRange = range, enabled = enabled, modifier = Modifier.height(36.dp))
+    }
+}
+
+@Composable
+private fun SceneToggle(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = CastDooPalette.Text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+    }
 }

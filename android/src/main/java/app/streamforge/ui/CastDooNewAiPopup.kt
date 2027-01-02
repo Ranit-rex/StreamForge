@@ -268,6 +268,10 @@ internal fun CastDooNewAiPopup(
     // Live voice: bumped when an utterance is ready to send, and set while waiting to listen again.
     var voiceAutoSend by remember { mutableStateOf(0) }
     var voiceResume by remember { mutableStateOf(false) }
+    var voiceHeard by remember { mutableStateOf("") }
+    var voiceReply by remember { mutableStateOf("") }
+    var voiceName by remember { mutableStateOf(prefs.getString("voice_name", "") ?: "") }
+    var voiceStyle by remember { mutableStateOf(prefs.getString("voice_style", "Natural") ?: "Natural") }
     var speechLocale by remember { mutableStateOf(Locale.getDefault()) }
     LaunchedEffect(tts, mode) {
         while (mode == "Agent") {
@@ -332,7 +336,8 @@ internal fun CastDooNewAiPopup(
         if (!reply.startsWith("[Generated image:")) { revealKey = chatId + "#" + index; revealLen = 0; revealTotal = reply.length }
         if (speakNextReply && voiceChatEnabled) {
             speakNextReply = false
-            tts.language = speechLocale
+            voiceReply = reply.replace(Regex("[*`#_]"), "")
+            applyCastDooVoice(tts, speechLocale, voiceName, voiceStyle)
             tts.speak(reply.replace(Regex("[*`#_]"), "").take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
         }
         chat.put("notes", notes).put("results", results).put("timings", timings)
@@ -653,6 +658,7 @@ internal fun CastDooNewAiPopup(
         voiceCommitted = ""
         if (sendNow && draft.isNotBlank() && !aiBusy && (mode == "Chat" || mode == "Agent")) {
             speakNextReply = voiceChatEnabled
+            if (voiceRoomOpen) { voiceHeard = draft.trim(); voiceReply = "" }
             askAi(draft.trim())
         }
     }
@@ -1133,7 +1139,7 @@ if (messages.isEmpty()) {
                         }
                         Spacer(Modifier.weight(1f))
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
-                            voiceRoomOpen = true; voiceChatEnabled = true; if (!voiceSessionActive) requestVoiceInput()
+                            voiceRoomOpen = true; voiceChatEnabled = true; voiceHeard = ""; voiceReply = ""; voiceError = null; if (!voiceSessionActive) requestVoiceInput()
                         }
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "Offline TinyASR · manage models" else "Download TinyASR models") {
                             tinyAsrManagerOpen = true
@@ -1333,39 +1339,29 @@ if (messages.isEmpty()) {
                 }
             }
 
-            if (voiceRoomOpen) Dialog(onDismissRequest = {
-                voiceRoomOpen = false; voiceChatEnabled = false; voiceResume = false
-                if (voiceSessionActive) finishVoiceInput(false)
-                tts.stop()
-            }) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                    .background(if (black) Color(0xFF12151D) else Color(0xFFF4F7FC))
-                    .padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text("Elora Live Voice", color = AiText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Box(Modifier.size(170.dp).clip(CircleShape).background(Color(0xFF315DB7)),
-                        contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(if (voiceSessionActive) 124.dp else 106.dp)
-                            .clip(CircleShape).background(Color(0xFF8AB5FF)), contentAlignment = Alignment.Center) {
-                            Icon(CreatorIcons.Microphone, "Voice microphone", tint = Color.White, modifier = Modifier.size(44.dp))
-                        }
-                    }
-                    Text(if (voiceSessionActive) "Listening…" else if (aiBusy) "Elora is thinking…"
-                        else if (voiceResume) "Elora is speaking. Tap Talk to interrupt." else "Tap Talk to speak", color = AiText)
-                    if (voicePartial.isNotBlank()) Text(voicePartial, color = AiMuted, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(if (voiceSessionActive) "Send" else "Talk", color = AiBlue,
-                            modifier = Modifier.clickable {
-                                if (voiceSessionActive) { voiceResume = true; finishVoiceInput(true) }
-                                else { tts.stop(); voiceResume = false; requestVoiceInput() }
-                            }.padding(14.dp))
-                        Text("End", color = AiText, modifier = Modifier.clickable {
-                            if (voiceSessionActive) finishVoiceInput(false)
-                            voiceRoomOpen = false; voiceChatEnabled = false; voiceResume = false; tts.stop()
-                        }.padding(14.dp))
-                    }
+            if (voiceRoomOpen) CastDooVoiceRoom(
+                assistantName = if (mode == "Agent") "PING" else "Elora",
+                tts = tts,
+                locale = speechLocale,
+                listening = voiceSessionActive,
+                thinking = aiBusy,
+                heard = voicePartial.ifBlank { voiceHeard },
+                reply = voiceReply,
+                error = voiceError,
+                voiceName = voiceName,
+                styleName = voiceStyle,
+                onVoice = { voiceName = it; prefs.edit().putString("voice_name", it).apply() },
+                onStyle = { voiceStyle = it; prefs.edit().putString("voice_style", it).apply() },
+                onMic = {
+                    if (voiceSessionActive) { voiceResume = true; finishVoiceInput(true) }
+                    else { tts.stop(); voiceResume = false; voiceHeard = ""; requestVoiceInput() }
+                },
+                onEnd = {
+                    voiceRoomOpen = false; voiceChatEnabled = false; voiceResume = false
+                    if (voiceSessionActive) finishVoiceInput(false)
+                    tts.stop()
                 }
-            }
+            )
             if (panel == "AI credits" || panel == "Usage & limits") {
                 AiSheet(ai, "AI credits", onDismiss = { panel = "" }) {
                     val credits = creditInfo
