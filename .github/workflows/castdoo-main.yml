@@ -195,6 +195,17 @@ jobs:
           APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           "$AAPT" dump badging "$TARGET" | grep -F "package: name='com.castdoo.app'"
           "$APKSIGNER" verify "$TARGET"
+          # AAB is left untouched. Both artifacts must carry the same existing upload certificate.
+          AAB_PATH="android/build/outputs/bundle/release/CastDoo-$RELEASE_TRACK-v$VERSION_NAME-$VERSION_CODE.aab"
+          test -f "$AAB_PATH"
+          APK_CERT="$("$APKSIGNER" verify --print-certs "$TARGET" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          AAB_CERT="$(keytool -printcert -jarfile "$AAB_PATH" | sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          test -n "$APK_CERT" && test -n "$AAB_CERT"
+          if [ "$APK_CERT" != "$AAB_CERT" ]; then
+            echo "::error::APK signing SHA-256 differs from unchanged AAB signing certificate"
+            exit 1
+          fi
+          echo "APK and AAB upload signing certificate SHA-256 match"
           stat -c "APK bytes %s" "$TARGET"
           unzip -lv "$TARGET" | grep -E "lib/.*so$|tflite|classes.*dex$" || true
           echo "Verified signed CastDoo APK: $TARGET"
