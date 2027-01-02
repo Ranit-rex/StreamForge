@@ -265,6 +265,9 @@ internal fun CastDooNewAiPopup(
     var voicePartial by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf<String?>(null) }
     var speakNextReply by remember { mutableStateOf(false) }
+    // Live voice: bumped when an utterance is ready to send, and set while waiting to listen again.
+    var voiceAutoSend by remember { mutableStateOf(0) }
+    var voiceResume by remember { mutableStateOf(false) }
     var speechLocale by remember { mutableStateOf(Locale.getDefault()) }
     LaunchedEffect(tts, mode) {
         while (mode == "Agent") {
@@ -330,7 +333,7 @@ internal fun CastDooNewAiPopup(
         if (speakNextReply && voiceChatEnabled) {
             speakNextReply = false
             tts.language = speechLocale
-            tts.speak(reply.take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
+            tts.speak(reply.replace(Regex("[*`#_]"), "").take(3500), TextToSpeech.QUEUE_FLUSH, null, "elora-voice-reply")
         }
         chat.put("notes", notes).put("results", results).put("timings", timings)
         save { workspace ->
@@ -609,6 +612,11 @@ internal fun CastDooNewAiPopup(
                     voiceCommitted = listOf(voiceCommitted, segment).filter { it.isNotBlank() }.joinToString(" ")
                     draft = voiceCommitted
                     voiceRestartCount = 0
+                    if (voiceRoomOpen && (mode == "Chat" || mode == "Agent")) {
+                        voicePartial = ""
+                        voiceAutoSend++
+                        return
+                    }
                 }
                 if (voiceSessionActive) scheduleVoiceRestart()
             }
@@ -623,9 +631,9 @@ internal fun CastDooNewAiPopup(
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLocale.language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 8000L)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 5000L)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 12000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (voiceRoomOpen) 1500L else 8000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (voiceRoomOpen) 1200L else 5000L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, if (voiceRoomOpen) 2000L else 12000L)
         runCatching { recognizer.startListening(intent) }.onFailure {
             voiceStarting = false
             voiceSessionActive = false
@@ -663,6 +671,24 @@ internal fun CastDooNewAiPopup(
             voiceSessionActive = true
             startVoiceInput()
         } else microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+    LaunchedEffect(voiceAutoSend) {
+        if (voiceAutoSend > 0 && voiceRoomOpen && voiceSessionActive) {
+            voiceResume = true
+            finishVoiceInput(true)
+        }
+    }
+    // After the reply has been generated and read aloud, open the microphone again.
+    val latestVoiceRequest = androidx.compose.runtime.rememberUpdatedState({ requestVoiceInput() })
+    LaunchedEffect(voiceResume, voiceRoomOpen) {
+        if (!voiceResume || !voiceRoomOpen) return@LaunchedEffect
+        var quiet = 0
+        while (quiet < 4) {
+            kotlinx.coroutines.delay(300)
+            quiet = if (!aiBusy && !tts.isSpeaking) quiet + 1 else 0
+        }
+        voiceResume = false
+        if (!voiceSessionActive) latestVoiceRequest.value()
     }
     // TinyASR model packs are user-imported assets, never packaged into the APK.
     val tinyAsrScope = rememberCoroutineScope()
@@ -1107,7 +1133,7 @@ if (messages.isEmpty()) {
                         }
                         Spacer(Modifier.weight(1f))
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.Waveform, "Live voice chat") {
-                            voiceRoomOpen = true; voiceChatEnabled = true; requestVoiceInput()
+                            voiceRoomOpen = true; voiceChatEnabled = true; if (!voiceSessionActive) requestVoiceInput()
                         }
                         if (!keyboardVisible && (mode == "Chat" || mode == "Agent")) iconButton(CreatorIcons.FolderOpen, if (tinyAsrService != null) "Offline TinyASR · manage models" else "Download TinyASR models") {
                             tinyAsrManagerOpen = true
@@ -1308,7 +1334,7 @@ if (messages.isEmpty()) {
             }
 
             if (voiceRoomOpen) Dialog(onDismissRequest = {
-                voiceRoomOpen = false; voiceChatEnabled = false
+                voiceRoomOpen = false; voiceChatEnabled = false; voiceResume = false
                 if (voiceSessionActive) finishVoiceInput(false)
                 tts.stop()
             }) {
@@ -1325,14 +1351,17 @@ if (messages.isEmpty()) {
                         }
                     }
                     Text(if (voiceSessionActive) "Listening…" else if (aiBusy) "Elora is thinking…"
-                        else "Tap Talk to speak", color = AiText)
+                        else if (voiceResume) "Elora is speaking. Tap Talk to interrupt." else "Tap Talk to speak", color = AiText)
                     if (voicePartial.isNotBlank()) Text(voicePartial, color = AiMuted, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(if (voiceSessionActive) "Send" else "Talk", color = AiBlue,
-                            modifier = Modifier.clickable { if (voiceSessionActive) finishVoiceInput(true) else requestVoiceInput() }.padding(14.dp))
+                            modifier = Modifier.clickable {
+                                if (voiceSessionActive) { voiceResume = true; finishVoiceInput(true) }
+                                else { tts.stop(); voiceResume = false; requestVoiceInput() }
+                            }.padding(14.dp))
                         Text("End", color = AiText, modifier = Modifier.clickable {
                             if (voiceSessionActive) finishVoiceInput(false)
-                            voiceRoomOpen = false; voiceChatEnabled = false; tts.stop()
+                            voiceRoomOpen = false; voiceChatEnabled = false; voiceResume = false; tts.stop()
                         }.padding(14.dp))
                     }
                 }
