@@ -99,13 +99,13 @@ internal fun CastDooVoiceRoom(
         Column(
             Modifier.fillMaxSize()
                 .background(Brush.verticalGradient(listOf(Color(0xFF0B1020), Color(0xFF111B36))))
-                .systemBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+                .systemBarsPadding().padding(horizontal = 20.dp, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(assistantName, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Live voice chat", color = Color.White.copy(alpha = .6f), fontSize = 13.sp)
+                    Text("LIVE VOICE  •  PRIVATE SESSION", color = Color(0xFFAFC4F4), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
                 Surface(color = Color.White.copy(alpha = .10f), shape = RoundedCornerShape(50), onClick = { choosing = !choosing }) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -120,10 +120,10 @@ internal fun CastDooVoiceRoom(
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { VoiceOrb(phase) }
                 Text(
                     when (phase) {
-                        VoicePhase.Listening -> "Listening"
+                        VoicePhase.Listening -> "Listening to you…"
                         VoicePhase.Thinking -> "$assistantName is thinking"
                         VoicePhase.Speaking -> "$assistantName is speaking"
-                        VoicePhase.Idle -> "Tap the mic and talk"
+                        VoicePhase.Idle -> "Ready when you are"
                     },
                     color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium
                 )
@@ -137,7 +137,7 @@ internal fun CastDooVoiceRoom(
                     if (reply.isNotBlank() && phase != VoicePhase.Listening) Text(reply, color = Color.White.copy(alpha = .82f), fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center)
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(40.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                 val (icon, label) = when (phase) {
                     VoicePhase.Listening -> Icons.Outlined.Send to "Send now"
                     VoicePhase.Speaking -> Icons.Outlined.Stop to "Interrupt and talk"
