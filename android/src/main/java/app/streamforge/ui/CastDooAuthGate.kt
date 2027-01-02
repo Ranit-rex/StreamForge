@@ -69,8 +69,8 @@ import androidx.security.crypto.MasterKey
 private const val CASTDOO_WEB_CLIENT_ID =
     "464964505379-adhjuamik8b98s9fhmg0ggpmbm6q12d9.apps.googleusercontent.com"
 private const val CASTDOO_TERMS_VERSION = "1.0"
-private const val CASTDOO_PRIVACY_URL = "https://playovia.xyz/castdoo-privacy.html"
-private const val CASTDOO_TERMS_URL = "https://playovia.xyz/castdoo-terms.html"
+private const val CASTDOO_PRIVACY_URL = "https://castdoo.com/castdoo-privacy.html"
+private const val CASTDOO_TERMS_URL = "https://castdoo.com/castdoo-terms.html"
 private const val SUPABASE_URL = "https://gpqvxqtqqsqfheecermk.supabase.co"
 private const val SUPABASE_FUNCTION = "$SUPABASE_URL/functions/v1/castdoo-social"
 private const val SUPABASE_PUBLISHABLE_KEY = "sb_publishable_E0oh5JkKpt69FrB4_1V_AQ_9uXgOgVr"
