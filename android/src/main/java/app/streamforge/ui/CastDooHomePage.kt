@@ -82,13 +82,13 @@ internal fun CastDooHomePage(
     onGoLive: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HomeVideo()
+        Text("CREATE • STREAM • SHARE", color = CastDooPalette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
         Text(
             when {
                 isStreaming -> "Your stream is on air"
                 isRecording -> "Your recording is running"
-                else -> "What do you want to make today?"
+                else -> "Your creative studio"
             },
             color = if (isStreaming || isRecording) CastDooPalette.Danger else CastDooPalette.Text,
             fontSize = 20.sp,
@@ -96,11 +96,11 @@ internal fun CastDooHomePage(
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             HomeAction(
-                if (isStreaming) "Live now" else "Go live", Icons.Outlined.Videocam,
+                if (isStreaming) "Live now" else "Go Live", Icons.Outlined.Videocam,
                 CastDooPalette.Danger, Modifier.weight(1f), onGoLive
             )
             HomeAction(
-                if (isRecording) "Recording" else "Record", Icons.Outlined.FiberManualRecord,
+                if (isRecording) "Recording" else "Start Recording", Icons.Outlined.FiberManualRecord,
                 CastDooPalette.Accent, Modifier.weight(1f), onStartRecording
             )
         }
