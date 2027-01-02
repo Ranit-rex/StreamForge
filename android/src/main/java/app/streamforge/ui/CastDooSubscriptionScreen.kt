@@ -433,10 +433,18 @@ fun CastDooSubscriptionScreen(onBack: (() -> Unit)? = null) {
             }
             if (onBack != null && selectedTier == 1) BlackPill("Maybe later", onBack)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                listOf("Payment policy", "Privacy policy", "Terms").forEachIndexed { index, label ->
+                listOf(
+                    "Billing terms" to "https://playovia.xyz/castdoo-terms.html",
+                    "Privacy policy" to "https://playovia.xyz/castdoo-privacy.html",
+                    "Terms" to "https://playovia.xyz/castdoo-terms.html"
+                ).forEachIndexed { index, (label, url) ->
                     if (index > 0) Text("·", color = SubInk.copy(alpha = .5f), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 7.dp))
                     Text(label, color = SubInk.copy(alpha = .75f), fontSize = 12.sp, textDecoration = TextDecoration.Underline,
-                        modifier = Modifier.clickable { legalMessage = "$label link will be connected here." })
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }.onFailure { legalMessage = "Could not open $label. Please try again." }
+                        })
                 }
             }
             Text(
